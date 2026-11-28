@@ -1,8 +1,9 @@
 // test/tracked.test.mjs -- G-TRACKED (b45, plan .handoff/PLAN-b42-gtracked.md ASSERTIONS A1, A3 mutants, A5);
 // b50 G-SHL3 N1 (.handoff/PLAN-b50-shl3.md ASSERTION 3) adds ibd as the fifth root; 1.2.0 (b105 G-X B1 TASK 6) adds shape-diff as the
-// sixth (SIX; its rows have no 57b93d1 twin: G0_FIVE is that commit's root set).
+// sixth and 1.3.0 (csd-130 G3 TASK 2) code-size-diff as the seventh (TRK_ROOTS, count-free; neither has a 57b93d1 twin:
+// G0_FIVE is that commit's root set, an explicit literal).
 // Oracle: the PLAN assertions, not the implementation. The LAST `is_tracked()` defined in each of the bb / dd / ic /
-// alloc / ibd / sd roots (bash keeps the last definition, so that is the one refuse_live calls) is run under a `die`
+// alloc / ibd / sd / csd roots (bash keeps the last definition, so that is the one refuse_live calls) is run under a `die`
 // stub
 // with what=--before. Expected values come from the spec: its 5 git error states plus gitdir (GIT_DIR to a missing
 // dir, b48) -> exit 2 + a line starting "--before: git failed while checking whether"; the controls (tracked 0,
@@ -29,8 +30,10 @@ const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : fa
 // a nested run is marked by TRACKED_NESTED equal to its own TMPDIR (an inherited bare '1' marks nothing)
 const NESTED = process.env.TRACKED_NESTED !== undefined && process.env.TRACKED_NESTED === process.env.TMPDIR;
 const BASH = existsSync('/bin/bash') ? '/bin/bash' : '/usr/bin/bash';
-const SIX = ['bytecode-budget.sh', 'deopt-diff.sh', 'ic-diff.sh', 'allocation-diff.sh', 'inlining-budget-diff.sh', 'shape-diff.sh'];
-const G0_FIVE = SIX.filter((f) => f !== 'shape-diff.sh');   // the 57b93d1 roots (shape-diff is new in 1.2.0)
+const TRK_ROOTS = ['bytecode-budget.sh', 'deopt-diff.sh', 'ic-diff.sh', 'allocation-diff.sh', 'inlining-budget-diff.sh', 'shape-diff.sh',
+    'code-size-diff.sh'];
+// the 57b93d1 roots, typed (never derived from TRK_ROOTS): shape-diff is new in 1.2.0, code-size-diff in 1.3.0
+const G0_FIVE = ['bytecode-budget.sh', 'deopt-diff.sh', 'ic-diff.sh', 'allocation-diff.sh', 'inlining-budget-diff.sh'];
 const g0Twin = (file) => G0_FIVE.includes(file);
 const PREFIX = 'trk-gt-';
 
@@ -205,8 +208,8 @@ function verdict(c, r) {
     return null;
 }
 
-// ---- A1: the effective definition in each of the six roots ----
-for (const file of SIX) {
+// ---- A1: the effective definition in each of the seven roots ----
+for (const file of TRK_ROOTS) {
     test(`A1 ${file}: exactly 2 is_tracked() definitions (common.sh's, then the fragment's)`, { skip }, () => {
         assert.equal(defCount(readFileSync(join(ROOT, file), 'utf8')), 2);
     });
@@ -224,7 +227,7 @@ for (const file of SIX) {
     }
 }
 
-for (const file of SIX) {
+for (const file of TRK_ROOTS) {
     test(`A1 literal-pathspecs ${file}: tracked ":x.js" -> 0, untracked "*" beside a tracked file -> 1, untracked "[ab].js" (hard link of tracked c.js) -> 0`, { skip }, () => {
         assert.equal(litVerdict(ROOT, file), null);
     });
@@ -271,7 +274,7 @@ function shimCalls(file, c) {
     const n = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l !== '').length : 0;
     return { n, left: readdirSync(tmpd) };
 }
-for (const file of SIX) {
+for (const file of TRK_ROOTS) {
     test(`A5 ${file}: git spawns per call (3 for a name with no literal match, 2 when it matched, 1 outside a work tree) and 0 temp files per call`, { skip }, () => {
         const cs = cases();
         for (const [name, want] of [['tracked', 2], ['untracked', 3], ['outside', 1]]) {
@@ -294,7 +297,7 @@ test('A5: after 5 runs of this file, 0 entries are left under its mkdtemp root',
 
 // ---- A3: mutants M1-M6 of lib/tracked.sh; each is built (build.sh) into a private out dir and must fail >= 1 named row ----
 
-// build the 6 roots from a private copy of build.sh + src/ + lib/ whose lib/tracked.sh is mutated once
+// build the 7 roots from a private copy of build.sh + src/ + lib/ whose lib/tracked.sh is mutated once
 function mutantRoots(m) {
     const d = mk(`mut-${m.id}`);
     cpSync(join(ROOT, 'build.sh'), join(d, 'build.sh'));
@@ -330,17 +333,17 @@ const MUTANTS = [
     { id: 'M6', from: '  local d b out rc=0 l\n', to: '  local d b out rc=0 l\n  die "${what:-is_tracked}: git failed while checking whether $1 is tracked (m6): always"\n', exact: ['tracked', 'untracked', 'outside', 'dotgit', 'nogit', 'lit'], kills: ['untracked', 'outside', 'dotgit', 'nogit'] },
 ];
 for (const m of MUTANTS) {
-    test(`A3 mutant ${m.id}: kills ${m.kills.join(' + ')} on every one of the 6 roots; the unmutated build ` +
+    test(`A3 mutant ${m.id}: kills ${m.kills.join(' + ')} on every one of the 7 roots; the unmutated build ` +
         `kills none`, { skip: skip || (NESTED ? 'nested retention run: mutants skipped (time)' : false) }, (t) => {
         const cs = cases();
         const names = [...ERR_CASES, ...CTL_CASES].filter((n) => !(n === 'dubious' && DUBIOUS_SKIP));
         const out = mutantRoots(m);
         const killed = new Map();       // "file:case" -> message
-        for (const file of SIX) for (const n of names) {
+        for (const file of TRK_ROOTS) for (const n of names) {
             const msg = verdict(cs[n], run(out, file, cs[n]));
             if (msg !== null) killed.set(`${file}:${n}`, msg);
         }
-        for (const file of SIX) { const msg = litVerdict(out, file); if (msg !== null) killed.set(`${file}:lit`,
+        for (const file of TRK_ROOTS) { const msg = litVerdict(out, file); if (msg !== null) killed.set(`${file}:lit`,
             msg); }
         t.diagnostic(`${m.id} killed rows: ${[...killed.keys()].join(', ') || 'none'}`);
         const measured = new Map();
@@ -351,16 +354,16 @@ for (const m of MUTANTS) {
             assert.ok(exact.includes('gitdir'), `${m.id}: teeth floor: the gitdir case must be a target on this host, measured ${JSON.stringify(measured.get('gitdir'))}`);
         }
         // the unmutated live roots pass every one of these rows (so each kill below is the mutation's, not the fixtures')
-        for (const file of SIX) for (const n of names) assert.equal(verdict(cs[n], run(ROOT, file, cs[n])), null,
+        for (const file of TRK_ROOTS) for (const n of names) assert.equal(verdict(cs[n], run(ROOT, file, cs[n])), null,
             `${file}:${n} on the unmutated root`);
         const want = [];
-        for (const file of SIX) for (const n of exact) if (!(n === 'dubious'
+        for (const file of TRK_ROOTS) for (const n of exact) if (!(n === 'dubious'
             && DUBIOUS_SKIP)) want.push(`${file}:${n}`);
         assert.deepEqual([...killed.keys()].sort(), want.sort(), `${m.id}: killed rows must be exactly the mutant's targets`);
     });
 }
 
-// ---- b58 G0 / G-T1 (.handoff/PLAN-b58-g0.md ASSERTIONS): the case-folding, :(literal) is_tracked of lib/tracked.sh on all SIX roots ----
+// ---- b58 G0 / G-T1 (.handoff/PLAN-b58-g0.md ASSERTIONS): the case-folding, :(literal) is_tracked of lib/tracked.sh on all seven roots (TRK_ROOTS) ----
 // Old code = the 57b93d1 roots (git history; a missing commit skips locally, FAILS under CI=true). Every expected rc is the
 // spec's (tracked 0, untracked / nosuch 1, a git error dies), not what a root printed. Results: bash 3.2 macOS host only.
 const G0_SHA = '57b93d1';
@@ -397,7 +400,7 @@ function g0Fold() {
     return FOLD;
 }
 const g0rc = (r) => (r.status === 0 ? r.stdout : `exit ${r.status} ${r.stdout} ${r.stderr}`);
-for (const file of SIX) {
+for (const file of TRK_ROOTS) {
     test(`G-T1a ${file}: tracked Thing.js, is_tracked <dir>/thing.js -> rc 0 (case-folding hosts only; macOS leg)`, { skip }, (t) => {
         if (!g0Fold()) return t.skip('G-T1a: case-sensitive host (runs on case-folding hosts only: macOS APFS default)');
         const d = g0Repo(`g1a-${file}`, ['Thing.js']);
@@ -430,8 +433,8 @@ function g1cCases() {
         ['nosuch.js (absent)', 1, join(q, 'nosuch.js')],
     ];
 }
-for (const file of SIX) {
-    test(`G-T1c ${file}: ${g0Twin(file) ? `live and ${G0_SHA} agree` : 'live agrees (shape-diff: no 57b93d1 root)'} with the spec rc (untracked 1, :x.js 0, * 1, q"b.js 0, nosuch 1) and a truncated index dies on ${g0Twin(file) ? 'both' : 'live'}`,
+for (const file of TRK_ROOTS) {
+    test(`G-T1c ${file}: ${g0Twin(file) ? `live and ${G0_SHA} agree` : `live agrees (${file}: no ${G0_SHA} root)`} with the spec rc (untracked 1, :x.js 0, * 1, q"b.js 0, nosuch 1) and a truncated index dies on ${g0Twin(file) ? 'both' : 'live'}`,
         { skip: skip || (g0Twin(file) ? histSkip(g0Have) : false) }, () => {
             for (const [name, rc, path] of g1cCases()) {
                 const c = { kind: 'rc', rc, path, env: {} };
@@ -459,8 +462,8 @@ const FOLD_SKIP = 'case-folding / Unicode-normalizing host only (macOS APFS leg;
 const lc = { LC_ALL: 'C' };
 function g1cRc(root, file, path, extra = {}) { return g0rc(run(root, file, { kind: 'rc', path, env: {} }, { ...lc, ...extra })); }
 function opens(a, b) { return existsSync(a) && existsSync(b); }
-for (const file of SIX) {
-    test(`G-T1e ${file}: a core.fsmonitor hook printing to stderr on a successful ls-files -> rc 0 on live${g0Twin(file) ? ` AND on ${G0_SHA} (parity)` : ' (shape-diff: no 57b93d1 root)'}; the r1 merged-stderr form is the mutant in audit-g0`, { skip: skip || (g0Twin(file) ? histSkip(g0Have) : false) }, () => {
+for (const file of TRK_ROOTS) {
+    test(`G-T1e ${file}: a core.fsmonitor hook printing to stderr on a successful ls-files -> rc 0 on live${g0Twin(file) ? ` AND on ${G0_SHA} (parity)` : ` (${file}: no ${G0_SHA} root)`}; the r1 merged-stderr form is the mutant in audit-g0`, { skip: skip || (g0Twin(file) ? histSkip(g0Have) : false) }, () => {
         const d = g0Repo(`g1e-${file}`, ['a.js']);
         const hook = join(mk(`g1e-hook-${file}`), 'hook.sh');
         writeFileSync(hook, '#!/bin/sh\necho NOISE-FROM-HOOK >&2\nexit 0\n'); chmodSync(hook, 0o755);
@@ -478,7 +481,7 @@ for (const file of SIX) {
         if (!opens(join(d, NAME_E_UP), join(d, NAME_E_LO))) return t.skip(`G-T1f twin: ${FOLD_SKIP}`);
         assert.equal(g1cRc(g0Old(), file, join(d, NAME_E_LO)), 'rc=1\n');
     });
-    test(`G-T1f parity ${file}: tracked NFC "e-acute.js" asked in NFD -> rc 0 on live${g0Twin(file) ? ` AND on ${G0_SHA} (parity row: old already reads 0 here; ${FOLD_SKIP})` : ` (shape-diff: no 57b93d1 root; ${FOLD_SKIP})`}`, { skip: skip || (g0Twin(file) ? histSkip(g0Have) : false) }, (t) => {
+    test(`G-T1f parity ${file}: tracked NFC "e-acute.js" asked in NFD -> rc 0 on live${g0Twin(file) ? ` AND on ${G0_SHA} (parity row: old already reads 0 here; ${FOLD_SKIP})` : ` (${file}: no ${G0_SHA} root; ${FOLD_SKIP})`}`, { skip: skip || (g0Twin(file) ? histSkip(g0Have) : false) }, (t) => {
         const d = g0Repo(`g1f2-${file}`, [NFC_E]);
         if (!opens(join(d, NFC_E), join(d, NFD_E))) return t.skip(`G-T1f parity: ${FOLD_SKIP}`);
         assert.equal(g1cRc(ROOT, file, join(d, NFD_E)), 'rc=0\n', 'live');

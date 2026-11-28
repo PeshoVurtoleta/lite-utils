@@ -7,10 +7,11 @@
 //   G-T2b ibd wrong driver count: the report stays 0 bytes (parity old / live)
 //   G-T2c die fragment: subshell guard, REPORT=/dev/null, REPORT unset, an unwritable report
 //   G-T3a allocation-diff, a backslash in the driver dir: head sha256/8 == node's slice (twin only where the host tool escapes)
-//   G-T4  six tools x {POSIXLY_CORRECT=1, POSIXLY_CORRECT=, SHELLOPTS=posix}: -h; one real allocation-diff --zero row
+//   G-T4  seven tools x {POSIXLY_CORRECT=1, POSIXLY_CORRECT=, SHELLOPTS=posix}: -h; one real allocation-diff --zero row
 //         (ZERO, or the ruled guard NO-VERDICT "trace lost 1 GC line" with young 0,0: Q-B97-L2ROW (a), canned pin + HEAD parity)
 //         (the twin and the `set +o posix` mutant exist on bash major < 4 only; the twin covers the five 57b93d1 roots,
-//         shape-diff's twin is the 4dc6a53 prototype, whose -h usage goes to stderr: red on every bash, b105 G-X B1 TASK 4)
+//         shape-diff's twin is the 4dc6a53 prototype, whose -h usage goes to stderr: red on every bash, b105 G-X B1 TASK 4;
+//         code-size-diff's twin is the 8f6d0b4 prototype, -h usage `cat >&2` too: red on every bash, csd-130 G3 TASK 3)
 //   G-T5  bytecode-budget / deopt-diff --driver import check: comments refused, real imports accepted, known limits pinned
 // Results: bash 3.2 macOS host only (CI legs bash 5 / uutils / other nodes are not claimed here).
 import { test, before, after, beforeEach } from 'node:test';
@@ -34,6 +35,7 @@ const CI_STRICT = process.env.CI === 'true';
 const histSkip = (have) => (have === true || CI_STRICT ? false : have);
 const IBD = 'inlining-budget-diff.sh', ALLOC = 'allocation-diff.sh', BB = 'bytecode-budget.sh', DD = 'deopt-diff.sh', IC = 'ic-diff.sh';
 const SD = 'shape-diff.sh';   // 1.2.0 (b105 G-X B1): in G-T4; b108 X2-B2: in B1 too; FIVE stays the 57b93d1 root set
+const CSD = 'code-size-diff.sh';   // 1.3.0 (csd-130 G3 TASK 3): in G-T4 (its twin: the 8f6d0b4 prototype)
 const FIVE = [BB, DD, IC, ALLOC, IBD];
 
 // child env: no inherited steering of git / node / bash / editors; no global git config; V8 coverage undefined (a delete is not a strip)
@@ -255,8 +257,8 @@ test(`G-T3a twin: the ${OLD_SHA} root's head differs from node's slice (red on o
 
 // ================================================================= G-T4: inherited posix mode
 const TOOLS = readdirSync(join(ROOT, 'src')).filter((f) => f.endsWith('.sh')).sort();
-test('G-T4 the tools of src/*.sh are exactly the six roots', { skip }, () => {
-    assert.deepEqual(TOOLS, [ALLOC, BB, DD, IC, IBD, SD].sort());
+test('G-T4 the tools of src/*.sh are exactly the seven roots', { skip }, () => {
+    assert.deepEqual(TOOLS, [ALLOC, BB, DD, IC, IBD, SD, CSD].sort());
 });
 const T4ENV = [['POSIXLY_CORRECT=1', { POSIXLY_CORRECT: '1' }], ['POSIXLY_CORRECT= (empty)', { POSIXLY_CORRECT: '' }], ['SHELLOPTS=posix', { SHELLOPTS: 'posix' }]];
 function t4h(root, tool, env) {
@@ -298,6 +300,26 @@ test(`G-T4 twin: the ${SD_PROTO_SHA} shape-diff prototype -h fails the G-T4 chec
         const why = t4hCheck(d, SD, env);
         assert.notEqual(why, null, `prototype ${name}: the G-T4 check must be red on the prototype`);
         assert.match(why, /^stdout starts "", want "shape-diff\.sh -- "$/, `prototype ${name}`);
+    }
+});
+// code-size-diff's twin (Q-CSD130-HSTREAM (a), csd-130 G3 TASK 3): the 8f6d0b4 research prototype (sha256/8 45375555) prints
+// its -h usage with `cat >&2` (prototype :862), stdout 0 bytes; the shipped root moved it to stdout (common.sh usage)
+const CSD_PROTO_SHA = '8f6d0b4', CSD_PROTO = 'research/code-size-diff/code-size-diff.prototype.sh';
+const haveCsdProto = skip ? skip : (spawn('git', ['cat-file', '-e', `${CSD_PROTO_SHA}^{commit}`], { cwd: ROOT }, 'git cat-file csd proto', 30000).status === 0
+    ? true : `commit ${CSD_PROTO_SHA} not available (shallow clone?)`);
+test(`G-T4 twin: the ${CSD_PROTO_SHA} code-size-diff prototype -h fails the G-T4 check under each posix env (its usage goes to stderr; red on old)`, { skip: skip || histSkip(haveCsdProto) }, () => {
+    if (haveCsdProto !== true) assert.fail(`${haveCsdProto} (CI=true: a history row fails, never skips)`);
+    const g = spawn('git', ['show', `${CSD_PROTO_SHA}:${CSD_PROTO}`], { cwd: ROOT, maxBuffer: 1 << 26 }, 'git show csd proto', 30000);
+    assert.equal(g.status, 0, `git show ${CSD_PROTO_SHA}:${CSD_PROTO} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
+    assert.equal(nodeSha8(Buffer.from(g.stdout)), '45375555', 'the twin is the frozen prototype');
+    const d = mk('csdproto');
+    writeFileSync(join(d, CSD), g.stdout);
+    for (const [name, env] of T4ENV) {
+        const why = t4hCheck(d, CSD, env);
+        assert.notEqual(why, null, `prototype ${name}: the G-T4 check must be red on the prototype`);
+        assert.equal(why, 'stdout starts "", want "code-size-diff.sh -- "', `prototype ${name}`);
+        const r = t4h(d, CSD, env);
+        assert.ok(r.stderr.startsWith('code-size-diff.prototype.sh -- '), `prototype ${name}: its usage is on stderr: ${JSON.stringify(r.stderr.slice(0, 60))}`);
     }
 });
 // the real row: allocation-diff --runs 2 --zero under POSIXLY_CORRECT=1 -> VERDICT ZERO, and the driver saw no POSIXLY_CORRECT
@@ -650,7 +672,7 @@ function reportRow(root, tool) {
     if (!readFileSync(f).equals(Buffer.from(KEEP))) return `the inherited REPORT file changed: ${JSON.stringify(readFileSync(f, 'utf8'))}`;
     return null;
 }
-for (const tool of [...FIVE, SD]) {
+for (const tool of [...FIVE, SD, CSD]) {
     test(`B1 ${tool}: REPORT=<9-byte file> in the environment + --no-such-flag-xyz -> exit 2, the file's bytes unchanged`, { skip }, () => {
         assert.equal(reportRow(live.out, tool), null);
     });
@@ -670,22 +692,34 @@ test('MUT delete the `REPORT=""` line of lib/prologue.sh -> B1 red on bytecode-b
 // built root with BOTH assignments dropped (each exact-once); each drop alone stays green (the other assignment still covers it)
 const SD_REP_PRO = 'REPORT=""   # die reads it: an inherited $REPORT is never a report file\n';
 const SD_REP_PRE = 'REPORT=/dev/null   # say tees here until --out names DIR/report.txt (lib/common.sh say)\n';
-function sdReportCopy(drops) {
-    let t = readFileSync(join(ROOT, SD), 'utf8');
-    for (const from of drops) {
+// reportCopy(tool, edits): private copy of the built root's <tool> with each exact-once [from, to] pair applied (split/join, count-checked)
+function reportCopy(tool, edits) {
+    let t = readFileSync(join(ROOT, tool), 'utf8');
+    for (const [from, to] of edits) {
         const n = t.split(from).length - 1;
-        assert.equal(n, 1, `sd REPORT mutant: anchor ${JSON.stringify(from)} must match exactly once in ${SD}, matched ${n}`);
-        t = t.split(from).join('');
+        assert.equal(n, 1, `${tool} REPORT mutant: anchor ${JSON.stringify(from)} must match exactly once in ${tool}, matched ${n}`);
+        t = t.split(from).join(to);
     }
-    const d = mk('sd-report'); writeFileSync(join(d, SD), t); chmodSync(join(d, SD), 0o755);
+    const d = mk('rep-copy'); writeFileSync(join(d, tool), t); chmodSync(join(d, tool), 0o755);
     return d;
 }
 test('MUT sd: drop both pre-parse REPORT assignments of shape-diff.sh (prologue REPORT="" + its REPORT=/dev/null) -> B1 red (the inherited file changed); each drop alone stays green', { skip }, (t) => {
-    assert.equal(reportRow(sdReportCopy([SD_REP_PRO]), SD), null, 'only the prologue line dropped: REPORT=/dev/null still covers the parse');
-    assert.equal(reportRow(sdReportCopy([SD_REP_PRE]), SD), null, 'only REPORT=/dev/null dropped: the prologue REPORT="" still covers the parse');
-    const why = reportRow(sdReportCopy([SD_REP_PRO, SD_REP_PRE]), SD);
+    assert.equal(reportRow(reportCopy(SD, [[SD_REP_PRO, '']]), SD), null, 'only the prologue line dropped: REPORT=/dev/null still covers the parse');
+    assert.equal(reportRow(reportCopy(SD, [[SD_REP_PRE, '']]), SD), null, 'only REPORT=/dev/null dropped: the prologue REPORT="" still covers the parse');
+    const why = reportRow(reportCopy(SD, [[SD_REP_PRO, ''], [SD_REP_PRE, '']]), SD);
     assert.notEqual(why, null, 'the double-drop mutant survived');
     t.diagnostic(`sd report mutant: ${why.slice(0, 120)}`);
+    assert.match(why, /^the inherited REPORT file changed: /, why);
+});
+// code-size-diff (csd-130c G3-B1 r2): same two pre-parse assignments (prologue REPORT="" at :95, REPORT=/dev/null at :1203); same tooth
+const CSD_REP_PRO = 'REPORT=""   # die reads it: an inherited $REPORT is never a report file\n';
+const CSD_REP_PRE = '\nREPORT=/dev/null\n';
+test('MUT csd: drop both pre-parse REPORT assignments of code-size-diff.sh -> B1 red (the inherited file changed); each drop alone stays green', { skip }, (t) => {
+    assert.equal(reportRow(reportCopy(CSD, [[CSD_REP_PRO, '']]), CSD), null, 'only the prologue line dropped: REPORT=/dev/null still covers the parse');
+    assert.equal(reportRow(reportCopy(CSD, [[CSD_REP_PRE, '\n']]), CSD), null, 'only REPORT=/dev/null dropped: the prologue REPORT="" still covers the parse');
+    const why = reportRow(reportCopy(CSD, [[CSD_REP_PRO, ''], [CSD_REP_PRE, '\n']]), CSD);
+    assert.notEqual(why, null, 'the double-drop mutant survived');
+    t.diagnostic(`csd report mutant: ${why.slice(0, 120)}`);
     assert.match(why, /^the inherited REPORT file changed: /, why);
 });
 

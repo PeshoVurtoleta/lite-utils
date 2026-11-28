@@ -66,6 +66,12 @@
 // re-delivery (interrupted 0 times, 6 driver runs: a window witness). The hold line itself has no tooth (replaced by sig_arm the
 // rows stay green on bash 3.2 and 5.3): for it the MKSIG rows are regression pins (Q-B108-MKSIG-TOOTH). ROW T and ROW TR scan
 // shape-diff.sh too (0 spawns; TR live 8 -> 10 trap lines with rm), each with an in-memory sd mutant tooth.
+// code-size-diff (csd, 1.3.0 csd-130 A13 (ii)): the 7th root joins ROW A1 and ROW A2 only, exactly as sd did (SIG_NAMES; NAMES
+// stays 5: no csd root at the twin pins); its driver run is the fake's DRIVER call by --log-code, and the fake answers its
+// provenance probe (`-p` with a process.arch expression) with one `v26.8.2 14.6.202.34-node.28 darwin-arm64` line. Its tooth is
+// ROW A1o-csd (mutant M8, exact-once on a private copy of the live root: the `sig_arm` re-arm after the temp-dir mktemp -> `:`,
+// so the noting traps stay: the signal is only noted). Through SIG_NAMES csd also joins ROW T (0 bare waits) and ROW TR (live
+// 10 -> 12 trap lines with rm: its self-test and main-run traps, both `set +e` first).
 // Per-child caps are explicit (capSync / armCap, 60 s, 45 s for the G-SIG-2 signal rows; no raw timeout key: spawn-cap.test.mjs S5).
 // Private dirs under one mkdtemp top.
 import { test, before, after, beforeEach } from 'node:test';
@@ -126,8 +132,10 @@ function once(src, from, to, what) {   // an exact-once, count-checked edit
 
 // ---- tools ----
 const NAMES = ['bytecode-budget', 'deopt-diff', 'ic-diff', 'allocation-diff', 'inlining-budget-diff'];
-const SHORT = { 'bytecode-budget': 'bb', 'deopt-diff': 'dd', 'ic-diff': 'ic', 'allocation-diff': 'ad', 'inlining-budget-diff': 'ibd', 'shape-diff': 'sd' };
-const SIG_NAMES = [...NAMES, 'shape-diff'];   // ROW A1 / A2 only (1.2.0 b108): the twin rows stay NAMES (no sd root at their pins)
+const SHORT = { 'bytecode-budget': 'bb', 'deopt-diff': 'dd', 'ic-diff': 'ic', 'allocation-diff': 'ad', 'inlining-budget-diff': 'ibd', 'shape-diff': 'sd',
+    'code-size-diff': 'csd' };
+// ROW A1 / A2 only (sd 1.2.0 b108, csd 1.3.0 csd-130 A13 (ii)): the twin rows stay NAMES (no sd / csd root at their pins)
+const SIG_NAMES = [...NAMES, 'shape-diff', 'code-size-diff'];
 const HOLD = () => 30;   // the held driver run's sleep, seconds (G-SIG-2: ad is killed at once too, so 30 s for all five)
 const LIVE = (t) => join(PKG, `${t}.sh`);
 const toolArgs = (t, a, b) => {
@@ -137,6 +145,7 @@ const toolArgs = (t, a, b) => {
         case 'ic-diff': return ['--fn', 'get', a, b];
         case 'allocation-diff': return [a, b];
         case 'shape-diff': return ['--fn', 'f', a, b];
+        case 'code-size-diff': return ['--fn', 'f', a, b];
         default: return ['--tiers', 'turbo', '--no-bytecode', '--fn', 'read.set', a, b];
     }
 };
@@ -172,17 +181,18 @@ function mutant(t, base, key, edits) {
 
 // ---- fake node + case ----
 function fakeText(dir) {
-    // drv = a DRIVER call (--log-maps: every sd driver run; first one: stdin copied when catstdin exists and is not "probe"; held when `hold` exists).
+    // -p: csd's provenance probe (its expression names process.arch) reads one `<version> <v8> <platform-arch>` line; ibd's reads v0.
+    // drv = a DRIVER call (--log-maps: every sd driver run; --log-code: every csd driver run; first one: stdin copied when catstdin exists and is not "probe"; held when `hold` exists).
     // drv2 = a PROBE call (bb: --print-bytecode with a filter other than `*`; ibd: --print-bytecode without
     // --trace-turbo-inlining): the first one copies stdin to stdin2.bin (catstdin, any content) and is held when `holdprobe` exists.
     return ['#!/bin/bash', `D=${JSON.stringify(dir)}`, 'printf "%s\\n" "$*" >> "$D/log"',
         'case "$1" in',
         '  --version) echo v26.8.2; exit 0 ;;',
-        '  -p) echo "v0 (V8 0)"; exit 0 ;;',
+        '  -p) case "$2" in *process.arch*) echo "v26.8.2 14.6.202.34-node.28 darwin-arm64" ;; *) echo "v0 (V8 0)" ;; esac; exit 0 ;;',
         `  --v8-options) cat ${JSON.stringify(OPTS_FIX)}; exit 0 ;;`,
         'esac',
         'drv=0; drv2=0; pb=0; ti=0; star=0',
-        'for a; do case "$a" in -e|--trace-deopt-verbose|--log-ic|--trace-turbo-inlining|--trace-gc|--log-maps) drv=1 ;; esac; done',
+        'for a; do case "$a" in -e|--trace-deopt-verbose|--log-ic|--trace-turbo-inlining|--trace-gc|--log-maps|--log-code) drv=1 ;; esac; done',
         'for a; do case "$a" in --print-bytecode) pb=1 ;; --trace-turbo-inlining) ti=1 ;; --print-bytecode-filter=\'*\') star=1 ;; esac; done',
         'if [ "$pb" = 1 ] && [ "$ti" = 0 ] && [ "$star" = 0 ]; then drv2=1; fi',
         'cs=""; [ -f "$D/catstdin" ] && cs=$(cat "$D/catstdin")',
@@ -594,6 +604,25 @@ test('MKSIG tooth sd: re-delivery of the noted signal dropped -> SIGTERM in the 
     assert.equal(both.split(`${SDT}: interrupted (SIGTERM)`).length - 1, 0, w);
     assert.equal(node.filter((l) => /--log-maps/.test(l)).length, 6, w);
 });
+// ---- code-size-diff (1.3.0 csd-130 A13 (ii)): ROW A1o-csd, the tooth of the csd A1 SIGTERM row ----
+// csd re-arms the shared trap after its temp-dir mktemp (the noting hold, as sd), so the held driver run is guarded by THAT
+// sig_arm. Mutant M8 (exact-once on a private copy of the live root; the anchor holds the mktemp line, so it is the re-arm and
+// not the prologue's sig_arm): `sig_arm` -> `:` leaves the hold's noting traps in place, so the signal is only noted
+const CSDT = 'code-size-diff';
+const CSD_MKTEMP = 'CSD_TMP=$(mktemp -d "${TMPDIR:-/tmp}/code-size-diff.XXXXXX") || CSD_TMP=""\n';
+const CSD_M8 = [CSD_MKTEMP + 'sig_arm; [[ -z $CSD_SIG ]] || _sig "$CSD_SIG"\n', CSD_MKTEMP + ':; [[ -z $CSD_SIG ]] || _sig "$CSD_SIG"\n'];
+test('A1o-csd mutant M8 SIGTERM: csd with the re-arm after its temp-dir mktemp made `:` fails the A1 oracle by name (the signal is only noted: interrupted 0 times, the held driver alive at exit or an OVERRUN)', { skip }, async (t) => {
+    const m = mutant(CSDT, 'live', 'M8 no re-arm after mktemp', [CSD_M8]);
+    const c = oldHoldCase(CSDT);
+    const r = await runTool({ root: m, t: CSDT, c, args: c.args(), sig: 'TERM', what: 'csd M8 SIGTERM' });
+    const p = a1Problems(CSDT, 'TERM', r);
+    t.diagnostic(`A1o-csd M8 SIGTERM: ${p.join('; ')}`);
+    assert.ok(p.length > 0, `the mutant passed the A1 oracle (a vacuous row)\n${msg(r)}`);
+    // the same shape as A1o-sd: p[0] exact; every later entry is the driver-alive text or an OVERRUN, at least one
+    assert.equal(p[0], `"${CSDT}: interrupted (SIGTERM)" appears 0 times, want 1`, `${p.join('; ')}\n${msg(r)}`);
+    assert.ok(p.length >= 2 && p.slice(1).every((x) => x === 'the driver pid is still alive at tool exit' || /^OVERRUN: /.test(x)),
+        `want the interrupted problem plus driver-alive and / or OVERRUN only: ${p.join('; ')}\n${msg(r)}`);
+});
 // no sig_arm-dropped mutant for A2: a killed bash still runs its EXIT trap (bash 3.2 measured: the trap cleans TMPDIR), so such a mutant
 // does not leak; the bb old twin above is the only retention tooth the spec names (the other four are regression pins here).
 
@@ -780,8 +809,8 @@ for (const t of NAMES) {
 // in lib/prologue.sh and once per root).
 const PRE_SHA = 'aed6684';
 const PRESKIP = skipFor(haveSha(PRE_SHA));
-const T_FILES = ['lib/prologue.sh', ...SIG_NAMES.map((t) => `${t}.sh`)];   // Q-B103-SIGTEXT (a): shape-diff.sh joins the live list
-const T_TWIN_FILES = ['lib/prologue.sh', ...NAMES.map((t) => `${t}.sh`)];   // the aed6684 twin has no shape-diff.sh
+const T_FILES = ['lib/prologue.sh', ...SIG_NAMES.map((t) => `${t}.sh`)];   // Q-B103-SIGTEXT (a): shape-diff.sh joins the live list; code-size-diff.sh too (csd-130 A13 (ii))
+const T_TWIN_FILES = ['lib/prologue.sh', ...NAMES.map((t) => `${t}.sh`)];   // the aed6684 twin has no shape-diff.sh / code-size-diff.sh
 const T_RE = /(?:^|[;&|{(!]|\b(?:then|do|else|elif|if|while|until)\b)\s*wait(?=\s*(?:$|[;&|)}]|\d*[<>]))/g;
 function bareWaits(src) {   // -> [{ n, line }] one per operand-less wait command
     const hits = [];
@@ -801,7 +830,7 @@ test('T synthetic: the 6 must-match lines give exactly 1 hit each (6), the 6 mus
     assert.deepEqual(not, [0, 0, 0, 0, 0, 0], `must-not per line: ${JSON.stringify(T_NOMATCH)}`);
     assert.equal(bareWaits(T_NOMATCH.join('\n')).length, 0, 'must-not total');
 });
-test('T live: 0 operand-less wait commands in lib/prologue.sh and the 6 roots (shape-diff.sh included)', () => {
+test('T live: 0 operand-less wait commands in lib/prologue.sh and the 7 roots (shape-diff.sh, code-size-diff.sh included)', () => {
     const hits = T_FILES.flatMap((f) => bareWaits(rd(join(PKG, f))).map((h) => `${f}:${h.n}: ${h.line}`));
     assert.equal(hits.length, 0, `operand-less wait:\n${hits.join('\n')}`);
 });
@@ -823,10 +852,11 @@ test('T tooth sd: an in-memory shape-diff.sh with _sig\'s reap made operand-less
 // ---- ROW TR (b96, PLAN-GA ASSERTION 1): an EXIT trap runs `set +e` BEFORE its `rm` (a text gate; no spawn) ----
 // A `trap "` line (whole comment lines skipped) that holds an rm command is an OFFENDER when that rm stands before its `set +e`
 // (or there is no `set +e`): a failing rm under set -e ends the trap with rc 1 before `(exit $rc)` restores the run's code.
-// Live (6 roots + lib/*.sh): exactly 10 trap lines with rm (8 + shape-diff.sh's self-test and main-run traps), 0 offenders. The `git show 65e500c:<f>` twin has exactly 6 offenders
+// Live (7 roots + lib/*.sh): exactly 12 trap lines with rm (8 + shape-diff.sh's self-test and main-run traps + code-size-diff.sh's
+// self-test and main-run traps, csd-130 A13 (ii)), 0 offenders. The `git show 65e500c:<f>` twin has exactly 6 offenders
 // (ad 2, dd 2, ic 2; bb and ibd already had the order right). Synthetic lists pin the matcher (6 offender shapes match, the bb
 // and ibd shapes do not). An unreachable pin FAILs under CI_STRICT.
-const TR_FILES = [...readdirSync(join(PKG, 'lib')).filter((f) => f.endsWith('.sh')).sort().map((f) => `lib/${f}`), ...SIG_NAMES.map((t) => `${t}.sh`)];   // + shape-diff.sh (Q-B103-SIGTEXT (a)); the 65e500c twin list stays NAMES
+const TR_FILES = [...readdirSync(join(PKG, 'lib')).filter((f) => f.endsWith('.sh')).sort().map((f) => `lib/${f}`), ...SIG_NAMES.map((t) => `${t}.sh`)];   // + shape-diff.sh (Q-B103-SIGTEXT (a)), + code-size-diff.sh (csd-130); the 65e500c twin list stays NAMES
 function rmTraps(src) {   // -> [{ n, line, bad }] one per `trap "` line holding an rm command
     const hits = [];
     src.split('\n').forEach((line, i) => {
@@ -856,19 +886,20 @@ test('TR synthetic: the 6 offender shapes match (bad), the bb and ibd shapes are
     assert.equal(rmTraps('# trap "x=\\$?; rm -rf a; set +e" EXIT').length, 0);
     assert.equal(rmTraps('trap "set +e; echo hi" EXIT').length, 0);
 });
-test('TR live: exactly 10 trap lines with rm over the 6 roots (shape-diff.sh: 2) and lib/*.sh, 0 with rm before set +e', () => {
+test('TR live: exactly 12 trap lines with rm over the 7 roots (shape-diff.sh: 2, code-size-diff.sh: 2) and lib/*.sh, 0 with rm before set +e', () => {
     const all = TR_FILES.flatMap((f) => rmTraps(rd(join(PKG, f))).map((h) => ({ f, ...h })));
     assert.equal(all.filter((h) => h.f === 'shape-diff.sh').length, 2, 'shape-diff.sh trap lines with rm');
-    assert.equal(all.length, 10, `trap lines with rm: ${JSON.stringify(all.map((h) => `${h.f}:${h.n}`))}`);
+    assert.equal(all.filter((h) => h.f === 'code-size-diff.sh').length, 2, 'code-size-diff.sh trap lines with rm (self-test, main run)');
+    assert.equal(all.length, 12, `trap lines with rm: ${JSON.stringify(all.map((h) => `${h.f}:${h.n}`))}`);
     const bad = all.filter((h) => h.bad).map((h) => `${h.f}:${h.n}: ${h.line}`);
     assert.equal(bad.length, 0, `rm before set +e:\n${bad.join('\n')}`);
 });
-test('TR tooth sd: an in-memory shape-diff.sh with the main-run trap\'s rm moved before set +e adds exactly 1 offender (10 lines, 1 bad, in shape-diff.sh)', () => {
+test('TR tooth sd: an in-memory shape-diff.sh with the main-run trap\'s rm moved before set +e adds exactly 1 offender (12 lines, 1 bad, in shape-diff.sh)', () => {
     const from = 'sd_rc=\\$?; set +e; if [[ -n \\$TMP_DIR && -d \\$TMP_DIR ]]; then rm -rf -- \\"\\$TMP_DIR\\"; fi; (exit';
     const to = 'sd_rc=\\$?; if [[ -n \\$TMP_DIR && -d \\$TMP_DIR ]]; then rm -rf -- \\"\\$TMP_DIR\\"; fi; set +e; (exit';
     const src = once(rd(LIVE('shape-diff')), from, to, 'sd TR tooth');
     const all = TR_FILES.flatMap((f) => rmTraps(f === 'shape-diff.sh' ? src : rd(join(PKG, f))).map((h) => ({ f, ...h })));
-    assert.equal(all.length, 10);
+    assert.equal(all.length, 12);   // the live 12 (csd-130: + code-size-diff.sh's 2)
     assert.deepEqual(all.filter((h) => h.bad).map((h) => h.f), ['shape-diff.sh']);
 });
 test(`TR twin ${B95_SHA}: exactly 8 trap lines with rm, exactly 6 offenders (ad 2, dd 2, ic 2; the live gate is red there)`, { skip: B95SKIP }, () => {
