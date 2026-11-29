@@ -1,13 +1,14 @@
 {
   "name": "@zakkster/lite-utils",
   "version": "1.2.1",
-  "description": "Standalone V8-diagnostic CLIs (six bash scripts, one node tool) with fail-closed verdicts",
+  "description": "Standalone V8-diagnostic CLIs (seven bash scripts, one node tool) with fail-closed verdicts",
   "type": "module",
   "sideEffects": false,
   "bin": {
     "alloc-per-op": "alloc-per-op.mjs",
     "allocation-diff": "allocation-diff.sh",
     "bytecode-budget": "bytecode-budget.sh",
+    "code-size-diff": "code-size-diff.sh",
     "deopt-diff": "deopt-diff.sh",
     "ic-diff": "ic-diff.sh",
     "inlining-budget-diff": "inlining-budget-diff.sh",
@@ -17,6 +18,7 @@
     "alloc-per-op.mjs",
     "allocation-diff.sh",
     "bytecode-budget.sh",
+    "code-size-diff.sh",
     "deopt-diff.sh",
     "ic-diff.sh",
     "inlining-budget-diff.sh",

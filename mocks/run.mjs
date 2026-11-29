@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // mocks/run.mjs -- Known-answer corpus runner for @zakkster/lite-utils (repo-only, zero deps).
-// Runs hand-written case.json suites against the seven root tools, verifies exit code + tool
+// Runs hand-written case.json suites against the eight root tools, verifies exit code + tool
 // verdict line + reason text + forbid rules, and exits 0 (all as expected), 1 (mismatch/error),
 // or 2 (runner/CLI/schema error or signal). Never writes inside the repository tree.
 
@@ -21,6 +21,7 @@ const WANT_TOOLS = new Map([
   ['deopt-diff.sh', { dir: 'deopt-diff', modes: ['diff'], isMjs: false }],
   ['allocation-diff.sh', { dir: 'allocation-diff', modes: ['diff', 'zero'], isMjs: false }],
   ['ic-diff.sh', { dir: 'ic-diff', modes: ['diff'], isMjs: false }],
+  ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff'], isMjs: false }],
   ['alloc-per-op.mjs', { dir: 'alloc-per-op', modes: ['apogate', 'apoab'], isMjs: true }],
 ]);
 const WANT_TOOL_DIRS = new Set([...WANT_TOOLS.values()].map((t) => t.dir));
