@@ -14,7 +14,7 @@ flags=--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-no
 lane-flags.tf=--allow-natives-syntax
 lane-flags.mg=--allow-natives-syntax
 lane-flags.sp=--allow-natives-syntax --no-baseline-batch-compilation
-command=cd <capdir> && cp test/fixtures/code-size-diff/live/<drv>.mjs ./drv.mjs && env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE /opt/homebrew/bin/node <lane-flags> --log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot --logfile=<capdir>/run.log ./drv.mjs
+command=LIVE=<repo>/test/fixtures/code-size-diff/live; cd <capdir> && cp $LIVE/<drv>.mjs ./drv.mjs && env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE /opt/homebrew/bin/node <lane-flags> --log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot --logfile=<capdir>/run.log ./drv.mjs
 excerpt=every file: the v8-version line plus every code-creation line of the full log, in order (grep -a -E '^(v8-version|code-creation),'); full logs 2176240..2182800 bytes > 512 KB; each excerpt replays through the frozen prototype 8f6d0b4 / 45375555 to output byte-equal to its full log (PLAN A7)
 file=mg-ctrl.run1.log lines=2946 sha256=31e072be8f4f5f99694f2a2fa7bcc0cb85878e54fc2ef4ef61e9425bcf76bead capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
 file=mg-ctrl.run2.log lines=2946 sha256=735df3b5907e958278bdff08ae3eaa0eb3a50da7ce13e5f304cf0edd29eb5a05 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/

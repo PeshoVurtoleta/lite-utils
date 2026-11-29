@@ -16,8 +16,9 @@ that `done` line is VOID. The tf-* and mg-* drivers end with one read-only PREMI
 | sp-diff.mjs | medFn | research/code-size-diff/probes/sparkplug-10x.mjs | 4a939dd4c57611fbe6d5fddaee727c048b6b6d2568847f411d71ba7a78d8da46 |
 
 Changes from the probes: a header comment and the `done` line; tf-* and mg-* add the PREMISE line; mg-* call
-`%OptimizeMaglevOnNextCall` instead of `%OptimizeFunctionOnNextCall` (Q-CSD130-S8NAT (a)); *-diff carry a larger
-target body. sp-ctrl.mjs is sparkplug-10x.mjs with only those changes.
+`%OptimizeMaglevOnNextCall` instead of `%OptimizeFunctionOnNextCall` (Q-CSD130-S8NAT (a)); only sp-diff.mjs adds a
+loop line (`s = (s ^ ((s >>> 3) + i * 11)) | 0;`); tf-diff / mg-diff use natives-diff.mjs's body unchanged. sp-ctrl.mjs is
+sparkplug-10x.mjs with only those changes.
 
 No shipped driver calls `%NeverOptimizeFunction` (Q-CSD130-NEVEROPT (a), engine strict, lanes adapt): a
 never-optimize function's log carries a `code-disable-optimization` event and an unmarked (empty `$9`) bytecode
