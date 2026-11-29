@@ -1,0 +1,35 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "runner teeth: deliberately wrong expectation must trip DIFF",
+  "kind": "teeth",
+  "claim": "PROPOSAL section 5: runner teeth control verifies a real DIFF is caught when SAME is expected",
+  "teeth_got": "DIFF",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b",
+      "name": "driver.mjs"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a",
+      "name": "driver.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME"
+  }
+}

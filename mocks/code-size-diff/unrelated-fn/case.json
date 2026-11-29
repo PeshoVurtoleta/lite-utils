@@ -1,0 +1,60 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "a non-target function TurboFan-compiled in another script on the after side only",
+  "kind": "same",
+  "claim": "code-size-diff README --fn: the functions to compare are named with --fn, so only the target's records count; a non-target function compiled in a second script (./side.mjs) on one side only leaves natFn SAME",
+  "files": {
+    "before": {
+      "src": "driver.mjs",
+      "dir": "b"
+    },
+    "before_side": {
+      "src": "side-before.mjs",
+      "dir": "b",
+      "name": "side.mjs"
+    },
+    "after": {
+      "src": "driver.mjs",
+      "dir": "a"
+    },
+    "after_side": {
+      "src": "side-after.mjs",
+      "dir": "a",
+      "name": "side.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "natFn: SAME -- identical code-size multiset in [turbo]"
+      ],
+      [
+        "REPORTED before:",
+        "turbo="
+      ],
+      [
+        "REPORTED after:",
+        "turbo="
+      ]
+    ],
+    "forbid": [
+      "DIFF --",
+      "note:",
+      "NO-VERDICT"
+    ]
+  }
+}

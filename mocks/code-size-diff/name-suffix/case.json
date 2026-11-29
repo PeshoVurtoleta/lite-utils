@@ -1,0 +1,79 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "two functions named hot in two modules, picked by name@path-suffix",
+  "kind": "change",
+  "claim": "code-size-diff README --fn: name@path-suffix picks one script when a name is compiled in two; the unchanged hot in lib/a.mjs reads SAME, the grown hot in lib/b.mjs reads DIFF, REPORTED script names the relative path",
+  "files": {
+    "before": {
+      "src": "driver.mjs",
+      "dir": "b"
+    },
+    "before_a": {
+      "src": "a.mjs",
+      "dir": "b/lib",
+      "name": "a.mjs"
+    },
+    "before_b": {
+      "src": "b-before.mjs",
+      "dir": "b/lib",
+      "name": "b.mjs"
+    },
+    "after": {
+      "src": "driver.mjs",
+      "dir": "a"
+    },
+    "after_a": {
+      "src": "a.mjs",
+      "dir": "a/lib",
+      "name": "a.mjs"
+    },
+    "after_b": {
+      "src": "b-after.mjs",
+      "dir": "a/lib",
+      "name": "b.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "hot@lib/a.mjs,hot@lib/b.mjs",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "hot@lib/a.mjs: SAME -- identical code-size multiset in [turbo]"
+      ],
+      [
+        "hot@lib/b.mjs: DIFF -- code-size multiset differs in [turbo]"
+      ],
+      [
+        "after=0",
+        "hot  turbo"
+      ],
+      [
+        "before=0",
+        "hot  turbo"
+      ],
+      [
+        "REPORTED script: lib/a.mjs"
+      ],
+      [
+        "REPORTED script: lib/b.mjs"
+      ]
+    ],
+    "forbid": [
+      "ambiguous",
+      "NO-VERDICT",
+      "moved:"
+    ]
+  }
+}

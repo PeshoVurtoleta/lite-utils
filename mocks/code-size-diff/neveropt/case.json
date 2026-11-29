@@ -1,0 +1,49 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "driver calls %NeverOptimizeFunction (C-5 documented limit)",
+  "kind": "limit",
+  "claim": "code-size-diff -h: a driver that calls %NeverOptimizeFunction reads NO-VERDICT (its log carries a code-disable-optimization event and an unmarked bytecode record)",
+  "files": {
+    "before": {
+      "src": "program.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "program.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "hot",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "hot: NO-VERDICT -- before: unreadable code log in run 1:",
+        "unknown event code-disable-optimization"
+      ],
+      [
+        "hot: NO-VERDICT -- after: unreadable code log in run 1:",
+        "unknown event code-disable-optimization"
+      ]
+    ],
+    "forbid": [
+      "driver exited",
+      "no compile of",
+      "ambiguous function name",
+      "moved:",
+      "(listed in --tiers)",
+      "SAME --",
+      "DIFF --"
+    ]
+  }
+}

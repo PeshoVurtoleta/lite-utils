@@ -1,0 +1,53 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "same function body moved from the driver into a module (target script differs between sides)",
+  "kind": "limit",
+  "claim": "code-size-diff README: NO-VERDICT includes a moved target (its script differs between sides); the same body moved out of the driver is not a SAME",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b",
+      "name": "driver.mjs"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a",
+      "name": "driver.mjs"
+    },
+    "after_hot": {
+      "src": "hot.mjs",
+      "dir": "a/lib",
+      "name": "hot.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "hot",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "hot: NO-VERDICT -- moved: before <driver>, after lib/hot.mjs"
+      ]
+    ],
+    "forbid": [
+      "driver exited",
+      "no compile of",
+      "ambiguous function name",
+      "(listed in --tiers)",
+      "unreadable code log",
+      "SAME --",
+      "DIFF --"
+    ]
+  }
+}

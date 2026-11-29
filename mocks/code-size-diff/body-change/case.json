@@ -1,0 +1,54 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "function body grows, natives-forced TurboFan (tier choice via --tiers turbo)",
+  "kind": "change",
+  "claim": "code-size-diff README: a changed function body reads DIFF -- code-size multiset differs in [turbo], with the differing records and a note for a non-selected tier whose sizes differ",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "natFn: DIFF -- code-size multiset differs in [turbo]"
+      ],
+      [
+        "after=0",
+        "natFn  turbo"
+      ],
+      [
+        "before=0",
+        "natFn  turbo"
+      ],
+      [
+        "note:",
+        "ignition",
+        "differs (not selected; verdict unchanged)"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
+    ]
+  }
+}

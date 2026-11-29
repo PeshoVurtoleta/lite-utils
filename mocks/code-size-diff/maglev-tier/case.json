@@ -1,0 +1,70 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "tier choice --tiers maglev, natives-forced Maglev (Maglev is off on node 22)",
+  "kind": "change",
+  "claim": "code-size-diff README: --tiers picks the judged tier; a larger body forced to Maglev reads DIFF in [maglev]; on node 22 (Maglev off) a listed maglev that neither side reaches reads NO-VERDICT naming maglev",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "maglev",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "natFn: DIFF -- code-size multiset differs in [maglev]"
+      ],
+      [
+        "natFn  maglev",
+        "after=0"
+      ],
+      [
+        "natFn  maglev",
+        "before=0"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "natFn: NO-VERDICT -- maglev (listed in --tiers) not reached on either side in run 1 (warm up more, or drop it from --tiers)"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "SAME --",
+        "OK --",
+        "driver exited",
+        "null control",
+        "moved:",
+        "no compile of",
+        "ambiguous",
+        "unreadable code log"
+      ]
+    }
+  }
+}

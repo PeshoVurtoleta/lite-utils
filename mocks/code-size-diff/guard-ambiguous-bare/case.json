@@ -1,0 +1,73 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "bare --fn name compiled in two scripts (C-2, C-3)",
+  "kind": "guard",
+  "claim": "code-size-diff README: a bare name compiled in more than one script reads NO-VERDICT ambiguous function name, naming the scripts (each side)",
+  "files": {
+    "before": {
+      "src": "driver.mjs",
+      "dir": "b"
+    },
+    "before_a": {
+      "src": "a.mjs",
+      "dir": "b/lib",
+      "name": "a.mjs"
+    },
+    "before_b": {
+      "src": "b.mjs",
+      "dir": "b/lib",
+      "name": "b.mjs"
+    },
+    "after": {
+      "src": "driver.mjs",
+      "dir": "a"
+    },
+    "after_a": {
+      "src": "a.mjs",
+      "dir": "a/lib",
+      "name": "a.mjs"
+    },
+    "after_b": {
+      "src": "b.mjs",
+      "dir": "a/lib",
+      "name": "b.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "hot",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "hot: NO-VERDICT -- before: ambiguous function name 'hot' in run 1",
+        "lib/a.mjs",
+        "lib/b.mjs"
+      ],
+      [
+        "hot: NO-VERDICT -- after: ambiguous function name 'hot' in run 1",
+        "lib/a.mjs",
+        "lib/b.mjs"
+      ]
+    ],
+    "forbid": [
+      "driver exited",
+      "no compile of",
+      "moved:",
+      "(listed in --tiers)",
+      "unreadable code log",
+      "SAME --",
+      "DIFF --"
+    ]
+  }
+}

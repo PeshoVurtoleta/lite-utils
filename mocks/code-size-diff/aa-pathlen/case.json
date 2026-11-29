@@ -1,0 +1,50 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "A/A same bytes in short vs long directory (ROADMAP code-size-diff aa-pathlen, #158)",
+  "kind": "aa",
+  "claim": "code-size-diff ROADMAP: the identical driver in a short vs a long directory reads SAME with non-zero turbo size evidence; the driver path length is not part of the multiset",
+  "files": {
+    "before": {
+      "src": "program.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "program.mjs",
+      "dir": "a-very-long-directory-name-for-path-length-invariance-control-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "natFn: SAME -- identical code-size multiset in [turbo]"
+      ],
+      [
+        "REPORTED before:",
+        "turbo="
+      ],
+      [
+        "REPORTED after:",
+        "turbo="
+      ]
+    ],
+    "forbid": [
+      "(none)",
+      "NO-VERDICT",
+      "DIFF --"
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "--fn names a function bare and as name@suffix (C-2)",
+  "kind": "guard",
+  "claim": "code-size-diff README: refused with exit 2 before any node spawn: a name given both bare and as name@suffix",
+  "files": {
+    "before": {
+      "src": "driver.mjs",
+      "dir": "b"
+    },
+    "before_a": {
+      "src": "a.mjs",
+      "dir": "b/lib",
+      "name": "a.mjs"
+    },
+    "before_b": {
+      "src": "b.mjs",
+      "dir": "b/lib",
+      "name": "b.mjs"
+    },
+    "after": {
+      "src": "driver.mjs",
+      "dir": "a"
+    },
+    "after_a": {
+      "src": "a.mjs",
+      "dir": "a/lib",
+      "name": "a.mjs"
+    },
+    "after_b": {
+      "src": "b.mjs",
+      "dir": "a/lib",
+      "name": "b.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "hot,hot@lib/a.mjs",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "code-size-diff: --fn: 'hot' is given bare and as 'hot@lib/a.mjs' (give it once)"
+        ]
+      }
+    ],
+    "forbid": [
+      "duplicate function name",
+      "ambiguous function name",
+      "driver exited",
+      "SAME --",
+      "DIFF --"
+    ]
+  }
+}

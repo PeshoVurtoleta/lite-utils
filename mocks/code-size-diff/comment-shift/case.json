@@ -1,0 +1,75 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "comment lines added above the target move its line, not its code",
+  "kind": "same",
+  "claim": "code-size-diff README: the verdict is the multiset of (function, tier, size); moving the target by comment lines reads SAME. The default tiers are turbo,maglev, or turbo only on node 22 (Maglev off)",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "natFn: SAME -- identical code-size multiset in [turbo]"
+      ],
+      [
+        "maglev not reached on either side"
+      ],
+      [
+        "REPORTED before:",
+        "turbo="
+      ],
+      [
+        "REPORTED after:",
+        "turbo="
+      ]
+    ],
+    "forbid": [
+      "DIFF --",
+      "note:",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "natFn: SAME -- identical code-size multiset in [turbo]"
+        ],
+        [
+          "REPORTED before:",
+          "turbo="
+        ],
+        [
+          "REPORTED after:",
+          "turbo="
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "note:",
+        "NO-VERDICT",
+        "maglev not reached"
+      ]
+    }
+  }
+}

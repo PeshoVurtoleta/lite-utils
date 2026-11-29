@@ -1,0 +1,47 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "a listed tier neither side reaches in run 1",
+  "kind": "guard",
+  "claim": "code-size-diff README: a tier you LIST in --tiers that neither side reaches in run 1 is NO-VERDICT (a natives-forced TurboFan target never reaches Maglev)",
+  "files": {
+    "before": {
+      "src": "program.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "program.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo,maglev",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "natFn: NO-VERDICT -- maglev (listed in --tiers) not reached on either side in run 1 (warm up more, or drop it from --tiers)"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "driver exited",
+      "null control",
+      "moved:",
+      "no compile of",
+      "ambiguous",
+      "unreadable code log"
+    ]
+  }
+}

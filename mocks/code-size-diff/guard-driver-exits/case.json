@@ -1,0 +1,54 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "after side cannot load its module graph (sibling ./dep.mjs not staged)",
+  "kind": "guard",
+  "claim": "code-size-diff.sh :692 prints driver exited <rc> in run <k> for a driver that exits non-zero; README Exit: NO-VERDICT is a refusal, an unreadable log, null-control drift or missing compile evidence, never a measured side",
+  "files": {
+    "before": {
+      "src": "program.mjs",
+      "dir": "b",
+      "name": "driver.mjs"
+    },
+    "before_dep": {
+      "src": "dep.mjs",
+      "dir": "b",
+      "name": "dep.mjs"
+    },
+    "after": {
+      "src": "program.mjs",
+      "dir": "a",
+      "name": "driver.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "hot",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "hot: NO-VERDICT -- after: driver exited 1 in run 1"
+      ]
+    ],
+    "forbid": [
+      "-- before:",
+      "no compile of",
+      "ambiguous function name",
+      "moved:",
+      "(listed in --tiers)",
+      "unreadable code log",
+      "SAME --",
+      "DIFF --"
+    ]
+  }
+}
