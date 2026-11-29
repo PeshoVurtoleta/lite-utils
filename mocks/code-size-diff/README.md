@@ -1,6 +1,6 @@
-# `mocks/code-size-diff/` -- code-size-diff.sh (14 cases)
+# `mocks/code-size-diff/` -- code-size-diff.sh (18 cases)
 
-The compiled native code size of named functions per V8 tier, from V8 `--log-code` records: per target, the multiset of (function, tier, size) before vs after (diff mode, the default).
+The compiled native code size of named functions per V8 tier, from V8 `--log-code` records: per target, the multiset of (function, tier, size) before vs after (diff mode, the default). Report mode (`--report`, one driver, OK / NO-VERDICT) is covered too (R1-R4).
 
 ```bash
 node mocks/run.mjs --node /opt/homebrew/bin/node --tool code-size-diff
@@ -22,3 +22,7 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool code-size-diff
 | D12 | `guard-fn-bare-suffixed` | `guard` | --fn names a function bare and as name@suffix (C-2) | code-size-diff README: refused with exit 2 before any node spawn: a name given both bare and as name@suffix | `NO-VERDICT` |
 | D13 | `teeth-wrong-expect` | `teeth` | runner teeth: deliberately wrong expectation must trip DIFF | PROPOSAL section 5: runner teeth control verifies a real DIFF is caught when SAME is expected | `SAME` (teeth: got `DIFF`) |
 | D14 | `guard-fn-duplicate` | `guard` | --fn lists the same name@suffix twice (C-2) | code-size-diff README: refused with exit 2 before any node spawn: an exact duplicate in --fn | `NO-VERDICT` |
+| R1 | `report-ok` | `same` | report mode: one natives-forced TurboFan function in the selected tier | code-size-diff README: --report --fn LIST DRIVER reports the per-tier sizes of one driver; a function compiled in the selected tier reads OK -- measured in [turbo], with REPORTED script and REPORTED all tiers lines | `OK` |
+| R2 | `report-listed-unreached` | `guard` | report mode: a listed tier the driver does not reach in run 1 | code-size-diff README: a tier you LIST in --tiers that the driver does not reach in run 1 is NO-VERDICT in report mode (a natives-forced TurboFan target never reaches Maglev) | `NO-VERDICT` |
+| R3 | `report-no-compile` | `guard` | report mode: a function called once and a function never called | code-size-diff README: a target with no compile in the selected tiers reads NO-VERDICT (no compile of '<fn>' ...: a warm-up hint, or no such name or never called); report mode prints the warm-up form (code-size-diff.sh :806) for a function called once and the never-called form (:706) for a name never called | `NO-VERDICT` |
+| R4 | `teeth-report` | `teeth` | runner teeth: deliberately wrong expectation must trip NO-VERDICT | PROPOSAL section 5: runner teeth control verifies a real NO-VERDICT is caught when OK is expected | `OK` (teeth: got `NO-VERDICT`) |

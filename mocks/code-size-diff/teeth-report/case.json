@@ -1,0 +1,29 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "report",
+  "class": "runner teeth: deliberately wrong expectation must trip NO-VERDICT",
+  "kind": "teeth",
+  "claim": "PROPOSAL section 5: runner teeth control verifies a real NO-VERDICT is caught when OK is expected",
+  "teeth_got": "NO-VERDICT",
+  "files": {
+    "drv": {
+      "src": "program.mjs",
+      "dir": "d"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--report",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo,maglev",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "OK"
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "report",
+  "class": "report mode: one natives-forced TurboFan function in the selected tier",
+  "kind": "same",
+  "claim": "code-size-diff README: --report --fn LIST DRIVER reports the per-tier sizes of one driver; a function compiled in the selected tier reads OK -- measured in [turbo], with REPORTED script and REPORTED all tiers lines",
+  "files": {
+    "drv": {
+      "src": "program.mjs",
+      "dir": "d"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--report",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "OK",
+    "text": [
+      [
+        "natFn: OK -- measured in [turbo]"
+      ],
+      [
+        "REPORTED script: <driver>"
+      ],
+      [
+        "REPORTED all tiers:",
+        "turbo="
+      ]
+    ],
+    "forbid": [
+      "(ctx)",
+      "NO-VERDICT",
+      "not reached",
+      "driver exited",
+      "null control",
+      "moved:",
+      "ambiguous",
+      "unreadable code log",
+      "no compile of"
+    ]
+  }
+}

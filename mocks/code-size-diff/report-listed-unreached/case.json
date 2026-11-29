@@ -1,0 +1,44 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "report",
+  "class": "report mode: a listed tier the driver does not reach in run 1",
+  "kind": "guard",
+  "claim": "code-size-diff README: a tier you LIST in --tiers that the driver does not reach in run 1 is NO-VERDICT in report mode (a natives-forced TurboFan target never reaches Maglev)",
+  "files": {
+    "drv": {
+      "src": "program.mjs",
+      "dir": "d"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--report",
+    "--fn",
+    "natFn",
+    "--tiers",
+    "turbo,maglev",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "natFn: NO-VERDICT -- maglev (listed in --tiers) not reached in run 1 (warm up more, or drop it from --tiers)"
+      ]
+    ],
+    "forbid": [
+      "on either side",
+      "OK --",
+      "driver exited",
+      "null control",
+      "moved:",
+      "no compile of",
+      "ambiguous",
+      "unreadable code log",
+      "cannot"
+    ]
+  }
+}
