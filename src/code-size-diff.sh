@@ -68,16 +68,19 @@ unset CDPATH
 # =============================================================================================
 # CORE PARSER: CODESIZE_AWK (single-pass POSIX awk over one V8 --log-code CSV file)
 # =============================================================================================
-# Input:  -v fns="fn1,fn2"
+# Input:  -v fns="fn1,fn2"; ENVIRON CSD_DDIR (the side's physical driver dir, `pwd -P`) and CSD_DBASE (the driver
+#         basename), read from ENVIRON, not -v (which expands escapes); run under LC_ALL=C (byte-wise decode)
 # Output:
-#   C <fn><TAB><tier><TAB><base_tier><TAB><size><TAB><loc><TAB><ctx>
-#   A <fn><TAB><n_locs><TAB><loc1><TAB><loc2>
-#     - Emitted when a target `fn` compiled from > 1 distinct full definition location
-#       (`<full_script>:<line>:<col>`). WHY (RECHECK Defect 1, Q-CSD-NAME (a)):
-#       If a.mjs defines small `hot` and b.mjs defines big `hot`, and AFTER swaps them, a key
-#       without file identity reads `hot: SAME` (exit 0) -- a WRONG VERDICT. Refusing any
-#       ambiguous `--fn` to NO-VERDICT fails closed without breaking cross-side line-shift invariance.
+#   C <fn><TAB><tier><TAB><base_tier><TAB><size><TAB><npath><TAB><line:col><TAB><ctx>
+#     - only for a script that starts with / or file:/// (node:, eval and data: scripts are never target records,
+#       #121 F-B). npath = <driver> for CSD_DDIR/CSD_DBASE, else the path relative to CSD_DDIR (incl ../).
+#       Identity (which script, which definition location) is judged in side_check, not here (Q-CSD-NAME (a)).
+#   U <fn><TAB><why>
+#     - a target record whose script path cannot be decoded or normalized (Q-CSD130-PATHDEC (a)): V8's \x2C and \\
+#       are decoded, then %XX for a file:/// URL; any other escape, a bad or encoded-/ %, a control byte, an empty /
+#       . / .. component, no :line:col, or a relative path that reads as <driver> -> U (fail closed)
 #   X <why> at log line <n> [(+<m> more X line(s))]
+#     - also when CSD_DDIR / CSD_DBASE is empty or not a normalized absolute dir / plain name (fail closed)
 #     - Includes the Q-CSD-KEY (a) version-free numeric tripwire: within ONE log, every base
 #       tier (`ignition`, `sparkplug`, `maglev`, `turbo`) must map to exactly ONE numeric `$3`,
 #       and distinct base tiers must map to DISTINCT numeric `$3` (verified on Node 22/24/26/27!).
@@ -129,19 +132,78 @@ BEGIN {
   mk["o*"]     = "turbo-osr turbo 0"
   mk["o*\047"] = "turbo-osr turbo 1"
 
+  # cold-path decode state (Q-CSD130-PATHDEC (a)): the side driver dir split once, hex digits, control bytes
+  ddir = ENVIRON["CSD_DDIR"]; dbase = ENVIRON["CSD_DBASE"]
+  dbad = (substr(ddir, 1, 1) != "/" || dbase == "" || dbase == "." || dbase == ".." || index(dbase, "/") > 0)
+  dn = split(ddir, dc, "/")
+  if (ddir == "/") dn = 1
+  for (i = 2; i <= dn; i++) if (dc[i] == "" || dc[i] == "." || dc[i] == "..") dbad = 1
+  dpfx = (dn == 1) ? "/" : ddir "/"
+  HX = "0123456789abcdef"
+  CTL = ""
+  for (i = 1; i < 32; i++) CTL = CTL sprintf("%c", i)
+  CTL = CTL sprintf("%c", 127)
+
   NX = 0; XW = ""; XL = 0
 }
 function failx(why) {
   NX++
   if (NX == 1) { XW = why; XL = NR }
 }
-function loc_base(rest,   p, i, c) {
-  p = 0
-  for (i = length(rest); i >= 1; i--) {
-    c = substr(rest, i, 1)
-    if (c == "/") { p = i; break }
+# cold: V8 escapes in a logged script name: \x2C -> , and \\ -> \; any other escape -> UW
+function v8unesc(s,   o, i, n, c) {
+  if (index(s, "\\") == 0) return s
+  o = ""; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c != "\\") { o = o c; continue }
+    if (substr(s, i + 1, 3) == "x2C") { o = o ","; i += 3; continue }
+    if (substr(s, i + 1, 1) == "\\") { o = o "\\"; i++; continue }
+    UW = "unsupported escape in script path"; return ""
   }
-  return (p > 0) ? substr(rest, p + 1) : rest
+  return o
+}
+# cold: %XX of a file:/// URL path, byte-wise (LC_ALL=C); a bad %, an encoded / or a control byte -> UW
+function pctdec(s,   o, i, n, c, h1, h2, v) {
+  if (index(s, "%") == 0) return s
+  o = ""; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c != "%") { o = o c; continue }
+    h1 = index(HX, tolower(substr(s, i + 1, 1))); h2 = index(HX, tolower(substr(s, i + 2, 1)))
+    if (i + 2 > n || h1 == 0 || h2 == 0) { UW = "bad percent escape in script path"; return "" }
+    v = (h1 - 1) * 16 + h2 - 1
+    if (v < 32 || v == 127) { UW = "control byte in script path"; return "" }
+    if (v == 47) { UW = "bad percent escape in script path"; return "" }
+    o = o sprintf("%c", v); i += 2
+  }
+  return o
+}
+# cold: an absolute decoded path -> <driver>, or the path relative to CSD_DDIR (incl ../); else UW
+function relpath(p,   n, pc, i, c, o) {
+  if (p == dpfx dbase) return "<driver>"
+  n = split(p, pc, "/")
+  for (i = 1; i <= length(p); i++) if (index(CTL, substr(p, i, 1)) > 0) { UW = "control byte in script path"; return "" }
+  for (i = 2; i <= n; i++) if (pc[i] == "" || pc[i] == "." || pc[i] == "..") { UW = "script path does not normalize"; return "" }
+  c = 1
+  while (c < dn && c < n - 1 && pc[c + 1] == dc[c + 1]) c++
+  o = ""
+  for (i = c + 1; i <= dn; i++) o = o "../"
+  for (i = c + 1; i <= n; i++) o = o pc[i] (i < n ? "/" : "")
+  if (o == "<driver>") { UW = "script path reads as <driver>"; return "" }
+  return o
+}
+# cold: one target record (the hot rule matched fn and a / or file:/// script) -> a C or a U line
+function emit_rec(f, rest,   s, lc, np) {
+  if (dbad) return
+  if (!match(rest, /:[0-9]+:[0-9]+$/)) { printf "U %s\t%s\n", f, "no line:col after the script path"; return }
+  s = substr(rest, 1, RSTART - 1); lc = substr(rest, RSTART + 1)
+  UW = ""
+  s = v8unesc(s)
+  if (UW == "" && substr(s, 1, 8) == "file:///") s = pctdec(substr(s, 8))
+  if (UW == "") np = relpath(s)
+  if (UW != "") { printf "U %s\t%s\n", f, UW; return }
+  printf "C %s\t%s\t%s\t%d\t%s\t%s\t%s\n", f, mparts[1], bt, ($6 + 0), np, lc, mparts[3]
 }
 {
   if (index($0, "\t") > 0) {
@@ -199,31 +261,13 @@ function loc_base(rest,   p, i, c) {
     if (substr(name_loc, 1, pl) != pfx) continue
     rest = substr(name_loc, pl + 1)
     if (substr(rest, 1, 1) == "/" || substr(rest, 1, 8) == "file:///") {
-      lb = loc_base(rest)
-      f = flist[i]
-      # Track distinct full definition locations per target fn (RECHECK Defect 1; M1b/M1c)
-      dk = f SUBSEP rest
-      if (!(dk in seen_def)) {
-        seen_def[dk] = 1
-        def_n[f]++
-        if (def_n[f] == 1) { def_l1[f] = lb; def_r1[f] = rest }
-        else if (def_n[f] == 2) {
-          if (lb == def_l1[f]) { def_l1[f] = def_r1[f]; def_l2[f] = rest }
-          else def_l2[f] = lb
-        }
-      }
-      printf "C %s\t%s\t%s\t%d\t%s\t%s\n", f, mparts[1], bt, ($6 + 0), lb, mparts[3]
+      emit_rec(flist[i], rest)
       break
     }
   }
 }
 END {
-  for (i = 1; i <= nf; i++) {
-    f = flist[i]
-    if (def_n[f] + 0 > 1) {
-      printf "A %s\t%d\t%s\t%s\n", f, def_n[f], def_l1[f], def_l2[f]
-    }
-  }
+  if (dbad) { print "X the driver dir CSD_DDIR or the driver name CSD_DBASE is empty or not normalized"; exit }
   if (NX > 0) {
     printf "X %s at log line %d%s\n", XW, XL, (NX > 1 ? " (+" (NX - 1) " more X line(s))" : "")
   }
@@ -287,24 +331,24 @@ END { print (mg == "" ? "absent" : mg) }
 # WHY space-formatted display keys in s_ms / v_ms (fixing D8 raw TABs in DIFF output):
 #   MSDIFF_AWK strips only the leading "*\t" unit prefix. Formatting the payload with two
 #   spaces (`fn  tier  sizeB`) prints clean, TAB-free DIFF lines: `before=0 after=1  hot  maglev  1144B`.
-s_ms() { # records fn tiers (null control: keeps loc)
-  printf '%s\n' "$1" | awk -v fn="$2" -v ts="$3" '
-    BEGIN { FS = "\t"; p = "C " fn "\t"; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1 }
-    substr($0, 1, length(p)) == p && ($3 in wt) { printf "*\t%s  %sB  %s\n", $2, $4, $5 }
+s_ms() { # records fn npath tiers (null control: keeps npath:line:col)
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" -v ts="$4" '
+    BEGIN { FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"]; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1 }
+    substr($0, 1, length(p)) == p && $5 == np && ($3 in wt) { printf "*\t%s  %sB  %s:%s\n", $2, $4, $5, $6 }
   ' | multiset
 }
 
-v_ms() { # records fn tiers (cross-side diff: strips loc so comment/line edits never false-DIFF)
-  printf '%s\n' "$1" | awk -v fn="$2" -v ts="$3" '
-    BEGIN { FS = "\t"; p = "C " fn "\t"; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1 }
-    substr($0, 1, length(p)) == p && ($3 in wt) { printf "*\t%s  %s  %sB\n", fn, $2, $4 }
+v_ms() { # records fn npath tiers (cross-side diff: strips npath and line:col so comment/line edits never false-DIFF)
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" -v ts="$4" '
+    BEGIN { FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"]; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1 }
+    substr($0, 1, length(p)) == p && $5 == np && ($3 in wt) { printf "*\t%s  %s  %sB\n", fn, $2, $4 }
   ' | multiset
 }
 
-count_fn() { # records fn tiers -> "<selected_compiles> <ignition_compiles> <max_selected_size>"
-  printf '%s\n' "$1" | awk -v fn="$2" -v ts="$3" '
-    BEGIN { FS = "\t"; p = "C " fn "\t"; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1; sel = 0; ign = 0; mx = 0 }
-    substr($0, 1, length(p)) == p {
+count_fn() { # records fn npath tiers -> "<selected_compiles> <ignition_compiles> <max_selected_size>"
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" -v ts="$4" '
+    BEGIN { FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"]; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1; sel = 0; ign = 0; mx = 0 }
+    substr($0, 1, length(p)) == p && $5 == np {
       sz = $4 + 0
       if ($3 == "ignition") ign++
       if ($3 in wt) { sel++; if (sz > mx) mx = sz }
@@ -313,13 +357,13 @@ count_fn() { # records fn tiers -> "<selected_compiles> <ignition_compiles> <max
   '
 }
 
-reported_summary() {
-  printf '%s\n' "$1" | awk -v fn="$2" '
+reported_summary() { # records fn npath
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" '
     BEGIN {
-      FS = "\t"; p = "C " fn "\t"
+      FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"]
       ord[1] = "ignition"; ord[2] = "sparkplug"; ord[3] = "maglev"; ord[4] = "maglev-osr"; ord[5] = "turbo"; ord[6] = "turbo-osr"
     }
-    substr($0, 1, length(p)) == p {
+    substr($0, 1, length(p)) == p && $5 == np {
       t = $2; sz = $4
       list[t] = (t in list) ? (list[t] "," sz) : sz
     }
@@ -334,12 +378,52 @@ reported_summary() {
   '
 }
 
-# judge_side FN TIERS MS_DIR SIDE: inspects JRC[], JLOG[], JREC[] for one side.
-# Writes run 1..N multiset files to MS_DIR and checks them with cmp -s + MSDIFF_AWK
-# (matching lib/nullctl.sh's exact file-based null-control pattern, D9).
-judge_side() {
-  local fn="$1" tiers="$2" msdir="$3" side="$4" n i x amb counts sel ign f1 fk dl
-  JV=NO-VERDICT; JWHY=""
+tsz() { # records fn npath base_tier -> the sizes of that tier in log order ("3212B,3228B"), or "none" (drift reason)
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" -v b="$4" '
+    BEGIN { FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"] }
+    substr($0, 1, length(p)) == p && $5 == np && $3 == b { o = o (o == "" ? "" : ",") $4 "B" }
+    END { print (o == "" ? "none" : o) }
+  '
+}
+
+# SIDE_AWK (cold, once per run per target): the identity of one target in one run's records. ENVIRON CSD_FN (the
+# name) and CSD_SUF (its path suffix, or ""). Prints ONE line: U<TAB>why | 0 | S<TAB>compiled in N scripts (p1, p2) |
+# M<TAB>N<TAB>list | L<TAB>N<TAB>npath<TAB>l1, l2 | P<TAB>npath<TAB>ignition-records. A suffix matches at a component
+# boundary (npath == S, or npath ends in /S); <driver> matches only the driver itself (Q-CSD130-SUFFIX (a))
+# shellcheck disable=SC2016
+SIDE_AWK='
+BEGIN { FS = "\t"; fn = ENVIRON["CSD_FN"]; suf = ENVIRON["CSD_SUF"]; p = "C " fn "\t"; u = "U " fn "\t"; ls = length(suf) }
+substr($0, 1, length(u)) == u { if (uw == "") uw = substr($0, length(u) + 1); next }
+substr($0, 1, length(p)) == p {
+  sp = $5
+  if (!(sp in ss)) { ss[sp] = 1; ns++; sl = sl (ns > 1 ? ", " : "") sp; if (ns == 1) s1 = sp }
+  if (suf != "" && (sp == suf || (suf != "<driver>" && substr(sp, length(sp) - ls) == "/" suf))) {
+    if (!(sp in ms)) { ms[sp] = 1; nm++; ml = ml (nm > 1 ? ", " : "") sp; if (nm == 1) m1 = sp }
+  }
+  k = sp SUBSEP $6
+  if (!(k in sk)) { sk[k] = 1; nl[sp]++; ll[sp] = ll[sp] (nl[sp] > 1 ? ", " : "") $6 }
+  if ($3 == "ignition") ig[sp]++
+}
+END {
+  if (uw != "") { print "U\t" uw; exit }
+  if (ns + 0 == 0) { print "0"; exit }
+  if (suf == "" && ns > 1) { print "S\tcompiled in " ns " scripts (" sl ")"; exit }
+  if (suf != "" && nm != 1) { print "M\t" (nm + 0) "\t" (nm + 0 == 0 ? "compiled in " sl : ml); exit }
+  c = (suf == "") ? s1 : m1
+  if (nl[c] > 1) { print "L\t" nl[c] "\t" c "\t" ll[c]; exit }
+  print "P\t" c "\t" (ig[c] + 0)
+}
+'
+
+# side_check IDX TIERS MS_DIR SIDE: one side of target IDX (TARGETS[IDX] / TSUF[IDX]) over JRC[], JLOG[], JREC[].
+# Exports JV (OK / NO-VERDICT), JWHY, JPATH (the chosen script's npath, run 1) and JIGN (its ignition records, run 1).
+# Writes the run 1..N multiset files t<IDX>.<SIDE>.<k>.txt to MS_DIR (keyed by index: two hot@ targets never share
+# a name) and checks them with cmp -s + MSDIFF_AWK (lib/nullctl.sh's exact file-based null-control pattern, D9).
+side_check() {
+  local idx="$1" tiers="$2" msdir="$3" side="$4" fn suf n i j x st r1 rk ok b b2 tk rep tail sz1 szk dl f1 fk counts sel ign
+  local -a PK
+  fn=${TARGETS[$idx]}; suf=${TSUF[$idx]}
+  JV=NO-VERDICT; JWHY=""; JPATH=""; JIGN=0
   n=${#JRC[@]}
   for ((i = 0; i < n; i++)); do
     if [[ "${JRC[$i]}" != 0 ]]; then JWHY="driver exited ${JRC[$i]} in run $((i + 1))"; return 0; fi
@@ -349,27 +433,49 @@ judge_side() {
     x=$(printf '%s\n' "${JREC[$i]}" | awk '/^X / && !n++ { print substr($0, 3) }')
     if [[ -n "$x" ]]; then JWHY="unreadable code log in run $((i + 1)): $x"; return 0; fi
   done
-  # Defect 1 (RECHECK): ambiguous function name (>1 distinct definition location -> NO-VERDICT)
+  # identity in every run (Q-CSD-NAME (a), Q-CSD130-SUFFIX (a)), in this order: an undecodable script path, no script,
+  # > 1 script and no suffix, a suffix that matches anything but exactly 1 script, > 1 definition location in it
   for ((i = 0; i < n; i++)); do
-    amb=$(printf '%s\n' "${JREC[$i]}" | awk -v fn="$fn" 'BEGIN { FS = "\t"; p = "A " fn "\t" } substr($0, 1, length(p)) == p { printf "%s definition locations (%s, %s)", $2, $3, $4; exit }')
-    if [[ -n "$amb" ]]; then JWHY="ambiguous function name '$fn' in run $((i + 1)): compiled at $amb"; return 0; fi
+    st=$(printf '%s\n' "${JREC[$i]}" | CSD_FN="$fn" CSD_SUF="$suf" awk "$SIDE_AWK")
+    case "$st" in
+      U$'\t'*) JWHY="cannot normalize the script path of '$fn' in run $((i + 1)): ${st#U$'\t'}"; return 0 ;;
+      0) JWHY="no compile of '$fn' in run $((i + 1)) (no such name or never called)"; return 0 ;;
+      S$'\t'*) JWHY="ambiguous function name '$fn' in run $((i + 1)): ${st#S$'\t'}"; return 0 ;;
+      M$'\t'*) st=${st#M$'\t'}; JWHY="'$fn@$suf' matches ${st%%$'\t'*} scripts in run $((i + 1)) (${st#*$'\t'})"; return 0 ;;
+      L$'\t'*) st=${st#L$'\t'}; x=${st%%$'\t'*}; st=${st#*$'\t'}
+        JWHY="ambiguous function name '$fn' in run $((i + 1)): compiled at $x definition locations in ${st%$'\t'*} (${st##*$'\t'})"; return 0 ;;
+      P$'\t'*) st=${st#P$'\t'}; PK[$i]=${st%$'\t'*}; [[ $i != 0 ]] || JIGN=${st##*$'\t'} ;;
+      *) JWHY="cannot read the identity of '$fn' in run $((i + 1))"; return 0 ;;
+    esac
   done
-  # local null control (lib/nullctl.sh hard-codes before / after): cmp -s over the run 1..N multiset files
-  local safe_fn=${fn// /_}
-  f1="$msdir/$safe_fn.$side.1.txt"
-  s_ms "${JREC[0]}" "$fn" "$tiers" >"$f1"
+  # local null control (lib/nullctl.sh hard-codes before / after): cmp -s over the run 1..N multiset files of each run's
+  # chosen script; a drift names the tier, both runs' sizes, and the selected tiers that did repeat (Q-C6-DRIFT (a))
+  f1="$msdir/t$idx.$side.1.txt"
+  s_ms "${JREC[0]}" "$fn" "${PK[0]}" "$tiers" >"$f1"
   for ((i = 1; i < n; i++)); do
-    fk="$msdir/$safe_fn.$side.$((i + 1)).txt"
-    s_ms "${JREC[$i]}" "$fn" "$tiers" >"$fk"
+    fk="$msdir/t$idx.$side.$((i + 1)).txt"
+    s_ms "${JREC[$i]}" "$fn" "${PK[$i]}" "$tiers" >"$fk"
     if ! cmp -s "$f1" "$fk"; then
       dl=$(awk "$MSDIFF_AWK" "$f1" "$fk" | sort -k3 \
-        | awk -v k="$((i + 1))" '{ n++; if (n == 1) { l = $0; sub(/^  before=[0-9]+ after=[0-9]+  /, "", l); a = $1; b = $2
+        | awk -v k="$((i + 1))" '{ n++; if (n == 1) { t = $3; l = $0; sub(/^  before=[0-9]+ after=[0-9]+  /, "", l); a = $1; b = $2
             sub(/^before=/, "", a); sub(/^after=/, "", b); f = "run 1 x" a " | run " k " x" b "  " l } }
-          END { printf "%d record(s) differ, first: %s", n, f }')
-      JWHY="null control: run $((i + 1)) differs from run 1 ($dl)"; return 0
+          END { printf "%s\t%d record(s) differ, first: %s", t, n, f }')
+      tk=${dl%%$'\t'*}; dl=${dl#*$'\t'}; b=${tk%-osr}
+      sz1=$(tsz "${JREC[0]}" "$fn" "${PK[0]}" "$b"); szk=$(tsz "${JREC[$i]}" "$fn" "${PK[$i]}" "$b")
+      rep=""
+      for b2 in ${tiers//,/ }; do
+        r1=$(s_ms "${JREC[0]}" "$fn" "${PK[0]}" "$b2"); ok=1; [[ -n "$r1" ]] || ok=0
+        for ((j = 1; j < n && ok; j++)); do
+          rk=$(s_ms "${JREC[$j]}" "$fn" "${PK[$j]}" "$b2"); [[ "$rk" == "$r1" ]] || ok=0
+        done
+        [[ $ok == 0 ]] || rep="$rep${rep:+,}$b2"
+      done
+      if [[ -n "$rep" ]]; then tail="; tiers that repeated: $rep (try --tiers $rep)"; else tail="; no selected tier repeated"; fi
+      JWHY="null control: run $((i + 1)) differs from run 1 ($b: run 1 $sz1 | run $((i + 1)) $szk; $dl)$tail"; return 0
     fi
   done
-  counts=$(count_fn "${JREC[0]}" "$fn" "$tiers")
+  # rung 1 (G2-B1) keeps the prototype's per-side selected-tier presence check; G2-B2's judge_pair / judge_one replace it
+  counts=$(count_fn "${JREC[0]}" "$fn" "${PK[0]}" "$tiers")
   sel=${counts%% *}
   ign=${counts#* }; ign=${ign%% *}
   if [[ "$sel" == 0 ]]; then
@@ -380,6 +486,7 @@ judge_side() {
     fi
     return 0
   fi
+  JPATH=${PK[0]}
   JV=OK
 }
 
@@ -393,7 +500,7 @@ TRACE_FLAGS=(--log-code --no-concurrent-recompilation --no-concurrent-sparkplug 
 PROBE_ENV=(env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS)
 
 RUN_RC=0; RUN_LOG=""; RUN_REC=""
-run_side() { # side dir base k
+run_side() { # side dir base k pdir (pdir = the physical driver dir: CSD_DDIR of the record awk)
   local rd="$RUNROOT/$1" out=/dev/null lf n rc=0 ar=0 rd_esc
   local -a LF
   if [[ -n "$OUT" ]]; then out="$rd/run.$4.out"; fi
@@ -411,7 +518,7 @@ run_side() { # side dir base k
   if [[ "$n" != 1 ]]; then RUN_LOG="the log holds $n v8-version line(s), want 1"; return 0; fi
   if ! tr -d '\000' <"$lf" | cmp -s - "$lf"; then RUN_LOG="a NUL byte in the log"; return 0; fi
   if [[ "$(tail -c 1 "$lf"; printf x)" != $'\nx' ]]; then RUN_LOG="the log has no final newline"; return 0; fi
-  RUN_REC=$(awk -v fns="$FNNAMES" "$CODESIZE_AWK" "$lf") || ar=$?
+  RUN_REC=$(CSD_DDIR="$5" CSD_DBASE="$3" LC_ALL=C awk -v fns="$FNNAMES" "$CODESIZE_AWK" "$lf") || ar=$?
   if [[ $ar != 0 ]]; then RUN_LOG="cannot read the log (awk exited $ar)"; RUN_REC=""; fi
 }
 
@@ -421,8 +528,8 @@ run_side() { # side dir base k
 self_test() {
   local d old oks=0 fails=0 SQ="'" REPORT=/dev/null H B1 B2 OSR DEOPT BOTH_GET AMBIG BAD_MK BAD_NF BAD_EV BAD_K1 BAD_K2 GOT
   local msdir
-  local -a JRC JLOG JREC
-  local JV="" JWHY=""
+  local -a JRC JLOG JREC TARGETS TSUF
+  local JV="" JWHY="" JPATH="" JIGN=0
   d=$(mktemp -d "${TMPDIR:-/tmp}/csd-st.XXXXXX") || { echo "FAIL self-test: mktemp -d"; FINAL=1; exit 1; }
   # the temp dir goes on every exit path: this trap saves $?, turns set -e off FIRST (so neither a failing rm nor restoring
   # a non-zero $? can cut the trap short), removes the dir, then runs the script's own EXIT trap with $? restored
@@ -436,7 +543,9 @@ self_test() {
     else fails=$((fails + 1)); echo "FAIL $1: got [$2] want [$3]"
     fi
   }
-  rec() { printf '%s\n' "$2" | awk -v fns="$1" "$CODESIZE_AWK" | tr '\t\n' '|;'; }
+  recd() { CSD_DDIR="$1" CSD_DBASE="$2" LC_ALL=C awk -v fns="$3" "$CODESIZE_AWK"; }   # stdin log -> records (ddir base fns)
+  rec() { printf '%s\n' "$2" | recd "${3-/w}" "${4-drv.mjs}" "$1" | tr '\t\n' '|;'; }   # fns log [ddir [base]]
+  sc() { TARGETS=("$1"); TSUF=("$2"); side_check 0 "$3" "$msdir" "$4"; }                 # name suffix tiers side
 
   IFS= read -r -d '' H <<'EOF' || true
 v8-version,14,6,202,34,-node.28,0
@@ -458,7 +567,7 @@ EOF
   B2=$(printf '%s\n' "$B1" | sed -e 's/,Script,10,/,Script,9,/g' -e 's/,JS,10,/,JS,9,/g' -e 's/,JS,12,/,JS,11,/g' -e 's/,JS,13,/,JS,12,/g')
   check "records: normal hot fn ignores node:internal and parses ~, +', *'" \
     "$(rec hot "$B1")" \
-    "C hot|ignition|ignition|38|drv.mjs:2:13|0;C hot|maglev|maglev|824|drv.mjs:2:13|1;C hot|turbo|turbo|596|drv.mjs:2:13|1;"
+    "C hot|ignition|ignition|38|<driver>|2:13|0;C hot|maglev|maglev|824|<driver>|2:13|1;C hot|turbo|turbo|596|<driver>|2:13|1;"
   check "cross-Node: shifted numeric CodeKind (\$3: 9/11/12 vs 10/12/13) yields identical records" \
     "$(rec hot "$B2")" "$(rec hot "$B1")"
 
@@ -467,47 +576,47 @@ EOF
   BAD_K2="$H"$'\n''code-creation,JS,12,98600,0x114c09680,824,hot file:///w/drv.mjs:2:13,0x29a78805a970,+'
   BAD_K2="$BAD_K2"$'\n''code-creation,JS,12,98700,0x114c09b40,596,hot file:///w/drv.mjs:2:13,0x29a78805a970,^'
   check "tripwire Q-CSD-KEY(a): base tier with two numeric kinds -> X" \
-    "$(printf '%s\n' "$BAD_K1" | awk -v fns=hot "$CODESIZE_AWK" | awk '/^X / { print }')" \
+    "$(printf '%s\n' "$BAD_K1" | recd /w drv.mjs hot | awk '/^X / { print }')" \
     "X tier-marker/CodeKind conflict: turbo seen with kinds 13 and 14 at log line 12"
   check "tripwire Q-CSD-KEY(a): one numeric kind for two base tiers -> X" \
-    "$(printf '%s\n' "$BAD_K2" | awk -v fns=hot "$CODESIZE_AWK" | awk '/^X / { print }')" \
+    "$(printf '%s\n' "$BAD_K2" | recd /w drv.mjs hot | awk '/^X / { print }')" \
     "X tier-marker/CodeKind conflict: kind 12 seen for both maglev and sparkplug at log line 10"
 
   OSR="$H"$'\n''code-creation,JS,12,98800,0x114c0a100,780,loop file:///tmp/a\x2Cb/drv.mjs:5:1,0x29a78805aa10,o+'
   OSR="$OSR"$'\n''code-creation,JS,13,98900,0x114c0a500,552,loop file:///tmp/a\x2Cb/drv.mjs:5:1,0x29a78805aa10,o*'
   check "OSR markers + comma-escaped dir path" \
-    "$(rec loop "$OSR")" \
-    "C loop|maglev-osr|maglev|780|drv.mjs:5:1|0;C loop|turbo-osr|turbo|552|drv.mjs:5:1|0;"
+    "$(rec loop "$OSR" /tmp/a,b drv.mjs)" \
+    "C loop|maglev-osr|maglev|780|<driver>|5:1|0;C loop|turbo-osr|turbo|552|<driver>|5:1|0;"
 
   # D2: order-independent prefix matching for 'get,get value' vs 'get value,get'
   BOTH_GET="$H"$'\n''code-creation,JS,12,98940,0x114c0a600,340,get file:///w/g.mjs:6:13,0x29a78805ab00,+'$SQ
   BOTH_GET="$BOTH_GET"$'\n''code-creation,JS,13,98950,0x114c0a800,220,get value file:///w/g.mjs:4:12,0x29a78805ab10,*'$SQ
   check "D2 fn order: 'get,get value' matches BOTH" \
     "$(rec 'get,get value' "$BOTH_GET")" \
-    "C get|maglev|maglev|340|g.mjs:6:13|1;C get value|turbo|turbo|220|g.mjs:4:12|1;"
+    "C get|maglev|maglev|340|g.mjs|6:13|1;C get value|turbo|turbo|220|g.mjs|4:12|1;"
   check "D2 fn order: 'get value,get' matches BOTH identically" \
     "$(rec 'get value,get' "$BOTH_GET")" \
-    "C get|maglev|maglev|340|g.mjs:6:13|1;C get value|turbo|turbo|220|g.mjs:4:12|1;"
+    "C get|maglev|maglev|340|g.mjs|6:13|1;C get value|turbo|turbo|220|g.mjs|4:12|1;"
   check "D2 exact prefix: 'get' alone ignores 'get value'" \
     "$(rec get "$BOTH_GET")" \
-    "C get|maglev|maglev|340|g.mjs:6:13|1;"
+    "C get|maglev|maglev|340|g.mjs|6:13|1;"
 
-  # Defect 1 (RECHECK): two files defining `hot` -> A record -> judge_side NO-VERDICT (NEVER SAME!)
+  # Defect 1 (RECHECK): two files defining `hot` -> 2 scripts -> side_check NO-VERDICT (NEVER SAME!)
   AMBIG="$H"$'\n''code-creation,JS,12,98600,0x114c09680,824,hot file:///w/a.mjs:3:13,0x29a78805a970,+'$SQ
   AMBIG="$AMBIG"$'\n''code-creation,JS,12,98700,0x114c09b40,1144,hot file:///w/b.mjs:3:13,0x29a78805a990,+'$SQ
-  local AMBIG_REC; AMBIG_REC=$(printf '%s\n' "$AMBIG" | awk -v fns=hot "$CODESIZE_AWK")
+  local AMBIG_REC; AMBIG_REC=$(printf '%s\n' "$AMBIG" | recd /w drv.mjs hot)
   JRC=(0 0); JLOG=("" ""); JREC=("$AMBIG_REC" "$AMBIG_REC")
-  judge_side hot "turbo,maglev" "$msdir" ambig
+  sc hot "" "turbo,maglev" ambig
   check "Defect 1: same-named fn in two files -> NO-VERDICT (ambiguous)" "$JV:$JWHY" \
-    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled at 2 definition locations (a.mjs:3:13, b.mjs:3:13)"
+    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled in 2 scripts (a.mjs, b.mjs)"
 
   # D8: DIFF output has NO raw TAB characters + churn multiset retains both Maglev compiles
   DEOPT="$H"$'\n''code-creation,JS,12,99000,0x114c0b000,348,churn file:///w/d.mjs:1:1,0x29a78805ac00,+'
   DEOPT="$DEOPT"$'\n''code-creation,JS,13,99010,0x114c0b200,204,churn file:///w/d.mjs:1:1,0x29a78805ac00,*'
   DEOPT="$DEOPT"$'\n''code-creation,JS,12,99020,0x114c0b400,392,churn file:///w/d.mjs:1:1,0x29a78805ac00,+'
   local diff_out
-  diff_out=$(awk "$MSDIFF_AWK" <(v_ms "$(printf '%s\n' "$B1" | awk -v fns=churn "$CODESIZE_AWK")" churn "turbo,maglev") \
-    <(v_ms "$(printf '%s\n' "$DEOPT" | awk -v fns=churn "$CODESIZE_AWK")" churn "turbo,maglev") | sort -k3)
+  diff_out=$(awk "$MSDIFF_AWK" <(v_ms "$(printf '%s\n' "$B1" | recd /w drv.mjs churn)" churn d.mjs "turbo,maglev") \
+    <(v_ms "$(printf '%s\n' "$DEOPT" | recd /w drv.mjs churn)" churn d.mjs "turbo,maglev") | sort -k3)
   local has_tab=0
   case "$diff_out" in *$'\t'*) has_tab=1 ;; esac
   check "D8 + churn multiset: space-formatted DIFF lines (0 raw TABs, both Maglev sizes kept)" \
@@ -516,18 +625,18 @@ EOF
 
   # D9: null-control catches run 1 != run 2 via file cmp -s
   local R1_REC R2_REC
-  R1_REC=$(printf '%s\n' "$B1" | awk -v fns=hot "$CODESIZE_AWK")
-  R2_REC=$(printf '%s\n' "$B1" | sed 's/,824,/,900,/' | awk -v fns=hot "$CODESIZE_AWK")
+  R1_REC=$(printf '%s\n' "$B1" | recd /w drv.mjs hot)
+  R2_REC=$(printf '%s\n' "$B1" | sed 's/,824,/,900,/' | recd /w drv.mjs hot)
   JRC=(0 0); JLOG=("" ""); JREC=("$R1_REC" "$R2_REC")
-  judge_side hot "turbo,maglev" "$msdir" nctl
+  sc hot "" "turbo,maglev" nctl
   check "D9 nullctl: run 2 size drift -> NO-VERDICT" "$JV:${JWHY%% (*}" \
     "NO-VERDICT:null control: run 2 differs from run 1"
 
   # Sparkplug excluded from default turbo,maglev verdict
   local SP="$B1"$'\n''code-creation,JS,11,98650,0x114c09800,616,hot file:///w/drv.mjs:2:13,0x29a78805a970,^'
   check "Sparkplug excluded from default turbo,maglev verdict" \
-    "$(v_ms "$(printf '%s\n' "$SP" | awk -v fns=hot "$CODESIZE_AWK")" hot "turbo,maglev")" \
-    "$(v_ms "$(printf '%s\n' "$B1" | awk -v fns=hot "$CODESIZE_AWK")" hot "turbo,maglev")"
+    "$(v_ms "$(printf '%s\n' "$SP" | recd /w drv.mjs hot)" hot "<driver>" "turbo,maglev")" \
+    "$(v_ms "$(printf '%s\n' "$B1" | recd /w drv.mjs hot)" hot "<driver>" "turbo,maglev")"
 
   BAD_MK="$H"$'\n''code-creation,JS,13,99100,0x114c0b600,100,hot file:///w/d.mjs:1:1,0x29a78805ac10,?'
   BAD_NF="$H"$'\n''code-creation,JS,13,99100,0x114c0b600,100,hot file:///w/d.mjs:1:1'
@@ -538,12 +647,12 @@ EOF
 
   JRC=(0 0); JLOG=("" "")
   local COLD="$H"$'\n''code-creation,JS,10,98500,0x3bcd762b6900,38,cold file:///w/drv.mjs:2:13,0x29a78805a970,~'
-  local COLD_REC; COLD_REC=$(printf '%s\n' "$COLD" | awk -v fns="cold,ghost" "$CODESIZE_AWK")
+  local COLD_REC; COLD_REC=$(printf '%s\n' "$COLD" | recd /w drv.mjs "cold,ghost")
   JREC=("$COLD_REC" "$COLD_REC")
-  judge_side cold "turbo,maglev" "$msdir" guard1
+  sc cold "" "turbo,maglev" guard1
   check "guard: ignition-only fn -> NO-VERDICT with warmup hint" "$JV:${JWHY%%:*}" \
     "NO-VERDICT:no compile of 'cold' in selected tiers (turbo,maglev) in run 1 (saw ignition bytecode x1"
-  judge_side ghost "turbo,maglev" "$msdir" guard2
+  sc ghost "" "turbo,maglev" guard2
   check "guard: never-compiled fn -> NO-VERDICT missing hint" "$JV:$JWHY" \
     "NO-VERDICT:no compile of 'ghost' in run 1 (no such name or never called)"
 
@@ -611,7 +720,7 @@ for arg in "$@"; do
   case "$arg" in --logfile=*) lf="${arg#--logfile=}" ;; esac
 done
 if [[ -n "$lf" ]]; then
-  d=$(dirname -- "$lf"); b=$(basename -- "$lf")
+  d=$(dirname -- "$lf"); b=$(basename -- "$lf"); pp=$(pwd -P); drv=${arg#./}
   idx=0
   if [[ -f "${CSD_STUB_RUN:-}" ]]; then idx=$(cat "$CSD_STUB_RUN"); fi
   idx=$((idx + 1))
@@ -622,9 +731,9 @@ if [[ -n "$lf" ]]; then
     printf 'v8-version,14,6,202,34,-node.28,0\n'
     printf 'v8-platform,macos,macos\n'
     printf 'code-creation,Builtin,3,100,0x1000,64,StubA\n'
-    printf 'code-creation,JS,10,200,0x2000,38,hot file:///w/d.mjs:2:13,0x3000,~\n'
-    printf "code-creation,JS,12,300,0x2100,%s,hot file:///w/d.mjs:2:13,0x3000,+'" "$sz"; printf '\n'
-    printf "code-creation,JS,13,400,0x2200,596,hot file:///w/d.mjs:2:13,0x3000,*'\n"
+    printf 'code-creation,JS,10,200,0x2000,38,hot file://%s/%s:2:13,0x3000,~\n' "$pp" "$drv"
+    printf "code-creation,JS,12,300,0x2100,%s,hot file://%s/%s:2:13,0x3000,+'" "$sz" "$pp" "$drv"; printf '\n'
+    printf "code-creation,JS,13,400,0x2200,596,hot file://%s/%s:2:13,0x3000,*'\n" "$pp" "$drv"
   } > "$d/isolate-0x7500000000-$$-$b"
 fi
 exit 0
@@ -679,21 +788,21 @@ STUBEOF
   local AMBIG_IDX AMBIG_IDX_REC
   AMBIG_IDX="$H"$'\n''code-creation,JS,12,98600,0x114c09680,824,hot file:///w/dir1/index.mjs:3:13,0x29a78805a970,+'$SQ
   AMBIG_IDX="$AMBIG_IDX"$'\n''code-creation,JS,12,98700,0x114c09b40,1144,hot file:///w/dir2/index.mjs:3:13,0x29a78805a990,+'$SQ
-  AMBIG_IDX_REC=$(printf '%s\n' "$AMBIG_IDX" | awk -v fns=hot "$CODESIZE_AWK")
+  AMBIG_IDX_REC=$(printf '%s\n' "$AMBIG_IDX" | recd /w drv.mjs hot)
   JRC=(0 0); JLOG=("" ""); JREC=("$AMBIG_IDX_REC" "$AMBIG_IDX_REC")
-  judge_side hot "turbo,maglev" "$msdir" ambig_idx
-  check "A4/M1b: two index.mjs in different dirs -> NO-VERDICT (ambiguous)" "$JV:${JWHY%% (*}" \
-    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled at 2 definition locations"
+  sc hot "" "turbo,maglev" ambig_idx
+  check "A4/M1b: two index.mjs in different dirs -> NO-VERDICT (ambiguous)" "$JV:$JWHY" \
+    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled in 2 scripts (dir1/index.mjs, dir2/index.mjs)"
 
   # A4 M1c: two nested hot functions in one file -> ambiguous NO-VERDICT (kills :line:col stripping)
   local AMBIG_NEST AMBIG_NEST_REC
   AMBIG_NEST="$H"$'\n''code-creation,JS,12,98600,0x114c09680,824,hot file:///w/same.mjs:3:13,0x29a78805a970,+'$SQ
   AMBIG_NEST="$AMBIG_NEST"$'\n''code-creation,JS,12,98700,0x114c09b40,1144,hot file:///w/same.mjs:11:13,0x29a78805a990,+'$SQ
-  AMBIG_NEST_REC=$(printf '%s\n' "$AMBIG_NEST" | awk -v fns=hot "$CODESIZE_AWK")
+  AMBIG_NEST_REC=$(printf '%s\n' "$AMBIG_NEST" | recd /w drv.mjs hot)
   JRC=(0 0); JLOG=("" ""); JREC=("$AMBIG_NEST_REC" "$AMBIG_NEST_REC")
-  judge_side hot "turbo,maglev" "$msdir" ambig_nest
-  check "A4/M1c: two nested hot in one file -> NO-VERDICT (ambiguous)" "$JV:${JWHY%% (*}" \
-    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled at 2 definition locations"
+  sc hot "" "turbo,maglev" ambig_nest
+  check "A4/M1c: two nested hot in one file -> NO-VERDICT (ambiguous)" "$JV:$JWHY" \
+    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled at 2 definition locations in same.mjs (3:13, 11:13)"
 
   # A6 (N7): --turbolev exact-name refusal runs BEFORE node -p spawn (0 spawns, law 3)
   : >"$stub_cnt"; rc=0; msg=$(CSD_STUB_LOG="$stub_cnt" /bin/bash "$SELF" --node "$stub_node" --v8-flags "--turbolev" --report --fn hot "$dummy" 2>&1) || rc=$?
@@ -825,7 +934,7 @@ STUBEOF
   check "P7: fn_parse splits name@path-suffix entries (TARGETS / TSUF / FNNAMES), hot@<driver> accepted" "$p7" \
     "hot|get value|hot|x;a.mjs|lib/b.mjs|c.mjs|;hot,get value,x;hot|<driver>|hot"
 
-  # P8 (G1 A8; Q-CSD130-SUFFIX (a), Q-CSD130-FNDUP (a)): ten --fn refusals, each exit 2 with 0 spawns and its exact text
+  # P8 (G1 A8; Q-CSD130-SUFFIX (a), Q-CSD130-FNDUP (a)): thirteen --fn refusals, each exit 2 with 0 spawns and its exact text
   for p8_e in 'hot@' '@x.mjs' 'hot@@x' 'hot@./x.mjs' 'hot@../x' 'hot@/x' 'hot@a//b' 'hot@x/' 'hot,hot@x.mjs' 'hot@x,hot@x' 'hot@a\b' $'hot@a\tb' 'hot@x.mjs,hot'; do
     : >"$stub_cnt"; rc=0; msg=$(CSD_STUB_LOG="$stub_cnt" /bin/bash "$SELF" --node "$stub_node" --report --fn "$p8_e" "$dummy" 2>&1) || rc=$?
     p8_got="$p8_got$rc:$(stub_spawns):${msg%%$'\n'*};"
@@ -876,6 +985,134 @@ STUBEOF
   p10="$p10,$(printf '  --maglev (enable maglev)\n  --turbolev (x)\n        type: bool  default: --no-turbolev\n' | awk "$MAGLEV_AWK")"
   check "P10: --maglev default on / off / absent / unreadable -> tiers turbo,maglev / turbo / turbo / exit 2; listed kept; MAGLEV_AWK units" "$p10" \
     "on:0:5:turbo,maglev;off:0:5:turbo;absent:0:5:turbo;off/turbo,maglev:0:5:turbo,maglev;garbage:2:3:code-size-diff: cannot read the --maglev default from $p4_res --v8-options;garbage/turbo,maglev:0:5:turbo,maglev;on,off,absent,?,on,?"
+
+  # --- G2-B1 rows (PLAN G2 A1, A2, A5 side, A6, A13; A6-addendum NEVEROPT; A14-6): records, identity, drift reason ---
+  # A1: npath = <driver> / the path relative to CSD_DDIR (incl ../), CJS raw and ESM file:/// forms, :line:col, ctx
+  local A1_IN g2 g2_r
+  A1_IN="$H"$'\n''code-creation,JS,10,98500,0x3bcd762b6900,38,hot file:///w/a/drv.mjs:2:13,0x29a78805a970,~'
+  A1_IN="$A1_IN"$'\n''code-creation,JS,12,98600,0x114c09680,824,hot file:///w/a/lib/x.mjs:3:1,0x29a78805a980,+'$SQ
+  A1_IN="$A1_IN"$'\n''code-creation,JS,13,98700,0x114c09b40,596,hot /w/shared/y.js:4:1,0x29a78805a990,*'
+  check "A1: records carry npath (<driver>, lib/x.mjs, ../shared/y.js), line:col and ctx; node:internal never a record" \
+    "$(rec hot "$A1_IN" /w/a drv.mjs)" \
+    "C hot|ignition|ignition|38|<driver>|2:13|0;C hot|maglev|maglev|824|lib/x.mjs|3:1|1;C hot|turbo|turbo|596|../shared/y.js|4:1|0;"
+  # A2 (Q-CSD130-PATHDEC (a)): %20 + \x2C decode to <driver>; %0A / %00 -> U control byte; a CJS \xe9 -> U unsupported escape
+  g2r() { rec hot "$H"$'\n''code-creation,JS,13,98700,0x114c09b40,596,hot '"$1"':4:1,0x29a78805a990,*' "$2" "$3"; }
+  g2="$(g2r 'file:///w/a%20b\x2Cc/drv.mjs' '/w/a b,c' drv.mjs)$(g2r 'file:///w/a%0Ab/drv.mjs' /w drv.mjs)$(g2r 'file:///w/a%00b/drv.mjs' /w drv.mjs)"
+  g2="$g2$(g2r '/w/a\xe9/drv.cjs' /w drv.cjs)"
+  check "A2: %20 and \\x2C decode to <driver>; %0A and %00 -> U control byte; CJS \\xe9 -> U unsupported escape" "$g2" \
+    "C hot|turbo|turbo|596|<driver>|4:1|0;U hot|control byte in script path;U hot|control byte in script path;U hot|unsupported escape in script path;"
+  g2="$(g2r 'file:///w/a%2/drv.mjs' /w drv.mjs)$(g2r 'file:///w/a%zz/drv.mjs' /w drv.mjs)$(g2r 'file:///w/a%2F/drv.mjs' /w drv.mjs)"
+  g2="$g2$(g2r 'file:///w/a%2' /w drv.mjs)$(g2r 'file:///w/a%' /w drv.mjs)"
+  check "U: a bad % (short, non-hex) and an encoded / (%2F) -> U bad percent escape" "$g2" \
+    "U hot|bad percent escape in script path;U hot|bad percent escape in script path;U hot|bad percent escape in script path;U hot|bad percent escape in script path;U hot|bad percent escape in script path;"
+  check "A2: a V8 \\\\ decodes to one backslash; a raw CJS path keeps a literal %20 (no %XX decode)" \
+    "$(g2r '/w/a\\b/drv.cjs' '/w/a\b' drv.cjs)$(g2r '/w/a%20b/drv.cjs' '/w/a%20b' drv.cjs)" \
+    "C hot|turbo|turbo|596|<driver>|4:1|0;C hot|turbo|turbo|596|<driver>|4:1|0;"
+  g2="$(g2r '/w/./drv.cjs' /w drv.cjs)$(g2r 'file:///w//drv.mjs' /w drv.mjs)$(g2r '/w/x/../drv.cjs' /w drv.cjs)"
+  check "U: an empty / . / .. path component -> U script path does not normalize" "$g2" \
+    "U hot|script path does not normalize;U hot|script path does not normalize;U hot|script path does not normalize;"
+  check "U: a raw control byte in a script path -> U control byte" "$(g2r "/w/a"$'\001'"b/drv.cjs" /w drv.cjs)" \
+    "U hot|control byte in script path;"
+  check "U: DEL (0x7F) as %7F or raw -> U control byte" "$(g2r 'file:///w/a%7Fb/drv.mjs' /w drv.mjs)$(g2r "/w/a"$'\177'"b/drv.cjs" /w drv.cjs)" \
+    "U hot|control byte in script path;U hot|control byte in script path;"
+  check "U: a script whose relative path reads <driver> -> U (never the driver)" "$(g2r '/w/<driver>' /w drv.mjs)" \
+    "U hot|script path reads as <driver>;"
+  check "U: a target record with no :line:col -> U" \
+    "$(rec hot "$H"$'\n''code-creation,JS,13,98700,0x114c09b40,596,hot file:///w/drv.mjs,0x29a78805a990,*' /w drv.mjs)" \
+    "U hot|no line:col after the script path;"
+  g2=""
+  for g2_r in '|drv.mjs' 'w|drv.mjs' '/w|' '/w/|drv.mjs' '/w|a/drv.mjs' '/w/./x|drv.mjs' '/w|.' '/w|..' '/w/../x|drv.mjs'; do
+    g2="$g2$(printf '%s\n' "$B1" | CSD_DDIR="${g2_r%%|*}" CSD_DBASE="${g2_r#*|}" LC_ALL=C awk -v fns=hot "$CODESIZE_AWK" | tr '\t\n' '|;')"
+  done
+  check "X: an empty / relative / unnormalized CSD_DDIR, an empty or /-holding CSD_DBASE -> X (fail closed, no record)" "$g2" \
+    "$(for g2_r in 1 2 3 4 5 6 7 8 9; do printf 'X the driver dir CSD_DDIR or the driver name CSD_DBASE is empty or not normalized;'; done)"
+
+  # side_check identity, per run k: U, then 0 scripts, in run 2
+  local G2_OK G2_U G2_0
+  G2_OK=$(printf '%s\n' "$B1" | recd /w drv.mjs hot)
+  G2_U=$(printf '%s\n' "$B1" 'code-creation,JS,13,98710,0x114c09b80,596,hot file:///w/a%0A/drv.mjs:2:13,0x29a78805a970,*'"$SQ" | recd /w drv.mjs hot)
+  G2_0=$(printf '%s\n' "$H" | recd /w drv.mjs hot)
+  JRC=(0 0); JLOG=("" ""); JREC=("$G2_OK" "$G2_U"); sc hot "" "turbo,maglev" su
+  check "side: a U record in run 2 -> NO-VERDICT cannot normalize, naming the target and run 2" "$JV:$JWHY" \
+    "NO-VERDICT:cannot normalize the script path of 'hot' in run 2: control byte in script path"
+  JREC=("$G2_OK" "$G2_0"); sc hot "" "turbo,maglev" s0
+  check "side: no script in run 2 -> NO-VERDICT no compile in run 2" "$JV:$JWHY" \
+    "NO-VERDICT:no compile of 'hot' in run 2 (no such name or never called)"
+  local g2_sa
+  g2_sa=$SIDE_AWK; SIDE_AWK='END { print "?" }'; sc hot "" turbo,maglev sq; SIDE_AWK=$g2_sa
+  check "side: an unreadable identity line from SIDE_AWK -> NO-VERDICT (fail closed, never OK)" "$JV:$JWHY" \
+    "NO-VERDICT:cannot read the identity of 'hot' in run 1"
+
+  # A5 side rows (Q-CSD130-SUFFIX (a)): lib/a.mjs 824 + lib/b.mjs 1144 before, sizes swapped after
+  local A5B A5A A5X A5BA A5DR g5
+  A5B=$(printf '%s\n' "$H" "code-creation,JS,12,98600,0x114c09680,824,hot file:///w/lib/a.mjs:3:13,0x29a78805a970,+" \
+    "code-creation,JS,12,98700,0x114c09b40,1144,hot file:///w/lib/b.mjs:3:13,0x29a78805a990,+" | recd /w drv.mjs hot)
+  A5A=$(printf '%s\n' "$H" "code-creation,JS,12,98600,0x114c09680,1144,hot file:///w/lib/a.mjs:3:13,0x29a78805a970,+" \
+    "code-creation,JS,12,98700,0x114c09b40,824,hot file:///w/lib/b.mjs:3:13,0x29a78805a990,+" | recd /w drv.mjs hot)
+  A5X="$A5A"$'\n'$(printf '%s\n' "$H" "code-creation,JS,12,98800,0x114c09c40,500,hot file:///w/x/a.mjs:3:13,0x29a78805a9a0,+" | recd /w drv.mjs hot)
+  JREC=("$A5B" "$A5B"); sc hot "" "turbo,maglev" before
+  check "A5: bare 'hot' compiled in 2 scripts -> NO-VERDICT naming both (lib/a.mjs, lib/b.mjs)" "$JV:$JWHY" \
+    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled in 2 scripts (lib/a.mjs, lib/b.mjs)"
+  JREC=("$A5B" "$A5B"); sc hot lib/a.mjs "turbo,maglev" before; g5="$JV:$JPATH"
+  JREC=("$A5A" "$A5A"); sc hot lib/a.mjs "turbo,maglev" after; g5="$g5;$JV:$JPATH"
+  if [[ "$(v_ms "$A5B" hot lib/a.mjs maglev)" == "$(v_ms "$A5A" hot lib/a.mjs maglev)" ]]; then g5="$g5;same"; else g5="$g5;differ"; fi
+  check "A5: 'hot@lib/a.mjs' picks lib/a.mjs on BOTH sides and its multiset differs (824 vs 1144)" "$g5" "OK:lib/a.mjs;OK:lib/a.mjs;differ"
+  JREC=("$A5B" "$A5B"); sc hot a.mjs "turbo,maglev" before; g5="$JV:$JPATH"
+  JREC=("$A5X" "$A5X"); sc hot a.mjs "turbo,maglev" after; g5="$g5;$JV:$JWHY"
+  check "A5: 'hot@a.mjs' with x/a.mjs also on AFTER -> BEFORE OK, AFTER NO-VERDICT matches 2 scripts" "$g5" \
+    "OK:lib/a.mjs;NO-VERDICT:'hot@a.mjs' matches 2 scripts in run 1 (lib/a.mjs, x/a.mjs)"
+  A5BA=$(printf '%s\n' "$H" "code-creation,JS,12,98600,0x114c09680,824,hot file:///w/lib/ba.mjs:3:13,0x29a78805a970,+" \
+    "code-creation,JS,12,98700,0x114c09b40,1144,hot file:///w/lib/a.mjs:3:13,0x29a78805a990,+" | recd /w drv.mjs hot)
+  A5DR=$(printf '%s\n' "$H" "code-creation,JS,12,98600,0x114c09680,824,hot file:///w/lib/<driver>:3:13,0x29a78805a970,+" \
+    "code-creation,JS,12,98700,0x114c09b40,1144,hot file:///w/drv.mjs:3:13,0x29a78805a990,+" | recd /w drv.mjs hot)
+  JREC=("$A5BA" "$A5BA"); sc hot a.mjs "turbo,maglev" before; g5="$JV:$JPATH"
+  JREC=("$A5DR" "$A5DR"); sc hot "<driver>" "turbo,maglev" before; g5="$g5;$JV:$JPATH"
+  check "A5: a suffix matches whole components ('@a.mjs' never lib/ba.mjs; '@<driver>' never lib/<driver>)" "$g5" "OK:lib/a.mjs;OK:<driver>"
+  JREC=("$A5B" "$A5B"); sc hot c.mjs "turbo,maglev" before
+  check "A5: a suffix that matches no script -> NO-VERDICT matches 0 scripts, naming the compiled ones" "$JV:$JWHY" \
+    "NO-VERDICT:'hot@c.mjs' matches 0 scripts in run 1 (compiled in lib/a.mjs, lib/b.mjs)"
+
+  # A6: two definition locations in the driver itself
+  local A6_REC
+  A6_REC=$(printf '%s\n' "$AMBIG_NEST" | recd /w same.mjs hot)
+  JREC=("$A6_REC" "$A6_REC"); sc hot "" "turbo,maglev" a6
+  check "A6: 2 definition locations in one script -> NO-VERDICT naming <driver> and both line:col" "$JV:$JWHY" \
+    "NO-VERDICT:ambiguous function name 'hot' in run 1: compiled at 2 definition locations in <driver> (3:13, 11:13)"
+
+  # A13 (Q-C6-DRIFT (a)): the drift reason names the tier, both runs' sizes, the first record, and the tiers that repeated
+  # in EVERY run (not runs 1-2 only)
+  mk13() { printf '%s\n' "$H" "code-creation,JS,12,1,0x1,$1,pred file:///w/drv.mjs:255:16,0x2,+" \
+    "code-creation,JS,13,2,0x3,$2,pred file:///w/drv.mjs:255:16,0x2,*" | recd /w drv.mjs pred; }
+  JRC=(0 0 0); JLOG=("" "" ""); JREC=("$(mk13 3212 1328)" "$(mk13 3212 1328)" "$(mk13 3228 1328)"); sc pred "" "turbo,maglev" a13
+  check "A13: maglev drifts in run 3 -> the reason names maglev, both sizes, the record and 'tiers that repeated: turbo'" "$JV:$JWHY" \
+    "NO-VERDICT:null control: run 3 differs from run 1 (maglev: run 1 3212B | run 3 3228B; 2 record(s) differ, first: run 1 x1 | run 3 x0  maglev  3212B  <driver>:255:16); tiers that repeated: turbo (try --tiers turbo)"
+  JREC=("$(mk13 3212 1328)" "$(mk13 3228 1328)" "$(mk13 3212 1400)"); sc pred "" "turbo,maglev,sparkplug" a13
+  check "A13: maglev drifts in run 2, turbo in run 3 (sparkplug never compiled) -> 'no selected tier repeated'" "$JV:$JWHY" \
+    "NO-VERDICT:null control: run 2 differs from run 1 (maglev: run 1 3212B | run 2 3228B; 2 record(s) differ, first: run 1 x1 | run 2 x0  maglev  3212B  <driver>:255:16); no selected tier repeated"
+  JRC=(0 0); JLOG=("" "")
+
+  # NEVEROPT (PLAN A6; Q-CSD130-NEVEROPT (a)): the captured %NeverOptimizeFunction log shape (evidence g4-t0
+  # neveropt-shape.log, v26.8.2), each line its own case, reads X -> NO-VERDICT
+  local NO_D=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ NO_R
+  NO_R=$(printf '%s\n' "$H" 'code-disable-optimization,medFn,Optimization is always disabled' | recd "$NO_D" drv.mjs medFn)
+  JREC=("$NO_R" "$NO_R"); sc medFn "" "turbo,maglev" no1
+  check "NEVEROPT: a code-disable-optimization event -> X unknown event -> NO-VERDICT" "$JV:$JWHY" \
+    "NO-VERDICT:unreadable code log in run 1: unknown event code-disable-optimization at log line 9"
+  NO_R=$(printf '%s\n' "$H" "code-creation,JS,10,67926,0xe8cf969f3b0,69,medFn file://$NO_D/drv.mjs:5:15,0x4470db50be0," | recd "$NO_D" drv.mjs medFn)
+  JREC=("$NO_R" "$NO_R"); sc medFn "" "turbo,maglev" no2
+  check "NEVEROPT: a bytecode record with an empty tier marker (\$9) -> X -> NO-VERDICT" "$JV:$JWHY" \
+    "NO-VERDICT:unreadable code log in run 1: unknown code tier marker  at log line 9"
+
+  # A14-6 (Q-B107-SDOUTNAMES (a)): an inherited env OUT_NAMES ('*' globs the cwd; drv.mjs names the driver) never joins
+  # rep_refuse: a driver D/drv.mjs inside --out D runs (rc 0, >= 1 spawn), never refused as an input file
+  local on_d on_v on="" on_i=0
+  for on_v in '*' drv.mjs; do
+    on_i=$((on_i + 1)); on_d="$ST_D/on$on_i"; mkdir "$on_d"; printf '1;\n' >"$on_d/drv.mjs"
+    : >"$stub_cnt"; rm -f "$stub_run"; rc=0
+    msg=$(cd "$on_d" && OUT_NAMES="$on_v" CSD_STUB_LOG="$stub_cnt" CSD_STUB_RUN="$stub_run" /bin/bash "$SELF" --node "$stub_node" --report --runs 2 --fn hot --out "$on_d" "$on_d/drv.mjs" 2>&1) || rc=$?
+    case "$msg" in *"is an input file"*) on="$on$rc:refused:$(stub_spawns);" ;; *) on="$on$rc:run:$(( $(stub_spawns) >= 1 ));" ;; esac
+  done
+  check "A14-6: env OUT_NAMES='*' / drv.mjs never joins rep_refuse (D/drv.mjs inside --out D runs, >= 1 spawn)" "$on" "0:run:1;0:run:1;"
 
   echo
   if [[ $fails -eq 0 ]]; then
@@ -947,6 +1184,7 @@ RUNS=3
 NODE_BIN="${NODE:-node}"
 V8FLAGS=""
 OUT=""
+OUT_NAMES=""  # rep_refuse checks report.txt only; an inherited env OUT_NAMES never joins it (PLAN A14-6; Q-B107-SDOUTNAMES (a))
 POS=()
 
 while [[ $# -gt 0 ]]; do
@@ -1087,11 +1325,15 @@ if [[ "$MODE" == "diff" ]]; then
   [[ "$DRV_B_DIR/$DRV_B_BASE" -ef "${POS[0]}" ]] || die "DRIVER_BEFORE: cannot resolve directory of ${POS[0]}"
   [[ "$DRV_A_DIR/$DRV_A_BASE" -ef "${POS[1]}" ]] || die "DRIVER_AFTER: cannot resolve directory of ${POS[1]}"
   nl_refuse "DRIVER (resolved)" "$DRV_B_DIR/$DRV_B_BASE" "$DRV_A_DIR/$DRV_A_BASE"
+  # the physical dirs (builtin cd + pwd -P, 0 spawns): CSD_DDIR of each side's record awk; the logical *_DIR is displayed
+  DRV_B_PDIR=$(cd -- "$DRV_B_DIR" && pwd -P) || die "DRIVER_BEFORE: cannot resolve directory of ${POS[0]}"
+  DRV_A_PDIR=$(cd -- "$DRV_A_DIR" && pwd -P) || die "DRIVER_AFTER: cannot resolve directory of ${POS[1]}"
 else
   DRV_DIR=$(dirname -- "${POS[0]}"); [[ "$DRV_DIR" != - ]] || DRV_DIR=./-
   DRV_DIR=$(cd -- "$DRV_DIR" 2>/dev/null && pwd) || die "DRIVER: cannot resolve directory of ${POS[0]}"; DRV_BASE=$(basename -- "${POS[0]}")
   [[ "$DRV_DIR/$DRV_BASE" -ef "${POS[0]}" ]] || die "DRIVER: cannot resolve directory of ${POS[0]}"
   nl_refuse "DRIVER (resolved)" "$DRV_DIR/$DRV_BASE"
+  DRV_PDIR=$(cd -- "$DRV_DIR" && pwd -P) || die "DRIVER: cannot resolve directory of ${POS[0]}"
 fi
 
 # --- Spawns start here ---
@@ -1172,29 +1414,30 @@ if [[ "$MODE" == "diff" ]]; then
 
   RCB=(); RCA=(); LGB=(); LGA=(); REB=(); REA=()
   for k in $(seq 1 "$RUNS"); do
-    run_side before "$DRV_B_DIR" "$DRV_B_BASE" "$k"; RCB+=("$RUN_RC"); LGB+=("$RUN_LOG"); REB+=("$RUN_REC")
-    run_side after  "$DRV_A_DIR" "$DRV_A_BASE" "$k"; RCA+=("$RUN_RC"); LGA+=("$RUN_LOG"); REA+=("$RUN_REC")
+    run_side before "$DRV_B_DIR" "$DRV_B_BASE" "$k" "$DRV_B_PDIR"; RCB+=("$RUN_RC"); LGB+=("$RUN_LOG"); REB+=("$RUN_REC")
+    run_side after  "$DRV_A_DIR" "$DRV_A_BASE" "$k" "$DRV_A_PDIR"; RCA+=("$RUN_RC"); LGA+=("$RUN_LOG"); REA+=("$RUN_REC")
   done
 
   VERDICT=SAME
-  for fn in "${TARGETS[@]}"; do
-    JRC=("${RCB[@]}"); JLOG=("${LGB[@]}"); JREC=("${REB[@]}"); judge_side "$fn" "$TIERS" "$MSDIR" before; VB=$JV; WB=$JWHY
-    JRC=("${RCA[@]}"); JLOG=("${LGA[@]}"); JREC=("${REA[@]}"); judge_side "$fn" "$TIERS" "$MSDIR" after;  VA=$JV; WA=$JWHY
+  for idx in "${!TARGETS[@]}"; do
+    fn="${TARGETS[$idx]}"; ent="$fn${TSUF[$idx]:+@${TSUF[$idx]}}"
+    JRC=("${RCB[@]}"); JLOG=("${LGB[@]}"); JREC=("${REB[@]}"); side_check "$idx" "$TIERS" "$MSDIR" before; VB=$JV; WB=$JWHY; PB=$JPATH
+    JRC=("${RCA[@]}"); JLOG=("${LGA[@]}"); JREC=("${REA[@]}"); side_check "$idx" "$TIERS" "$MSDIR" after;  VA=$JV; WA=$JWHY; PA=$JPATH
     if [[ "$VB" == NO-VERDICT || "$VA" == NO-VERDICT ]]; then
       FV=NO-VERDICT
-      [[ "$VB" != NO-VERDICT ]] || say "  $fn: NO-VERDICT -- before: $WB"
-      [[ "$VA" != NO-VERDICT ]] || say "  $fn: NO-VERDICT -- after: $WA"
+      [[ "$VB" != NO-VERDICT ]] || say "  $ent: NO-VERDICT -- before: $WB"
+      [[ "$VA" != NO-VERDICT ]] || say "  $ent: NO-VERDICT -- after: $WA"
     else
-      MSB=$(v_ms "${REB[0]}" "$fn" "$TIERS")
-      MSA=$(v_ms "${REA[0]}" "$fn" "$TIERS")
-      RB=$(reported_summary "${REB[0]}" "$fn")
-      RA=$(reported_summary "${REA[0]}" "$fn")
+      MSB=$(v_ms "${REB[0]}" "$fn" "$PB" "$TIERS")
+      MSA=$(v_ms "${REA[0]}" "$fn" "$PA" "$TIERS")
+      RB=$(reported_summary "${REB[0]}" "$fn" "$PB")
+      RA=$(reported_summary "${REA[0]}" "$fn" "$PA")
       if [[ "$MSB" == "$MSA" ]]; then
         FV=SAME
-        say "  $fn: SAME -- identical code-size multiset in [$TIERS]"
+        say "  $ent: SAME -- identical code-size multiset in [$TIERS]"
       else
         FV=DIFF
-        say "  $fn: DIFF -- code-size multiset differs in [$TIERS]"
+        say "  $ent: DIFF -- code-size multiset differs in [$TIERS]"
         while IFS= read -r l; do say "$l"; done < <(awk "$MSDIFF_AWK" <(printf '%s\n' "$MSB") <(printf '%s\n' "$MSA") | sort -k3)
       fi
       say "    REPORTED before: $RB"
@@ -1212,22 +1455,22 @@ else
 
   RCO=(); LGO=(); REO=()
   for k in $(seq 1 "$RUNS"); do
-    run_side one "$DRV_DIR" "$DRV_BASE" "$k"; RCO+=("$RUN_RC"); LGO+=("$RUN_LOG"); REO+=("$RUN_REC")
+    run_side one "$DRV_DIR" "$DRV_BASE" "$k" "$DRV_PDIR"; RCO+=("$RUN_RC"); LGO+=("$RUN_LOG"); REO+=("$RUN_REC")
   done
 
   VERDICT=OK
   for idx in "${!TARGETS[@]}"; do
-    fn="${TARGETS[$idx]}"
-    JRC=("${RCO[@]}"); JLOG=("${LGO[@]}"); JREC=("${REO[@]}"); judge_side "$fn" "$TIERS" "$MSDIR" one
+    fn="${TARGETS[$idx]}"; ent="$fn${TSUF[$idx]:+@${TSUF[$idx]}}"
+    JRC=("${RCO[@]}"); JLOG=("${LGO[@]}"); JREC=("${REO[@]}"); side_check "$idx" "$TIERS" "$MSDIR" one
     if [[ "$JV" == NO-VERDICT ]]; then
       FV=NO-VERDICT
-      say "  $fn: NO-VERDICT -- $JWHY"
+      say "  $ent: NO-VERDICT -- $JWHY"
     else
-      RONE=$(reported_summary "${REO[0]}" "$fn")
-      counts=$(count_fn "${REO[0]}" "$fn" "$TIERS")
+      RONE=$(reported_summary "${REO[0]}" "$fn" "$JPATH")
+      counts=$(count_fn "${REO[0]}" "$fn" "$JPATH" "$TIERS")
       mx=${counts##* }
       FV=OK
-      say "  $fn: OK -- max($TIERS)=${mx}B"
+      say "  $ent: OK -- max($TIERS)=${mx}B"
       say "    REPORTED all tiers: $RONE"
     fi
     [[ "$FV" != NO-VERDICT ]] || VERDICT=NO-VERDICT   # the report verdict: OK unless a target is NO-VERDICT
