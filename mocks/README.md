@@ -1,6 +1,6 @@
 # Known-Answer Corpus (`mocks/`) for `@zakkster/lite-utils`
 
-Repository-only known-answer test corpus for all seven `@zakkster/lite-utils` tools.
+Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (eight tools; `code-size-diff` is registered in the runner and has no corpus cases yet).
 This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 97 real-V8 cases do NOT run inside `npm test`.
 Only the deterministic runner self-test (`node mocks/run.mjs --self-test`, fake tool only) runs inside `npm test` via `test/mocks-runner.test.mjs`.
 
@@ -36,7 +36,7 @@ node mocks/run.mjs --self-test
 | Flag | Description |
 |---|---|
 | `--node ABS` | Absolute path to the target `node` binary (default: current `node`). Never pass a bare `node` name. |
-| `--tool LIST` | Comma-separated exact tool folder names (`shape-diff`, `bytecode-budget`, `inlining-budget-diff`, `deopt-diff`, `allocation-diff`, `ic-diff`, `alloc-per-op`). |
+| `--tool LIST` | Comma-separated exact tool folder names (`shape-diff`, `bytecode-budget`, `inlining-budget-diff`, `deopt-diff`, `allocation-diff`, `ic-diff`, `code-size-diff`, `alloc-per-op`). `code-size-diff` is a known name (modes: `diff`) with no `mocks/code-size-diff/` yet, so `--tool code-size-diff` exits 2 `no cases selected` until cases land. |
 | `--kind LIST` | Comma-separated exact case kinds (`change`, `same`, `aa`, `limit`, `guard`, `teeth`). |
 | `--only SUBSTR` | Case-ID substring filter (`<tool>/<case>`), combined via AND with `--tool` and `--kind`. |
 | `--repeat K` | Run each selected case `K` times (`1..20`, default `1`). Any differing result across repeats is `MISMATCH`. |
@@ -93,6 +93,7 @@ done
 - [ic-diff](ic-diff/README.md) (12 cases)
 - [allocation-diff](allocation-diff/README.md) (10 cases)
 - [alloc-per-op](alloc-per-op/README.md) (10 cases)
+- code-size-diff: no cases yet (runner entry only; `report` mode joins the runner's MODES in a later unit)
 
 ## Adding a case
 

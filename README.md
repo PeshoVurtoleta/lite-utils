@@ -1,7 +1,7 @@
 # @zakkster/lite-utils
 
-> Seven standalone CLIs for V8 diagnostics: six bash tools that compare two JS builds through V8's own traces --
-> bytecode length, deopts, inline caches, inlining decisions, young-GC counts, object shapes -- and one node tool that measures
+> Eight standalone CLIs for V8 diagnostics: seven bash tools that compare two JS builds through V8's own traces --
+> bytecode length, deopts, inline caches, inlining decisions, young-GC counts, object shapes, compiled code size -- and one node tool that measures
 > steady-state on-heap bytes per op. Every verdict fails closed.
 
 [![npm version](https://img.shields.io/npm/v/@zakkster/lite-utils.svg?style=for-the-badge&color=latest)](https://www.npmjs.com/package/@zakkster/lite-utils)
@@ -14,10 +14,10 @@
 ## The V8 diff kit the ecosystem was missing
 
 You changed a hot function. Did its bytecode grow? Did it start to deopt? Did an inline cache go megamorphic? Did
-TurboFan stop inlining a callee? Did it start to trigger young-generation GCs? Did an object's shape or elements kind start to change? Each of these is a question V8 will
+TurboFan stop inlining a callee? Did it start to trigger young-generation GCs? Did an object's shape or elements kind start to change? Did its compiled machine code grow? Each of these is a question V8 will
 answer in its own trace output, but reading two traces by eye does not scale and a flaky comparison is worse than none.
 
-`lite-utils` is seven self-contained command-line tools, one per question: six bash scripts and one node script
+`lite-utils` is eight self-contained command-line tools, one per question: seven bash scripts and one node script
 (`alloc-per-op`, described in its own section). Each bash tool runs your driver file on ONE node binary, under V8 trace
 flags, reduces the trace to a normalized multiset, compares it between two builds, and ends with a `VERDICT` line and
 an exit code. Anything it cannot establish is `NO-VERDICT` (exit 2), never a guess.
@@ -35,8 +35,8 @@ npm i -D git+https://github.com/PeshoVurtoleta/lite-utils.git
 cp node_modules/@zakkster/lite-utils/bytecode-budget.sh tools/ && bash tools/bytecode-budget.sh -h
 ```
 
-After an npm install the seven commands are `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `deopt-diff`, `ic-diff`,
-`inlining-budget-diff` and `shape-diff`, run as `./node_modules/.bin/<name>` or `npx <name>`.
+After an npm install the eight commands are `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`, `deopt-diff`,
+`ic-diff`, `inlining-budget-diff` and `shape-diff`, run as `./node_modules/.bin/<name>` or `npx <name>`.
 
 Quick-start: report the bytecode length of one function. Save this as `driver.mjs`:
 
@@ -80,10 +80,11 @@ Report mode ends `VERDICT REPORTED` (exit 0) when it could read the length, `VER
 - [inlining-budget-diff](#inlining-budget-diff)
 - [allocation-diff](#allocation-diff)
 - [shape-diff](#shape-diff)
+- [code-size-diff](#code-size-diff)
 - [alloc-per-op](#alloc-per-op)
 - [CLI reference](#cli-reference)
 - [Composability](#composability)
-- [Design notes](#design-notes)
+- [Design notes (a collapsed block at the end of Composability)](#composability)
 - [Design decisions worth knowing](#design-decisions-worth-knowing)
 - [Testing](#testing)
 - [Known limits](#known-limits)
@@ -117,14 +118,15 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 | `inlining-budget-diff` | Which inlining decisions did TurboFan and Maglev make? | driver (ref / file: lite-signal shaped) | SAME / DIFF / NO-VERDICT | STATISTICAL (budget report: REPORTED) |
 | `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
 | `shape-diff` | Did the shapes, elements kinds or field representations of these functions' objects change, before vs after? | driver, `--self-test` | SAME / DIFF / NO-VERDICT | `--self-test` DETERMINISTIC; a verdict on a user driver STATISTICAL, REPORTED only |
+| `code-size-diff` | How many bytes of native code did V8 compile for these functions, per tier, before vs after? | diff (default), `--report`, `--self-test` | SAME / DIFF / NO-VERDICT; OK / NO-VERDICT (report) | fixtures and `--self-test` DETERMINISTIC; live lanes EXACT (DETERMINISTIC) on the repro-table nodes; a verdict on a user driver STATISTICAL; sizes REPORTED |
 | `alloc-per-op` | How many on-heap bytes does one op of this lane allocate, steady state? | table, gate (`--max`), A/B (`--tol`), `--self-test` | PASS / FAIL; SAME / DIFF; NO VERDICT | `--self-test` DETERMINISTIC; a verdict on a user lane STATISTICAL |
 
 The tiers are the suite's verification tiers. DETERMINISTIC: the result does not depend on timing and is gated in
 `npm test`. STATISTICAL: the result follows tier-up and GC timing, so a comparison on your driver is never gated here
 and should be run on a quiet host. REPORTED: a table the tool prints, a measurement and not a law.
 
-Every run of the six bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
-WITHIN / REPORTED / ZERO, 1 = DIFF / OVER / NONZERO, 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
+Every run of the seven bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
+WITHIN / REPORTED / ZERO / OK (code-size-diff report), 1 = DIFF / OVER / NONZERO, 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
 verdict words and exit codes (its section below).
 
 ---
@@ -331,6 +333,79 @@ the function `mk` (name the functions to compare with `--fn`).
 
 ---
 
+## code-size-diff
+
+The compiled native CODE SIZE of named functions per V8 tier, from V8's `--log-code` records, on one node binary: per
+target, the multiset of (function, tier, size) of its compiled code, before vs after (diff mode, the default), or the
+per-tier sizes of one driver (report mode).
+
+```bash
+code-size-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER     # diff (default): two drivers, one verdict
+code-size-diff.sh [opts] --report --fn LIST DRIVER                # report: the per-tier sizes of one driver
+code-size-diff.sh --self-test
+```
+
+Installed, the same call is `./node_modules/.bin/code-size-diff --fn hot before.mjs after.mjs`; each driver defines and
+calls the function `hot` enough times to compile it (name the functions to compare with `--fn`).
+
+- **What it catches.** Code the bytecode length cannot show: inlining bloat, or a changed Maglev / TurboFan result for
+  the same source. A `DIFF` means the machine code changed, not that the function's source did: an edit outside its
+  body (module scope, or the class's field layout) can move it; the cause is UNVERIFIED.
+- **`--fn LIST` (required).** Comma-separated targets, each a name or `name@path-suffix` (e.g.
+  `get,hot@lib/x.mjs`). The suffix is `<driver>` or a relative path of `/`-separated components, none empty, `.` or
+  `..`, with no `@`, backslash or TAB; it is matched at a component boundary against each side's normalized script path
+  (`<driver>`, or the path relative to that side's driver directory), so it picks one script when a name is compiled in
+  two. Refused with exit 2 before any node spawn (C-2, C-3): an empty entry (stray comma), a bad suffix, an exact
+  duplicate, and a name given both bare and as `name@suffix`; `name@s1,name@s2` are two targets. A bare name compiled
+  in more than one script reads `NO-VERDICT` `ambiguous function name`, naming the scripts.
+- **`--tiers LIST`.** A subset of `turbo,maglev,sparkplug,ignition`; an empty, duplicate or trailing-comma list is
+  refused. The default is `turbo,maglev` when this node's `--v8-options` shows `--maglev` on by default, else `turbo`
+  (node 22: Maglev off); an unreadable default exits 2 before any trace run. The OSR keys `maglev-osr` / `turbo-osr`
+  ride with their base tier. A tier you LIST that neither side reaches in run 1 is `NO-VERDICT`; a default tier that
+  neither side reaches is only a sub-line (below).
+- **`--runs N`.** 2..20, default 3. Run 1 vs runs 2..N of the same side is the null control. `--node`, `--out DIR`
+  (keeps `DIR/report.txt` and `DIR/raw/<side>/run.<k>.{log,out}`; refusals exit 2 before any spawn or write) and
+  `--self-test` (canned, stub-node and CLI-refusal checks; takes no other argument) are as in the other tools.
+- **`--v8-flags`.** The same runtime allowlist as the other tools, plus a code-size set of refusals: the tool pins its
+  trace flags (`--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot`), so every
+  `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag is refused, and so are
+  `--turbolev`, `--turbolev-future` and `--interpreted-frames-native-stack` (exit 2 before any node spawn). If the node
+  has Turbolev on by default the tool exits 2: `--log-code` cannot tell Turbolev code from TurboFan code.
+- **`-h` goes to stdout** and exits 2 (C-1); the text states three of the limits below and `name@path-suffix`.
+- **Exit.** Diff: 0 `SAME` (identical code-size multiset for every target), 1 `DIFF` (the multiset differs for at
+  least one target), 2 `NO-VERDICT`. Report: 0 `OK` (every target measured), 2 `NO-VERDICT`; report mode never exits 1.
+  `NO-VERDICT` is a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing
+  compile evidence, a moved target (its script differs between sides) or default-on Turbolev. Precedence over every
+  target: `NO-VERDICT` > `DIFF` > `SAME`. Every run that reaches a verdict ends in a `VERDICT <v>` line, like the other
+  bash tools (`VERDICT OK` in report mode).
+- **Output (diff).** After the head lines (node version, V8 version, platform-arch, the resolved node binary), one block
+  per target. The verdict line reads `  <entry>: SAME -- identical code-size multiset in [<judged>]` or `  <entry>: DIFF --
+  code-size multiset differs in [<judged>]`; `<judged>` is the selected tiers reached on at least one side in run 1, in
+  `--tiers` order (an OSR record counts as its base tier). For `DIFF` the differing records follow; then, under `SAME` or `DIFF`, the optional
+  sub-lines `    <t> reached on BEFORE only` / `AFTER only`, `    <t> not reached on either side`, one
+  `    note: <t>[,<t>] differs (not selected; verdict unchanged)` for a non-selected tier whose sizes differ, then
+  `    REPORTED script: <path>`, `    REPORTED before:` and `    REPORTED after:` (sizes as `<n>B`, or `<n>B(ctx)` for a
+  context-specialized code object). A `NO-VERDICT` target prints its one line only.
+- **Output (report).** `  <entry>: OK -- measured in [<judged>]`, then `    <t> not reached` lines, `    REPORTED script:
+  <path>` and `    REPORTED all tiers: ...` (no `(ctx)` mark in report mode). This replaces the `OK -- max(<tiers>)=<n>B`
+  line of the research prototype (C-10, C-39). A listed tier not reached reads `NO-VERDICT -- <t> (listed in --tiers)
+  not reached in run 1 (warm up more, or drop it from --tiers)`.
+- **Paths.** A script path in the log is decoded the way V8 wrote it: `\x2C` and `\\`, then `%XX` for a `file:///` URL,
+  byte-wise. Any other escape, a bad `%` or a control byte is `NO-VERDICT` naming the target (a CommonJS path with
+  non-ASCII bytes reads `NO-VERDICT`) (C-7).
+- **Null control and drift.** A size that differs between run 1 and a later run of the same side is
+  `NO-VERDICT null control: run k differs from run 1 (<tier>: run 1 <a>B | run k <b>B; ...)`, with the tiers that did
+  repeat and a `(try --tiers <R>)` hint. Maglev size may not repeat run to run on real code; the reason names the tier.
+- **Not detected / refused.** A driver that calls `%NeverOptimizeFunction` reads `NO-VERDICT`: its log carries a
+  `code-disable-optimization` event and an unmarked bytecode record (C-5). A target with no compile in the selected tiers
+  reads `NO-VERDICT` (`no compile of '<fn>' ...`: a warm-up hint, or `no such name or never called`).
+- **Tier.** Verdicts on a recorded log (the fixtures replay and `--self-test`) are DETERMINISTIC. The live lanes
+  (TF, MG, SP; below, Testing) are EXACT (DETERMINISTIC) on node versions with a repro-table row and assert exit
+  codes only elsewhere (C-4). A verdict on a user driver is STATISTICAL (tier-up timing; Maglev size may not repeat), and
+  the printed sizes are REPORTED, never gated here.
+
+---
+
 ## alloc-per-op
 
 Steady-state ON-HEAP BYTES per op of a synchronous lane, in the main isolate, for one bench file (a table, or a gate)
@@ -394,7 +469,7 @@ alloc-per-op --self-test [--json]                # the engine controls and the s
 
 ## CLI reference
 
-Flags shared by the six bash tools (each tool's section above shows its own usage lines; `bash <tool>.sh -h` prints the
+Flags shared by the seven bash tools (each tool's section above shows its own usage lines; `bash <tool>.sh -h` prints the
 full text; `alloc-per-op` has its own flags, in its section above and in `alloc-per-op -h`):
 
 | Flag | Meaning |
@@ -406,7 +481,7 @@ full text; `alloc-per-op` has its own flags, in its section above and in `alloc-
 | `--self-test` | canned checks (a fake node or canned text) |
 | `-h`, `--help` | print the header text and exit 2 |
 
-`-h` exits 2 on all seven tools. For `allocation-diff`, `bytecode-budget`, `deopt-diff`, `ic-diff` and `shape-diff`, `--self-test`
+`-h` exits 2 on all eight tools. For `allocation-diff`, `bytecode-budget`, `code-size-diff`, `deopt-diff`, `ic-diff` and `shape-diff`, `--self-test`
 exits 0 when every check is ok and 1 when a check prints a `FAIL` line; that 1 is a failed check and not a `DIFF`.
 `alloc-per-op --self-test` exits 0 when every row is ok, 1 when a row misses and 2 when its selfCheck misses.
 
@@ -418,6 +493,7 @@ Defaults and limits:
 | `bytecode-budget` | 2 | 2..20 | `--max` value N is 1..9 digits |
 | `deopt-diff` | 3 | 2..20 | |
 | `ic-diff` | 3 | 2..20 | |
+| `code-size-diff` | 3 | 2..20 | `--fn LIST` is required; `--tiers` default `turbo,maglev` where Maglev is on by default, else `turbo`; `--v8-flags` also refuses `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and any `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag |
 | `shape-diff` | 3 | 2..20 | `--fn LIST` is required; transitions REPORTED only unless `--include-transitions`; `--v8-flags` also refuses any `*sparkplug*` flag |
 | `inlining-budget-diff` | 3 | 2..50 | `--tiers turbo,maglev`; `--fn` `$ME`, else `m0`; `--out` `$OUTDIR`, else `$TMPDIR/inl-diff-<timestamp>` |
 
@@ -428,7 +504,7 @@ Every bash-tool spawn runs with `NODE_OPTIONS`, `NODE_V8_COVERAGE`, `NODE_COMPIL
 
 Requirements:
 
-- bash >= 3.2 for the six bash tools (CI exercises macOS `/bin/bash`); `alloc-per-op` needs only node.
+- bash >= 3.2 for the seven bash tools (CI exercises macOS `/bin/bash`); `alloc-per-op` needs only node.
 - A POSIX awk. CI runs the BSD awk of macOS and the awk of `ubuntu-latest`; no other awk is claimed.
 - node >= 22 (`engines.node`), with the caveats above: `ic-diff` ends `NO-VERDICT` on node 22 and 24, and the
   maglev tier of `inlining-budget-diff` is `NO-VERDICT` on node 22.
@@ -439,9 +515,9 @@ Requirements:
 
 ## Composability
 
-One CI job, all seven tools (six bash + one node tool; CI runs `node alloc-per-op.mjs --self-test`, untimed; installed,
+One CI job, all eight tools (seven bash + one node tool; CI runs `node alloc-per-op.mjs --self-test`, untimed; installed,
 the `--max` run below (a report here) is `./node_modules/.bin/alloc-per-op --max B bench.mjs`). Only
-`bytecode-budget --max` is a gate here: its exit 1 (OVER) or 2 (NO-VERDICT) fails the job. The five other bash tools are
+`bytecode-budget --max` is a gate here: its exit 1 (OVER) or 2 (NO-VERDICT) fails the job. The six other bash tools are
 statistical, so they report and do not gate: run them with `rc=0; ... || rc=$?`, keep `--out` as a build artifact, and
 fail the job only when the `VERDICT` line is missing.
 
@@ -454,7 +530,7 @@ mkdir -p artifacts
 "$B/bytecode-budget" --max add=6 --node-version v26.8.2 bench/driver.mjs
 
 # the statistical tools: report, keep the evidence, require a VERDICT line
-for tool in deopt-diff ic-diff shape-diff; do
+for tool in code-size-diff deopt-diff ic-diff shape-diff; do
   rc=0
   "$B/$tool" --fn add --out "artifacts/$tool" bench/before.mjs bench/after.mjs \
     > "artifacts/$tool.txt" 2>&1 || rc=$?
@@ -503,7 +579,8 @@ holds only for the build it was measured on.
   one file is a complete install (ROADMAP S-2).
 - **What each tool measures.** Bytecode length (`--print-bytecode`), deopt records (`--trace-deopt`), IC sites
   (`--log-ic`), inlining decisions (V8's TurboFan trace and `--trace-maglev-inlining`), young-GC events
-  (`--trace-gc` inside a marked window), object shapes (`--log-maps --trace-elements-transitions --trace-generalization`).
+  (`--trace-gc` inside a marked window), object shapes (`--log-maps --trace-elements-transitions --trace-generalization`),
+  compiled native code size per tier (`--log-code`).
 - **Fail closed.** An EXIT trap maps any unplanned exit to exit 2 `NO-VERDICT`, never 1. Signals (SIGINT, SIGTERM,
   SIGHUP) end exit 2 `NO-VERDICT` after killing the running child.
 - **Refuse before spawn.** An invalid argument exits 2 before any node is spawned or any file is written. Named
@@ -543,7 +620,24 @@ holds only for the build it was measured on.
 macOS arm64, /bin/bash 3.2.57, 1782 s, host QUIET at start (load1 1.55 vs baseline 2.34); the 1.2.1 release gate,
 tree 7dabf05 + the 1.2.1 release-step files, before this line was filled; a measurement, not a guarantee).
 
-Scripts: `npm test`, `npm run build` (regenerate the six bash roots from `src/` and `lib/`, and copy `alloc-per-op.mjs` from `src/`).
+Test files of code-size-diff (new in 1.3.0; the total above is re-measured at the release step):
+
+- `test/code-size-diff-fixtures.test.mjs`: 16 rows replay 18 real node v26.8.2 `--log-code` traces through the built
+  root via `test/fixtures/code-size-diff/replay-node.sh` (a fake node; no real node spawn). They cover sha256 and line
+  identity with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / report / sparkplug verdicts
+  with edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard and tmp
+  retention (ROADMAP S-9). DETERMINISTIC.
+- `test/code-size-diff-live.test.mjs`: S-8 live lanes TF / MG / SP, each an A/A pair (exit 0) and a ctrl-vs-diff pair
+  (exit 1), 3 runs per side, on node 22.23.5, 24.22.3 and the running node. A lane on a node version is EXACT when
+  `test/fixtures/code-size-diff/live/repro.txt` has same=20 and marker=20: the exit code, one `VERDICT` line, the lane
+  marker (TF `*`, MG `+`, SP `^`) in all 6 raw logs and 0 PREMISE lines. MG on node 22 asserts the expected NO-VERDICT
+  naming maglev (Maglev is off). A version with no repro row asserts codes only (0 / 1, or 2 on an allowlisted
+  not-reached or warm-up reason). 3 spawn-free control tests cover the checkers. The v22 / v24 lanes SKIP wherever
+  `.handoff/nodes` is absent (CI, a fresh clone, a private copy without `CSDL_NODES_DIR`); only the running node's
+  lanes run there, and an off-table node is codes-only.
+- `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
+
+Scripts: `npm test`, `npm run build` (regenerate the seven bash roots from `src/` and `lib/`, and copy `alloc-per-op.mjs` from `src/`).
 
 The CI workflow is configured for a matrix of ubuntu-latest and macos-latest on node 22, 24 and 26, plus node 26.8.2
 on both. LiteUtils is exempt from the suite's `test/torture.mjs` law (ROADMAP S-12; `alloc-per-op.mjs` included); its gates are each
@@ -615,6 +709,15 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   - The generalization key includes the `(+N maps)` count, so a changed count alone reads `DIFF`.
   - A source directory whose name looks like a frame bracket (e.g. `a) [x+1 at y/`) can still be mis-split by the
     frame reader (documented, not fixed).
+- `code-size-diff` limits (C-5, C-9, C-4): a `DIFF` means the machine code changed, not that the function's source did
+  (edits outside its body, in module scope or the class's field layout, can move it; cause UNVERIFIED). Maglev size
+  may not repeat run to run on real code: a null-control `NO-VERDICT` names the tier. A driver that calls
+  `%NeverOptimizeFunction` reads `NO-VERDICT` (its log carries a `code-disable-optimization` event and an unmarked
+  bytecode record). A node with Turbolev on by default is `NO-VERDICT` (`--log-code` cannot tell Turbolev from
+  TurboFan). On node 22 (Maglev off) a `--tiers maglev` target reads `NO-VERDICT` naming maglev; the live MG lane
+  asserts exactly that. The live lanes' native list is illustrative: the MG lane forces Maglev with
+  `%OptimizeMaglevOnNextCall`. In report mode the `NO-VERDICT` for a listed tier that was not reached says `not
+  reached in run 1`; diff mode says `not reached on either side in run 1`.
 - `shape-diff` LEAD (LEDGER #147): the filter that dropped a `(+N maps)` generalization with identical representations
   is closed by M2a (such a line is no longer a no-op) and a target `[reconfiguring]` line is a `RECONF` verdict record.
   A back-pointer-less attribute reconfigure normalizes (`MAP_NORMALIZE`, `NO-VERDICT`, fail-closed); that path stays
@@ -625,12 +728,12 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 
 ## What this is not
 
-- Not a JavaScript API: the supported surface is the seven commands; `alloc-per-op.mjs`'s ES exports serve its own tests
-  and carry no API contract. These are command-line scripts (six bash, one node).
+- Not a JavaScript API: the supported surface is the eight commands; `alloc-per-op.mjs`'s ES exports serve its own tests
+  and carry no API contract. These are command-line scripts (seven bash, one node).
 - Not a benchmark or a timing tool: no wall-clock claim, no ops per second.
 - Not a byte counter in `allocation-diff`: it reports young-GC event counts, never allocated bytes. `alloc-per-op` counts
   on-heap bytes of one synchronous lane in the main isolate, and nothing off-heap.
-- Not a Windows tool: six of the seven need bash and a POSIX userland (`alloc-per-op` needs node >= 22 only; CI does not run Windows).
+- Not a Windows tool: seven of the eight need bash and a POSIX userland (`alloc-per-op` needs node >= 22 only; CI does not run Windows).
 - Not a security boundary: the driver runs with your privileges.
 
 ---

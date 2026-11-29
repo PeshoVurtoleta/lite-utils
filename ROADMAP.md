@@ -95,9 +95,18 @@ belong here.
   `%NeverOptimizeFunction`) to force tier-up at a fixed point, so the pair is deterministic and runs in
   `npm test`. A control that is not reproducible over 20 local runs is moved out of `npm test` and
   recorded as STATISTICAL.
+  Status (code-size-diff, csd-130, unreleased 1.3.0): `test/code-size-diff-live.test.mjs` runs the TF / MG / SP lanes
+  (A/A + ctrl-vs-diff each) on node 22.23.5 / 24.22.3 / the running node. EXACT where `live/repro.txt` has same=20 and
+  marker=20; elsewhere codes only (C-4). The native list above is illustrative (C-9): the MG lane forces Maglev with
+  `%OptimizeMaglevOnNextCall`, not `%OptimizeFunctionOnNextCall`; MG on node 22 (Maglev off) is the expected NO-VERDICT
+  naming maglev (repro.txt same=20, marker=0: not EXACT by the frozen rule; the lane asserts that NO-VERDICT form).
+  The lanes use no `%NeverOptimizeFunction` (C-6): a driver that calls it reads NO-VERDICT.
 - S-9 Real-trace fixtures: alongside hand-written canned text, each self-test also runs on traces captured
   from node v26.8.2 (`test/fixtures/<script>/node-26.8.2/`), with the node version and capture command in a
   README beside them.
+  Status (code-size-diff, csd-130, unreleased 1.3.0): no `--fixtures` flag (`--self-test` takes no other argument).
+  `test/code-size-diff-fixtures.test.mjs` replays 18 v26.8.2 `--log-code` traces (`test/fixtures/code-size-diff/node-26.8.2/`,
+  node version and capture command in its PROVENANCE.txt) through the built root with `replay-node.sh`, a fake node.
 - S-10 ASCII-only sources and docs (U+00D7 and U+00B5 excepted). MIT (c) Zahary Shinikchiev.
 - S-11 LiteSignal keeps a vendored copy of `inlining-budget-diff.sh`; LiteUtils is the source of truth.
   LiteSignal pins it by sha256 in a test (the maintainer coordinates the LiteSignal side).

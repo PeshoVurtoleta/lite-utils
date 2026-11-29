@@ -5,6 +5,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- code-size-diff (`code-size-diff.sh`, `bin: code-size-diff`, the eighth tool and the seventh bash root): the compiled
+  native CODE SIZE of NAMED functions per V8 tier, from `--log-code` records, on one node binary. Diff mode (default):
+  `code-size-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER` compares the multiset of (function, tier, size) of two
+  drivers; report mode: `--report --fn LIST DRIVER` prints the per-tier sizes of one driver; `--self-test` runs canned,
+  stub-node and CLI-refusal checks and takes no other argument. Flags: `--fn LIST` (required; `name` or
+  `name@path-suffix`, matched at a path component boundary against the script path relative to the driver's directory;
+  a bad suffix, an empty entry, an exact duplicate, or a name both bare and with a suffix exits 2 before any spawn),
+  `--tiers LIST` (subset of turbo, maglev, sparkplug, ignition; default `turbo,maglev` where Maglev is on by default,
+  else `turbo`; OSR keys ride with their base tier; a listed tier reached on neither side is NO-VERDICT), `--runs N`
+  (2..20, default 3; run 1 vs the later runs is the null control), `--node`, `--v8-flags` (the allowlist; the tool's
+  pinned trace flags, `--turbolev`, `--turbolev-future` and `--interpreted-frames-native-stack` are refused), `--out DIR`.
+  Exit codes: diff 0 SAME / 1 DIFF / 2 NO-VERDICT; report 0 OK / 2 NO-VERDICT. `-h` prints to stdout and exits 2.
+  NO-VERDICT covers a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing
+  compile evidence, a moved target (its script differs between sides) and default-on Turbolev. Script paths are decoded
+  as V8 logs them (`\x2C`, `\\`, `%XX` of a `file:///` URL); any other escape or control byte is NO-VERDICT naming the
+  target. Output: verdict line, `reached on BEFORE only` / `AFTER only` and `not reached on either side` sub-lines, one
+  `note:` line for a differing non-selected tier, `REPORTED script:` and the REPORTED sizes (`<n>B`, `<n>B(ctx)` for a
+  context-specialized code object). A driver that calls `%NeverOptimizeFunction` reads NO-VERDICT (stated in `-h`).
+  The report-mode OK line is `  <entry>: OK -- measured in [<judged>]`; it replaces the research prototype's
+  `OK -- max(<tiers>)=<n>B` text (C-39; the prototype is research-only, so this is not a change to a shipped
+  behavior).
+- Packaging and CI: `bin: code-size-diff` and `code-size-diff.sh` in `files[]` (package.json), a `code-size-diff.sh
+  --self-test` step in ci.yml and nightly.yml, and a `code-size-diff.sh` entry (`modes: ['diff']`) in `mocks/run.mjs`
+  WANT_TOOLS (no mocks/code-size-diff/ cases yet; report mode joins the runner's MODES in a later unit, C-8).
+- Docs: README.md and llms.txt gain a code-size-diff section and the counts move to eight tools (seven bash, one node);
+  mocks/README.md and ROADMAP S-8 / S-9 status lines follow.
+- Tests (repo-only): `test/code-size-diff-fixtures.test.mjs` with `test/fixtures/code-size-diff/replay-node.sh` replays
+  real node v26.8.2 `--log-code` traces through the built root with a fake node (ROADMAP S-9; 16 rows, no new CLI);
+  `test/code-size-diff-live.test.mjs` runs the S-8 live lanes TF / MG / SP on real node spawns, EXACT on the node
+  versions with a `test/fixtures/code-size-diff/live/repro.txt` row and exit-code-only elsewhere (C-4; the v22 / v24 lanes
+  SKIP without `.handoff/nodes`); `test/code-size-diff-qa.test.mjs` holds the qa gap rows. The tool joins the existing
+  roster tests (pack, tracked, build, alloc-per-op-qa, audit-g0, audit-sig, audit-x6, out-input-refuse,
+  nonpath-cr-refuse, final-trap).
+
 ## [1.2.1] - 2026-11-28
 
 Patch release: two engine-drift fixes found by the known-answer corpus (b122). Only `ic-diff` and `allocation-diff`
