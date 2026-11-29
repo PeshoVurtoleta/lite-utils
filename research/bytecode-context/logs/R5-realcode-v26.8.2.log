@@ -1,0 +1,195 @@
+quiet-lock: host PRELIMINARY (load1 4.44, baseline 2.34, 12 cores; load1 4.44 >= baseline 2.34 + 1)
+=== R5 PROVENANCE ===
+UTC        2026-11-29T00:39:32Z
+HOST       Darwin arm64
+LOAD1      4.44
+WORKDIR    /tmp/lite-utils-l12-r5.BH3UcG (KEPT)
+NODE       /opt/homebrew/bin/node (node v26.8.2, V8 14.6.202.34-node.28)
+EXPECT_SHA 6e1277d5bb81a7964d73f7a0c97f278133c29b86c2108ba4bf72c0df43328f47 (research/bytecode-context/logs/R5-realcode-expect.tsv)
+=====================
+
+--- R5.1a: LiteSignal F-b224-1 createRegistry (expect DIFF ctx 118->123) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  createRegistry: before[1/1] len=2181 ctx=118 nocell=174(distinct=118) reg=47 frame=376
+  createRegistry: after [1/1] len=2211 ctx=123 nocell=182(distinct=123) reg=47 frame=376
+  createRegistry: DIFF -- changed: len(2181->2211),ctx(118->123),nocell(174->182)
+    before=0 after=1  len=2211 ctx=123 nocell=182 reg=47
+    before=1 after=0  len=2181 ctx=118 nocell=174 reg=47
+
+VERDICT DIFF
+PASS  R5.1a/exit1 (got=1)
+PASS  R5.1a/ctx-118-to-123 (contains 'ctx(118->123)')
+
+--- R5.1b: LiteSignal F-b224-1 untouched hot fns (expect SAME) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  executeEffect: before[1/1] len=450 ctx=0 nocell=10(distinct=5) reg=16 frame=128
+  executeEffect: after [1/1] len=450 ctx=0 nocell=10(distinct=5) reg=16 frame=128
+  executeEffect: SAME -- identical (len, ctx, nocell, reg) multiset
+  pullComputed: before[1/1] len=79 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  pullComputed: after [1/1] len=79 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  pullComputed: SAME -- identical (len, ctx, nocell, reg) multiset
+  peekComputed: before[1/1] len=82 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  peekComputed: after [1/1] len=82 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  peekComputed: SAME -- identical (len, ctx, nocell, reg) multiset
+
+VERDICT SAME
+PASS  R5.1b/exit0 (got=0)
+PASS  R5.1b/SAME (contains 'VERDICT SAME')
+
+--- R5.1c: LiteSignal F-b224-1 flushEffects,effectTail (expect DIFF len, reg stays 15) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  flushEffects: before[1/1] len=442 ctx=0 nocell=9(distinct=5) reg=18 frame=144
+  flushEffects: after [1/1] len=456 ctx=0 nocell=10(distinct=6) reg=18 frame=144
+  flushEffects: DIFF -- changed: len(442->456),nocell(9->10)
+    before=0 after=1  len=456 ctx=0 nocell=10 reg=18
+    before=1 after=0  len=442 ctx=0 nocell=9 reg=18
+  effectTail: before[1/1] len=25 ctx=0 nocell=0(distinct=0) reg=1 frame=8
+  effectTail: after [1/1] len=46 ctx=0 nocell=0(distinct=0) reg=1 frame=8
+  effectTail: DIFF -- changed: len(25->46)
+    before=0 after=1  len=46 ctx=0 nocell=0 reg=1
+    before=1 after=0  len=25 ctx=0 nocell=0 reg=1
+
+VERDICT DIFF
+PASS  R5.1c/exit1 (got=1)
+PASS  R5.1c/flushEffects-len-442-to-456 (contains 'len(442->456)')
+PASS  R5.1c/effectTail-len-25-to-46 (contains 'len(25->46)')
+
+--- R5.1d: Cross-check against private copy of LiteSignal bcdiff2.mjs ---
+bcdiff2 (rc=0): {"target":"sig-after/Signal.js","changed":["destroy: 1 live bodies not found in target (2 -> 2)","runWithOwner: 1 live bodies not found in target (2 -> 2)","createRegistry: 1 live bodies not found in target (1 -> 1)","refreshComputed: 1 live bodies not found in target (1 -> 1)","effectTail: 1 live bodies not found in target (1 -> 1)","flushEffects: 1 live bodies not found in target (1 -> 1)","rerunCleanupComputed: 1 live bodies not found in target (1 -> 1)","rerunCleanupEffect: 1 live bodies not found in target (1 -> 1)","firstRunCleanupC: 1 live bodies not found in target (1 -> 1)","firstRunCleanupE: 1 live bodies not found in target (1 -> 1)","disposeOwned: 1 live bodies not found in target (1 -> 1)","releasePinned: 1 live bodies not found in target (1 -> 1)","nodeMiss: 1 live bodies not found in target (1 -> 1)","disposeNode: 1 live bodies not found in target (1 -> 1)","severStale: 1 live bodies not found in target (1 -> 1)"],"addedNames":["unpinScope","unpinOwn"]}
+PASS  R5.1d/bcdiff2-exit0 (got=0)
+PASS  R5.1d/bcdiff2-sees-createRegistry (contains 'createRegistry')
+PASS  R5.1d/bcdiff2-sees-unpinOwn (contains 'unpinOwn')
+
+--- R5.2: LiteSignal #81(e) flushEffects R0a reg(18->19) + named-local r15->r16 (+28 B) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  flushEffects: before[1/1] len=442 ctx=0 nocell=9(distinct=5) reg=18 frame=144
+  flushEffects: after [1/1] len=470 ctx=0 nocell=9(distinct=5) reg=19 frame=152
+  flushEffects: DIFF -- changed: len(442->470),reg(18->19)
+    before=0 after=1  len=470 ctx=0 nocell=9 reg=19
+    before=1 after=0  len=442 ctx=0 nocell=9 reg=18
+
+VERDICT DIFF
+  #81(e) wide Star r16+ count in flushEffects: before=5 after=11
+PASS  R5.2/exit1 (got=1)
+PASS  R5.2/reg-18-to-19 (contains 'reg(18->19)')
+PASS  R5.2/len-442-to-470 (contains 'len(442->470)')
+PASS  R5.2/wide-star-r16-rises (before=5 after=11)
+
+--- R5.3a: LiteLogLogN B2 untouched hot fns (expect SAME) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  has: before[1/1] len=452 ctx=0 nocell=0(distinct=0) reg=21 frame=168
+  has: after [1/1] len=452 ctx=0 nocell=0(distinct=0) reg=21 frame=168
+  has: SAME -- identical (len, ctx, nocell, reg) multiset
+  add: before[1/1] len=838 ctx=0 nocell=0(distinct=0) reg=19 frame=152
+  add: after [1/1] len=838 ctx=0 nocell=0(distinct=0) reg=19 frame=152
+  add: SAME -- identical (len, ctx, nocell, reg) multiset
+  delete: before[1/1] len=899 ctx=0 nocell=0(distinct=0) reg=21 frame=168
+  delete: after [1/1] len=899 ctx=0 nocell=0(distinct=0) reg=21 frame=168
+  delete: SAME -- identical (len, ctx, nocell, reg) multiset
+  min: before[1/1] len=56 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  min: after [1/1] len=56 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  min: SAME -- identical (len, ctx, nocell, reg) multiset
+  max: before[1/1] len=56 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  max: after [1/1] len=56 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  max: SAME -- identical (len, ctx, nocell, reg) multiset
+
+VERDICT SAME
+PASS  R5.3a/exit0 (got=0)
+PASS  R5.3a/SAME (contains 'VERDICT SAME')
+
+--- R5.3b: LiteLogLogN B2 logic-only edits outside context (_bmpNextGEQ,_bmpPrevLEQ) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  _bmpNextGEQ: before[1/1] len=411 ctx=0 nocell=0(distinct=0) reg=16 frame=128
+  _bmpNextGEQ: after [1/1] len=363 ctx=0 nocell=0(distinct=0) reg=16 frame=128
+  _bmpNextGEQ: DIFF -- changed: len(411->363)
+    before=0 after=1  len=363 ctx=0 nocell=0 reg=16
+    before=1 after=0  len=411 ctx=0 nocell=0 reg=16
+  _bmpPrevLEQ: before[1/1] len=373 ctx=0 nocell=0(distinct=0) reg=15 frame=120
+  _bmpPrevLEQ: after [1/1] len=332 ctx=0 nocell=0(distinct=0) reg=15 frame=120
+  _bmpPrevLEQ: DIFF -- changed: len(373->332)
+    before=0 after=1  len=332 ctx=0 nocell=0 reg=15
+    before=1 after=0  len=373 ctx=0 nocell=0 reg=15
+
+VERDICT DIFF
+PASS  R5.3b/exit1 (got=1)
+PASS  R5.3b/bmpNextGEQ-len (contains 'len(411->363)')
+PASS  R5.3b/bmpPrevLEQ-len (contains 'len(373->332)')
+
+--- R5.4a: LiteArena B3 untouched plain hot fns (expect SAME) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  despawn: before[1/1] len=215 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  despawn: after [1/1] len=215 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  despawn: SAME -- identical (len, ctx, nocell, reg) multiset
+  isAlive: before[1/1] len=40 ctx=0 nocell=0(distinct=0) reg=3 frame=24
+  isAlive: after [1/1] len=40 ctx=0 nocell=0(distinct=0) reg=3 frame=24
+  isAlive: SAME -- identical (len, ctx, nocell, reg) multiset
+  spawn: before[1/1] len=93 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  spawn: after [1/1] len=93 ctx=0 nocell=0(distinct=0) reg=5 frame=40
+  spawn: SAME -- identical (len, ctx, nocell, reg) multiset
+  setFlags: before[1/1] len=48 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  setFlags: after [1/1] len=48 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  setFlags: SAME -- identical (len, ctx, nocell, reg) multiset
+  hasFlags: before[1/1] len=68 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  hasFlags: after [1/1] len=68 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  hasFlags: SAME -- identical (len, ctx, nocell, reg) multiset
+  clearFlags: before[1/1] len=50 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  clearFlags: after [1/1] len=50 ctx=0 nocell=0(distinct=0) reg=4 frame=32
+  clearFlags: SAME -- identical (len, ctx, nocell, reg) multiset
+
+VERDICT SAME
+PASS  R5.4a/exit0 (got=0)
+PASS  R5.4a/SAME (contains 'VERDICT SAME')
+
+--- R5.4b: LiteArena B3 joinN edit outside context (expect DIFF len only) ---
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  joinN: before[1/1] len=420 ctx=0 nocell=0(distinct=0) reg=23 frame=184
+  joinN: after [1/1] len=435 ctx=0 nocell=0(distinct=0) reg=23 frame=184
+  joinN: DIFF -- changed: len(420->435)
+    before=0 after=1  len=435 ctx=0 nocell=0 reg=23
+    before=1 after=0  len=420 ctx=0 nocell=0 reg=23
+
+VERDICT DIFF
+PASS  R5.4b/exit1 (got=1)
+PASS  R5.4b/joinN-len (contains 'len(420->435)')
+
+R5 SUMMARY: pass=23 fail=0

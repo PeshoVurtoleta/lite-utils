@@ -1,0 +1,21 @@
+PARSE-ONLY add: 1 0 6:0:0:0:0:0 -
+  add[1/1] len=6 ctx=0 nocell=0(distinct=0) reg=0 frame=0
+VERDICT REPORTED
+PARSE-ONLY mid: 1 0 211:0:0:0:6:48 -
+  mid[1/1] len=211 ctx=0 nocell=0(distinct=0) reg=6 frame=48
+VERDICT REPORTED
+PARSE-ONLY big: 1 0 628:0:0:0:10:80 -
+  big[1/1] len=628 ctx=0 nocell=0(distinct=0) reg=10 frame=80
+VERDICT REPORTED
+PARSE-ONLY outer: 1 0 25:1:1:1:4:32 0:2
+  outer[1/1] len=25 ctx=1 nocell=1(distinct=1 slots=0:2) reg=4 frame=32
+VERDICT REPORTED
+PARSE-ONLY inner: 1 0 6:0:0:0:0:0 -
+  inner[1/1] len=6 ctx=0 nocell=0(distinct=0) reg=0 frame=0
+VERDICT REPORTED
+PARSE-ONLY read: 4 0 6:0:0:0:0:0,5:0:0:0:0:0,6:0:0:0:0:0,6:0:0:0:0:0 -,-,-,-
+  read[1/4] len=6 ctx=0 nocell=0(distinct=0) reg=0 frame=0
+  read[2/4] len=5 ctx=0 nocell=0(distinct=0) reg=0 frame=0
+  read[3/4] len=6 ctx=0 nocell=0(distinct=0) reg=0 frame=0
+  read[4/4] len=6 ctx=0 nocell=0(distinct=0) reg=0 frame=0
+VERDICT REPORTED

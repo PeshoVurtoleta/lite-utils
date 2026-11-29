@@ -1,0 +1,30 @@
+# bytecode-context.prototype.sh --self-test (awk: /usr/bin/awk)
+PASS  R1/01-zero-ctx
+PASS  R1/02-nested-block-ctx
+PASS  R1/03-loads-only-nocell
+PASS  R1/04-dup-names
+PASS  R1/04-dup-names-rev
+PASS  R1/06a-glued-after-col1
+PASS  R1/06b-glued-second-hdr
+PASS  R1/07a-unknown-ctx-store
+PASS  R1/07b-unknown-create-ctx
+PASS  R1/07c-runtime-new-func-ctx
+PASS  R1/08a-with-cells
+PASS  R1/08b-wide-ctx
+PASS  R1/09-const-pool-decoy
+PASS  R1/10-empty-stream
+PASS  R1/11-orphan-len
+PASS  R1/05-nul-byte
+PASS  R1/dup-names-order-free-SAME
+PASS  R1/canned-ctx-shift-DIFF
+PASS  R1/null-control-drift-NO-VERDICT
+PASS  R1/nocell-absent-dash-not-zero
+PASS  R1/nocell-cap-contradiction-NO-VERDICT
+PASS  R1/builtin-name-collision-NO-VERDICT
+PASS  R1/law3-bad-fn-exit2
+PASS  R1/law4-v8flags-deny-exit2
+PASS  R1/fakenode-AA-SAME-exit0
+PASS  R1/fakenode-mustfail-DIFF-exit1
+PASS  R1/fakenode-empty-parse-NO-VERDICT-exit2
+
+SELF-TEST SUMMARY: pass=27 fail=0

@@ -1,0 +1,110 @@
+quiet-lock: host PRELIMINARY (load1 4.33, baseline 2.34, 12 cores; load1 4.33 >= baseline 2.34 + 1)
+=== PROVENANCE ===
+UTC     2026-11-29T00:34:07Z
+HOST    Darwin arm64
+LOAD1   4.33
+WORKDIR /tmp/lite-utils-l12-r2.xjctp7 (KEPT)
+AWK     /usr/bin/awk
+NODE    /opt/homebrew/bin/node (node v26.8.2, V8 14.6.202.34-node.28)
+==================
+
+--- R2: #70 mimic (105 -> 107 slots, unchanged hotRead length) ---
+[R2.1 A/A twin (rc=0)]
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  createBigRegistry: before[1/1] len=954 ctx=105 nocell=210(distinct=105) reg=24 frame=192
+  createBigRegistry: after [1/1] len=954 ctx=105 nocell=210(distinct=105) reg=24 frame=192
+  createBigRegistry: SAME -- identical (len, ctx, nocell, reg) multiset
+  hotRead: before[1/1] len=18 ctx=0 nocell=1(distinct=1) reg=1 frame=8
+  hotRead: after [1/1] len=18 ctx=0 nocell=1(distinct=1) reg=1 frame=8
+  hotRead: SAME -- identical (len, ctx, nocell, reg) multiset
+
+VERDICT SAME
+PASS  R2/AA-exit0 (got=0)
+PASS  R2/AA-SAME (contains 'VERDICT SAME')
+[R2.2 Comment-only edit (rc=0)]
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  createBigRegistry: before[1/1] len=954 ctx=105 nocell=210(distinct=105) reg=24 frame=192
+  createBigRegistry: after [1/1] len=954 ctx=105 nocell=210(distinct=105) reg=24 frame=192
+  createBigRegistry: SAME -- identical (len, ctx, nocell, reg) multiset
+  hotRead: before[1/1] len=18 ctx=0 nocell=1(distinct=1) reg=1 frame=8
+  hotRead: after [1/1] len=18 ctx=0 nocell=1(distinct=1) reg=1 frame=8
+  hotRead: SAME -- identical (len, ctx, nocell, reg) multiset
+
+VERDICT SAME
+PASS  R2/comment-exit0 (got=0)
+PASS  R2/comment-SAME (contains 'VERDICT SAME')
+[R2.3 Law 6 shipped bytecode-budget.sh on createBigRegistry,touchAll,hotRead (rc=0)]
+bytecode-budget  node v26.8.2  /opt/homebrew/bin/node  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)
+before  /Users/zakkster/Work/Portfolio/LiteLibrariesSuite/LiteUtils/research/bytecode-context/probes/r2-before.mjs  sha256/8 934bdd1a
+after   /Users/zakkster/Work/Portfolio/LiteLibrariesSuite/LiteUtils/research/bytecode-context/probes/r2-after-cold.mjs  sha256/8 b2fc2689
+mode    diff  runs 2  v8 flags --no-flush-bytecode --print-bytecode --print-bytecode-filter=<fn>
+limits  TurboFan small<=30 (<=75 if a HeapNumber may cross) single<=460 | Maglev eager (greedy small)<30 small<=27 single<100
+
+  createBigRegistry: before 1 match(es): 954
+  createBigRegistry: after  1 match(es): 954
+    954 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), TurboFan single-inline (<=460), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  createBigRegistry: SAME -- identical length multiset (954 | 954)
+  touchAll: before 1 match(es): 829
+  touchAll: after  1 match(es): 829
+    829 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), TurboFan single-inline (<=460), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  touchAll: SAME -- identical length multiset (829 | 829)
+  hotRead: before 1 match(es): 18
+  hotRead: after  1 match(es): 18
+    18 bytes: within every limit
+  hotRead: SAME -- identical length multiset (18 | 18)
+
+VERDICT SAME
+PASS  R2/law6-shipped-lengths-exit0 (got=0)
+PASS  R2/law6-shipped-lengths-SAME (contains 'VERDICT SAME')
+[R2.4 Must-fail #70 mimic (rc=1)]
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  createBigRegistry: before[1/1] len=954 ctx=105 nocell=210(distinct=105) reg=24 frame=192
+  createBigRegistry: after [1/1] len=954 ctx=107 nocell=212(distinct=107) reg=22 frame=176
+  createBigRegistry: DIFF -- changed: ctx(105->107),nocell(210->212),reg(24->22)
+    before=0 after=1  len=954 ctx=107 nocell=212 reg=22
+    before=1 after=0  len=954 ctx=105 nocell=210 reg=24
+  touchAll: before[1/1] len=829 ctx=0 nocell=0(distinct=0) reg=1 frame=8
+  touchAll: after [1/1] len=829 ctx=0 nocell=0(distinct=0) reg=1 frame=8
+  touchAll: SAME -- identical (len, ctx, nocell, reg) multiset
+  hotRead: before[1/1] len=18 ctx=0 nocell=1(distinct=1) reg=1 frame=8
+  hotRead: after [1/1] len=18 ctx=0 nocell=1(distinct=1) reg=1 frame=8
+  hotRead: SAME -- identical (len, ctx, nocell, reg) multiset
+
+VERDICT DIFF
+PASS  R2/mimic70-exit1 (got=1)
+PASS  R2/mimic70-DIFF (contains 'VERDICT DIFF')
+PASS  R2/mimic70-ctx-105-to-107 (contains 'ctx(105->107)')
+PASS  R2/mimic70-hotRead-SAME (contains 'hotRead: SAME')
+PASS  R2/mimic70-touchAll-SAME (contains 'touchAll: SAME')
+[R2.5 Empty parse must-fail (rc=2)]
+bytecode-context.prototype (L12 research drop)
+NODE    /opt/homebrew/bin/node (v26.8.2)
+FLAGS   --no-flush-bytecode
+RUNS    2
+NOCELL  present (static boxing HAZARD count, never an allocation count)
+
+  nonExistentL12Fn: before 0 match(es): -
+  nonExistentL12Fn: after  0 match(es): -
+  nonExistentL12Fn: NO-VERDICT -- before: no function named 'nonExistentL12Fn' in run 1 (not compiled: never called / lazy, or no such name)
+  nonExistentL12Fn: NO-VERDICT -- after: no function named 'nonExistentL12Fn' in run 1 (not compiled: never called / lazy, or no such name)
+
+VERDICT NO-VERDICT
+PASS  R2/empty-parse-exit2 (got=2)
+PASS  R2/empty-parse-NO-VERDICT (contains 'VERDICT NO-VERDICT')
+
+PROBE RUN SUMMARY (r2): pass=13 fail=0

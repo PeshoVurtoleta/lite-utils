@@ -1,0 +1,25 @@
+# R1 cross-check: CTX_AWK vs shipped COUNT_AWK on all S-6 Node v26.8.2 fixtures (0 node spawns)
+# UTC: 2026-11-29T00:13:29Z
+PASS  add.txt            fn=add          n=1 lens=6 recs=6:0:0:0:0:0
+PASS  mid.txt            fn=mid          n=1 lens=211 recs=211:0:0:0:6:48
+PASS  big.txt            fn=big          n=1 lens=628 recs=628:0:0:0:10:80
+PASS  read.txt           fn=read         n=4 lens=6,5,6,6 recs=6:0:0:0:0:0,5:0:0:0:0:0,6:0:0:0:0:0,6:0:0:0:0:0
+PASS  get-value.txt      fn=get value    n=1 lens=8 recs=8:0:0:0:0:0
+PASS  make.txt           fn=make         n=1 lens=11 recs=11:0:0:0:1:8
+PASS  dup.txt            fn=dup          n=2 lens=6,19 recs=6:0:0:0:0:0,19:0:0:0:1:8
+PASS  lazy.txt           fn=lazy         n=0 lens=- recs=-
+PASS  inner.txt          fn=inner        n=1 lens=6 recs=6:0:0:0:0:0
+PASS  nosuchfn.txt       fn=nosuchfn     n=0 lens=- recs=-
+PASS  re-star.txt        fn=read         n=4 lens=6,5,6,6 recs=6:0:0:0:0:0,5:0:0:0:0:0,6:0:0:0:0:0,6:0:0:0:0:0
+PASS  all.txt            fn=add          n=1 lens=6 recs=6:0:0:0:0:0
+PASS  all.txt            fn=mid          n=1 lens=211 recs=211:0:0:0:6:48
+PASS  all.txt            fn=big          n=1 lens=628 recs=628:0:0:0:10:80
+PASS  all.txt            fn=read         n=4 lens=6,5,6,6 recs=6:0:0:0:0:0,5:0:0:0:0:0,6:0:0:0:0:0,6:0:0:0:0:0
+PASS  all.txt            fn=dup          n=2 lens=6,19 recs=6:0:0:0:0:0,19:0:0:0:1:8
+PASS  all.txt            fn=inner        n=1 lens=6 recs=6:0:0:0:0:0
+PASS  all.txt            fn=outer        n=1 lens=25 recs=25:1:1:1:4:32
+PASS  all.txt            fn=lazy         n=0 lens=- recs=-
+PASS  all.txt            fn=Store        n=1 lens=8 recs=8:0:0:0:0:0
+PASS  all.txt            fn=get value    n=1 lens=8 recs=8:0:0:0:0:0
+PASS  Store.read.txt     fn=Store.read   FN_RE refusal exit=2 (matches src/bytecode-budget.sh:450)
+S6_PARITY_SUMMARY: pass=22 fail=0

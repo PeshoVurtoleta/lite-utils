@@ -1,0 +1,21 @@
+# quiet-lock.mjs status captures for ROADMAP Lead L12 (research/bytecode-context)
+# Rule: run `node ~/.claude/hooks/quiet-lock.mjs status` as its own command first, never chained;
+# never run baseline; if BUSY (exit 75), record PENDING and stop live Node rungs; never tight-loop.
+
+[Check 1] UTC: 2026-11-28T23:56Z | exit: 75
+quiet-lock: held by "lite-utils csd-130d npm test" (pid 86803, since 2026-11-28T23:48:48.366Z, bash .handoff/csd-130/npmtest.sh csd130d-full) | host PRELIMINARY (load1 26.46, baseline 2.34, 12 cores)
+
+[Check 2] UTC: 2026-11-29T00:01Z | exit: 75
+quiet-lock: held by "lite-utils csd-130d npm test" (pid 86803, since 2026-11-28T23:48:48.366Z, bash .handoff/csd-130/npmtest.sh csd130d-full) | host PRELIMINARY (load1 33.17, baseline 2.34, 12 cores)
+
+[Check 3] UTC: 2026-11-29T00:12:20Z | exit: 75
+quiet-lock: held by "lite-utils csd-130d npm test" (pid 86803, since 2026-11-28T23:48:48.366Z, bash .handoff/csd-130/npmtest.sh csd130d-full) | host PRELIMINARY (load1 8.03, baseline 2.34, 12 cores; load1 8.03 >= baseline 2.34 + 1)
+
+[Check 4] UTC: 2026-11-29T00:16:21Z | exit: 75
+quiet-lock: held by "lite-utils csd-130d npm test" (pid 86803, since 2026-11-28T23:48:48.366Z, bash .handoff/csd-130/npmtest.sh csd130d-full) | host PRELIMINARY (load1 3.38, baseline 2.34, 12 cores; load1 3.38 >= baseline 2.34 + 1)
+
+ACTION: Zero live Node runs executed; live rungs R0, R2, R3, R4, R5, and R6-live recorded PENDING.
+
+[Check 5] UTC: 2026-11-29T00:25:04Z | exit: 75
+quiet-lock: held by "lite-signal article modern-js full" (pid 83944, since 2026-11-29T00:21:15.319Z, bash run-all.sh) | host QUIET (load1 1.73, baseline 2.34, 12 cores)
+ACTION: Stopped without looping; live Node rungs remain PENDING until quiet-lock clears.

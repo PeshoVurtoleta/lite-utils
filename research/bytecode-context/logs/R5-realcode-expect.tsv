@@ -1,0 +1,14 @@
+# R5 Real-code expectations -- FROZEN BEFORE ANY R5 LIVE RUN (c6 lesson)
+# Target node for exact byte numbers: /opt/homebrew/bin/node (v26.8.2 / V8 14.6)
+# Note: LiteSignal/.handoff/b228/bcdiff/summary.txt is absent on disk; cross-checked against
+# LiteSignal/LEDGER.md:674 (#70 amendment), :685 (#81(e)), and private run of bcdiff2.mjs.
+#
+# case	repo	before_sha	after_sha	fns	expected_verdict	expected_detail
+R5.1a	LiteSignal	645f4b6	fa1bae4	createRegistry	DIFF	ctx(118->123) (total context length 120->125; +5 slots declared last)
+R5.1b	LiteSignal	645f4b6	fa1bae4	executeEffect,pullComputed,peekComputed	SAME	all columns identical (lengths and context/nocell/reg unchanged on untouched hot fns)
+R5.1c	LiteSignal	645f4b6	fa1bae4	flushEffects,effectTail	DIFF	flushEffects len(442->456) reg stays 15 (R0c adds no register); effectTail len(25->46)
+R5.2	LiteSignal	645f4b6	645f4b6+R0a-scratch	flushEffects	DIFF	reg(15->16) explains ~+10B short-star loss inside len(442->470) (#81(e))
+R5.3a	LiteLogLogN	0a690bac871e108f9387ad0f69d9ed25fe29938c	52dae4459a853b8a743e635c5e54855b53c673fc	has,add,delete,min,max	SAME	all columns identical (ctx=0, nocell=0, reg and len unchanged; CASES.tsv B2)
+R5.3b	LiteLogLogN	0a690bac871e108f9387ad0f69d9ed25fe29938c	52dae4459a853b8a743e635c5e54855b53c673fc	_bmpNextGEQ,_bmpPrevLEQ	DIFF	len only (411->363, 373->332); ctx=0->0 and nocell=0->0 stay unchanged (outside any context)
+R5.4a	LiteArena	fe8d7d534bc731991f8d9fb4829752fbfa576608	84fa705f8251750fa246b5bf2059587a075cbbb5	despawn,isAlive,spawn,setFlags,hasFlags,clearFlags	SAME	all columns identical (ctx=0, nocell=0, reg and len unchanged; CASES.tsv B3)
+R5.4b	LiteArena	fe8d7d534bc731991f8d9fb4829752fbfa576608	84fa705f8251750fa246b5bf2059587a075cbbb5	joinN	DIFF	len(420->435); ctx=0->0 and nocell=0->0 stay unchanged (outside any context)

@@ -1,0 +1,18 @@
+# Hand-counted R1 oracle expectations (frozen BEFORE running bytecode-context.prototype.sh)
+# Columns: id<TAB>file<TAB>fn<TAB>expect_n<TAB>expect_bad<TAB>expect_records<TAB>expect_judge
+# Record format per matched function: len:ctx:nocell:distinct:reg:frame (comma-separated for duplicates)
+01-zero-ctx	01-zero-ctx.txt	zeroFn	1	0	14:0:0:0:3:24	REPORTED
+02-nested-block-ctx	02-nested-block-ctx.txt	nestedFn	1	0	48:4:2:2:5:40	REPORTED
+03-loads-only-nocell	03-loads-only-nocell.txt	loadsOnlyFn	1	0	30:0:0:0:2:16	REPORTED
+04-dup-names	04-dup-names.txt	dupFn	2	0	20:0:0:0:2:16,34:4:1:1:6:48	REPORTED
+04-dup-names-rev	04-dup-names-rev.txt	dupFn	2	0	34:4:1:1:6:48,20:0:0:0:2:16	REPORTED
+06a-glued-after-col1	06a-glued-after-col1.txt	gluedFn	1	1	-	NO-VERDICT
+06b-glued-second-hdr	06b-glued-second-hdr.txt	gluedFn	1	1	-	NO-VERDICT
+07a-unknown-ctx-store	07a-unknown-ctx-store.txt	unkFn	1	1	-	NO-VERDICT
+07b-unknown-create-ctx	07b-unknown-create-ctx.txt	unkFn	1	1	-	NO-VERDICT
+07c-runtime-new-func-ctx	07c-runtime-new-func-ctx.txt	unkFn	1	1	-	NO-VERDICT
+08a-with-cells	08a-with-cells.txt	cellFn	1	0	25:2:1:1:4:32	REPORTED
+08b-wide-ctx	08b-wide-ctx.txt	wideFn	1	0	60:300:2:1:8:64	REPORTED
+09-const-pool-decoy	09-const-pool-decoy.txt	decoyFn	1	0	16:0:0:0:2:16	REPORTED
+10-empty-stream	10-empty-stream.txt	missingFn	0	0	-	NO-VERDICT
+11-orphan-len	11-orphan-len.txt	orphanFn	2	1	14:0:0:0:3:24	NO-VERDICT

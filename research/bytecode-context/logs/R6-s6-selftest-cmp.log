@@ -1,0 +1,99 @@
+# R6 S-6 shipped bytecode-budget.sh --self-test --fixtures cmp check
+# UTC: 2026-11-29T00:13:22Z
+# CMP_IDENTICAL: PASS (0 real node spawns; fake node + recorded v26.8.2 fixtures)
+# KEPT_TMP: /tmp/l12-r6-a.gEkWHy /tmp/l12-r6-b.dtiYpk
+ok   count: one header -> count 1, bad 0, its length
+ok   count: exact name (read never matches read.set, reader; rea never matches read)
+ok   count: same-name functions keep every length in input order (duplicates kept)
+ok   count: a matched header not followed by 'Bytecode length: N' is counted bad (also at EOF)
+ok   count: a length has 1..9 digits (999999999 is one; 10+ digits, leading zeros included, count bad)
+ok   count: getter name with a space, anonymous (empty) name
+ok   count: no match -> 0 0 -
+ok   count: a header glued after column 1 counts bad, its length is never read
+ok   count: a second header glued onto a column-1 header line counts bad, its length is never read
+ok   count: a length line with no header line right above it counts bad
+ok   limits: another flag's header ends a limit header that had no default
+ok   null control: captures differing only in 0x addresses compare SAME (past the null control)
+ok   null control: run 2 with a changed length -> NO-VERDICT
+ok   null control: run 3 with a changed length, runs 1 2 4 equal -> NO-VERDICT naming run 3
+ok   gate: a length equal to the max is WITHIN (> not >=)
+ok   gate: every same-name match is gated (6,19 vs 18 -> OVER)
+ok   judge: no match -> NO-VERDICT naming the fn
+ok   judge: a bad header -> NO-VERDICT
+ok   judge: a driver exit != 0 in any run -> NO-VERDICT
+ok   judge: report mode (no max) -> REPORTED
+ok   worst: NO-VERDICT > OVER > WITHIN (either order)
+ok   fn names: add $x _y 'get value' accepted; Store.read a.b 'get  value' 1x '' 'a b c' a-b refused
+ok   crossings: lib limits with cross() operators (TF <=, Maglev eager / single <, small <=)
+ok   diff: a length multiset is order-free (6,19 | 19,6 -> SAME)
+ok   diff: a length multiset counts duplicates (6 | 6,6 -> DIFF, before=1 after=2)
+ok   diff: each side is judged (after count 0 -> NO-VERDICT naming after)
+ok   diff: each side keeps its null control (after run 2 6 -> 7 -> NO-VERDICT naming after)
+ok   diff: each side keeps its null control (before run 2 6 -> 7 -> NO-VERDICT naming before)
+ok   diff: worst() over fns, NO-VERDICT > DIFF > SAME (mid DIFF + lazy NO-VERDICT -> NO-VERDICT, either order)
+ok   gate (fake node): 3 fns within -> exit 0; 10 spawns (--version, 2 x --v8-options: the --v8-flags allowlist, then the limits, the baseline, 3 fns x 2 runs)
+ok   without --out no file is left on disk: the baseline and probe temp files are removed (cwd and TMPDIR stay empty)
+ok   gate (fake node): over -> exit 1 OVER (FINAL=1 keeps the planned exit), reason names fn
+ok   gate (fake node): every same-name function is gated (dup 6,19 vs 18 -> OVER)
+ok   gate (fake node): node version mismatch -> exit 2 before any probe (2 spawns: --version, --v8-options), reason names fn
+ok   fn regex: a qualified name (Store.read) exits 2 with 0 spawns
+ok   report mode (fake node): exit 0 REPORTED; read = 4 matches in input order
+ok   lazy (no match) -> exit 2 NO-VERDICT, reason names fn
+ok   driver exit 1 -> exit 2 NO-VERDICT (never OVER)
+ok   null control (fake node): run 2 prints another length -> exit 2 NO-VERDICT
+ok   --out: report.txt + raw/ with one raw file per fn per run, 0x addresses kept raw
+ok   refused before any spawn (exit 2, 0 spawns): repeated fn, runs 1 / 21, --fn with --max, *print-bytecode* / non-flag v8 flag, no --node-version, bad N, bad version, unknown option; then a valid --fn add runs; no DRIVER, two DRIVERs
+ok   diff (fake node): one DRIVER on both sides -> exit 0 SAME; 8 spawns (--version, 2 x --v8-options, the baseline, 1 fn x 2 runs x 2 sides); nothing left on disk
+ok   diff (fake node): mid 211 | 212 -> exit 1 DIFF (FINAL=1 keeps the planned exit), one count line per length
+ok   diff (fake node): dup 6,19 | 19,6 -> exit 0 SAME (order-free)
+ok   diff (fake node): add 6 | 6,6 -> exit 1 DIFF (multiplicity)
+ok   diff (fake node): read 4 matches | none -> exit 2 NO-VERDICT naming after
+ok   diff (fake node): mid DIFF + lazy NO-VERDICT -> exit 2 NO-VERDICT (worst over fns)
+ok   diff --out (fake node): 3 fns x 2 runs -> 16 spawns, report.txt, raw/before and raw/after 6 files each
+ok   diff (fake node): node version mismatch -> exit 2 before any probe (2 spawns: --version, --v8-options), report-mode wording
+ok   diff refusals before any spawn (exit 2, 0 spawns): --diff with --max, 1 DRIVER, 3 DRIVERs, --diff=x, --diff twice, no --fn, a missing DRIVER_AFTER
+ok   ref mode (fake node, temp git repo): --before-ref r1 --after-ref r2, m/mid.txt 211 | 212 -> exit 1 DIFF, 8 spawns, before=1 after=0  211
+ok   ref mode: --before-ref r1 --after-ref r1 (byte-identical modules) -> exit 0 SAME plus the null-control NOTE
+ok   file mode: --before a FROZEN copy (r1, 211) --after the live tracked m/mid.txt (212) -> exit 1 DIFF; OUT holds 9 files (report.txt, raw 2 + 2, stage 2 + 2)
+ok   ref / file refusals before any spawn (exit 2, 0 spawns, no OUT dir): --before-ref alone, no --diff, no --out (+1: its line says 'needs --out'), a driver without './mid.txt', a bad ref, a '..' --module, ref + file pairs, a tracked --before, --before a hard link of --after, GIT_DIR / GIT_INDEX_FILE set + a tracked --before, a non-empty OUT/stage (left as it was)
+ok   D7 (D1) ref mode refused before any spawn: --driver DIR/L/../driver.mjs, L a symlink to DIR/real/sub (bash's cd would stage the decoy DIR/driver.mjs) -> exit 2, 0 spawns, 'cannot resolve the directory' once, no OUT
+ok   D7 (D6) file mode refused before any spawn: --after MID.TXT with --driver mid.txt (the same file name up to case) -> exit 2, 0 spawns, 'same file name up to case' once, no OUT
+ok   D7 (Q-DD6a i) file mode refused before any spawn: --after m<NFC e-acute>d.txt with --driver m<NFD e + U+0301>d.txt (non-ASCII file names) -> exit 2, 0 spawns, 'has a non-ASCII byte' once, no OUT
+ok   GT1 file mode refused before any spawn: a tracked --before in a repo copy git cannot read (a garbage .git file, a gitfile to a missing dir, a bad config line, an index cut to 10 bytes) -> each exit 2, 0 spawns, 'git failed while checking whether' once, no OUT
+ok   GT2 file mode: an untracked --before inside the repo (r1, 211) --after the live tracked m/mid.txt (212) -> accepted: exit 1 DIFF, 8 spawns, before=1 after=0  211
+ok   MD-36 refused before any spawn: --out DIR whose raw/ is a symlink to an empty dir -> exit 2, 0 spawns, 'is a symlink', the target left empty
+ok   MD-37 refused before any spawn: --out DIR whose report.txt has another hard link (holding KEEP) -> exit 2, 0 spawns, 'has another hard link', KEEP kept, no raw/
+ok   MD-FIFO refused before any spawn: --out DIR whose report.txt is a FIFO -> exit 2, 0 spawns, 'cannot write' once (the only tool line), no raw/, report.txt still a FIFO
+ok   MD-39/40 refused before any spawn: --v8-flags --env-file=F / --env_file=F / --env-file-if-exists=F / --experimental-config-file=F / --experimental-default-config-file=F (environment or node options loaded from a file) -> exit 2, 0 spawns
+ok   MD-42 refused before any spawn: --v8-flags --loader=F / --loader / --experimental-loader=F / --experimental_loader=F / --require-module / --import=F / --require=F (a module of yours; a prefix match) -> exit 2, 0 spawns
+ok   MD-44 refused before any spawn: --v8-flags --eval=F / --eval / --print=F / --print / --print-opt-code (code run instead of the driver, or V8 internals printed into the run; a prefix match) -> exit 2, 0 spawns
+ok   MD-50..58 allowlist: --v8-flags --bogus-flag / --snapshot-blob=F / --build-snapshot / --openssl-config=F / --experimental-require-module / --experimental-print-required-tla (not listed by this node) -> exit 2 after --version + one --v8-options, the die line once, nothing else printed, 0 probes
+ok   MD-50..58 allowlist: the 3 listed flags (int =30, float =1.5, bool) together -> exit 0 REPORTED, 6 spawns, the =30 override in the limits line
+ok   MD-50..58 allowlist rows write nothing to disk (cwd and TMPDIR stay empty)
+ok   Q-ENV e2e: NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS set in the environment reach no spawn (3 fns within -> exit 0, 10 spawns); the head names all four
+ok   fixture add.txt [add]
+ok   fixture mid.txt [mid]
+ok   fixture big.txt [big]
+ok   fixture read.txt [read]
+ok   fixture Store.read.txt [Store.read]
+ok   fixture get-value.txt [get value]
+ok   fixture make.txt [make]
+ok   fixture dup.txt [dup]
+ok   fixture lazy.txt [lazy]
+ok   fixture inner.txt [inner]
+ok   fixture nosuchfn.txt [nosuchfn]
+ok   fixture empty-filter.txt []
+ok   fixture re-star.txt [read]
+ok   fixture all.txt [add]
+ok   fixture all.txt [mid]
+ok   fixture all.txt [big]
+ok   fixture all.txt [read]
+ok   fixture all.txt [dup]
+ok   fixture all.txt [inner]
+ok   fixture all.txt [lazy]
+ok   fixture all.txt [Store]
+ok   fixture all.txt [get value]
+ok   fixture LIMITS_AWK(v8-options-excerpt.txt) == limits.txt
+ok   fixture distinct(COUNT_AWK) == BYTECODE_AWK on all 23 pairs
+
+self-test: 93 check(s) ok
