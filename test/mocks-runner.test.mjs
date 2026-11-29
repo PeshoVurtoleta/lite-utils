@@ -1,12 +1,14 @@
 // test/mocks-runner.test.mjs -- deterministic runner gate for mocks/run.mjs (Q-MK-SELFTEST (a), PLAN-mocks T3 / A2).
-// Runs mocks/run.mjs --self-test (fake tool only, 0 real V8 invocations) and kills all 16 T3 mutants on private
-// mktemp copies (each with a revert control). Every child uses capSync(..., { group: true }) from ./spawn-cap.mjs.
+// Runs mocks/run.mjs --self-test (fake tool only, 0 real V8 invocations) and kills all 23 mutants (16 T3 + 7 csd-130
+// report-mode M-RPT) on private mktemp copies (each with a revert control). Every runner child uses
+// capSync(..., { group: true }) from ./spawn-cap.mjs; A7's git reads use capSync with a GIT_*-stripped env.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
 import {
-    mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, chmodSync,
+    mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, chmodSync, existsSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,12 +88,12 @@ test('A6 source hygiene: mocks/run.mjs is pure ASCII (0 CR, 0 NUL) and imports n
     }
 });
 
-test('A2 full --self-test: all 14 rows S1-S14 pass and leave 0 temp dirs', { skip }, () => {
+test('A2 full --self-test: all 17 rows S1-S17 pass and leave 0 temp dirs', { skip }, () => {
     const tmp = mk('full-st-tmp');
     const r = runRunner(RUNNER, ['--self-test', '--node', process.execPath], tmp, FULL_CAP, 'mocks --self-test');
     assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-    assert.match(r.stdout, /^self-test: 14 row\(s\) ok$/m);
-    for (let i = 1; i <= 14; i++) {
+    assert.match(r.stdout, /^self-test: 17 row\(s\) ok$/m);
+    for (let i = 1; i <= 17; i++) {
         assert.match(r.stdout, new RegExp(`^ok S${i} `, 'm'), `missing ok S${i}`);
     }
     assert.deepEqual(readdirSync(tmp), [], 'self-test must leave 0 temp entries in TMPDIR');
@@ -104,7 +106,8 @@ test('A2 --self-test unknown row exits 2', { skip }, () => {
     assert.match(r.stderr, /unknown row/);
 });
 
-// 16 single-path mutants from PLAN-mocks T3 (R6, R15 M-APO2): each runs ONLY its killing row plus an unmutated revert control.
+// 23 single-path mutants: 16 from PLAN-mocks T3 (R6, R15 M-APO2) + 7 M-RPT from csd-130 PLAN-mocks-gr TASK 4 (report mode):
+// each runs ONLY its killing row plus an unmutated revert control.
 const MUTANTS = [
     {
         id: 'M-TEETH',
@@ -218,6 +221,55 @@ const MUTANTS = [
         target: "    if (summaryWords.some((w) => w !== 'NO-VERDICT')) {",
         replacement: '    if (false) {',
     },
+    {
+        id: 'M-RPT-MODE',
+        row: 'S15',
+        desc: 'report mode missing from MODES (HEAD 933f4cb MODES)',
+        target: "  report: ['OK', null, 'NO-VERDICT'],\n",
+        replacement: '',
+    },
+    {
+        id: 'M-RPT-TOOL',
+        row: 'S15',
+        desc: 'code-size-diff WANT_TOOLS entry without report (HEAD 933f4cb WANT_TOOLS)',
+        target: "modes: ['diff', 'report'], isMjs: false }],",
+        replacement: "modes: ['diff'], isMjs: false }],",
+    },
+    {
+        id: 'M-RPT-RC1',
+        row: 'S16',
+        desc: 'no-verdict-word exit arm deleted (exit 1 under report not fatal)',
+        target: "  if (typeof rcWord !== 'string') {\n    return { got: `RC${res.status}`, fatal: true, consistent: true, reason: `exit ${res.status} has no verdict word in mode ${c.mode}` };\n  }\n",
+        replacement: '',
+    },
+    {
+        id: 'M-RPT-HOLE',
+        row: 'S16',
+        desc: 'no-verdict-word arm tests undefined only (a null word slips through)',
+        target: "if (typeof rcWord !== 'string') {",
+        replacement: 'if (rcWord === undefined) {',
+    },
+    {
+        id: 'M-RPT-WORD1',
+        row: 'S16',
+        desc: 'report exit 1 reads as OK',
+        target: "report: ['OK', null, 'NO-VERDICT'],",
+        replacement: "report: ['OK', 'OK', 'NO-VERDICT'],",
+    },
+    {
+        id: 'M-RPT-WORDS',
+        row: 'S17',
+        desc: 'report mode accepts a DIFF verdict word',
+        target: "report: ['OK', null, 'NO-VERDICT'],",
+        replacement: "report: ['OK', 'DIFF', 'NO-VERDICT'],",
+    },
+    {
+        id: 'M-RPT-TOOLMODE',
+        row: 'S17',
+        desc: 'per-tool mode check dropped (report accepted on shape-diff.sh)',
+        target: '|| !toolSpec.modes.includes(mode)) {',
+        replacement: ') {',
+    },
 ];
 
 const ORIGINAL_SRC = readFileSync(RUNNER, 'utf8');
@@ -302,4 +354,89 @@ test('G-B3 R17: a --keep directory that cannot be created exits 2 with a mocks/r
     } finally {
         chmodSync(ro, 0o755);
     }
+});
+
+// ---- A7 (csd-130 G-R TASK 5, K-6): report mode end to end on a private repo copy -----------------------------------------
+// History form as test/code-size-diff-qa.test.mjs: a missing pin skips locally and FAILS under CI=true.
+const CI_STRICT = process.env.CI === 'true';
+const histSkip = (have) => (have === true || CI_STRICT ? false : have);
+const histGate = (have) => { if (have !== true) assert.fail(`${have} (CI=true: a history row fails, never skips)`); };
+
+function cleanEnv(extra = {}) {
+    const e = { ...process.env };
+    for (const k of Object.keys(e)) if (k.startsWith('GIT_')) delete e[k];
+    for (const k of ['NODE', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS', 'NODE_TEST_CONTEXT', 'EDITOR', 'VISUAL',
+        'POSIXLY_CORRECT', 'SHELLOPTS', 'BASH_ENV', 'ENV', 'CDPATH']) delete e[k];
+    e.GIT_CONFIG_GLOBAL = '/dev/null';
+    e.GIT_CONFIG_NOSYSTEM = '1';
+    e.NODE_V8_COVERAGE = undefined;   // node re-adds a deleted NODE_V8_COVERAGE (memory b43): set it undefined
+    return { ...e, ...extra };
+}
+const gitRun = (args, opts, what) =>
+    capSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', env: cleanEnv(), maxBuffer: 1 << 26, ...opts }, 60000, what);
+
+// HEAD before report mode: the runner of 933f4cb (= .handoff/csd-130/frozen/933f4cb-539f76e2/mocks/run.mjs)
+const OLD_RUNNER = { pin: '933f4cb', path: 'mocks/run.mjs', sha8: '539f76e2' };
+const hasOldRunner = skip ? 'POSIX hosts only'
+    : gitRun(['cat-file', '-e', `${OLD_RUNNER.pin}^{commit}`], {}, 'mocks-runner git cat-file').status === 0
+        ? true : `no git history with ${OLD_RUNNER.pin}: not checked, never passed`;
+function oldRunnerText() {
+    const g = gitRun(['show', `${OLD_RUNNER.pin}:${OLD_RUNNER.path}`], { encoding: 'buffer' }, 'mocks-runner git show old runner');
+    assert.equal(g.status, 0, `git show ${OLD_RUNNER.pin}:${OLD_RUNNER.path} failed: ${g.stderr}`);
+    assert.equal(createHash('sha256').update(g.stdout).digest('hex').slice(0, 8), OLD_RUNNER.sha8, `the old runner is not ${OLD_RUNNER.sha8}`);
+    return g.stdout.toString('utf8');
+}
+
+// A private repo copy: a fake root code-size-diff.sh (touches <base>/spawned.marker, prints VERDICT OK, exits toolExit)
+// and one report-mode case mocks/code-size-diff/r1 (kind same, expect OK, argv carries --report).
+function stageReportCopy(tag, runnerText, toolExit) {
+    const base = mk(tag);
+    const repo = join(base, 'repo');
+    const caseDir = join(repo, 'mocks', 'code-size-diff', 'r1');
+    const tmp = join(base, 'tmp');
+    mkdirSync(caseDir, { recursive: true });
+    mkdirSync(tmp, { recursive: true });
+    writeFileSync(join(repo, 'package.json'), '{}\n');
+    const marker = join(base, 'spawned.marker');
+    const tool = join(repo, 'code-size-diff.sh');
+    writeFileSync(tool, `#!/bin/sh\n/usr/bin/touch '${marker}'\necho "VERDICT OK"\nexit ${toolExit}\n`);
+    chmodSync(tool, 0o755);
+    const copyPath = join(repo, 'mocks', 'run.mjs');
+    writeFileSync(copyPath, runnerText);
+    chmodSync(copyPath, 0o755);
+    writeFileSync(join(caseDir, 'driver.mjs'), '// r1\n');
+    writeFileSync(join(caseDir, 'case.json'), JSON.stringify({
+        tool: 'code-size-diff.sh', mode: 'report', class: 'r1', kind: 'same', claim: 'r1 claim',
+        files: { a: 'driver.mjs' }, argv: ['--report', '{a}'],
+        expect: { verdict: 'OK' },
+    }, null, 2) + '\n');
+    return { base, copyPath, tmp, marker };
+}
+
+test('A7 report mode (csd-130 G-R, K-6): the live runner runs a report case (exit 0, tool spawned), the 933f4cb runner refuses it at schema before any tool spawn (exit 2), an exit 1 under report reads RC1 (exit 1); 0 TMPDIR entries each -- red on the 933f4cb runner (skips without 933f4cb history, FAILS under CI=true)', { skip: skip || histSkip(hasOldRunner) }, () => {
+    histGate(hasOldRunner);
+    const out = (r) => `exit ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
+
+    const live = stageReportCopy('a7-live', ORIGINAL_SRC, 0);
+    const lr = runRunner(live.copyPath, ['--node', process.execPath], live.tmp, ROW_CAP, 'A7 live');
+    assert.equal(lr.status, 0, `live: expected exit 0, got ${out(lr)}`);
+    assert.match(lr.stdout, /^summary: 1\/1 as expected /m, `live: ${out(lr)}`);
+    assert.match(lr.stdout, /^OK +code-size-diff\/r1 +expect=OK +got=OK /m, `live: ${out(lr)}`);
+    assert.equal(existsSync(live.marker), true, 'live: the runner never spawned the fake code-size-diff.sh');
+    assert.deepEqual(readdirSync(live.tmp), [], 'live: TMPDIR not empty');
+
+    const old = stageReportCopy('a7-old', oldRunnerText(), 0);
+    const or = runRunner(old.copyPath, ['--node', process.execPath], old.tmp, ROW_CAP, 'A7 old runner');
+    assert.equal(or.status, 2, `933f4cb: expected exit 2, got ${out(or)}`);
+    assert.match(or.stderr, /invalid mode "report" for tool code-size-diff\.sh/, `933f4cb: ${out(or)}`);
+    assert.equal(existsSync(old.marker), false, '933f4cb: the tool was spawned before the schema refusal (law 3)');
+    assert.deepEqual(readdirSync(old.tmp), [], '933f4cb: TMPDIR not empty');
+
+    const rc1 = stageReportCopy('a7-rc1', ORIGINAL_SRC, 1);
+    const rr = runRunner(rc1.copyPath, ['--node', process.execPath], rc1.tmp, ROW_CAP, 'A7 exit-1 variant');
+    assert.equal(rr.status, 1, `exit-1 variant: expected exit 1, got ${out(rr)}`);
+    assert.match(rr.stdout, /^RC1 +code-size-diff\/r1 +expect=OK +got=RC1 /m, `exit-1 variant: ${out(rr)}`);
+    assert.ok(rr.stdout.includes('(exit 1 has no verdict word in mode report)'), `exit-1 variant: ${out(rr)}`);
+    assert.equal(existsSync(rc1.marker), true, 'exit-1 variant: the runner never spawned the fake code-size-diff.sh');
+    assert.deepEqual(readdirSync(rc1.tmp), [], 'exit-1 variant: TMPDIR not empty');
 });

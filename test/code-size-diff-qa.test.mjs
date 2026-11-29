@@ -173,7 +173,7 @@ test('M1 mocks (G3 A8): node mocks/run.mjs --list --tool code-size-diff -> a kno
 });
 
 test('M1 must-fail twin: a mocks/run.mjs copy without its WANT_TOOLS code-size-diff entry (exact-once) reads code-size-diff as an unknown --tool value; the unmutated copy in the same layout does not', { skip }, () => {
-    const line = "  ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff'], isMjs: false }],\n";
+    const line = "  ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff', 'report'], isMjs: false }],\n";
     const src = readFileSync(join(PKG, 'mocks', 'run.mjs'), 'utf8');
     const mut = editOnce(src, line, '', 'M1 mutant');
     for (const [name, text, red] of [['copy', src, false], ['mutant', mut, true]]) {

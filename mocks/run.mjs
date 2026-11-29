@@ -21,7 +21,7 @@ const WANT_TOOLS = new Map([
   ['deopt-diff.sh', { dir: 'deopt-diff', modes: ['diff'], isMjs: false }],
   ['allocation-diff.sh', { dir: 'allocation-diff', modes: ['diff', 'zero'], isMjs: false }],
   ['ic-diff.sh', { dir: 'ic-diff', modes: ['diff'], isMjs: false }],
-  ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff'], isMjs: false }],
+  ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff', 'report'], isMjs: false }],
   ['alloc-per-op.mjs', { dir: 'alloc-per-op', modes: ['apogate', 'apoab'], isMjs: true }],
 ]);
 const WANT_TOOL_DIRS = new Set([...WANT_TOOLS.values()].map((t) => t.dir));
@@ -32,6 +32,9 @@ const MODES = {
   gate: ['WITHIN', 'OVER', 'NO-VERDICT'],
   apogate: ['PASS', 'FAIL', 'NO-VERDICT'],
   apoab: ['SAME', 'DIFF', 'NO-VERDICT'],
+  // code-size-diff --report: exit 0 OK, exit 2 NO-VERDICT, no word at exit 1 (an explicit null, never a hole;
+  // decodeVerdict fails an exit with no word closed as RC<n>, and the schema reads only the string words)
+  report: ['OK', null, 'NO-VERDICT'],
 };
 
 const KINDS = new Set(['change', 'same', 'aa', 'limit', 'guard', 'teeth']);
@@ -78,6 +81,7 @@ const KNOWN_FLAGS = [
 const SELF_TEST_ROWS = [
   'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7',
   'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14',
+  'S15', 'S16', 'S17',
 ];
 
 const DEFAULT_CAP_SEC = 120;
@@ -148,7 +152,7 @@ function usage() {
     '  --list            validate selected cases and print catalog table (0 spawns)',
     '  --explain ID      show claim, diff, standalone command, and run one case',
     '  -v, --verbose     print matched evidence line under each OK / LIMIT row',
-    '  --self-test [ROW] run deterministic fake-tool self-test (S1-S14, < 5 s nominal)',
+    '  --self-test [ROW] run deterministic fake-tool self-test (S1-S17, < 5 s nominal)',
     '  -h, --help        this text (exit 2)',
     '',
     'Exit codes:',
@@ -554,7 +558,7 @@ function validateExpectObj(rawExp, mode, kind, where) {
       throw new Error(`${where}: unknown key ${JSON.stringify(k)}`);
     }
   }
-  const validWords = MODES[mode];
+  const validWords = MODES[mode].filter((w) => typeof w === 'string');
   if (typeof rawExp.verdict !== 'string' || !validWords.includes(rawExp.verdict)) {
     throw new Error(`${where}: invalid verdict ${JSON.stringify(rawExp.verdict)} for mode ${mode} (allowed: ${validWords.join(', ')})`);
   }
@@ -609,8 +613,9 @@ function validateCase(raw, caseDir, id, toolMap = WANT_TOOLS) {
 
   let teethGot = null;
   if (raw.kind === 'teeth') {
-    if (typeof raw.teeth_got !== 'string' || !MODES[mode].includes(raw.teeth_got)) {
-      throw new Error(`${id}: teeth_got must be a valid verdict in ${MODES[mode].join(', ')}`);
+    const teethWords = MODES[mode].filter((w) => typeof w === 'string');
+    if (typeof raw.teeth_got !== 'string' || !teethWords.includes(raw.teeth_got)) {
+      throw new Error(`${id}: teeth_got must be a valid verdict in ${teethWords.join(', ')}`);
     }
     teethGot = raw.teeth_got;
   } else if (raw.teeth_got !== undefined) {
@@ -909,6 +914,9 @@ function decodeVerdict(c, res, capMs) {
   }
 
   const rcWord = MODES[c.mode][res.status];
+  if (typeof rcWord !== 'string') {
+    return { got: `RC${res.status}`, fatal: true, consistent: true, reason: `exit ${res.status} has no verdict word in mode ${c.mode}` };
+  }
 
   if (!c.isMjs) {
     const found = [];
@@ -1187,7 +1195,7 @@ async function runExplain(cases, explainId, ctx) {
 }
 
 // -----------------------------------------------------------------------------
-// Deterministic fake-tool self-test (rows S1-S14, internal ms cap, 0 real V8)
+// Deterministic fake-tool self-test (rows S1-S17, internal ms cap, 0 real V8)
 // -----------------------------------------------------------------------------
 async function runSelfTest(nodeInfo, onlyRow) {
   const stRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-mocks-st-'));
@@ -1204,6 +1212,8 @@ async function runSelfTest(nodeInfo, onlyRow) {
   const fakeToolMap = new Map([
     ['shape-diff.sh', { dir: 'shape-diff', modes: ['diff'], isMjs: false }],
     ['alloc-per-op.mjs', { dir: 'alloc-per-op', modes: ['apogate', 'apoab'], isMjs: true }],
+    // the real WANT_TOOLS entry, never a copy: S15 dies when the report mode leaves it
+    ['code-size-diff.sh', WANT_TOOLS.get('code-size-diff.sh')],
   ]);
 
   // Fake bash tool controlled by its first argument (mode keyword)
@@ -1284,6 +1294,44 @@ async function runSelfTest(nodeInfo, onlyRow) {
     '',
   ].join('\n'));
   fs.chmodSync(fakeSh, 0o755);
+
+  // Fake code-size-diff report tool (S15-S16): every spawn appends its command word to csd-spawns.log beside
+  // toolsDir, so each row pins its spawn count; an unknown command exits 3 (RC3, never a verdict).
+  const fakeCsd = path.join(toolsDir, 'code-size-diff.sh');
+  const csdSpawnLog = path.join(stRoot, 'csd-spawns.log');
+  fs.writeFileSync(fakeCsd, [
+    '#!/usr/bin/env bash',
+    'cmd="$1"',
+    'printf "%s\\n" "$cmd" >> "${0%/*}/../csd-spawns.log"',
+    'case "$cmd" in',
+    '  report_ok)',
+    '    echo "csd-fake: OK -- measured"',
+    '    echo "VERDICT OK"',
+    '    exit 0 ;;',
+    '  report_nv)',
+    '    echo "csd-fake: NO VERDICT -- reason R"',
+    '    echo "VERDICT NO-VERDICT"',
+    '    exit 2 ;;',
+    '  report_rc1_ok)',
+    '    echo "VERDICT OK"',
+    '    exit 1 ;;',
+    '  report_rc1_nv)',
+    '    echo "VERDICT NO-VERDICT"',
+    '    exit 1 ;;',
+    '  report_rc1_bare)',
+    '    exit 1 ;;',
+    '  report_diffline)',
+    '    echo "VERDICT DIFF"',
+    '    exit 0 ;;',
+    'esac',
+    'exit 3',
+    '',
+  ].join('\n'));
+  fs.chmodSync(fakeCsd, 0o755);
+  function csdSpawns() {
+    if (!fs.existsSync(csdSpawnLog)) return 0;
+    return fs.readFileSync(csdSpawnLog, 'utf8').split('\n').filter((l) => l.length > 0).length;
+  }
 
   const fakeMjs = path.join(toolsDir, 'alloc-per-op.mjs');
   fs.writeFileSync(fakeMjs, [
@@ -1736,6 +1784,91 @@ async function runSelfTest(nodeInfo, onlyRow) {
       if (r.judged.status !== 'MISMATCH' || !r.judged.fail) {
         throw new Error(`expected MISMATCH on flip, got ${r.judged.status}`);
       }
+    }],
+    ['S15', 'report mode OK paths: same OK, guard NO-VERDICT with reason, teeth NO-VERDICT -> TEETH-OK (3 spawns)', async () => {
+      const before = csdSpawns();
+      const cases = [
+        ['s15-same', { kind: 'same', argv: ['report_ok', '{a}'], expect: { verdict: 'OK' } }, 'OK', 'OK'],
+        ['s15-guard', {
+          kind: 'guard', argv: ['report_nv', '{a}'],
+          expect: { verdict: 'NO-VERDICT', text: ['csd-fake:', 'NO VERDICT', 'reason R'] },
+        }, 'OK', 'NO-VERDICT'],
+        ['s15-teeth', {
+          kind: 'teeth', teeth_got: 'NO-VERDICT', argv: ['report_nv', '{a}'], expect: { verdict: 'OK' },
+        }, 'TEETH-OK', 'NO-VERDICT'],
+      ];
+      for (const [name, cfg, wantStatus, wantGot] of cases) {
+        const c = makeCase('code-size-diff', name, {
+          tool: 'code-size-diff.sh', mode: 'report', class: 's15', claim: 's15',
+          files: { a: 'driver.mjs' }, ...cfg,
+        });
+        if (c.mode !== 'report') throw new Error(`${name}: validated mode ${JSON.stringify(c.mode)}, wanted report`);
+        const r = await runCaseWithRepeat(c, makeCtx());
+        if (r.judged.status !== wantStatus || r.judged.fail || r.decoded.got !== wantGot) {
+          throw new Error(`${name}: expected ${wantStatus} got=${wantGot}, got ${r.judged.status} got=${r.decoded.got} fail=${r.judged.fail}: ${r.judged.detail}`);
+        }
+      }
+      const spawned = csdSpawns() - before;
+      if (spawned !== 3) throw new Error(`expected 3 fake code-size-diff spawns, saw ${spawned}`);
+    }],
+    ['S16', 'report mode exit 1 fails closed: RC1 (plain x3), known -> MISMATCH, teeth -> TEETH-FAILED; DIFF line -> INCONSISTENT (6 spawns)', async () => {
+      const before = csdSpawns();
+      const rc1Reason = 'exit 1 has no verdict word in mode report';
+      const base = {
+        tool: 'code-size-diff.sh', mode: 'report', class: 's16', kind: 'same', claim: 's16',
+        files: { a: 'driver.mjs' }, expect: { verdict: 'OK' },
+      };
+      const cases = [
+        ['s16-rc1-ok', { argv: ['report_rc1_ok', '{a}'] }, 'RC1', rc1Reason],
+        ['s16-rc1-nv', { argv: ['report_rc1_nv', '{a}'] }, 'RC1', rc1Reason],
+        ['s16-rc1-bare', { argv: ['report_rc1_bare', '{a}'] }, 'RC1', rc1Reason],
+        ['s16-rc1-known', { known: 'BUG-RC1', argv: ['report_rc1_ok', '{a}'] }, 'MISMATCH', rc1Reason],
+        ['s16-rc1-teeth', { kind: 'teeth', teeth_got: 'NO-VERDICT', argv: ['report_rc1_ok', '{a}'] }, 'TEETH-FAILED', rc1Reason],
+        ['s16-diffline', { argv: ['report_diffline', '{a}'] }, 'INCONSISTENT', 'VERDICT line "DIFF" != exit 0 (OK)'],
+      ];
+      for (const [name, cfg, wantStatus, wantDetail] of cases) {
+        const c = makeCase('code-size-diff', name, { ...base, ...cfg });
+        const r = await runCaseWithRepeat(c, makeCtx());
+        if (r.judged.status !== wantStatus || !r.judged.fail || r.judged.detail !== wantDetail) {
+          throw new Error(`${name}: expected ${wantStatus} (${wantDetail}), got ${r.judged.status} fail=${r.judged.fail} (${r.judged.detail})`);
+        }
+        const wantGot = wantStatus === 'INCONSISTENT' ? 'OK' : 'RC1';
+        if (r.decoded.got !== wantGot) throw new Error(`${name}: decoded got=${r.decoded.got}, wanted ${wantGot}`);
+      }
+      const spawned = csdSpawns() - before;
+      if (spawned !== 6) throw new Error(`expected 6 fake code-size-diff spawns, saw ${spawned}`);
+    }],
+    ['S17', 'report mode schema: base case validates; DIFF / SAME / null verdict, SAME / null teeth_got, report on shape-diff.sh refused (0 spawns)', async () => {
+      const before = csdSpawns();
+      const stubDir = path.join(casesDir, 'code-size-diff', 's17-stub');
+      fs.mkdirSync(stubDir, { recursive: true });
+      fs.writeFileSync(path.join(stubDir, 'driver.mjs'), '// s17\n');
+      const base = {
+        tool: 'code-size-diff.sh', mode: 'report', class: 's17', kind: 'same', claim: 's17',
+        files: { a: 'driver.mjs' }, argv: ['report_ok', '{a}'],
+        expect: { verdict: 'OK' },
+      };
+      const ok = validateCase(base, stubDir, 'code-size-diff/s17', fakeToolMap);
+      if (ok.mode !== 'report' || ok.expect.verdict !== 'OK') {
+        throw new Error(`positive control: validated mode=${JSON.stringify(ok.mode)} verdict=${JSON.stringify(ok.expect && ok.expect.verdict)}`);
+      }
+      const teethBase = { ...base, kind: 'teeth' };
+      const refusals = [
+        ['expect DIFF', { ...base, expect: { verdict: 'DIFF' } }, 'invalid verdict "DIFF" for mode report (allowed: OK, NO-VERDICT)'],
+        ['expect SAME', { ...base, expect: { verdict: 'SAME' } }, 'invalid verdict "SAME" for mode report (allowed: OK, NO-VERDICT)'],
+        ['expect null', { ...base, expect: { verdict: null } }, 'invalid verdict null for mode report (allowed: OK, NO-VERDICT)'],
+        ['teeth_got SAME', { ...teethBase, teeth_got: 'SAME' }, 'teeth_got must be a valid verdict in OK, NO-VERDICT'],
+        ['teeth_got null', { ...teethBase, teeth_got: null }, 'teeth_got must be a valid verdict in OK, NO-VERDICT'],
+        ['report on shape-diff.sh', { ...base, tool: 'shape-diff.sh' }, 'invalid mode "report" for tool shape-diff.sh'],
+      ];
+      for (const [label, obj, want] of refusals) {
+        let msg = null;
+        try { validateCase(obj, stubDir, 'code-size-diff/s17', fakeToolMap); } catch (e) { msg = e ? String(e.message) : ''; }
+        if (msg === null) throw new Error(`schema did not refuse: ${label}`);
+        if (!msg.includes(want)) throw new Error(`${label}: refused with ${JSON.stringify(msg)}, wanted ${JSON.stringify(want)}`);
+      }
+      const spawned = csdSpawns() - before;
+      if (spawned !== 0) throw new Error(`expected 0 fake code-size-diff spawns, saw ${spawned}`);
     }],
   ];
 
