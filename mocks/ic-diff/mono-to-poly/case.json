@@ -33,6 +33,10 @@
         "before=0 after=1",
         "get\tLoadIC\tx\tP"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
     ]
   },
   "expect_by_major": {
@@ -43,6 +47,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     },
     "24": {
@@ -52,6 +60,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     }
   }

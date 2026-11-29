@@ -24,6 +24,14 @@
         "NO-VERDICT",
         "no execution evidence for 'mk'"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "driver exited",
+      "null control",
+      "ambiguous",
+      "unreadable shape trace"
     ]
   }
 }

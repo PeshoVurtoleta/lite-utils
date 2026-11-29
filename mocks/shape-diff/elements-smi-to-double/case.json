@@ -24,8 +24,18 @@
         "DIFF"
       ],
       [
-        "ELEM"
+        "mk",
+        "ELEM",
+        "PACKED_SMI_ELEMENTS -> PACKED_DOUBLE_ELEMENTS",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

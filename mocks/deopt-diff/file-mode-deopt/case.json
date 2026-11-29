@@ -49,6 +49,11 @@
         "[add@",
         "deopt-eager (not a Smi)"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0"
     ]
   }
 }

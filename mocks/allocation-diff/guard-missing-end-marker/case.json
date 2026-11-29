@@ -17,9 +17,19 @@
     "verdict": "NO-VERDICT",
     "text": [
       [
-        "NO-VERDICT",
+        "  NO-VERDICT -- driver:",
+        "unparseable --trace-gc output in run 1:",
         "@@LITE-MARK gcn before @@LITE-MARK end"
+      ],
+      [
+        "VERDICT NO-VERDICT"
       ]
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "NONZERO",
+      "null control"
     ]
   }
 }

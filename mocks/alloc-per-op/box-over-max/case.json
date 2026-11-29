@@ -25,9 +25,21 @@
     "verdict": "FAIL",
     "text": [
       [
+        "gate --max 4 (peak B/op): FAIL"
+      ],
+      [
         "box",
         "FAIL"
       ]
+    ],
+    "forbid": [
+      "PASS",
+      ": NO VERDICT",
+      "NO VERDICT:",
+      "  NO VERDICT",
+      "(VOID)",
+      "VOID:",
+      "(within band"
     ]
   }
 }

@@ -1,4 +1,4 @@
-# `mocks/shape-diff/` -- shape-diff.sh (27 cases)
+# `mocks/shape-diff/` -- shape-diff.sh (33 cases)
 
 V8 hidden-class, elements-kind, and field-representation instability diff.
 
@@ -15,7 +15,10 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool shape-diff
 | `cjs-special-path` | `same` | CommonJS driver under a dash-named directory (11.A A8 / SD-neon-6 / C-B1 M9) | shape-diff README (C-B1): a driver under a directory named "-" resolves as ./-/... and runs normally -> SAME | `SAME` |
 | `class-instance-fields` | `limit` | targeting --fn <Class> with instance fields reads NO-VERDICT (1.2.0 #146 T-1 / R10) | shape-diff README (#146 T-1): --fn <Class> on a class with instance or static fields reads NO-VERDICT ambiguous target function | `NO-VERDICT` |
 | `comment-only` | `same` | comment-only edit shifts line numbers (SD-S1) | shape-diff -h: identical attributed shape-instability multiset despite shifted source lines -> SAME | `SAME` |
+| `const-to-mutable` | `change` | field const -> mutable generalization within Smi representation | shape-diff -h: pure const -> mutable field generalization (GEN) within Smi differs -> DIFF | `DIFF` |
+| `data-to-accessor` | `change` | data property reconfigured to accessor via Object.defineProperty | shape-diff -h: reconfiguring a data property to an accessor via Object.defineProperty normalizes the map in target (MAP_NORMALIZE AccessorsOverwritingNonAccessors) -> DIFF | `DIFF` |
 | `delete-in-target` | `change` | dictionary mode via delete of non-last property (SD-C2) | shape-diff -h: target map normalization (delete non-last prop -> MAP_NORMALIZE) -> DIFF | `DIFF` |
+| `elements-double-to-tagged` | `change` | elements kind PACKED_DOUBLE -> PACKED_ELEMENTS | shape-diff -h: attributed elements-kind transition (PACKED_DOUBLE_ELEMENTS -> PACKED_ELEMENTS, ELEM) differs -> DIFF | `DIFF` |
 | `elements-smi-to-double` | `change` | elements kind PACKED_SMI -> PACKED_DOUBLE (SD-C3) | shape-diff -h: attributed elements-kind transition (ELEM) differs -> DIFF | `DIFF` |
 | `f1-unrelated-literal` | `same` | MapCreate literal-map cache single-hit drop (SD-S4 / b112 F1) | shape-diff -h (C-21): a reason-MapCreate line with 1 hit in a run is not counted -> SAME | `SAME` |
 | `field-add-default` | `same` | normal monomorphic field add ignored in default mode (SD-C7 default) | shape-diff README: normal monomorphic Transition / InitialMap counts are REPORTED by default -> SAME | `SAME` |
@@ -29,9 +32,12 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool shape-diff
 | `holey-to-dict-elements` | `change` | HOLEY -> DICTIONARY_ELEMENTS sparse index store (SD-C4) | shape-diff -h: transition to DICTIONARY_ELEMENTS (MAP_ELEM_DICT) differs -> DIFF | `DIFF` |
 | `limit-cold-push` | `limit` | single cold Array.prototype.push(1.5) blind spot (SD-L1) | shape-diff -h: known limit -- a single cold call to Array.prototype.push(1.5) emits 0 trace lines -> SAME | `SAME` |
 | `map-deprecate-ctor` | `change` | constructor map deprecation across instances (SD-C5) | shape-diff -h: constructor field Smi -> Double across instances deprecates map / generalizes field -> DIFF | `DIFF` |
+| `object-freeze` | `change` | Object.freeze(a) transitions array elements from PACKED_SMI_ELEMENTS in target | shape-diff -h: Object.freeze(a) on a Smi array inside target triggers an attributed ELEM PACKED_SMI_ELEMENTS -> PACKED_ELEMENTS transition -> DIFF | `DIFF` |
 | `packed-to-holey` | `change` | elements kind PACKED_SMI -> HOLEY_SMI (11.A A8) | shape-diff -h: attributed elements-kind transition (PACKED_SMI -> HOLEY_SMI, ELEM) -> DIFF | `DIFF` |
+| `prop-order-fork` | `change` | property insertion order fork under --include-transitions | shape-diff -h: --include-transitions diffs normal Transition branches when insertion order forks (MAP_TRANSITION) -> DIFF | `DIFF` |
 | `reconfigure-attr` | `change` | attribute reconfigure via Object.defineProperty (11.A A8 / SD-neon-2 / M2b) | shape-diff -h (C-22): a target [reconfiguring] line is a RECONF verdict record -> DIFF | `DIFF` |
 | `set-prototype-null` | `limit` | Object.setPrototypeOf(o, null) in target (11.A A8 / SD-neon-1) | shape-diff README (C-21 M1 + Owner): Object.setPrototypeOf runs in Builtin:ObjectSetPrototypeOf (MAP_REPLACE in UM), upgrading SAME to NO-VERDICT naming the builtin | `NO-VERDICT` |
 | `smi-to-double` | `change` | field Smi -> Double generalization (SD-C1) | shape-diff -h: attributed field-representation generalization (GEN) differs -> DIFF | `DIFF` |
 | `teeth-wrong-expect` | `teeth` | runner teeth: deliberately wrong expectation must trip DIFF | PROPOSAL section 5: runner teeth control verifies a real DIFF is caught when SAME is expected | `SAME (teeth_got=DIFF)` |
+| `typedarray-stable` | `same` | TypedArray Float64Array stays shape-stable across Smi and double stores | shape-diff -h: Float64Array stores of Smis vs doubles produce 0 elements-kind transitions and identical 0-site multiset -> SAME | `SAME` |
 | `unattr-reflect-delete` | `limit` | external instability via Reflect.deleteProperty upgrades SAME to NO-VERDICT (SD-L2) | shape-diff -h: unattributed/external instability (Reflect.deleteProperty) changed while attributed sites SAME -> NO-VERDICT | `NO-VERDICT` |

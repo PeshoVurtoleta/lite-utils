@@ -1,0 +1,70 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "diff",
+  "class": "KeyedLoadIC packed Smi array vs packed plus holey array (IC change)",
+  "kind": "change",
+  "claim": "ic-diff -h: KeyedLoadIC reading packed vs packed plus holey elements changes state from 1 to P -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "getAt",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "getAt:",
+        "DIFF"
+      ],
+      [
+        "before=1 after=0",
+        "getAt\tKeyedLoadIC\t[]\t1"
+      ],
+      [
+        "before=0 after=1",
+        "getAt\tKeyedLoadIC\t[]\tP .HOLES"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    }
+  }
+}

@@ -24,8 +24,24 @@
         "DIFF"
       ],
       [
-        "GEN"
+        "Point",
+        "GEN",
+        "x:s",
+        "->d",
+        "before=0"
+      ],
+      [
+        "Point",
+        "MAP_DEPRECATE",
+        "before=0"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

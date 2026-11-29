@@ -1,0 +1,35 @@
+{
+  "tool": "alloc-per-op.mjs",
+  "mode": "apogate",
+  "class": "sync lane throwing an error is caught as NO-VERDICT exit 2",
+  "kind": "guard",
+  "claim": "alloc-per-op.mjs: a lane that throws during measurement exits 2 with alloc-per-op: NO VERDICT on stderr",
+  "files": {
+    "bench": {
+      "src": "bench.mjs",
+      "name": "bench.mjs"
+    }
+  },
+  "argv": [
+    "--max",
+    "4",
+    "{bench}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "alloc-per-op: NO VERDICT:",
+          "lane bad failed: boom"
+        ]
+      }
+    ],
+    "forbid": [
+      "PASS",
+      "FAIL",
+      "gate --max"
+    ]
+  }
+}

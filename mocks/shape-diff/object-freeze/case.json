@@ -1,0 +1,42 @@
+{
+  "tool": "shape-diff.sh",
+  "mode": "diff",
+  "class": "Object.freeze(a) transitions array elements from PACKED_SMI_ELEMENTS in target",
+  "kind": "change",
+  "claim": "shape-diff -h: Object.freeze(a) on a Smi array inside target triggers an attributed ELEM PACKED_SMI_ELEMENTS -> PACKED_ELEMENTS transition -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "mk",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "mk:",
+        "DIFF"
+      ],
+      [
+        "mk",
+        "ELEM",
+        "PACKED_SMI_ELEMENTS -> PACKED_ELEMENTS",
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "driver exited",
+      "null control",
+      "no execution evidence",
+      "ambiguous"
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "tool": "alloc-per-op.mjs",
+  "mode": "apogate",
+  "class": "heap BigInt addition exceeds --max gate (test262 BigInt)",
+  "kind": "change",
+  "claim": "alloc-per-op -h: peak B/op above --max + hi -> FAIL",
+  "files": {
+    "bench": {
+      "src": "bench.mjs",
+      "name": "bench.mjs"
+    }
+  },
+  "argv": [
+    "--n",
+    "1000000",
+    "--windows",
+    "3",
+    "--warm",
+    "100000",
+    "--max",
+    "4",
+    "{bench}"
+  ],
+  "expect": {
+    "verdict": "FAIL",
+    "text": [
+      [
+        "gate --max 4 (peak B/op): FAIL"
+      ],
+      [
+        "bigint",
+        "FAIL"
+      ]
+    ],
+    "forbid": [
+      "PASS",
+      ": NO VERDICT",
+      "NO VERDICT:",
+      "  NO VERDICT",
+      "(VOID)",
+      "VOID:",
+      "(within band"
+    ]
+  }
+}

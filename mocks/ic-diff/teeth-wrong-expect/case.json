@@ -1,0 +1,25 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "diff",
+  "class": "runner refusal-path trip: deliberately wrong SAME expectation must trip NO-VERDICT (missing import; not SAME/DIFF verdict teeth)",
+  "kind": "teeth",
+  "claim": "PROPOSAL section 5 (Q-NM1-ICTEETH relabel): a deterministic NO-VERDICT refusal (after.mjs imports a missing file, as guard-missing-import; v22/v24 also refuse the code kind) is caught when SAME is expected; it is not a SAME/DIFF verdict-teeth control",
+  "teeth_got": "NO-VERDICT",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "get",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME"
+  }
+}

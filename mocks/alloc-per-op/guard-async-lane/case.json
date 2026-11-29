@@ -21,10 +21,17 @@
       {
         "stream": "stderr",
         "all": [
-          "alloc-per-op:",
+          "alloc-per-op: NO VERDICT:",
+          "lane bad failed:",
           "plain synchronous function"
         ]
       }
+    ],
+    "forbid": [
+      "PASS",
+      "FAIL",
+      "gate --max",
+      "returned a value"
     ]
   }
 }

@@ -3,7 +3,7 @@
   "mode": "apoab",
   "class": "A/A identical boxing lanes with non-zero peak B/op (11.A A7)",
   "kind": "aa",
-  "claim": "PROPOSAL 11.A A7: A/A twin compares two identical non-zero boxing lanes (never 0 | 0) -> SAME",
+  "claim": "PROPOSAL 11.A A7: A/A twin compares two identical non-zero boxing lanes in differing path lengths -> SAME",
   "files": {
     "a": {
       "src": "bench.mjs",
@@ -12,7 +12,7 @@
     },
     "b": {
       "src": "bench.mjs",
-      "dir": "b",
+      "dir": "b-longer-dir-path",
       "name": "bench.mjs"
     }
   },
@@ -32,12 +32,23 @@
     "verdict": "SAME",
     "text": [
       [
+        "A/B --tol 4 (peak B/op): SAME"
+      ],
+      [
         "box",
         "SAME"
       ]
     ],
     "forbid": [
-      "0.0000      0.0000"
+      "0.0000      0.0000",
+      ": NO VERDICT",
+      "NO VERDICT:",
+      "  NO VERDICT",
+      "DIFF",
+      "ONLY-A",
+      "ONLY-B",
+      "(VOID)",
+      "VOID:"
     ]
   }
 }

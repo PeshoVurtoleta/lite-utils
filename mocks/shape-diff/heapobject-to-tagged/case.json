@@ -24,8 +24,18 @@
         "DIFF"
       ],
       [
-        "GEN"
+        "Holder",
+        "GEN",
+        "->t",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

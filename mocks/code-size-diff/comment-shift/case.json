@@ -45,7 +45,9 @@
     "forbid": [
       "DIFF --",
       "note:",
-      "NO-VERDICT"
+      "NO-VERDICT",
+      "driver exited",
+      "null control"
     ]
   },
   "expect_by_major": {
@@ -68,7 +70,9 @@
         "DIFF --",
         "note:",
         "NO-VERDICT",
-        "maglev not reached"
+        "maglev not reached",
+        "driver exited",
+        "null control"
       ]
     }
   }

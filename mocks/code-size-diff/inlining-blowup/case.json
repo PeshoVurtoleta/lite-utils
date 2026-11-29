@@ -1,0 +1,56 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "callee inlining changes outer native code size with identical outer source",
+  "kind": "change",
+  "claim": "code-size-diff README: inlining a medium callee changes outer's TurboFan native code size even when outer's own source and bytecode are identical -> DIFF",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "outer",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "outer: DIFF -- code-size multiset differs in [turbo]"
+      ],
+      [
+        "after=0",
+        "outer  turbo"
+      ],
+      [
+        "before=0",
+        "outer  turbo"
+      ],
+      [
+        "REPORTED script: <driver>"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "not reached",
+      "driver exited",
+      "null control",
+      "moved:"
+    ]
+  }
+}

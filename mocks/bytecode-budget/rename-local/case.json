@@ -21,9 +21,21 @@
     "verdict": "SAME",
     "text": [
       [
+        "add: before 1 match(es):"
+      ],
+      [
+        "add: after  1 match(es):"
+      ],
+      [
         "add:",
-        "SAME"
+        "SAME",
+        "identical length multiset"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      " 0 match(es)"
     ]
   }
 }

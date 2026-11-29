@@ -30,10 +30,24 @@
         "m0"
       ],
       [
-        "before=",
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=0",
         "Cannot consider",
         "SharedFunctionInfo g>"
+      ],
+      [
+        "after=0",
+        "Inlining 0x",
+        "SharedFunctionInfo g>"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control",
+      "=== maglev"
     ]
   }
 }

@@ -61,7 +61,9 @@
       "ambiguous function name",
       "driver exited",
       "SAME --",
-      "DIFF --"
+      "DIFF --",
+      "VERDICT SAME",
+      "VERDICT DIFF"
     ]
   }
 }

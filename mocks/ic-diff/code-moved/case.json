@@ -28,6 +28,11 @@
       [
         "(before 1 | after 1 site(s))"
       ]
+    ],
+    "forbid": [
+      "before 0 | after 0",
+      "NO-VERDICT",
+      "DIFF --"
     ]
   },
   "expect_by_major": {
@@ -38,6 +43,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     },
     "24": {
@@ -47,6 +56,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     }
   }

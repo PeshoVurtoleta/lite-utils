@@ -1,0 +1,41 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "insufficient type feedback deopt entering unexecuted cold branch",
+  "kind": "change",
+  "claim": "deopt-diff -h: entering an unexecuted branch lacking type feedback triggers Insufficient type feedback deopt (deopt-eager across Node 22-27) -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "branch",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "branch:",
+        "DIFF"
+      ],
+      [
+        "before=0 after=1",
+        "[branch@",
+        "(Insufficient type feedback for generic named access)"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0",
+      "deopt-lazy"
+    ]
+  }
+}

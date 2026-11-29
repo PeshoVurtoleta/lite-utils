@@ -1,7 +1,7 @@
 # Known-Answer Corpus (`mocks/`) for `@zakkster/lite-utils`
 
 Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (eight tools, each with corpus cases).
-This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 115 real-V8 cases do NOT run inside `npm test`.
+This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 156 real-V8 cases do NOT run inside `npm test`.
 Only the deterministic runner self-test (`node mocks/run.mjs --self-test`, fake tool only) runs inside `npm test` via `test/mocks-runner.test.mjs`.
 
 Each subdirectory `mocks/<tool>/<case>/` holds one small, readable program pair (or single bench) plus a hand-written `case.json` written from the tool's documented claim before it is ever run.
@@ -86,14 +86,14 @@ done
 
 ## Tool catalogs
 
-- [shape-diff](shape-diff/README.md) (27 cases)
-- [bytecode-budget](bytecode-budget/README.md) (14 cases)
-- [inlining-budget-diff](inlining-budget-diff/README.md) (10 cases)
-- [deopt-diff](deopt-diff/README.md) (14 cases)
-- [ic-diff](ic-diff/README.md) (12 cases)
-- [allocation-diff](allocation-diff/README.md) (10 cases)
-- [alloc-per-op](alloc-per-op/README.md) (10 cases)
-- [code-size-diff](code-size-diff/README.md) (18 cases)
+- [shape-diff](shape-diff/README.md) (33 cases)
+- [bytecode-budget](bytecode-budget/README.md) (19 cases)
+- [inlining-budget-diff](inlining-budget-diff/README.md) (16 cases)
+- [deopt-diff](deopt-diff/README.md) (20 cases)
+- [ic-diff](ic-diff/README.md) (18 cases)
+- [allocation-diff](allocation-diff/README.md) (15 cases)
+- [alloc-per-op](alloc-per-op/README.md) (14 cases)
+- [code-size-diff](code-size-diff/README.md) (21 cases)
 
 ## Adding a case
 
@@ -102,7 +102,7 @@ done
    - `change`, `guard`, `limit`, `aa`, and any `NO-VERDICT` expectation must include `expect.text`.
    - Each matcher checks that all listed substrings appear on **one** line. `stream: "stderr"` is allowed only on `NO-VERDICT` / `guard` cases.
    - Never put observed numbers (counts, bytecode lengths, B/op) in `expect` or comments.
-   - Use `expect_by_major` only for variance documented by the tool (`ic-diff` 22/24, `ic-diff` 27 state H (Q-B123-H (a)), `inlining-budget-diff` maglev 22, `code-size-diff` 22 (Maglev off by default), `bytecode-budget` prerelease gate). The Q-B122-DRIFT refusal pins (`ic-diff` poly-to-mega 27, `allocation-diff` guard-old-gc 22) are gone: retired by the Q-B123-H (a) / Q-B123-GCSET (a) engine fixes.
+   - Use `expect_by_major` only for variance documented by the tool (`ic-diff` 22/24, `ic-diff` 27 state H (Q-B123-H (a)), `inlining-budget-diff` maglev 22, `code-size-diff` 22 (Maglev off by default), `bytecode-budget` prerelease gate, `deopt-diff` 27 detached-buffer reason `wrong map` (Q-NM1-DETACHED)). The Q-B122-DRIFT refusal pins (`ic-diff` poly-to-mega 27, `allocation-diff` guard-old-gc 22) are gone: retired by the Q-B123-H (a) / Q-B123-GCSET (a) engine fixes.
    - A report-mode case (`code-size-diff` only) sets `"mode": "report"`, uses the verdict words `OK` / `NO-VERDICT` (exit 0 / 2; an exit 1 is fatal `RC1`), and its argv carries `--report` itself (the runner never adds argv).
 3. Validate with `node mocks/run.mjs --list --tool <tool>` and verify ASCII (`LC_ALL=C grep -rn '[^ -~]' mocks/<tool>/<name>` prints nothing).
 4. Run with `--repeat 2` (or `--repeat 3` for `allocation-diff` and `alloc-per-op`) across supported Node binaries and add a row to `mocks/<tool>/README.md`.

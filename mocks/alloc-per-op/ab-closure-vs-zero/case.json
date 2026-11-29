@@ -1,0 +1,55 @@
+{
+  "tool": "alloc-per-op.mjs",
+  "mode": "apoab",
+  "class": "A/B diff between escaping arrow-closure lane and zero-alloc lane",
+  "kind": "change",
+  "claim": "alloc-per-op -h: A/B --tol when peak delta exceeds tolerance -> DIFF",
+  "files": {
+    "a": {
+      "src": "bench-a.mjs",
+      "dir": "a",
+      "name": "bench.mjs"
+    },
+    "b": {
+      "src": "bench-b.mjs",
+      "dir": "b",
+      "name": "bench.mjs"
+    }
+  },
+  "argv": [
+    "--n",
+    "1000000",
+    "--sub",
+    "2000",
+    "--windows",
+    "3",
+    "--warm",
+    "100000",
+    "--tol",
+    "2",
+    "{a}",
+    "{b}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "A/B --tol 2 (peak B/op): DIFF"
+      ],
+      [
+        "hot",
+        "DIFF"
+      ]
+    ],
+    "forbid": [
+      "SAME",
+      ": NO VERDICT",
+      "NO VERDICT:",
+      "  NO VERDICT",
+      "ONLY-A",
+      "ONLY-B",
+      "(VOID)",
+      "VOID:"
+    ]
+  }
+}

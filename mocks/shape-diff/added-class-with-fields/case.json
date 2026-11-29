@@ -25,13 +25,17 @@
       ],
       [
         "UNATTR",
-        "MAP_REPLACE"
-      ],
-      [
-        "UNATTR",
         "MAP_REPLACE",
         "CopyAddDescriptor"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "driver exited",
+      "null control",
+      "no execution evidence",
+      "ambiguous"
     ]
   }
 }

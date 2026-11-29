@@ -1,0 +1,67 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "eager deopt loading from a detached ArrayBuffer TypedArray view (V8 15.6 reports it as wrong map)",
+  "kind": "change",
+  "claim": "deopt-diff -h: reading a TypedArray backed by a detached ArrayBuffer triggers eager deopt -> DIFF; the reason reads 'array buffer was detached' on V8 12.4-14.6 and 'wrong map' on V8 15.6 (Q-NM1-DETACHED)",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "load",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "load:",
+        "DIFF"
+      ],
+      [
+        "before=0 after=1",
+        "[load@",
+        "deopt-eager (array buffer was detached"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0",
+      "deopt-lazy",
+      "deopt-soft",
+      "deopt-eager (wrong map)"
+    ]
+  },
+  "expect_by_major": {
+    "27": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "load:",
+          "DIFF"
+        ],
+        [
+          "before=0 after=1",
+          "[load@",
+          "deopt-eager (wrong map)"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        "before=1 after=0",
+        "deopt-lazy",
+        "deopt-soft",
+        "array buffer was detached"
+      ]
+    }
+  }
+}

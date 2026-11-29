@@ -30,8 +30,17 @@
     "text": [
       [
         "mk:",
-        "SAME"
+        "SAME",
+        "site(s)"
       ]
+    ],
+    "forbid": [
+      "before 0 | after 0",
+      "DIFF --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

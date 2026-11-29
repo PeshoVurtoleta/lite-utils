@@ -21,10 +21,26 @@
     "verdict": "NO-VERDICT",
     "text": [
       [
+        "add: before 0 match(es): -"
+      ],
+      [
+        "add: after  0 match(es): -"
+      ],
+      [
         "add:",
         "NO-VERDICT",
         "no function named 'add' in run 1"
       ]
+    ],
+    "forbid": [
+      "VERDICT SAME",
+      "VERDICT DIFF",
+      "SAME --",
+      "DIFF --",
+      "null control",
+      "node itself compiles",
+      "driver exited",
+      "unknown format"
     ]
   }
 }

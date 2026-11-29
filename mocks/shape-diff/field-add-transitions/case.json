@@ -25,8 +25,17 @@
         "DIFF"
       ],
       [
-        "MAP_TRANSITION"
+        "mk",
+        "MAP_TRANSITION",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

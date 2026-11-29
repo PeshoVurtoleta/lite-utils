@@ -43,7 +43,9 @@
     ],
     "forbid": [
       "NO-VERDICT",
-      "SAME --"
+      "SAME --",
+      "not reached",
+      "driver exited"
     ]
   },
   "expect_by_major": {

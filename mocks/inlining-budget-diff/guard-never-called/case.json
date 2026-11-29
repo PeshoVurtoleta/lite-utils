@@ -1,0 +1,41 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "target function never called (no trace evidence) (IB-G1)",
+  "kind": "guard",
+  "claim": "inlining-budget-diff -h: a run with no decision line naming fn and no completed compile of fn reads NO-VERDICT",
+  "files": {
+    "before": "program.mjs",
+    "after": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--tiers",
+    "turbo",
+    "--fn",
+    "m0",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "m0:",
+        "NO-VERDICT",
+        "no trace of m0 in before run 1",
+        "no completed turbo compile of it"
+      ]
+    ],
+    "forbid": [
+      "VERDICT SAME",
+      "VERDICT DIFF",
+      "guard ok:",
+      "the trace has no inlining decisions at all",
+      "=== maglev"
+    ]
+  }
+}

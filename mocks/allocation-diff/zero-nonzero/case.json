@@ -17,9 +17,19 @@
     "verdict": "NONZERO",
     "text": [
       [
-        "NONZERO --",
+        "  NONZERO --",
         "young GC(s) in the window"
+      ],
+      [
+        "VERDICT NONZERO"
       ]
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "run 1 young 0,",
+      "NO-VERDICT",
+      "null control"
     ]
   }
 }

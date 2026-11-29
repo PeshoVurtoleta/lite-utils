@@ -17,9 +17,21 @@
     "verdict": "NO-VERDICT",
     "text": [
       [
-        "NO-VERDICT",
-        "the guard did not count"
+        "  NO-VERDICT -- driver:",
+        "the guard did not count",
+        "guard count"
+      ],
+      [
+        "VERDICT NO-VERDICT"
       ]
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "NONZERO",
+      "null control",
+      "trace lost",
+      "unparseable --trace-gc"
     ]
   }
 }

@@ -1,0 +1,27 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "runner teeth: deliberately wrong expectation must trip DIFF",
+  "kind": "teeth",
+  "claim": "PROPOSAL section 5: runner teeth control verifies a real DIFF is caught when SAME is expected",
+  "teeth_got": "DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--tiers",
+    "turbo",
+    "--fn",
+    "m0",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME"
+  }
+}

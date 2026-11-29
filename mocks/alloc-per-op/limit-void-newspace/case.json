@@ -27,10 +27,19 @@
     "verdict": "NO-VERDICT",
     "text": [
       [
+        "gate --max 4 (peak B/op): NO VERDICT"
+      ],
+      [
         "big",
         "NO VERDICT",
         "(VOID)"
       ]
+    ],
+    "forbid": [
+      "PASS",
+      "FAIL",
+      "(within band",
+      "selfCheck:"
     ]
   }
 }

@@ -1,0 +1,42 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "eager deopt reading hole NaN from HOLEY_DOUBLE_ELEMENTS array",
+  "kind": "change",
+  "claim": "deopt-diff -h: reading an elided hole from a warmed holey double array triggers eager hole deopt -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "read",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "read:",
+        "DIFF"
+      ],
+      [
+        "before=0 after=1",
+        "[read@",
+        "deopt-eager (hole)"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0",
+      "deopt-lazy",
+      "deopt-soft"
+    ]
+  }
+}

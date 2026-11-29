@@ -29,7 +29,17 @@
         "before=0 after=1",
         "[outer@",
         "deopt-eager (not a Smi)"
+      ],
+      [
+        "tier    outer  after  deopt",
+        "deopt-eager (not a Smi)",
+        "inlined at"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0"
     ]
   }
 }

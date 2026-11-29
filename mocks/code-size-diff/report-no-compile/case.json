@@ -3,7 +3,7 @@
   "mode": "report",
   "class": "report mode: a function called once and a function never called",
   "kind": "guard",
-  "claim": "code-size-diff README: a target with no compile in the selected tiers reads NO-VERDICT (no compile of '<fn>' ...: a warm-up hint, or no such name or never called); report mode prints the warm-up form (code-size-diff.sh :806) for a function called once and the never-called form (:706) for a name never called",
+  "claim": "code-size-diff README: a target with no compile in the selected tiers reads NO-VERDICT (no compile of '<fn>' ...: a warm-up hint, or no such name or never called); report mode prints the warm-up form for a function called once and the never-called form for a name never called",
   "files": {
     "drv": {
       "src": "program.mjs",

@@ -52,6 +52,14 @@
         "NO-VERDICT",
         "ambiguous target function"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "driver exited",
+      "null control",
+      "no execution evidence",
+      "unreadable shape trace"
     ]
   }
 }

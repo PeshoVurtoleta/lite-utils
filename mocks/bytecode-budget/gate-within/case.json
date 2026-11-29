@@ -20,10 +20,22 @@
     "verdict": "WITHIN",
     "text": [
       [
+        "add: 1 match(es):"
+      ],
+      [
+        "within every limit"
+      ],
+      [
         "add:",
         "WITHIN",
         "<= max 500"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "OVER --",
+      "VERDICT OVER",
+      ": 0 match(es)"
     ]
   },
   "expect_by_major": {
@@ -37,6 +49,12 @@
             "prerelease"
           ]
         }
+      ],
+      "forbid": [
+        "OVER --",
+        "VERDICT OVER",
+        "WITHIN",
+        "add:"
       ]
     }
   }

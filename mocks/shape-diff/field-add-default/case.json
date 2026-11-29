@@ -22,7 +22,19 @@
       [
         "mk:",
         "SAME"
+      ],
+      [
+        "REPORTED normal-transitions:"
       ]
+    ],
+    "forbid": [
+      "MAP_TRANSITION",
+      "normal-transitions: before=0 after=0",
+      "DIFF --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

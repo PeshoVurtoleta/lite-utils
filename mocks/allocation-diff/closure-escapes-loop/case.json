@@ -1,0 +1,39 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "per-iteration let closure in loop allocates vs Smi accumulator (test262 block-scope)",
+  "kind": "change",
+  "claim": "allocation-diff -h: young-GC multiset in the marked window differs -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "DIFF --",
+        "young-GC multiset in the window differs",
+        "before 0 |"
+      ],
+      [
+        "before=0",
+        "after="
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control"
+    ]
+  }
+}

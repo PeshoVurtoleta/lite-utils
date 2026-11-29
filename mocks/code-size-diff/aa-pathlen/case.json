@@ -44,7 +44,9 @@
     "forbid": [
       "(none)",
       "NO-VERDICT",
-      "DIFF --"
+      "DIFF --",
+      "not reached",
+      "driver exited"
     ]
   }
 }

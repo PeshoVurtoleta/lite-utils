@@ -1,0 +1,70 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "diff",
+  "class": "LoadIC own data property vs mix with prototype getter",
+  "kind": "change",
+  "claim": "ic-diff -h: mixing own data receiver and prototype accessor receiver shifts LoadIC from 1 to P -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "readX",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "readX:",
+        "DIFF"
+      ],
+      [
+        "before=1 after=0",
+        "readX\tLoadIC\tx\t1"
+      ],
+      [
+        "before=0 after=1",
+        "readX\tLoadIC\tx\tP"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    }
+  }
+}

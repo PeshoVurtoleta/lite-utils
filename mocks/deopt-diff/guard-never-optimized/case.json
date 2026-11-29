@@ -31,6 +31,14 @@
         "after:",
         "no optimized compile of 'add' in run 1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "null control",
+      "driver exited",
+      "unparseable trace line",
+      "cannot read driver output"
     ]
   }
 }

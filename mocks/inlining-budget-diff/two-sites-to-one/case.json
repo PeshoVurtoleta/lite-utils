@@ -26,10 +26,19 @@
         "m0"
       ],
       [
-        "before=",
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=2",
+        "after=1",
         "Inlining 0x",
         "SharedFunctionInfo g>"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control"
     ]
   },
   "expect_by_major": {
@@ -41,7 +50,11 @@
           "m0"
         ],
         [
-          "before=",
+          "all decision lines: DIFF --"
+        ],
+        [
+          "before=2",
+          "after=1",
           "Inlining 0x",
           "SharedFunctionInfo g>"
         ],
@@ -50,6 +63,12 @@
           "no inlining decisions at all",
           "does not run Maglev by default"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "null control",
+        "VERDICT DIFF",
+        "VERDICT SAME"
       ]
     }
   }

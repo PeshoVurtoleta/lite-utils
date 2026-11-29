@@ -25,7 +25,12 @@
       ]
     ],
     "forbid": [
-      "before 0 | after 0"
+      "before 0 | after 0",
+      "DIFF --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

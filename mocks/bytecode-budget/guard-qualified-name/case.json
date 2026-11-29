@@ -28,6 +28,16 @@
           "got 'Store.read'"
         ]
       }
+    ],
+    "forbid": [
+      "VERDICT SAME",
+      "VERDICT DIFF",
+      "SAME --",
+      "DIFF --",
+      "not compiled",
+      "node itself compiles",
+      "given twice",
+      "prerelease"
     ]
   }
 }

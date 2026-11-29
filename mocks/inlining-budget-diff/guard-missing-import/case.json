@@ -1,0 +1,47 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "missing relative import causes driver non-zero exit (IB-G2)",
+  "kind": "guard",
+  "claim": "inlining-budget-diff -h: a driver that exits non-zero reads NO-VERDICT with exit 2",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--tiers",
+    "turbo",
+    "--fn",
+    "m0",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "inlining-budget-diff:",
+          "driver exited non-zero:"
+        ]
+      },
+      {
+        "stream": "stderr",
+        "all": [
+          "ERR_MODULE_NOT_FOUND"
+        ]
+      }
+    ],
+    "forbid": [
+      "VERDICT SAME",
+      "VERDICT DIFF",
+      "guard ok:",
+      "=== maglev"
+    ]
+  }
+}

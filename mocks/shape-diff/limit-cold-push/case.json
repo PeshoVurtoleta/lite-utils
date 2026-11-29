@@ -23,6 +23,14 @@
         "mk:",
         "SAME"
       ]
+    ],
+    "forbid": [
+      "DIFF --",
+      "NO-VERDICT",
+      "ELEM",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

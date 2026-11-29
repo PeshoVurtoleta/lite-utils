@@ -21,10 +21,23 @@
     "verdict": "DIFF",
     "text": [
       [
+        "read: before 1 match(es):"
+      ],
+      [
+        "read: after  2 match(es):"
+      ],
+      [
         "read:",
         "DIFF",
         "length multiset differs"
+      ],
+      [
+        "before=1 after=2"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
     ]
   }
 }

@@ -1,0 +1,52 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "accessor getter inlined when small vs skipped when bloated past budget (test262 getter)",
+  "kind": "change",
+  "claim": "inlining-budget-diff -h: getter 'get v' inlines into m0 when small and drops when exceeding bytecode budget -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--tiers",
+    "turbo",
+    "--fn",
+    "m0",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "guard ok:",
+        "m0"
+      ],
+      [
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=",
+        "after=0",
+        "Inlining 0x",
+        "SharedFunctionInfo get v>"
+      ],
+      [
+        "before=0",
+        "Cannot consider",
+        "SharedFunctionInfo get v>"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control",
+      "=== maglev"
+    ]
+  }
+}

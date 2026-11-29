@@ -73,7 +73,9 @@
     "forbid": [
       "ambiguous",
       "NO-VERDICT",
-      "moved:"
+      "moved:",
+      "driver exited",
+      "null control"
     ]
   }
 }

@@ -30,6 +30,11 @@
         "[add@",
         "deopt-eager (not a Smi)"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=0 after=1"
     ]
   }
 }

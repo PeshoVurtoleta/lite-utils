@@ -40,10 +40,26 @@
     "verdict": "DIFF",
     "text": [
       [
+        "add: before 1 match(es):"
+      ],
+      [
+        "add: after  1 match(es):"
+      ],
+      [
         "add:",
         "DIFF",
         "length multiset differs"
+      ],
+      [
+        "before=1 after=0"
+      ],
+      [
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
     ]
   }
 }

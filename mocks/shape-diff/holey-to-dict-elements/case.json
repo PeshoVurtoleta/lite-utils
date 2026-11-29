@@ -26,8 +26,16 @@
       [
         "mk",
         "MAP_ELEM_DICT",
-        "DICTIONARY_ELEMENTS"
+        "DICTIONARY_ELEMENTS",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

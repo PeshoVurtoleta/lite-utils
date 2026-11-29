@@ -19,12 +19,21 @@
     "text": [
       [
         "DIFF --",
-        "young-GC multiset in the window differs"
+        "young-GC multiset in the window differs",
+        "before 0 |"
       ],
       [
-        "before=",
+        "before=0",
         "after="
+      ],
+      [
+        "VERDICT DIFF"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control"
     ]
   }
 }

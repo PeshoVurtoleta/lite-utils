@@ -17,9 +17,20 @@
     "verdict": "ZERO",
     "text": [
       [
-        "ZERO",
+        "  ZERO --",
         "no young GC in the window"
+      ],
+      [
+        "  driver: run 1 young 0, old 0 in the window"
+      ],
+      [
+        "VERDICT ZERO"
       ]
+    ],
+    "forbid": [
+      "NONZERO",
+      "NO-VERDICT",
+      "null control"
     ]
   }
 }

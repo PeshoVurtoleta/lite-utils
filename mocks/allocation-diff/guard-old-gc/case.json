@@ -17,9 +17,19 @@
     "verdict": "NO-VERDICT",
     "text": [
       [
-        "NO-VERDICT",
-        "old-generation GC in the window"
+        "  NO-VERDICT -- driver:",
+        "old-generation GC in the window in run 1"
+      ],
+      [
+        "VERDICT NO-VERDICT"
       ]
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "NONZERO",
+      "null control",
+      "unparseable --trace-gc"
     ]
   }
 }

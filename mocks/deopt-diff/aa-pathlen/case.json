@@ -34,7 +34,9 @@
       ]
     ],
     "forbid": [
-      "NO-VERDICT"
+      "NO-VERDICT",
+      "DIFF --",
+      "before 0 | after 0"
     ]
   }
 }

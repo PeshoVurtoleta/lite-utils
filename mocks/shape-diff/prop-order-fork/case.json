@@ -1,0 +1,41 @@
+{
+  "tool": "shape-diff.sh",
+  "mode": "diff",
+  "class": "property insertion order fork under --include-transitions",
+  "kind": "change",
+  "claim": "shape-diff -h: --include-transitions diffs normal Transition branches when insertion order forks (MAP_TRANSITION) -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--include-transitions",
+    "--fn",
+    "mk",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "mk:",
+        "DIFF"
+      ],
+      [
+        "mk",
+        "MAP_TRANSITION",
+        "before=1 after=2"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
+    ]
+  }
+}

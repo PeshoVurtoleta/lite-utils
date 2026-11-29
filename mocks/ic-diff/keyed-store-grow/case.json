@@ -26,8 +26,17 @@
         "DIFF"
       ],
       [
-        "KeyedStoreIC"
+        "before=1 after=0",
+        "put\tKeyedStoreIC\t[]\t1 .COW"
+      ],
+      [
+        "before=0 after=1",
+        "put\tKeyedStoreIC\t[]\t1 .STORE+COW"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
     ]
   },
   "expect_by_major": {
@@ -38,6 +47,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     },
     "24": {
@@ -47,6 +60,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     }
   }

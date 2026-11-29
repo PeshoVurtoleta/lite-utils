@@ -26,6 +26,15 @@
           "prerelease"
         ]
       }
+    ],
+    "forbid": [
+      "VERDICT WITHIN",
+      "VERDICT OVER",
+      "WITHIN --",
+      "OVER --",
+      "node version mismatch",
+      "not compiled",
+      "add: 1 match(es):"
     ]
   }
 }

@@ -25,7 +25,12 @@
       ]
     ],
     "forbid": [
-      "MAP_REPLACE"
+      "MAP_REPLACE",
+      "DIFF --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

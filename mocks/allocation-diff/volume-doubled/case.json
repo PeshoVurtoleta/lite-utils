@@ -24,7 +24,17 @@
       [
         "before=",
         "after="
+      ],
+      [
+        "VERDICT DIFF"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before 0 |",
+      "| after 0)",
+      "null control"
     ]
   }
 }

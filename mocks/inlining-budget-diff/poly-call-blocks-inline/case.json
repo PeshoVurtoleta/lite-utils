@@ -1,0 +1,47 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "megamorphic callback blocks TurboFan inlining vs monomorphic call (V8 polymorphic call site)",
+  "kind": "change",
+  "claim": "inlining-budget-diff -h: monomorphic callback inlines into m0 while megamorphic 5-target callback does not -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--tiers",
+    "turbo",
+    "--fn",
+    "m0",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "guard ok:",
+        "m0"
+      ],
+      [
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=",
+        "after=0",
+        "Inlining 0x",
+        "SharedFunctionInfo f1>"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control",
+      "=== maglev"
+    ]
+  }
+}

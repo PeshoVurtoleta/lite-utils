@@ -1,9 +1,9 @@
 {
   "tool": "allocation-diff.sh",
   "mode": "diff",
-  "class": "A/A identical allocating driver with non-zero Scavenges (AD-S1 + A7)",
+  "class": "A/A identical allocating driver in short vs long dir with non-zero Scavenges (AD-S1 + A7)",
   "kind": "aa",
-  "claim": "allocation-diff -h: byte-identical allocating drivers read SAME with matching non-zero young GCs",
+  "claim": "allocation-diff -h: byte-identical allocating drivers read SAME with matching non-zero young GCs; driver path length is not part of a record",
   "files": {
     "before": {
       "src": "program.mjs",
@@ -11,7 +11,7 @@
     },
     "after": {
       "src": "program.mjs",
-      "dir": "a"
+      "dir": "after-longer-dir-path"
     }
   },
   "argv": [
@@ -24,12 +24,18 @@
     "verdict": "SAME",
     "text": [
       [
-        "SAME",
-        "identical young-GC multiset"
+        "SAME --",
+        "identical young-GC multiset in the window"
+      ],
+      [
+        "VERDICT SAME"
       ]
     ],
     "forbid": [
-      "before 0 | after 0"
+      "before 0 | after 0",
+      "NO-VERDICT",
+      "DIFF --",
+      "null control"
     ]
   }
 }

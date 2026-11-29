@@ -1,0 +1,41 @@
+{
+  "tool": "shape-diff.sh",
+  "mode": "diff",
+  "class": "elements kind PACKED_DOUBLE -> PACKED_ELEMENTS",
+  "kind": "change",
+  "claim": "shape-diff -h: attributed elements-kind transition (PACKED_DOUBLE_ELEMENTS -> PACKED_ELEMENTS, ELEM) differs -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "mk",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "mk:",
+        "DIFF"
+      ],
+      [
+        "mk",
+        "ELEM",
+        "PACKED_DOUBLE_ELEMENTS -> PACKED_ELEMENTS",
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
+    ]
+  }
+}

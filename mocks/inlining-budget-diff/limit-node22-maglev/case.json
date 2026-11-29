@@ -24,7 +24,16 @@
       [
         "guard ok:",
         "m0"
+      ],
+      [
+        "all decision lines: SAME -- identical multiset"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      "0/0)",
+      "null control"
     ]
   },
   "expect_by_major": {
@@ -36,10 +45,20 @@
           "m0"
         ],
         [
+          "all decision lines: SAME -- identical multiset"
+        ],
+        [
           "=== maglev: NO-VERDICT",
           "no inlining decisions at all",
           "does not run Maglev by default"
         ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "0/0)",
+        "null control",
+        "VERDICT SAME",
+        "VERDICT DIFF"
       ]
     }
   }

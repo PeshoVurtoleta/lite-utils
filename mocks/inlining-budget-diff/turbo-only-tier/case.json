@@ -28,10 +28,20 @@
         "m0"
       ],
       [
-        "before=",
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=2",
+        "after=1",
         "Inlining 0x",
         "SharedFunctionInfo g>"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control",
+      "=== maglev"
     ]
   }
 }

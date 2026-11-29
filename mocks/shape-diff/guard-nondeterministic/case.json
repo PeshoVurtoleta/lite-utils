@@ -12,7 +12,7 @@
     "--node",
     "{node}",
     "--runs",
-    "3",
+    "2",
     "--fn",
     "mk",
     "{before}",
@@ -24,8 +24,17 @@
       [
         "mk:",
         "NO-VERDICT",
+        "after:",
         "null control"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "-- before:",
+      "driver exited",
+      "no execution evidence",
+      "ambiguous"
     ]
   }
 }

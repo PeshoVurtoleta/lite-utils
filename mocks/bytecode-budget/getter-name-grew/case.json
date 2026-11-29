@@ -1,0 +1,47 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "accessor getter name with space grew (test262 getter)",
+  "kind": "change",
+  "claim": "bytecode-budget -h: two-word accessor fn name ('get val') diffs bytecode length growth -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--fn",
+    "get val",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "get val: before 1 match(es):"
+      ],
+      [
+        "get val: after  1 match(es):"
+      ],
+      [
+        "get val:",
+        "DIFF",
+        "length multiset differs"
+      ],
+      [
+        "before=1 after=0"
+      ],
+      [
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)"
+    ]
+  }
+}

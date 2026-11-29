@@ -1,0 +1,70 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "diff",
+  "class": "KeyedLoadIC with Symbol key across monomorphic vs polymorphic shapes",
+  "kind": "change",
+  "claim": "ic-diff -h: keyed Symbol lookup normalizes per-run hash to [] and detects 1 -> P shape change -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "readSym",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "readSym:",
+        "DIFF"
+      ],
+      [
+        "before=1 after=0",
+        "readSym\tKeyedLoadIC\t[]\t1"
+      ],
+      [
+        "before=0 after=1",
+        "readSym\tKeyedLoadIC\t[]\tP"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    }
+  }
+}

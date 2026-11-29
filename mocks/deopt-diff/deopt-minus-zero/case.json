@@ -1,0 +1,42 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "eager deopt on negative zero multiplication result",
+  "kind": "change",
+  "claim": "deopt-diff -h: Smi-specialized multiply producing -0 triggers eager deopt -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "mul",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "mul:",
+        "DIFF"
+      ],
+      [
+        "before=0 after=1",
+        "[mul@",
+        "deopt-eager (minus zero)"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0",
+      "deopt-lazy",
+      "deopt-soft"
+    ]
+  }
+}

@@ -3,7 +3,7 @@
   "mode": "diff",
   "class": "after side cannot load its module graph (sibling ./dep.mjs not staged)",
   "kind": "guard",
-  "claim": "code-size-diff.sh :692 prints driver exited <rc> in run <k> for a driver that exits non-zero; README Exit: NO-VERDICT is a refusal, an unreadable log, null-control drift or missing compile evidence, never a measured side",
+  "claim": "code-size-diff.sh prints driver exited <rc> in run <k> for a driver that exits non-zero; README Exit: NO-VERDICT is a refusal, an unreadable log, null-control drift or missing compile evidence, never a measured side",
   "files": {
     "before": {
       "src": "program.mjs",

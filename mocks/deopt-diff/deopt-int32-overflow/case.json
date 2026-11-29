@@ -1,0 +1,42 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "eager deopt on Int32 addition overflow",
+  "kind": "change",
+  "claim": "deopt-diff -h: Int32-specialized add overflowing 32-bit signed range triggers eager deopt -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "add",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "add:",
+        "DIFF"
+      ],
+      [
+        "before=0 after=1",
+        "[add@",
+        "deopt-eager (overflow)"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before=1 after=0",
+      "deopt-lazy",
+      "deopt-soft"
+    ]
+  }
+}

@@ -1,9 +1,9 @@
 {
   "tool": "inlining-budget-diff.sh",
   "mode": "diff",
-  "class": "comment and unrelated helper change ignored (IB-S2)",
+  "class": "comment and unrelated helper (unused compiled on after only) change ignored (IB-S2)",
   "kind": "same",
-  "claim": "inlining-budget-diff -h: compile units involving no named --fn never enter the verdict -> SAME",
+  "claim": "inlining-budget-diff -h: compile units involving no named --fn (unused compiled on after only) never enter the verdict -> SAME",
   "files": {
     "before": "before.mjs",
     "after": "after.mjs"
@@ -24,7 +24,17 @@
       [
         "guard ok:",
         "m0"
+      ],
+      [
+        "all decision lines: SAME -- identical multiset"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      "0/0)",
+      "null control",
+      "unused"
     ]
   },
   "expect_by_major": {
@@ -36,10 +46,21 @@
           "m0"
         ],
         [
+          "all decision lines: SAME -- identical multiset"
+        ],
+        [
           "=== maglev: NO-VERDICT",
           "no inlining decisions at all",
           "does not run Maglev by default"
         ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "0/0)",
+        "null control",
+        "unused",
+        "VERDICT SAME",
+        "VERDICT DIFF"
       ]
     }
   }

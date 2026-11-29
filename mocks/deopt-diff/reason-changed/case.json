@@ -35,6 +35,13 @@
         "[hot@",
         "(out of bounds)"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "before 0 | after 0",
+      "deopt-lazy",
+      "deopt-soft"
     ]
   }
 }

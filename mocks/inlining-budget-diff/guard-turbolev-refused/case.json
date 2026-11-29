@@ -1,0 +1,44 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "--v8-flags --turbolev refused before driver spawn (IB-G3)",
+  "kind": "guard",
+  "claim": "inlining-budget-diff -h: --turbolev in --v8-flags is refused with exit 2 before any driver spawn",
+  "files": {
+    "before": "program.mjs",
+    "after": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--tiers",
+    "turbo",
+    "--fn",
+    "m0",
+    "--v8-flags",
+    "--turbolev",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "inlining-budget-diff:",
+          "must not set --turbolev"
+        ]
+      }
+    ],
+    "forbid": [
+      "VERDICT SAME",
+      "VERDICT DIFF",
+      "guard ok:",
+      "=== turbo",
+      "=== maglev"
+    ]
+  }
+}

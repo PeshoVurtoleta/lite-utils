@@ -26,6 +26,14 @@
         "NO-VERDICT",
         "no IC site"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "null control",
+      "driver exited",
+      "unreadable IC log",
+      "every IC site"
     ]
   },
   "expect_by_major": {
@@ -36,6 +44,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     },
     "24": {
@@ -45,6 +57,10 @@
           "NO-VERDICT",
           "code kind outside the allowlist"
         ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
       ]
     }
   }

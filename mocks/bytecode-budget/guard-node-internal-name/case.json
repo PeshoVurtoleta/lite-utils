@@ -25,6 +25,16 @@
         "NO-VERDICT",
         "node itself compiles"
       ]
+    ],
+    "forbid": [
+      "VERDICT SAME",
+      "VERDICT DIFF",
+      "SAME --",
+      "DIFF --",
+      "not compiled: never called",
+      "null control",
+      "driver exited",
+      "cannot list the functions node compiles"
     ]
   }
 }

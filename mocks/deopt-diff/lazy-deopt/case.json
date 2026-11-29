@@ -30,6 +30,12 @@
         "[lazyFn@",
         "deopt-lazy ("
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "deopt-eager",
+      "before=1 after=0"
     ]
   }
 }

@@ -32,9 +32,22 @@
     "verdict": "DIFF",
     "text": [
       [
+        "A/B --tol 2 (peak B/op): DIFF"
+      ],
+      [
         "hot",
         "DIFF"
       ]
+    ],
+    "forbid": [
+      "SAME",
+      ": NO VERDICT",
+      "NO VERDICT:",
+      "  NO VERDICT",
+      "ONLY-A",
+      "ONLY-B",
+      "(VOID)",
+      "VOID:"
     ]
   }
 }

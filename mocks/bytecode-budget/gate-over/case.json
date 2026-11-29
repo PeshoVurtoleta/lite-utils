@@ -20,10 +20,18 @@
     "verdict": "OVER",
     "text": [
       [
+        "add: 1 match(es):"
+      ],
+      [
         "add:",
         "OVER",
         "> max 1"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "WITHIN",
+      ": 0 match(es)"
     ]
   },
   "expect_by_major": {
@@ -37,6 +45,12 @@
             "prerelease"
           ]
         }
+      ],
+      "forbid": [
+        "OVER --",
+        "VERDICT OVER",
+        "WITHIN",
+        "add:"
       ]
     }
   }

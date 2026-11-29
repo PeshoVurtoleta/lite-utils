@@ -1,0 +1,56 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "polymorphic 4-shape IC feedback grows TurboFan native code size with identical source",
+  "kind": "change",
+  "claim": "code-size-diff README: monomorphic vs 4-shape polymorphic CheckMaps feedback changes TurboFan native code size of readSum with identical source -> DIFF",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "readSum",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "readSum: DIFF -- code-size multiset differs in [turbo]"
+      ],
+      [
+        "after=0",
+        "readSum  turbo"
+      ],
+      [
+        "before=0",
+        "readSum  turbo"
+      ],
+      [
+        "REPORTED script: <driver>"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "not reached",
+      "driver exited",
+      "null control",
+      "moved:"
+    ]
+  }
+}

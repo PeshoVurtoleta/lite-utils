@@ -1,9 +1,9 @@
 {
   "tool": "inlining-budget-diff.sh",
   "mode": "diff",
-  "class": "frozen-file mode (--before/--after --driver importing ./Signal.js) (11.A A8)",
+  "class": "frozen-file mode (--before/--after --driver importing ./Signal.js), callee g grows (11.A A8)",
   "kind": "change",
-  "claim": "inlining-budget-diff -h: file mode stages frozen --before/--after beside --driver importing ./Signal.js -> DIFF",
+  "claim": "inlining-budget-diff -h: file mode stages frozen --before/--after beside --driver importing ./Signal.js; growing callee g crosses inlining limit -> DIFF",
   "files": {
     "before": {
       "src": "sig-before.js",
@@ -45,10 +45,24 @@
         "m0"
       ],
       [
-        "before=",
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=0",
+        "Cannot consider",
+        "SharedFunctionInfo g>"
+      ],
+      [
+        "after=0",
         "Inlining 0x",
         "SharedFunctionInfo g>"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "null control",
+      "=== maglev"
     ]
   }
 }

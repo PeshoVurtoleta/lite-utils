@@ -18,9 +18,17 @@
     "verdict": "SAME",
     "text": [
       [
-        "SAME",
-        "before 0 | after 0"
+        "  SAME --",
+        "identical young-GC multiset in the window (before 0 | after 0)"
+      ],
+      [
+        "VERDICT SAME"
       ]
+    ],
+    "forbid": [
+      "DIFF --",
+      "NO-VERDICT",
+      "null control"
     ]
   }
 }

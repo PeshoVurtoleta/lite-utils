@@ -1,0 +1,47 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "default parameter and destructuring bytecode growth (test262 language/function-code)",
+  "kind": "change",
+  "claim": "bytecode-budget -h: adding default parameter and destructuring grows bytecode length -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--fn",
+    "step",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "step: before 1 match(es):"
+      ],
+      [
+        "step: after  1 match(es):"
+      ],
+      [
+        "step:",
+        "DIFF",
+        "length multiset differs"
+      ],
+      [
+        "before=1 after=0"
+      ],
+      [
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)"
+    ]
+  }
+}

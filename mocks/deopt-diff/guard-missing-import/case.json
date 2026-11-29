@@ -40,7 +40,13 @@
       ]
     ],
     "forbid": [
-      "NO-VERDICT -- before:"
+      "NO-VERDICT -- before:",
+      "SAME --",
+      "DIFF --",
+      "null control",
+      "no optimized compile of",
+      "unparseable trace line",
+      "cannot read driver output"
     ]
   }
 }

@@ -24,8 +24,18 @@
         "DIFF"
       ],
       [
-        "RECONF"
+        "mk",
+        "RECONF",
+        "kData",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "driver exited",
+      "null control",
+      "unreadable shape trace"
     ]
   }
 }

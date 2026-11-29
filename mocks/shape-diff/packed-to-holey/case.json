@@ -24,8 +24,18 @@
         "DIFF"
       ],
       [
-        "ELEM"
+        "mk",
+        "ELEM",
+        "PACKED_SMI_ELEMENTS -> HOLEY_SMI_ELEMENTS",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "UNATTR",
+      "driver exited",
+      "null control"
     ]
   }
 }

@@ -1,0 +1,40 @@
+{
+  "tool": "shape-diff.sh",
+  "mode": "diff",
+  "class": "data property reconfigured to accessor via Object.defineProperty",
+  "kind": "change",
+  "claim": "shape-diff -h: reconfiguring a data property to an accessor via Object.defineProperty normalizes the map in target (MAP_NORMALIZE AccessorsOverwritingNonAccessors) -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "mk",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "mk:",
+        "DIFF"
+      ],
+      [
+        "mk",
+        "MAP_NORMALIZE",
+        "AccessorsOverwritingNonAccessors",
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "driver exited",
+      "null control"
+    ]
+  }
+}

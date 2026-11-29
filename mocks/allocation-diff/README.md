@@ -1,4 +1,4 @@
-# `mocks/allocation-diff/` -- allocation-diff.sh (10 cases)
+# `mocks/allocation-diff/` -- allocation-diff.sh (15 cases)
 
 Young-generation GC event count diff and --zero gate.
 
@@ -8,13 +8,18 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool allocation-diff
 
 | Case | Kind | Class | Claim | Expect |
 |---|---|---|---|---|
-| `aa-alloc` | `aa` | A/A identical allocating driver with non-zero Scavenges (AD-S1 + A7) | allocation-diff -h: byte-identical allocating drivers read SAME with matching non-zero young GCs | `SAME` |
+| `aa-alloc` | `aa` | A/A identical allocating driver in short vs long dir with non-zero Scavenges (AD-S1 + A7) | allocation-diff -h: byte-identical allocating drivers read SAME with matching non-zero young GCs; driver path length is not part of a record | `SAME` |
+| `bigint-alloc` | `change` | heap BigInt allocation in loop vs Smi Int32 (test262 BigInt) | allocation-diff -h: young-GC multiset in the marked window differs -> DIFF | `DIFF` |
+| `closure-escapes-loop` | `change` | per-iteration let closure in loop allocates vs Smi accumulator (test262 block-scope) | allocation-diff -h: young-GC multiset in the marked window differs -> DIFF | `DIFF` |
+| `guard-diff-driver-exits` | `guard` | diff-mode after driver fails to load and exits non-zero | allocation-diff -h: driver exiting non-zero in diff mode -> NO-VERDICT naming side and exit status | `NO-VERDICT` |
 | `guard-marker-order` | `guard` | end marker written before start marker refused | allocation-diff -h: @@LITE-MARK end before @@LITE-MARK start -> NO-VERDICT | `NO-VERDICT` |
 | `guard-missing-end-marker` | `guard` | missing @@LITE-MARK end marker triggers guard (AD-G1) | allocation-diff -h: missing @@LITE-MARK end marker -> NO-VERDICT | `NO-VERDICT` |
 | `guard-old-gc` | `guard` | old-generation GC inside window fails closed (AD-G3) | allocation-diff -h: old-generation GC in the window empties young space -> NO-VERDICT | `NO-VERDICT` |
 | `guard-worker-alloc` | `guard` | Worker thread GC lines missed by main-thread guard (AD-G2) | allocation-diff -h: Worker GC lines appear in trace but not guard count -> NO-VERDICT the guard did not count | `NO-VERDICT` |
 | `limit-sub-megabyte` | `limit` | allocations below 1 MB semi-space stay invisible (AD-S2) | allocation-diff -h: ZERO / 0 young GC means < 1 semi-space (1 MB), not zero bytes -> SAME | `SAME` |
 | `object-escapes` | `change` | escaping object allocation added in window (AD-C1) | allocation-diff -h: young-GC multiset in the marked window differs -> DIFF | `DIFF` |
+| `rest-args-alloc` | `change` | rest parameter ...args JSArray allocation vs fixed-arity Smi (test262 rest-parameters) | allocation-diff -h: young-GC multiset in the marked window differs -> DIFF | `DIFF` |
+| `teeth-wrong-expect` | `teeth` | runner teeth: deliberately wrong SAME expectation must trip DIFF | mocks/README.md: runner teeth control verifies a real DIFF is caught when SAME is expected | `SAME (teeth_got=DIFF)` |
 | `volume-doubled` | `change` | young allocation volume doubled inside window (AD-C4) | allocation-diff -h: differing young-GC counts between before and after -> DIFF | `DIFF` |
 | `zero-clean` | `change` | --zero gate passes clean Smi-only Int32Array window as ZERO (AD-C3) | allocation-diff -h: --zero with no young GC in the window in any run -> ZERO | `ZERO` |
 | `zero-nonzero` | `change` | --zero gate flags allocating window as NONZERO (AD-C2) | allocation-diff -h: --zero with young GC in the window in every run -> NONZERO | `NONZERO` |

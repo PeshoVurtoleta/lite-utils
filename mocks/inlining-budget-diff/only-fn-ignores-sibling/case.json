@@ -29,6 +29,14 @@
         "SAME",
         "identical multiset"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      "0/0)",
+      "null control",
+      "=== maglev",
+      "SharedFunctionInfo h>"
     ]
   }
 }

@@ -25,8 +25,18 @@
       ],
       [
         "UNATTR",
-        "MAP_NORMALIZE"
+        "MAP_NORMALIZE",
+        "Builtin:ReflectDeleteProperty",
+        "DeletingProperty"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "DIFF --",
+      "driver exited",
+      "null control",
+      "no execution evidence",
+      "ambiguous"
     ]
   }
 }

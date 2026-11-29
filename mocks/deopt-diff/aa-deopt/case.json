@@ -32,6 +32,11 @@
         "SAME",
         "before 1 | after 1"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      "before 0 | after 0"
     ]
   }
 }

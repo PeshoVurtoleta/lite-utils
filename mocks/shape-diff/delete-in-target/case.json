@@ -24,8 +24,18 @@
         "DIFF"
       ],
       [
-        "MAP_NORMALIZE"
+        "mk",
+        "MAP_NORMALIZE",
+        "DeletingProperty",
+        "before=0 after=1"
       ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "driver exited",
+      "null control",
+      "unreadable shape trace"
     ]
   }
 }

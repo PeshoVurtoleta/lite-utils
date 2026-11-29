@@ -1,0 +1,36 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "diff-mode after driver fails to load and exits non-zero",
+  "kind": "guard",
+  "claim": "allocation-diff -h: driver exiting non-zero in diff mode -> NO-VERDICT naming side and exit status",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- after:",
+        "driver exited 1 in run 1"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT -- before:",
+      "SAME --",
+      "DIFF --",
+      "unparseable --trace-gc",
+      "null control"
+    ]
+  }
+}

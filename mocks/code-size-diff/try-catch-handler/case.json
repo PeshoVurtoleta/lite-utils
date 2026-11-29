@@ -1,0 +1,58 @@
+{
+  "tool": "code-size-diff.sh",
+  "mode": "diff",
+  "class": "wrapping call in try/catch handler grows TurboFan native code size",
+  "kind": "change",
+  "claim": "code-size-diff README: adding a try/catch handler around a throwing callee grows run's TurboFan native code size -> DIFF",
+  "files": {
+    "before": {
+      "src": "before.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "after.mjs",
+      "dir": "a"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "run",
+    "--tiers",
+    "turbo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "run: DIFF -- code-size multiset differs in [turbo]"
+      ],
+      [
+        "after=0",
+        "run  turbo"
+      ],
+      [
+        "before=0",
+        "run  turbo"
+      ],
+      [
+        "note:",
+        "ignition",
+        "differs (not selected; verdict unchanged)"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "not reached",
+      "driver exited",
+      "null control",
+      "moved:"
+    ]
+  }
+}

@@ -23,9 +23,29 @@
     "text": [
       [
         "add:",
+        "before",
+        "optimized compile(s)",
+        "0 deopt(s)"
+      ],
+      [
+        "add:",
+        "after",
+        "optimized compile(s)",
+        "0 deopt(s)"
+      ],
+      [
+        "add:",
         "SAME",
         "before 0 | after 0"
       ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      "0 optimized compile(s)",
+      "deopt-eager",
+      "deopt-lazy",
+      "deopt-soft"
     ]
   }
 }

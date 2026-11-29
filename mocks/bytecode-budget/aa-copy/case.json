@@ -1,7 +1,7 @@
 {
   "tool": "bytecode-budget.sh",
   "mode": "diff",
-  "class": "A/A identical bytes with non-zero bytecode length",
+  "class": "A/A identical bytes in short vs long directory with non-zero bytecode length",
   "kind": "aa",
   "claim": "bytecode-budget -h: byte-identical drivers read SAME with identical non-zero length multiset",
   "files": {
@@ -11,7 +11,7 @@
     },
     "after": {
       "src": "program.mjs",
-      "dir": "a"
+      "dir": "after-longer-dir-path"
     }
   },
   "argv": [
@@ -27,13 +27,22 @@
     "verdict": "SAME",
     "text": [
       [
+        "add: before 1 match(es):"
+      ],
+      [
+        "add: after  1 match(es):"
+      ],
+      [
         "add:",
         "SAME",
         "identical length multiset"
       ]
     ],
     "forbid": [
-      "(0 | 0)"
+      "NO-VERDICT",
+      "DIFF --",
+      "(- | -)",
+      " 0 match(es)"
     ]
   }
 }
