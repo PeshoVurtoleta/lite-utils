@@ -251,8 +251,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).
      Research capture (Q-REL-CI (a)): one workflow_dispatch-only GitHub workflow runs the research drops'
      self-tests + probes on ubuntu-latest, node 22 / 24 / 26; `npm test` does not change. Written in b124:
-     `.github/workflows/research-capture.yml` (code-size-diff + import-audit; class-window joins once cw-r2 moves
-     its drop to a tracked `research/class-window/`); the maintainer triggers it once after the push.
+     `.github/workflows/research-capture.yml` (code-size-diff + import-audit, plus bytecode-context by Q-L12-CI
+     (a); class-window joins once cw-r2 moves its drop to a tracked `research/class-window/`); the maintainer
+     triggers it once after the push.
      Release blockers added 2026-11-26 (maintainer: "Yes, add to roadmap"), from the real-project pass on
      LiteSignal (b112, evidence .handoff/b112/real-signal/HANDBACK.md), fixed before 1.2.0 ships:
      - F1 (wrong verdict): it reports instability when one side builds an object literal with a property count

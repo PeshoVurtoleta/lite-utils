@@ -7,6 +7,13 @@
 #   - import-audit    Q-IA-NODEFLOOR (a) / rung R7: research/import-audit/import-audit.prototype.sh --self-test and
 #                     research/import-audit/probes/run-probes.sh (it runs probes/check-premises.mjs itself, once per
 #                     case); plus probes/attacks/run-attacks.sh for the GNU grep NUL-key row (B4, attacks/nulkey.mjs)
+#   - bytecode-context Q-L12-CI (a): research/bytecode-context/probes/run-probes.sh --rung all (= R1 prototype
+#                     --self-test + R0 census + R2 / R3 / R4), once per awk: PATH awk, mawk, gawk where present
+#                     (passed as --awk BIN, no shim). R2.3 (the law-6 shipped bytecode-budget.sh lane, 2 of the 30
+#                     asserts) runs under the PATH awk in every lane; on ubuntu the PATH awk is an alternatives
+#                     link, so the awk lane repeats the mawk or gawk lane (its identity line names which). Run from
+#                     a git-archive private copy of HEAD per R-5 (.handoff/PROPOSAL-bytecode-context.md). R5 real
+#                     code is NOT run here: it needs sibling-repo history
 #   - class-window    joins once cw-r2 moves its drop to a tracked research/class-window/ (today under .handoff/)
 # Legs: ubuntu-latest x node 22 / 24 / 26 (setup-node resolves the latest of each major; the log records which).
 # Every runner gets: NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE / NODE_REDIRECT_WARNINGS / CDPATH unset,
@@ -21,6 +28,16 @@
 #   csd-probes     ^code-size-diff probes (v<matrix node>.x.y): <n> assertion(s) ok$
 #   ia-self-test   ^self-test: <n> check(s) ok$
 #   ia-probes      ^OVERALL PASS$
+#   bc-probes-awk  ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$
+#   bc-probes-mawk ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$  (or ABSENT, below)
+#   bc-probes-gawk ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$  (or ABSENT, below)
+# The bc count is pinned on purpose (a lane that silently drops assertions goes red): pass=30 fail=0 in all 8 pin
+# logs, all darwin-arm64 with BSD /usr/bin/awk: the 5 drop logs (research/bytecode-context/logs/R0-R4-v*.log) and
+# the 3-node recheck (v22.23.5 / v26.8.2 / v27; .handoff/research/bytecode-context/recheck/R0-R4-v*.log,
+# gitignored). ABSENT: for bc-probes-mawk / bc-probes-gawk ONLY, exit 3 AND last line `ABSENT: no <its own awk>
+# on PATH` prints `ABSENT <run>` and does not fail the leg; bc-probes-awk absent is a FAIL. Exit 3 is one of
+# bc.sh's OWN exits (before the exec: 2 = bad argument, 3 = ABSENT, 4 = no private tree); after the exec the
+# status is run-probes.sh's (any status), so the ABSENT branch also needs the exact ABSENT last line.
 # ia-attacks is REPORTED only (never fails the leg; continue-on-error, so not even its timeout does): its frozen
 # ATTACK-EXPECT.tsv holds the HONEST verdicts of the ia-1.4.0 reviewer attacks, several of which the v1 prototype is
 # known to MISS (U2 REJECTED (DESIGN)); the row the capture is for is `ROW nulkey ...` in ia-attacks.rows.log
@@ -29,7 +46,8 @@
 # runner step `exec`s cap.sh, so the runner signal reaches the process that writes the .rc file. Runner steps use
 # !cancelled() (a cancelled run stops them); upload and verdict use always().
 # Artifact per leg: research-capture-ubuntu-latest-node-<node> (retention 30 days), uploaded even when a step failed.
-# Dispatch (the file must be on the default branch first; input drop = all | code-size-diff | import-audit):
+# Dispatch (the file must be on the default branch first; input drop = all | code-size-diff | import-audit |
+# bytecode-context):
 #   gh workflow run research-capture.yml --ref main
 #   gh run list --workflow research-capture.yml --limit 1     # note the run id
 #   gh run watch <run-id>
@@ -51,6 +69,7 @@ on:
           - all
           - code-size-diff
           - import-audit
+          - bytecode-context
         default: all
 
 permissions:
@@ -64,9 +83,10 @@ jobs:
   capture:
     name: capture (ubuntu-latest, node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    # nominal: each runner is minutes locally (b124 macOS dry run); every runner step has its own 20 min cap, so a
-    # hung runner fails its step and the upload + verdict steps still run inside this job cap
-    timeout-minutes: 120
+    # nominal: each runner is minutes locally (b124 macOS dry run); every runner step has its own 20 min cap, and
+    # 8 runner steps x 20 min = 160 min < 180, so even if every runner hangs the upload + verdict steps still run
+    # inside this job cap
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -133,29 +153,74 @@ jobs:
           cat "$log"
           echo "exit code: $rc"
           EOS
+          cat > "$RUNNER_TEMP/bc.sh" <<'EOS'
+          # usage: bc.sh awk|mawk|gawk -> run-probes.sh --rung all --awk <that awk> (run by cap.sh)
+          # bc.sh's OWN exits (before the exec): 2 = bad argument, 3 = ABSENT (no such awk on PATH), 4 = no private
+          # tree; after the exec the status is run-probes.sh's (any status); the verdict's ABSENT branch also needs
+          # the exact ABSENT last line
+          # the private tree: R-5 (.handoff/PROPOSAL-bytecode-context.md) -- drivers run from a private copy
+          set -u
+          set -o pipefail
+          case "${1:-}" in
+            awk|mawk|gawk) want="$1" ;;
+            *) echo "bc.sh: want one of awk | mawk | gawk, got [${1:-}]"; exit 2 ;;
+          esac
+          bin="$(command -v "$want" || true)"
+          if [ -z "$bin" ]; then echo "ABSENT: no $want on PATH"; exit 3; fi
+          echo "== awk under test: $want -> $bin -> $(readlink -f "$bin" 2>&1)"
+          for a in "--version" "-W version" "-V"; do
+            l="$("$bin" $a </dev/null 2>&1 | head -n 1)"
+            case "$l" in "mawk "*|"GNU Awk "*|"awk version "*) echo "awk identity: $l"; break ;; esac
+            echo "$want $a: $l"
+          done
+          tree="$TMPDIR/tree"
+          mkdir "$tree" || { echo "bc.sh: cannot create the private tree $tree"; exit 4; }
+          rev="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" || { echo "bc.sh: git rev-parse HEAD failed"; exit 4; }
+          if ! git -C "$GITHUB_WORKSPACE" archive --format=tar HEAD | tar -x -C "$tree"; then
+            echo "bc.sh: git archive of HEAD into $tree failed"; exit 4
+          fi
+          rp="$tree/research/bytecode-context/probes/run-probes.sh"
+          if [ ! -f "$rp" ]; then
+            echo "bc.sh: no research/bytecode-context/probes/run-probes.sh in the private tree $tree"; exit 4
+          fi
+          echo "== private tree: $tree (git archive of $rev)"
+          exec /bin/bash "$rp" --rung all --node "$NODE" --awk "$bin" --workdir "$TMPDIR/wd"
+          EOS
       - name: record provenance (before the env strip)
         run: bash "$RUNNER_TEMP/prov.sh" 2>&1 | tee "$OUT/provenance.txt"
       - name: code-size-diff --self-test
-        if: ${{ !cancelled() && inputs.drop != 'import-audit' }}
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" csd-self-test /bin/bash "$GITHUB_WORKSPACE/research/code-size-diff/code-size-diff.prototype.sh" --self-test
       - name: code-size-diff run-probes
-        if: ${{ !cancelled() && inputs.drop != 'import-audit' }}
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" csd-probes /bin/bash "$GITHUB_WORKSPACE/research/code-size-diff/probes/run-probes.sh"
       - name: import-audit --self-test
-        if: ${{ !cancelled() && inputs.drop != 'code-size-diff' }}
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" ia-self-test /bin/bash "$GITHUB_WORKSPACE/research/import-audit/import-audit.prototype.sh" --self-test
       - name: import-audit run-probes
-        if: ${{ !cancelled() && inputs.drop != 'code-size-diff' }}
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" ia-probes /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
       - name: import-audit run-attacks (REPORTED only, NUL-key row)
-        if: ${{ !cancelled() && inputs.drop != 'code-size-diff' }}
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
         continue-on-error: true
         run: exec bash "$RUNNER_TEMP/cap.sh" ia-attacks /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/attacks/run-attacks.sh" "$(command -v node)" "$OUT/ia-attacks.rows.log"
+      - name: bytecode-context run-probes --rung all (PATH awk)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'bytecode-context') }}
+        timeout-minutes: 20
+        run: exec bash "$RUNNER_TEMP/cap.sh" bc-probes-awk /bin/bash "$RUNNER_TEMP/bc.sh" awk
+      - name: bytecode-context run-probes --rung all (mawk)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'bytecode-context') }}
+        timeout-minutes: 20
+        run: exec bash "$RUNNER_TEMP/cap.sh" bc-probes-mawk /bin/bash "$RUNNER_TEMP/bc.sh" mawk
+      - name: bytecode-context run-probes --rung all (gawk)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'bytecode-context') }}
+        timeout-minutes: 20
+        run: exec bash "$RUNNER_TEMP/cap.sh" bc-probes-gawk /bin/bash "$RUNNER_TEMP/bc.sh" gawk
       - name: upload
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (= tag v7)
@@ -171,28 +236,37 @@ jobs:
           DROP: ${{ inputs.drop }}
         run: |
           case "$DROP" in
-            all) runs="csd-self-test csd-probes ia-self-test ia-probes" ;;
+            all) runs="csd-self-test csd-probes ia-self-test ia-probes bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
             code-size-diff) runs="csd-self-test csd-probes" ;;
             import-audit) runs="ia-self-test ia-probes" ;;
+            bytecode-context) runs="bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
             *) echo "FAIL: unknown drop input [$DROP]"; exit 1 ;;
           esac
           bad=0
           for r in $runs; do
+            absent=''
             case "$r" in
               csd-probes) re="^code-size-diff probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): [0-9]+ assertion\(s\) ok\$" ;;
               ia-probes) re='^OVERALL PASS$' ;;
+              bc-probes-awk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$' ;;
+              bc-probes-mawk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$'; absent='^ABSENT: no mawk on PATH$' ;;
+              bc-probes-gawk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$'; absent='^ABSENT: no gawk on PATH$' ;;
               *) re='^self-test: [0-9]+ check\(s\) ok$' ;;
             esac
             rc="$(head -n 1 "$OUT/$r.rc" 2>/dev/null || echo missing)"
             last="$(tail -n 1 "$OUT/$r.log" 2>/dev/null || echo missing)"
             if [ "$rc" = "0" ] && printf '%s\n' "$last" | grep -Eq "$re"; then
               echo "PASS $r: exit 0, last line: $last"
+            elif [ -n "$absent" ] && [ "$rc" = "3" ] && printf '%s\n' "$last" | grep -Eq "$absent"; then
+              echo "ABSENT $r (the image has no such awk; not a failure)"
             else
               echo "FAIL $r: exit=[$rc], last line: [$last] (want $re)"; bad=1
             fi
           done
-          if [ "$DROP" != "code-size-diff" ]; then
-            echo "REPORTED ia-attacks: exit=[$(head -n 1 "$OUT/ia-attacks.rc" 2>/dev/null || echo missing)], $(tail -n 1 "$OUT/ia-attacks.rows.log" 2>/dev/null || echo 'no rows log')"
-            grep '^ROW nulkey ' "$OUT/ia-attacks.rows.log" 2>/dev/null || echo "REPORTED ia-attacks: no nulkey row"
-          fi
+          case "$DROP" in
+            all|import-audit)
+              echo "REPORTED ia-attacks: exit=[$(head -n 1 "$OUT/ia-attacks.rc" 2>/dev/null || echo missing)], $(tail -n 1 "$OUT/ia-attacks.rows.log" 2>/dev/null || echo 'no rows log')"
+              grep '^ROW nulkey ' "$OUT/ia-attacks.rows.log" 2>/dev/null || echo "REPORTED ia-attacks: no nulkey row"
+              ;;
+          esac
           exit "$bad"
