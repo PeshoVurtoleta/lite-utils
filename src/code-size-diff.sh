@@ -45,7 +45,8 @@
 #   0 SAME / OK              identical code-size multiset (diff), or every target OK (report)
 #   1 DIFF                   the multiset differs for >= 1 target (diff)
 #   2 NO-VERDICT             a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift,
-#                            missing compile evidence, or default-on Turbolev
+#                            missing compile evidence (a --tiers tier reached on neither side), a moved target (its
+#                            script differs between sides), or default-on Turbolev
 #
 # Limits
 #   - a DIFF means the machine code changed, not that the function's source did (edits outside its body -- module
@@ -163,7 +164,8 @@ function v8unesc(s,   o, i, n, c) {
   }
   return o
 }
-# cold: %XX of a file:/// URL path, byte-wise (LC_ALL=C); a bad %, an encoded / or a control byte -> UW
+# cold: %XX of a file:/// URL path, byte-wise (LC_ALL=C); a bad %, an encoded / or a decoded byte < 32 -> UW (a
+# decoded DEL is left to the control-byte scan of relpath, the one check of the whole decoded path: same text)
 function pctdec(s,   o, i, n, c, h1, h2, v) {
   if (index(s, "%") == 0) return s
   o = ""; n = length(s)
@@ -173,17 +175,18 @@ function pctdec(s,   o, i, n, c, h1, h2, v) {
     h1 = index(HX, tolower(substr(s, i + 1, 1))); h2 = index(HX, tolower(substr(s, i + 2, 1)))
     if (i + 2 > n || h1 == 0 || h2 == 0) { UW = "bad percent escape in script path"; return "" }
     v = (h1 - 1) * 16 + h2 - 1
-    if (v < 32 || v == 127) { UW = "control byte in script path"; return "" }
+    if (v < 32) { UW = "control byte in script path"; return "" }
     if (v == 47) { UW = "bad percent escape in script path"; return "" }
     o = o sprintf("%c", v); i += 2
   }
   return o
 }
-# cold: an absolute decoded path -> <driver>, or the path relative to CSD_DDIR (incl ../); else UW
+# cold: an absolute decoded path -> <driver>, or the path relative to CSD_DDIR (incl ../); else UW. The control-byte
+# scan runs first: a control byte anywhere in the path (in the driver path too) is U, never <driver>
 function relpath(p,   n, pc, i, c, o) {
+  for (i = 1; i <= length(p); i++) if (index(CTL, substr(p, i, 1)) > 0) { UW = "control byte in script path"; return "" }
   if (p == dpfx dbase) return "<driver>"
   n = split(p, pc, "/")
-  for (i = 1; i <= length(p); i++) if (index(CTL, substr(p, i, 1)) > 0) { UW = "control byte in script path"; return "" }
   for (i = 2; i <= n; i++) if (pc[i] == "" || pc[i] == "." || pc[i] == "..") { UW = "script path does not normalize"; return "" }
   c = 1
   while (c < dn && c < n - 1 && pc[c + 1] == dc[c + 1]) c++
@@ -345,33 +348,29 @@ v_ms() { # records fn npath tiers (cross-side diff: strips npath and line:col so
   ' | multiset
 }
 
-count_fn() { # records fn npath tiers -> "<selected_compiles> <ignition_compiles> <max_selected_size>"
-  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" -v ts="$4" '
-    BEGIN { FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"]; n = split(ts, a, ","); for (i = 1; i <= n; i++) wt[a[i]] = 1; sel = 0; ign = 0; mx = 0 }
-    substr($0, 1, length(p)) == p && $5 == np {
-      sz = $4 + 0
-      if ($3 == "ignition") ign++
-      if ($3 in wt) { sel++; if (sz > mx) mx = sz }
-    }
-    END { print sel, ign, mx }
+reach() { # records fn npath -> the base tiers with >= 1 record, space-framed (" maglev turbo "): b-osr reaches b
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" '
+    BEGIN { FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"] }
+    substr($0, 1, length(p)) == p && $5 == np { r[$3] = 1 }
+    END { o = " "; for (t in r) o = o t " "; print o }
   '
 }
 
-reported_summary() { # records fn npath
-  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" '
+reported_summary() { # records fn npath [ctx]: with ctx (diff mode), each size is printed <size>B, and <size>B(ctx) when ctx=1
+  printf '%s\n' "$1" | CSD_NP="$3" awk -v fn="$2" -v cx="${4-}" '
     BEGIN {
       FS = "\t"; p = "C " fn "\t"; np = ENVIRON["CSD_NP"]
       ord[1] = "ignition"; ord[2] = "sparkplug"; ord[3] = "maglev"; ord[4] = "maglev-osr"; ord[5] = "turbo"; ord[6] = "turbo-osr"
     }
     substr($0, 1, length(p)) == p && $5 == np {
-      t = $2; sz = $4
+      t = $2; sz = (cx == "") ? $4 : $4 "B" ($7 == 1 ? "(ctx)" : "")
       list[t] = (t in list) ? (list[t] "," sz) : sz
     }
     END {
       out = ""
       for (i = 1; i <= 6; i++) {
         t = ord[i]
-        if (t in list) out = out (out == "" ? "" : "  ") t "=" list[t] "B"
+        if (t in list) out = out (out == "" ? "" : "  ") t "=" list[t] (cx == "" ? "B" : "")
       }
       print (out == "" ? "(none)" : out)
     }
@@ -420,7 +419,7 @@ END {
 # Writes the run 1..N multiset files t<IDX>.<SIDE>.<k>.txt to MS_DIR (keyed by index: two hot@ targets never share
 # a name) and checks them with cmp -s + MSDIFF_AWK (lib/nullctl.sh's exact file-based null-control pattern, D9).
 side_check() {
-  local idx="$1" tiers="$2" msdir="$3" side="$4" fn suf n i j x st r1 rk ok b b2 tk rep tail sz1 szk dl f1 fk counts sel ign
+  local idx="$1" tiers="$2" msdir="$3" side="$4" fn suf n i j x st r1 rk ok b b2 tk rep tail sz1 szk dl f1 fk
   local -a PK
   fn=${TARGETS[$idx]}; suf=${TSUF[$idx]}
   JV=NO-VERDICT; JWHY=""; JPATH=""; JIGN=0
@@ -434,7 +433,8 @@ side_check() {
     if [[ -n "$x" ]]; then JWHY="unreadable code log in run $((i + 1)): $x"; return 0; fi
   done
   # identity in every run (Q-CSD-NAME (a), Q-CSD130-SUFFIX (a)), in this order: an undecodable script path, no script,
-  # > 1 script and no suffix, a suffix that matches anything but exactly 1 script, > 1 definition location in it
+  # > 1 script and no suffix, a suffix that matches anything but exactly 1 script, > 1 definition location in it; any
+  # other SIDE_AWK line is "cannot read the identity" (fail closed, never OK)
   for ((i = 0; i < n; i++)); do
     st=$(printf '%s\n' "${JREC[$i]}" | CSD_FN="$fn" CSD_SUF="$suf" awk "$SIDE_AWK")
     case "$st" in
@@ -474,20 +474,79 @@ side_check() {
       JWHY="null control: run $((i + 1)) differs from run 1 ($b: run 1 $sz1 | run $((i + 1)) $szk; $dl)$tail"; return 0
     fi
   done
-  # rung 1 (G2-B1) keeps the prototype's per-side selected-tier presence check; G2-B2's judge_pair / judge_one replace it
-  counts=$(count_fn "${JREC[0]}" "$fn" "${PK[0]}" "$tiers")
-  sel=${counts%% *}
-  ign=${counts#* }; ign=${ign%% *}
-  if [[ "$sel" == 0 ]]; then
-    if [[ "$ign" != 0 ]]; then
-      JWHY="no compile of '$fn' in selected tiers ($tiers) in run 1 (saw ignition bytecode x$ign: warm up more, or include --tiers ignition)"
-    else
-      JWHY="no compile of '$fn' in run 1 (no such name or never called)"
-    fi
-    return 0
-  fi
+  # selected-tier presence is not a side check: judge_pair / judge_one read it per (target, tier) (PLAN A15-6)
   JPATH=${PK[0]}
   JV=OK
+}
+
+# judge_pair IDX TIERS RECB RECA PB PA IGNB IGNA: the cross-side verdict of target IDX once both sides passed
+# side_check (run-1 records, the chosen npath and the ignition record count of each side). Reads TIERS_LISTED (0/1).
+# Exports PV (SAME / DIFF / NO-VERDICT), PWHY (the NO-VERDICT reason, else "") and PL (the target's lines, PLAN A15-1:
+# the verdict line; for DIFF the MSDIFF lines; the `reached on X only` lines, the `not reached on either side` lines,
+# at most one note line, REPORTED script / before / after; a NO-VERDICT target has its one line only). In order: a
+# moved target (PB != PA); per selected base tier b (b-osr reaches b and sits in its multiset, run 1): reached on one
+# side -> judged (one-sided records make it DIFF); on neither -> NO-VERDICT if listed (every listed tier is checked),
+# else a sub-line and b is not judged; no judged tier -> NO-VERDICT (PLAN A15-2..A15-4)
+judge_pair() {
+  local idx="$1" tiers="$2" rb="$3" ra="$4" pb="$5" pa="$6" fn ent b cb ca jt="" only="" none="" nt="" msb msa
+  fn=${TARGETS[$idx]}; ent="$fn${TSUF[$idx]:+@${TSUF[$idx]}}"
+  PV=NO-VERDICT; PWHY=""; PL=""
+  if [[ "$pb" != "$pa" ]]; then PWHY="moved: before $pb, after $pa"; fi
+  if [[ -z "$PWHY" ]]; then
+    cb=$(reach "$rb" "$fn" "$pb"); ca=$(reach "$ra" "$fn" "$pa")
+    for b in ${tiers//,/ }; do
+      if [[ "$cb" == *" $b "* && "$ca" == *" $b "* ]]; then jt="$jt${jt:+,}$b"
+      elif [[ "$cb" == *" $b "* ]]; then jt="$jt${jt:+,}$b"; only="$only"$'\n'"    $b reached on BEFORE only"
+      elif [[ "$ca" == *" $b "* ]]; then jt="$jt${jt:+,}$b"; only="$only"$'\n'"    $b reached on AFTER only"
+      elif [[ $TIERS_LISTED == 1 ]]; then [[ -n "$PWHY" ]] || PWHY="$b (listed in --tiers) not reached on either side in run 1 (warm up more, or drop it from --tiers)"
+      else none="$none"$'\n'"    $b not reached on either side"
+      fi
+    done
+  fi
+  if [[ -z "$PWHY" && -z "$jt" ]]; then
+    PWHY="no compile of '$fn' in selected tiers ($tiers) on either side in run 1 (saw ignition bytecode x$7 before, x$8 after: warm up more, or include --tiers ignition)"
+  fi
+  if [[ -n "$PWHY" ]]; then PL="  $ent: NO-VERDICT -- $PWHY"; return 0; fi
+  msb=$(v_ms "$rb" "$fn" "$pb" "$jt"); msa=$(v_ms "$ra" "$fn" "$pa" "$jt")
+  if [[ "$msb" == "$msa" ]]; then PV=SAME; PL="  $ent: SAME -- identical code-size multiset in [$jt]"
+  else PV=DIFF; PL="  $ent: DIFF -- code-size multiset differs in [$jt]"$'\n'"$(awk "$MSDIFF_AWK" <(printf '%s\n' "$msb") <(printf '%s\n' "$msa") | sort -k3)"
+  fi
+  # the note: the non-selected base tiers whose run-1 multiset (OSR in it) differs between sides (PLAN A15-3)
+  for b in ignition sparkplug maglev turbo; do
+    [[ ",$tiers," != *",$b,"* ]] || continue
+    [[ "$(v_ms "$rb" "$fn" "$pb" "$b")" == "$(v_ms "$ra" "$fn" "$pa" "$b")" ]] || nt="$nt${nt:+,}$b"
+  done
+  PL="$PL$only$none"
+  [[ -z "$nt" ]] || PL="$PL"$'\n'"    note: $nt differs (not selected; verdict unchanged)"
+  PL="$PL"$'\n'"    REPORTED script: $pb"
+  PL="$PL"$'\n'"    REPORTED before: $(reported_summary "$rb" "$fn" "$pb" ctx)"
+  PL="$PL"$'\n'"    REPORTED after:  $(reported_summary "$ra" "$fn" "$pa" ctx)"
+}
+
+# judge_one IDX TIERS REC NPATH IGN: the report verdict of target IDX once its side passed side_check (PLAN A15-5).
+# Reads TIERS_LISTED; exports PV (OK / NO-VERDICT), PWHY and PL as judge_pair. A listed tier not reached in run 1 ->
+# NO-VERDICT; a default one -> a sub-line; no tier reached -> the warm-up text (ignition records seen), else the
+# never-called text; else the OK line, the `not reached` lines, REPORTED script and REPORTED all tiers
+judge_one() {
+  local idx="$1" tiers="$2" r="$3" np="$4" fn ent b c jt="" none=""
+  fn=${TARGETS[$idx]}; ent="$fn${TSUF[$idx]:+@${TSUF[$idx]}}"
+  PV=NO-VERDICT; PWHY=""; PL=""
+  c=$(reach "$r" "$fn" "$np")
+  for b in ${tiers//,/ }; do
+    if [[ "$c" == *" $b "* ]]; then jt="$jt${jt:+,}$b"
+    elif [[ $TIERS_LISTED == 1 ]]; then [[ -n "$PWHY" ]] || PWHY="$b (listed in --tiers) not reached in run 1 (warm up more, or drop it from --tiers)"
+    else none="$none"$'\n'"    $b not reached"
+    fi
+  done
+  if [[ -z "$PWHY" && -z "$jt" && "$5" != 0 ]]; then
+    PWHY="no compile of '$fn' in selected tiers ($tiers) in run 1 (saw ignition bytecode x$5: warm up more, or include --tiers ignition)"
+  fi
+  if [[ -z "$PWHY" && -z "$jt" ]]; then PWHY="no compile of '$fn' in run 1 (no such name or never called)"; fi
+  if [[ -n "$PWHY" ]]; then PL="  $ent: NO-VERDICT -- $PWHY"; return 0; fi
+  PV=OK
+  PL="  $ent: OK -- measured in [$jt]$none"
+  PL="$PL"$'\n'"    REPORTED script: $np"
+  PL="$PL"$'\n'"    REPORTED all tiers: $(reported_summary "$r" "$fn" "$np")"
 }
 
 # =============================================================================================
@@ -529,7 +588,7 @@ self_test() {
   local d old oks=0 fails=0 SQ="'" REPORT=/dev/null H B1 B2 OSR DEOPT BOTH_GET AMBIG BAD_MK BAD_NF BAD_EV BAD_K1 BAD_K2 GOT
   local msdir
   local -a JRC JLOG JREC TARGETS TSUF
-  local JV="" JWHY="" JPATH="" JIGN=0
+  local JV="" JWHY="" JPATH="" JIGN=0 PV="" PWHY="" PL=""
   d=$(mktemp -d "${TMPDIR:-/tmp}/csd-st.XXXXXX") || { echo "FAIL self-test: mktemp -d"; FINAL=1; exit 1; }
   # the temp dir goes on every exit path: this trap saves $?, turns set -e off FIRST (so neither a failing rm nor restoring
   # a non-zero $? can cut the trap short), removes the dir, then runs the script's own EXIT trap with $? restored
@@ -645,15 +704,32 @@ EOF
   check "fail-closed: JS code-creation NF != 9 -> X" "$(rec hot "$BAD_NF")" "X JS code-creation not 9 fields (JS, NF=7) at log line 9;"
   check "fail-closed: unknown event -> X" "$(rec hot "$BAD_EV")" "X unknown event weird-event at log line 9;"
 
-  JRC=(0 0); JLOG=("" "")
+  # jo / jp: side_check (every run) then judge_one / judge_pair on run 1, as the report / diff blocks call them;
+  # TIERS_LISTED is the 4th argument (a local: the dynamic scope judge_one / judge_pair read)
+  jo() { # name suffix tiers listed rec
+    local TIERS_LISTED="$4"
+    JRC=(0 0); JLOG=("" ""); JREC=("$5" "$5"); sc "$1" "$2" "$3" one
+    if [[ $JV != OK ]]; then PV=NO-VERDICT; PWHY=$JWHY; PL=""; return 0; fi
+    judge_one 0 "$3" "$5" "$JPATH" "$JIGN"
+  }
+  jp() { # name suffix tiers listed recB recA
+    local TIERS_LISTED="$4" pb ib
+    JRC=(0 0); JLOG=("" ""); JREC=("$5" "$5"); sc "$1" "$2" "$3" before
+    if [[ $JV != OK ]]; then PV=NO-VERDICT; PWHY="before: $JWHY"; PL=""; return 0; fi
+    pb=$JPATH; ib=$JIGN
+    JREC=("$6" "$6"); sc "$1" "$2" "$3" after
+    if [[ $JV != OK ]]; then PV=NO-VERDICT; PWHY="after: $JWHY"; PL=""; return 0; fi
+    judge_pair 0 "$3" "$5" "$6" "$pb" "$JPATH" "$ib" "$JIGN"
+  }
+  pl() { printf '%s' "$PV|$PL" | tr '\n' ';'; }
+  # the guard rows (PLAN A15-6): selected-tier presence is judge_one's, the texts are the prototype's
   local COLD="$H"$'\n''code-creation,JS,10,98500,0x3bcd762b6900,38,cold file:///w/drv.mjs:2:13,0x29a78805a970,~'
   local COLD_REC; COLD_REC=$(printf '%s\n' "$COLD" | recd /w drv.mjs "cold,ghost")
-  JREC=("$COLD_REC" "$COLD_REC")
-  sc cold "" "turbo,maglev" guard1
-  check "guard: ignition-only fn -> NO-VERDICT with warmup hint" "$JV:${JWHY%%:*}" \
+  jo cold "" "turbo,maglev" 0 "$COLD_REC"
+  check "guard: ignition-only fn -> NO-VERDICT with warmup hint" "$PV:${PWHY%%:*}" \
     "NO-VERDICT:no compile of 'cold' in selected tiers (turbo,maglev) in run 1 (saw ignition bytecode x1"
-  sc ghost "" "turbo,maglev" guard2
-  check "guard: never-compiled fn -> NO-VERDICT missing hint" "$JV:$JWHY" \
+  jo ghost "" "turbo,maglev" 0 "$COLD_REC"
+  check "guard: never-compiled fn -> NO-VERDICT missing hint" "$PV:$PWHY" \
     "NO-VERDICT:no compile of 'ghost' in run 1 (no such name or never called)"
 
   GOT=$(printf '  --turbolev (use maglev)\n        type: bool  default: --no-turbolev\n  --turbolev-future (exp)\n        type: bool  default: --no-turbolev-future\n' | awk "$TURBOLEV_AWK")
@@ -727,6 +803,7 @@ if [[ -n "$lf" ]]; then
   if [[ -n "${CSD_STUB_RUN:-}" ]]; then printf '%s\n' "$idx" > "$CSD_STUB_RUN"; fi
   sz=824
   if [[ "${CSD_STUB_DRIFT_RUN:-0}" == "$idx" ]]; then sz=999; fi
+  if [[ -n "${CSD_STUB_LOGD:-}" ]]; then sed "s|@PDIR@|$pp|g" "$CSD_STUB_LOGD/$drv" > "$d/isolate-0x7500000000-$$-$b"; exit 0; fi
   {
     printf 'v8-version,14,6,202,34,-node.28,0\n'
     printf 'v8-platform,macos,macos\n'
@@ -1024,7 +1101,7 @@ STUBEOF
   for g2_r in '|drv.mjs' 'w|drv.mjs' '/w|' '/w/|drv.mjs' '/w|a/drv.mjs' '/w/./x|drv.mjs' '/w|.' '/w|..' '/w/../x|drv.mjs'; do
     g2="$g2$(printf '%s\n' "$B1" | CSD_DDIR="${g2_r%%|*}" CSD_DBASE="${g2_r#*|}" LC_ALL=C awk -v fns=hot "$CODESIZE_AWK" | tr '\t\n' '|;')"
   done
-  check "X: an empty / relative / unnormalized CSD_DDIR, an empty or /-holding CSD_DBASE -> X (fail closed, no record)" "$g2" \
+  check "X: an empty or relative CSD_DDIR or one with an empty, . or .. component; an empty, ., .. or /-holding CSD_DBASE -> X (fail closed, no record)" "$g2" \
     "$(for g2_r in 1 2 3 4 5 6 7 8 9; do printf 'X the driver dir CSD_DDIR or the driver name CSD_DBASE is empty or not normalized;'; done)"
 
   # side_check identity, per run k: U, then 0 scripts, in run 2
@@ -1113,6 +1190,130 @@ STUBEOF
     case "$msg" in *"is an input file"*) on="$on$rc:refused:$(stub_spawns);" ;; *) on="$on$rc:run:$(( $(stub_spawns) >= 1 ));" ;; esac
   done
   check "A14-6: env OUT_NAMES='*' / drv.mjs never joins rep_refuse (D/drv.mjs inside --out D runs, >= 1 spawn)" "$on" "0:run:1;0:run:1;"
+
+  # G2-B1 review NIT: the control-byte scan runs before the <driver> compare -- a driver dir holding a control byte
+  # (raw CJS form, or %01 which pctdec refuses first) is U, never <driver>
+  check "U: a control byte in the driver dir itself (raw, and as %01) -> U control byte, never <driver>" \
+    "$(g2r "/w/a"$'\001'"b/drv.cjs" "/w/a"$'\001'"b" drv.cjs)$(g2r 'file:///w/a%01b/drv.mjs' "/w/a"$'\001'"b" drv.mjs)" \
+    "U hot|control byte in script path;U hot|control byte in script path;"
+
+  # --- G2-B2 rows (PLAN G2 A3, A4, A7-A12, A14, A15; A15-1..A15-6): judge_pair / judge_one, canned and through the stub ---
+  # cl KIND SIZE NAME SCRIPT:L:C MARKER -> one JS code-creation line (kinds 10 ignition, 11 sparkplug, 12 maglev, 13 turbo)
+  cl() { printf 'code-creation,JS,%s,1,0x1,%s,%s %s,0x2,%s' "$1" "$2" "$3" "$4" "$5"; }
+  crd() { local f="$1" dd="$2" db="$3"; shift 3; printf '%s\n' "$H" "$@" | recd "$dd" "$db" "$f"; }   # fns ddir base lines...
+  local RB RA RC g3 RD="$ST_D/logd" W
+  W='    REPORTED script: <driver>;'
+  # A3: two sides in different dirs under different names, equal sizes -> SAME, both npaths <driver>
+  RB=$(crd hot /w/a bloat-before.mjs "$(cl 12 824 hot file:///w/a/bloat-before.mjs:2:13 +)" "$(cl 13 596 hot file:///w/a/bloat-before.mjs:2:13 '*')")
+  RA=$(crd hot /w/b-much-longer-dir bloat-after.mjs "$(cl 12 824 hot file:///w/b-much-longer-dir/bloat-after.mjs:2:13 +)" \
+    "$(cl 13 596 hot file:///w/b-much-longer-dir/bloat-after.mjs:2:13 '*')")
+  jp hot "" turbo,maglev 0 "$RB" "$RA"
+  check "A3: before /w/a/bloat-before.mjs vs after /w/b-much-longer-dir/bloat-after.mjs, equal sizes -> SAME, REPORTED script <driver>" "$(pl)" \
+    "SAME|  hot: SAME -- identical code-size multiset in [turbo,maglev];$W    REPORTED before: maglev=824B  turbo=596B;    REPORTED after:  maglev=824B  turbo=596B"
+  # A4: the chosen script moved (lib/a.mjs -> lib/b.mjs), equal sizes -> NO-VERDICT moved (its one line)
+  RB=$(crd hot /w drv.mjs "$(cl 12 824 hot file:///w/lib/a.mjs:3:13 +)"); RA=$(crd hot /w drv.mjs "$(cl 12 824 hot file:///w/lib/b.mjs:3:13 +)")
+  jp hot "" turbo,maglev 0 "$RB" "$RA"
+  check "A4: hot in lib/a.mjs before, lib/b.mjs after, equal sizes -> NO-VERDICT moved (never SAME)" "$(pl)" \
+    "NO-VERDICT|  hot: NO-VERDICT -- moved: before lib/a.mjs, after lib/b.mjs"
+  # A8 / A9: refreshComputed turbo + maglev, executeEffect maglev only, equal on both sides
+  RC=$(crd refreshComputed,executeEffect /w drv.mjs "$(cl 12 3212 refreshComputed file:///w/drv.mjs:255:16 +)" \
+    "$(cl 13 1328 refreshComputed file:///w/drv.mjs:255:16 '*')" "$(cl 12 900 executeEffect file:///w/drv.mjs:40:3 +)")
+  jp refreshComputed "" turbo,maglev 0 "$RC" "$RC"; g3=$(pl); jp executeEffect "" turbo,maglev 0 "$RC" "$RC"; g3="$g3#$(pl)"
+  check "A8: default tiers -> refreshComputed SAME in [turbo,maglev], executeEffect SAME in [maglev] + 'turbo not reached on either side'" "$g3" \
+    "SAME|  refreshComputed: SAME -- identical code-size multiset in [turbo,maglev];$W    REPORTED before: maglev=3212B  turbo=1328B;    REPORTED after:  maglev=3212B  turbo=1328B#SAME|  executeEffect: SAME -- identical code-size multiset in [maglev];    turbo not reached on either side;$W    REPORTED before: maglev=900B;    REPORTED after:  maglev=900B"
+  jp refreshComputed "" maglev,turbo 1 "$RC" "$RC"; g3=$(pl); g3=${g3%%;*}; jp executeEffect "" maglev,turbo 1 "$RC" "$RC"; g3="$g3#$(pl)"
+  check "A9: --tiers maglev,turbo (listed) -> refreshComputed SAME, executeEffect NO-VERDICT turbo (listed) not reached (the 2nd listed tier too)" "$g3" \
+    "SAME|  refreshComputed: SAME -- identical code-size multiset in [maglev,turbo]#NO-VERDICT|  executeEffect: NO-VERDICT -- turbo (listed in --tiers) not reached on either side in run 1 (warm up more, or drop it from --tiers)"
+  # A10: turbo 2044 on one side only -> judged: DIFF, its MSDIFF line and the one-sided sub-line (and the mirror)
+  RB=$(crd despawn /w drv.mjs "$(cl 12 500 despawn file:///w/drv.mjs:7:1 +)" "$(cl 13 2044 despawn file:///w/drv.mjs:7:1 '*')")
+  RA=$(crd despawn /w drv.mjs "$(cl 12 500 despawn file:///w/drv.mjs:7:1 +)")
+  jp despawn "" turbo,maglev 0 "$RB" "$RA"
+  check "A10: turbo 2044 on BEFORE only -> DIFF, 'before=1 after=0  despawn  turbo  2044B', 'turbo reached on BEFORE only'" "$(pl)" \
+    "DIFF|  despawn: DIFF -- code-size multiset differs in [turbo,maglev];  before=1 after=0  despawn  turbo  2044B;    turbo reached on BEFORE only;$W    REPORTED before: maglev=500B  turbo=2044B;    REPORTED after:  maglev=500B"
+  jp despawn "" turbo,maglev 0 "$RA" "$RB"
+  check "A10 mirror: turbo 2044 on AFTER only -> DIFF, 'before=0 after=1  despawn  turbo  2044B', 'turbo reached on AFTER only'" "$(pl)" \
+    "DIFF|  despawn: DIFF -- code-size multiset differs in [turbo,maglev];  before=0 after=1  despawn  turbo  2044B;    turbo reached on AFTER only;$W    REPORTED before: maglev=500B;    REPORTED after:  maglev=500B  turbo=2044B"
+  # A11: an OSR record reaches its base tier and sits in its multiset; ignition only on both sides -> no judged tier
+  RB=$(crd loop /w drv.mjs "$(cl 12 780 loop file:///w/drv.mjs:5:1 o+)"); RA=$(crd loop /w drv.mjs "$(cl 12 790 loop file:///w/drv.mjs:5:1 o+)")
+  jp loop "" turbo,maglev 0 "$RB" "$RB"
+  check "A11: o+ 780 on both sides -> SAME in [maglev] (maglev-osr reaches maglev), turbo not reached" "$(pl)" \
+    "SAME|  loop: SAME -- identical code-size multiset in [maglev];    turbo not reached on either side;$W    REPORTED before: maglev-osr=780B;    REPORTED after:  maglev-osr=780B"
+  jp loop "" turbo,maglev 0 "$RB" "$RA"
+  check "A11: o+ 780 vs o+ 790 -> DIFF in [maglev] with both MSDIFF lines" "$(pl)" \
+    "DIFF|  loop: DIFF -- code-size multiset differs in [maglev];  before=1 after=0  loop  maglev-osr  780B;  before=0 after=1  loop  maglev-osr  790B;    turbo not reached on either side;$W    REPORTED before: maglev-osr=780B;    REPORTED after:  maglev-osr=790B"
+  RB=$(crd loop /w drv.mjs "$(cl 10 38 loop file:///w/drv.mjs:5:1 '~')")
+  jp loop "" turbo,maglev 0 "$RB" "$RB"
+  check "A11: ignition only on both sides -> NO-VERDICT no compile in selected tiers on either side (x1 before, x1 after)" "$(pl)" \
+    "NO-VERDICT|  loop: NO-VERDICT -- no compile of 'loop' in selected tiers (turbo,maglev) on either side in run 1 (saw ignition bytecode x1 before, x1 after: warm up more, or include --tiers ignition)"
+  # A12: a context-specialized +' vs a plain + of one size -> SAME; REPORTED shows (ctx), the multiset never carries it
+  RB=$(crd hot /w drv.mjs "$(cl 12 824 hot file:///w/drv.mjs:2:13 "+$SQ")"); RA=$(crd hot /w drv.mjs "$(cl 12 824 hot file:///w/drv.mjs:2:13 +)")
+  jp hot "" turbo,maglev 0 "$RB" "$RA"
+  check "A12: +' 824 vs + 824 -> SAME, REPORTED before maglev=824B(ctx), after maglev=824B" "$(pl)" \
+    "SAME|  hot: SAME -- identical code-size multiset in [maglev];    turbo not reached on either side;$W    REPORTED before: maglev=824B(ctx);    REPORTED after:  maglev=824B"
+  # A14: the note names every non-selected base tier whose multiset differs (ignition, sparkplug, maglev, turbo order)
+  mk14() { crd hot /w drv.mjs "$(cl 10 "$1" hot file:///w/drv.mjs:2:13 '~')" ${2:+"$(cl 11 "$2" hot file:///w/drv.mjs:2:13 '^')"} \
+    "$(cl 12 824 hot file:///w/drv.mjs:2:13 +)" "$(cl 13 596 hot file:///w/drv.mjs:2:13 '*')"; }
+  jp hot "" turbo,maglev 0 "$(mk14 38 616)" "$(mk14 41 632)"
+  check "A14: ignition 38 vs 41 and sparkplug 616 vs 632 -> SAME + 'note: ignition,sparkplug differs (not selected; verdict unchanged)'" "$(pl)" \
+    "SAME|  hot: SAME -- identical code-size multiset in [turbo,maglev];    note: ignition,sparkplug differs (not selected; verdict unchanged);$W    REPORTED before: ignition=38B  sparkplug=616B  maglev=824B  turbo=596B;    REPORTED after:  ignition=41B  sparkplug=632B  maglev=824B  turbo=596B"
+  jp hot "" turbo,maglev 0 "$(mk14 38 616)" "$(mk14 38 632)"; g3="$PV:$(printf '%s\n' "$PL" | sed -n 2p)"
+  jp hot "" turbo,maglev 0 "$(mk14 38 "")" "$(mk14 38 616)"; g3="$g3#$PV:$(printf '%s\n' "$PL" | sed -n 2p)"
+  check "A14: only sparkplug differs (616 vs 632; on AFTER only) -> 'note: sparkplug differs' (one-sided presence counts)" "$g3" \
+    "SAME:    note: sparkplug differs (not selected; verdict unchanged)#SAME:    note: sparkplug differs (not selected; verdict unchanged)"
+  # A15 (judge_one, canned): a listed tier not reached (the 2nd listed one too); no tier reached and no ignition record
+  RC=$(crd hot,sp /w drv.mjs "$(cl 12 824 hot file:///w/drv.mjs:2:13 +)" "$(cl 11 616 sp file:///w/drv.mjs:9:1 '^')")
+  jo hot "" maglev,turbo 1 "$RC"; g3="$PV:$PWHY"; jo sp "" turbo,maglev 0 "$RC"; g3="$g3#$PV:$PWHY"
+  check "A15: report, --tiers maglev,turbo with turbo not reached -> NO-VERDICT listed; sparkplug only, default tiers -> the never-called text" "$g3" \
+    "NO-VERDICT:turbo (listed in --tiers) not reached in run 1 (warm up more, or drop it from --tiers)#NO-VERDICT:no compile of 'sp' in run 1 (no such name or never called)"
+  # through the stub (CSD_STUB_LOGD: a canned log per driver basename, @PDIR@ = the driver dir, pwd -P)
+  mkdir -p "$RD"
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 10 38 hot file://@PDIR@/drv.mjs:2:13 '~')" "$(cl 12 824 hot file://@PDIR@/drv.mjs:2:13 "+$SQ")" >"$RD/drv.mjs"
+  local e2e_d="$ST_D/e2e" lnk_r="$ST_D/lnk_real" lnk="$ST_D/lnk" g3l
+  mkdir -p "$e2e_d" "$lnk_r"; printf '1;\n' >"$e2e_d/drv.mjs"; printf '1;\n' >"$lnk_r/drv.mjs"; ln -s "$lnk_r" "$lnk"
+  e2e() { # [CSD_STUB_LOGD] args... -> rc:spawns:the target lines (two-space indent), ;-joined
+    local ld="$1"; shift; : >"$stub_cnt"; rm -f "$stub_run"; rc=0
+    msg=$(CSD_STUB_LOG="$stub_cnt" CSD_STUB_RUN="$stub_run" CSD_STUB_LOGD="$ld" /bin/bash "$SELF" --node "$stub_node" --runs 2 "$@" 2>&1) || rc=$?
+    g3l="$rc:$(stub_spawns):$(printf '%s\n' "$msg" | awk '/^  / { printf "%s;", $0 }')"
+  }
+  e2e "$RD" --report --fn hot "$e2e_d/drv.mjs"
+  check "A15/A18: report, maglev only, default tiers -> OK measured in [maglev] + 'turbo not reached', rc 0, 5 spawns" "$g3l" \
+    "0:5:  hot: OK -- measured in [maglev];    turbo not reached;$W    REPORTED all tiers: ignition=38B  maglev=824B;"
+  e2e "$RD" --report --tiers turbo --fn hot "$e2e_d/drv.mjs"
+  check "A15: report, --tiers turbo (listed) not reached -> NO-VERDICT, rc 2" "$g3l" \
+    "2:5:  hot: NO-VERDICT -- turbo (listed in --tiers) not reached in run 1 (warm up more, or drop it from --tiers);"
+  e2e "" --report --fn hot "$lnk/drv.mjs"
+  check "A15: report through an explicit ln -s driver dir -> rc 0, REPORTED script <driver> (the record awk gets pwd -P)" "$g3l" \
+    "0:5:  hot: OK -- measured in [turbo,maglev];$W    REPORTED all tiers: ignition=38B  maglev=824B  turbo=596B;"
+  # A7: a,b,c@lib/c.mjs where bare c is in 2 scripts and only c changes -> every target judged with its own suffix
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 12 300 a file://@PDIR@/bef.mjs:1:1 +)" "$(cl 12 400 b file://@PDIR@/bef.mjs:2:1 +)" \
+    "$(cl 12 500 c file://@PDIR@/lib/c.mjs:1:1 +)" "$(cl 12 600 c file://@PDIR@/lib/e.mjs:1:1 +)" >"$RD/bef.mjs"
+  sed -e 's|/bef\.mjs|/aft.mjs|' -e 's|,500,c |,520,c |' "$RD/bef.mjs" >"$RD/aft.mjs"
+  printf '1;\n' >"$e2e_d/bef.mjs"; printf '1;\n' >"$e2e_d/aft.mjs"
+  e2e "$RD" --fn a,b,c@lib/c.mjs "$e2e_d/bef.mjs" "$e2e_d/aft.mjs"
+  g3=$(printf '%s' "${g3l#*:*:}" | tr ';' '\n' | awk '/^  [^ ]+: (SAME|DIFF|NO-VERDICT) -- / { printf "%s;", $0 }')
+  check "A7: --fn a,b,c@lib/c.mjs, only c (lib/c.mjs) changes -> a SAME, b SAME, c@lib/c.mjs DIFF, rc 1 (each target its own suffix)" "${g3l%%:*}:$g3" \
+    "1:  a: SAME -- identical code-size multiset in [maglev];  b: SAME -- identical code-size multiset in [maglev];  c@lib/c.mjs: DIFF -- code-size multiset differs in [maglev];"
+  # A14 end to end: a non-selected tier that differs leaves the verdict SAME, exit 0
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 11 616 hot file://@PDIR@/bef.mjs:2:13 '^')" "$(cl 12 824 hot file://@PDIR@/bef.mjs:2:13 +)" >"$RD/bef.mjs"
+  sed -e 's|/bef\.mjs|/aft.mjs|' -e 's|,616,hot |,632,hot |' "$RD/bef.mjs" >"$RD/aft.mjs"
+  e2e "$RD" --fn hot "$e2e_d/bef.mjs" "$e2e_d/aft.mjs"
+  check "A14: diff end to end, sparkplug 616 vs 632 not selected -> SAME + note, rc 0" "$g3l" \
+    "0:7:  hot: SAME -- identical code-size multiset in [maglev];    turbo not reached on either side;    note: sparkplug differs (not selected; verdict unchanged);$W    REPORTED before: sparkplug=616B  maglev=824B;    REPORTED after:  sparkplug=632B  maglev=824B;"
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 12 824 hot file://@PDIR@/lib/a.mjs:3:13 +)" >"$RD/bef.mjs"
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 12 824 hot file://@PDIR@/lib/b.mjs:3:13 +)" >"$RD/aft.mjs"
+  e2e "$RD" --fn hot "$e2e_d/bef.mjs" "$e2e_d/aft.mjs"
+  check "A4: diff end to end, hot in lib/a.mjs before, lib/b.mjs after -> NO-VERDICT moved, rc 2 (each side's own npath)" "$g3l" \
+    "2:7:  hot: NO-VERDICT -- moved: before lib/a.mjs, after lib/b.mjs;"
+  # review r1 n1: the ignition counts of each side reach the no-judged-tier / warm-up texts through the real blocks
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 10 38 hot file://@PDIR@/bef.mjs:2:13 '~')" >"$RD/bef.mjs"
+  printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' "$(cl 10 38 hot file://@PDIR@/aft.mjs:2:13 '~')" "$(cl 10 40 hot file://@PDIR@/aft.mjs:2:13 '~')" >"$RD/aft.mjs"
+  e2e "$RD" --fn hot "$e2e_d/bef.mjs" "$e2e_d/aft.mjs"
+  check "A11: diff end to end, ignition only (x1 before, x2 after) -> NO-VERDICT naming each side's count, rc 2" "$g3l" \
+    "2:7:  hot: NO-VERDICT -- no compile of 'hot' in selected tiers (turbo,maglev) on either side in run 1 (saw ignition bytecode x1 before, x2 after: warm up more, or include --tiers ignition);"
+  sed 's|/aft\.mjs|/drv.mjs|' "$RD/aft.mjs" >"$RD/drv.mjs"
+  e2e "$RD" --report --fn hot "$e2e_d/drv.mjs"
+  check "A15: report end to end, ignition only (x2) -> NO-VERDICT warm-up text naming x2, rc 2" "$g3l" \
+    "2:5:  hot: NO-VERDICT -- no compile of 'hot' in selected tiers (turbo,maglev) in run 1 (saw ignition bytecode x2: warm up more, or include --tiers ignition);"
 
   echo
   if [[ $fails -eq 0 ]]; then
@@ -1421,27 +1622,16 @@ if [[ "$MODE" == "diff" ]]; then
   VERDICT=SAME
   for idx in "${!TARGETS[@]}"; do
     fn="${TARGETS[$idx]}"; ent="$fn${TSUF[$idx]:+@${TSUF[$idx]}}"
-    JRC=("${RCB[@]}"); JLOG=("${LGB[@]}"); JREC=("${REB[@]}"); side_check "$idx" "$TIERS" "$MSDIR" before; VB=$JV; WB=$JWHY; PB=$JPATH
+    JRC=("${RCB[@]}"); JLOG=("${LGB[@]}"); JREC=("${REB[@]}"); side_check "$idx" "$TIERS" "$MSDIR" before; VB=$JV; WB=$JWHY; PB=$JPATH; IB=$JIGN
     JRC=("${RCA[@]}"); JLOG=("${LGA[@]}"); JREC=("${REA[@]}"); side_check "$idx" "$TIERS" "$MSDIR" after;  VA=$JV; WA=$JWHY; PA=$JPATH
     if [[ "$VB" == NO-VERDICT || "$VA" == NO-VERDICT ]]; then
       FV=NO-VERDICT
       [[ "$VB" != NO-VERDICT ]] || say "  $ent: NO-VERDICT -- before: $WB"
       [[ "$VA" != NO-VERDICT ]] || say "  $ent: NO-VERDICT -- after: $WA"
     else
-      MSB=$(v_ms "${REB[0]}" "$fn" "$PB" "$TIERS")
-      MSA=$(v_ms "${REA[0]}" "$fn" "$PA" "$TIERS")
-      RB=$(reported_summary "${REB[0]}" "$fn" "$PB")
-      RA=$(reported_summary "${REA[0]}" "$fn" "$PA")
-      if [[ "$MSB" == "$MSA" ]]; then
-        FV=SAME
-        say "  $ent: SAME -- identical code-size multiset in [$TIERS]"
-      else
-        FV=DIFF
-        say "  $ent: DIFF -- code-size multiset differs in [$TIERS]"
-        while IFS= read -r l; do say "$l"; done < <(awk "$MSDIFF_AWK" <(printf '%s\n' "$MSB") <(printf '%s\n' "$MSA") | sort -k3)
-      fi
-      say "    REPORTED before: $RB"
-      say "    REPORTED after:  $RA"
+      judge_pair "$idx" "$TIERS" "${REB[0]}" "${REA[0]}" "$PB" "$PA" "$IB" "$JIGN"
+      FV=$PV
+      while IFS= read -r l; do say "$l"; done <<<"$PL"
     fi
     VERDICT=$(worst "$VERDICT" "$FV")
   done
@@ -1466,12 +1656,9 @@ else
       FV=NO-VERDICT
       say "  $ent: NO-VERDICT -- $JWHY"
     else
-      RONE=$(reported_summary "${REO[0]}" "$fn" "$JPATH")
-      counts=$(count_fn "${REO[0]}" "$fn" "$JPATH" "$TIERS")
-      mx=${counts##* }
-      FV=OK
-      say "  $ent: OK -- max($TIERS)=${mx}B"
-      say "    REPORTED all tiers: $RONE"
+      judge_one "$idx" "$TIERS" "${REO[0]}" "$JPATH" "$JIGN"
+      FV=$PV
+      while IFS= read -r l; do say "$l"; done <<<"$PL"
     fi
     [[ "$FV" != NO-VERDICT ]] || VERDICT=NO-VERDICT   # the report verdict: OK unless a target is NO-VERDICT
   done
