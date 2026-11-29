@@ -397,8 +397,9 @@ Each bullet names its LEDGER id.
   - A directory name that looks like a frame bracket (`a) [x+1 at y/`) can still be mis-split (documented, not fixed).
 - #160: code-size-diff: Maglev code size is not repeatable run to run for some real functions (REPORTED: one build, node
   v26.8.2 / v26.3.1); the null control reads NO-VERDICT and names the tier (`try --tiers <R>` lists the tiers that
-  repeated). #159: a DIFF means the machine code changed, not that the source did. A driver that calls
-  `%NeverOptimizeFunction` reads NO-VERDICT; a node with Turbolev on by default reads NO-VERDICT.
+  repeated). #159: a DIFF means the machine code changed, not that the source did.
+- #161: code-size-diff: a driver that calls `%NeverOptimizeFunction` reads NO-VERDICT. A node with Turbolev on by
+  default reads NO-VERDICT (stated in `-h` and README).
 - #147: the no-op filter for a generalization line with identical representations is closed by M2a (a `(+N maps)` line
   is not a no-op; a target `[reconfiguring]` line is a RECONF verdict record). A back-pointer-less attribute
   reconfigure normalizes (MAP_NORMALIZE, NO-VERDICT, fail-closed); that path is UNVERIFIED.

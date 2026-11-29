@@ -348,8 +348,8 @@ code-size-diff.sh --self-test
 Installed, the same call is `./node_modules/.bin/code-size-diff --fn hot before.mjs after.mjs`; each driver defines and
 calls the function `hot` enough times to compile it (name the functions to compare with `--fn`).
 
-- **What it catches.** Code the bytecode length cannot show: inlining bloat, or a changed Maglev / TurboFan result for
-  the same source. A `DIFF` means the machine code changed, not that the function's source did: an edit outside its
+- **What it catches.** Code the bytecode length cannot show: a changed Maglev / TurboFan result for the same source.
+  A `DIFF` means the machine code changed, not that the function's source did: an edit outside its
   body (module scope, or the class's field layout) can move it; the cause is UNVERIFIED.
 - **`--fn LIST` (required).** Comma-separated targets, each a name or `name@path-suffix` (e.g.
   `get,hot@lib/x.mjs`). The suffix is `<driver>` or a relative path of `/`-separated components, none empty, `.` or
@@ -381,11 +381,14 @@ calls the function `hot` enough times to compile it (name the functions to compa
 - **Output (diff).** After the head lines (node version, V8 version, platform-arch, the resolved node binary), one block
   per target. The verdict line reads `  <entry>: SAME -- identical code-size multiset in [<judged>]` or `  <entry>: DIFF --
   code-size multiset differs in [<judged>]`; `<judged>` is the selected tiers reached on at least one side in run 1, in
-  `--tiers` order (an OSR record counts as its base tier). For `DIFF` the differing records follow; then, under `SAME` or `DIFF`, the optional
-  sub-lines `    <t> reached on BEFORE only` / `AFTER only`, `    <t> not reached on either side`, one
-  `    note: <t>[,<t>] differs (not selected; verdict unchanged)` for a non-selected tier whose sizes differ, then
+  `--tiers` order (an OSR record counts as its base tier). For `DIFF` the differing records follow; then, under `SAME`
+  or `DIFF`, the optional sub-lines `    <t> reached on BEFORE only` / `AFTER only`,
+  `    <t> not reached on either side`, one `    note: <t>[,<t>] differs (not selected; verdict unchanged)` for a
+  non-selected tier whose sizes differ, then
   `    REPORTED script: <path>`, `    REPORTED before:` and `    REPORTED after:` (sizes as `<n>B`, or `<n>B(ctx)` for a
-  context-specialized code object). A `NO-VERDICT` target prints its one line only.
+  context-specialized code object). A `NO-VERDICT` target prints no sub-lines and no `REPORTED` lines: a side check
+  prints one line per failing side (`  <entry>: NO-VERDICT -- before: <why>` and / or `-- after: <why>`, so two lines
+  when both fail); the pair judge prints one `  <entry>: NO-VERDICT -- <why>` line.
 - **Output (report).** `  <entry>: OK -- measured in [<judged>]`, then `    <t> not reached` lines, `    REPORTED script:
   <path>` and `    REPORTED all tiers: ...` (no `(ctx)` mark in report mode). This replaces the `OK -- max(<tiers>)=<n>B`
   line of the research prototype (C-10, C-39). A listed tier not reached reads `NO-VERDICT -- <t> (listed in --tiers)

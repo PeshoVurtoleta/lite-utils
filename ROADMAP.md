@@ -311,7 +311,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   must read SAME. Corpus cases: shape-diff and inlining-budget-diff `aa-pathlen` (b122), deopt-diff and ic-diff
   `aa-pathlen` + `guard-missing-import` (b125). bytecode-budget, allocation-diff and alloc-per-op read SAME at 37 vs
   136 chars in b125 (REPORTED, one tool call each, v26.8.2) but have no corpus case yet (NEXT.md FILLER); code-size-diff
-  and every later tool ship one with their first mocks/<tool>/ set.
+  ships `aa-pathlen` in its first mocks/code-size-diff/ set (csd-130l), and every later tool ships one with its first
+  mocks/<tool>/ set.
 - Audit before each minor ships (Q-M-AUDIT (a)): alloc-per-op gets the full two-model audit (Opus +
   Fable, reproduced-only, then a cross-check), because another package's releases gate on it; every
   other minor gets one reviewer + a cross-check.

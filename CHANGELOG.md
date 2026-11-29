@@ -17,7 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `--tiers LIST` (subset of turbo, maglev, sparkplug, ignition; default `turbo,maglev` where Maglev is on by default,
   else `turbo`; OSR keys ride with their base tier; a listed tier reached on neither side is NO-VERDICT), `--runs N`
   (2..20, default 3; run 1 vs the later runs is the null control), `--node`, `--v8-flags` (the allowlist; the tool's
-  pinned trace flags, `--turbolev`, `--turbolev-future` and `--interpreted-frames-native-stack` are refused), `--out DIR`.
+  pinned trace flags, `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and every
+  `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag are refused),
+  `--out DIR`.
   Exit codes: diff 0 SAME / 1 DIFF / 2 NO-VERDICT; report 0 OK / 2 NO-VERDICT. `-h` prints to stdout and exits 2.
   NO-VERDICT covers a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing
   compile evidence, a moved target (its script differs between sides) and default-on Turbolev. Script paths are decoded
@@ -29,8 +31,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `OK -- max(<tiers>)=<n>B` text (C-39; the prototype is research-only, so this is not a change to a shipped
   behavior).
 - Packaging and CI: `bin: code-size-diff` and `code-size-diff.sh` in `files[]` (package.json), a `code-size-diff.sh
-  --self-test` step in ci.yml and nightly.yml, and a `code-size-diff.sh` entry (`modes: ['diff']`) in `mocks/run.mjs`
-  WANT_TOOLS (no mocks/code-size-diff/ cases yet; report mode joins the runner's MODES in a later unit, C-8).
+  --self-test` step in ci.yml and nightly.yml, and a `code-size-diff.sh` entry (`modes: ['diff', 'report']`) in
+  `mocks/run.mjs` WANT_TOOLS.
 - Docs: README.md and llms.txt gain a code-size-diff section and the counts move to eight tools (seven bash, one node);
   mocks/README.md and ROADMAP S-8 / S-9 status lines follow.
 - Tests (repo-only): `test/code-size-diff-fixtures.test.mjs` with `test/fixtures/code-size-diff/replay-node.sh` replays
@@ -40,6 +42,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   SKIP without `.handoff/nodes`); `test/code-size-diff-qa.test.mjs` holds the qa gap rows. The tool joins the existing
   roster tests (pack, tracked, build, alloc-per-op-qa, audit-g0, audit-sig, audit-x6, out-input-refuse,
   nonpath-cr-refuse, final-trap).
+- Known-answer corpus (repo-only, not in `files[]`, not in `npm test`): `mocks/code-size-diff/` holds 18 cases (14
+  diff-mode, 4 report-mode) and its catalog README. The runner gains mode `report` (OK exit 0 / NO-VERDICT exit 2; an
+  exit 1 is fatal `RC1`) and self-test rows S15-S17 (DETERMINISTIC: they run in `npm test` via
+  `test/mocks-runner.test.mjs`). REPORTED: `--tool code-size-diff --repeat 2` read `18/18 as expected (OK=14 LIMIT=2
+  TEETH-OK=2 KNOWN=0 KNOWN-MATCH=0 fail=0)` on node v26.8.2, v22.23.5 and v24.22.3 (2026-11-29 16:41-16:43Z, host
+  QUIET (quiet-lock, baseline 2.34), load1 1.51-2.00, runner node v26.8.2); the corpus runs by hand and once per
+  /release.
 
 ## [1.2.1] - 2026-11-28
 

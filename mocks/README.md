@@ -1,7 +1,7 @@
 # Known-Answer Corpus (`mocks/`) for `@zakkster/lite-utils`
 
-Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (eight tools; `code-size-diff` is registered in the runner and has no corpus cases yet).
-This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 97 real-V8 cases do NOT run inside `npm test`.
+Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (eight tools, each with corpus cases).
+This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 115 real-V8 cases do NOT run inside `npm test`.
 Only the deterministic runner self-test (`node mocks/run.mjs --self-test`, fake tool only) runs inside `npm test` via `test/mocks-runner.test.mjs`.
 
 Each subdirectory `mocks/<tool>/<case>/` holds one small, readable program pair (or single bench) plus a hand-written `case.json` written from the tool's documented claim before it is ever run.
@@ -36,7 +36,7 @@ node mocks/run.mjs --self-test
 | Flag | Description |
 |---|---|
 | `--node ABS` | Absolute path to the target `node` binary (default: current `node`). Never pass a bare `node` name. |
-| `--tool LIST` | Comma-separated exact tool folder names (`shape-diff`, `bytecode-budget`, `inlining-budget-diff`, `deopt-diff`, `allocation-diff`, `ic-diff`, `code-size-diff`, `alloc-per-op`). `code-size-diff` is a known name (modes: `diff`) with no `mocks/code-size-diff/` yet, so `--tool code-size-diff` exits 2 `no cases selected` until cases land. |
+| `--tool LIST` | Comma-separated exact tool folder names (`shape-diff`, `bytecode-budget`, `inlining-budget-diff`, `deopt-diff`, `allocation-diff`, `ic-diff`, `code-size-diff`, `alloc-per-op`). `code-size-diff` cases use mode `diff` or `report`. |
 | `--kind LIST` | Comma-separated exact case kinds (`change`, `same`, `aa`, `limit`, `guard`, `teeth`). |
 | `--only SUBSTR` | Case-ID substring filter (`<tool>/<case>`), combined via AND with `--tool` and `--kind`. |
 | `--repeat K` | Run each selected case `K` times (`1..20`, default `1`). Any differing result across repeats is `MISMATCH`. |
@@ -47,7 +47,7 @@ node mocks/run.mjs --self-test
 | `--list` | Validate all selected `case.json` files and print the catalog table (0 spawns, exit 0). |
 | `--explain ID` | Print claim, file diff, standalone command, and live raw output for one `<tool>/<case>`. |
 | `-v`, `--verbose` | Print the first matched evidence line indented beneath each passing row. |
-| `--self-test [ROW]` | Run the deterministic fake-tool self-test (`S1`-`S14`), or one named row (e.g. `--self-test=S8`). |
+| `--self-test [ROW]` | Run the deterministic fake-tool self-test (`S1`-`S17`), or one named row (e.g. `--self-test=S8`). |
 | `-h`, `--help` | Print usage text and exit `2`. |
 
 ## Reading output and exit codes
@@ -61,7 +61,7 @@ node mocks/run.mjs --self-test
 | `KNOWN-MATCH` | Case tagged `known: "<id>"` now matches `expect`. Pass by hand; exit `1` under `--strict-known`. | 0 / 1 |
 | `MISMATCH` | Wrong verdict, missing reason text, forbidden text hit, repeat flip, or fatal error on a `known` case. | 1 |
 | `INCONSISTENT` | Tool's exit code disagreed with its `VERDICT` / summary line (or line missing / conflicting). | 1 |
-| `TIMEOUT(Ns)` / `SPAWN-ERROR(...)` / `SIGNAL(...)` / `RCn` | Process-group timeout, spawn failure, signal kill, or exit code outside `0..2`. | 1 |
+| `TIMEOUT(Ns)` / `SPAWN-ERROR(...)` / `SIGNAL(...)` / `RCn` | Process-group timeout, spawn failure, signal kill, an exit code outside `0..2`, or exit 1 under mode `report`. | 1 |
 | `TEETH-FAILED` | Teeth case did not return `teeth_got` (or timed out / errored). | 1 |
 
 Runner, CLI, and schema errors (unknown `case.json` key, unfilled `{placeholder}`, symlinked `--keep`/`--json`, 0 selected cases, or `SIGINT`/`SIGTERM`) exit `2` before spawning tools.
@@ -93,7 +93,7 @@ done
 - [ic-diff](ic-diff/README.md) (12 cases)
 - [allocation-diff](allocation-diff/README.md) (10 cases)
 - [alloc-per-op](alloc-per-op/README.md) (10 cases)
-- code-size-diff: no cases yet (runner entry only; `report` mode joins the runner's MODES in a later unit)
+- [code-size-diff](code-size-diff/README.md) (18 cases)
 
 ## Adding a case
 
@@ -102,6 +102,7 @@ done
    - `change`, `guard`, `limit`, `aa`, and any `NO-VERDICT` expectation must include `expect.text`.
    - Each matcher checks that all listed substrings appear on **one** line. `stream: "stderr"` is allowed only on `NO-VERDICT` / `guard` cases.
    - Never put observed numbers (counts, bytecode lengths, B/op) in `expect` or comments.
-   - Use `expect_by_major` only for variance documented by the tool (`ic-diff` 22/24, `ic-diff` 27 state H (Q-B123-H (a)), `inlining-budget-diff` maglev 22, `bytecode-budget` prerelease gate). The Q-B122-DRIFT refusal pins (`ic-diff` poly-to-mega 27, `allocation-diff` guard-old-gc 22) are gone: retired by the Q-B123-H (a) / Q-B123-GCSET (a) engine fixes.
+   - Use `expect_by_major` only for variance documented by the tool (`ic-diff` 22/24, `ic-diff` 27 state H (Q-B123-H (a)), `inlining-budget-diff` maglev 22, `code-size-diff` 22 (Maglev off by default), `bytecode-budget` prerelease gate). The Q-B122-DRIFT refusal pins (`ic-diff` poly-to-mega 27, `allocation-diff` guard-old-gc 22) are gone: retired by the Q-B123-H (a) / Q-B123-GCSET (a) engine fixes.
+   - A report-mode case (`code-size-diff` only) sets `"mode": "report"`, uses the verdict words `OK` / `NO-VERDICT` (exit 0 / 2; an exit 1 is fatal `RC1`), and its argv carries `--report` itself (the runner never adds argv).
 3. Validate with `node mocks/run.mjs --list --tool <tool>` and verify ASCII (`LC_ALL=C grep -rn '[^ -~]' mocks/<tool>/<name>` prints nothing).
 4. Run with `--repeat 2` (or `--repeat 3` for `allocation-diff` and `alloc-per-op`) across supported Node binaries and add a row to `mocks/<tool>/README.md`.
