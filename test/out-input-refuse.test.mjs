@@ -1,7 +1,8 @@
 // test/out-input-refuse.test.mjs -- b74 F-C (findings dd-fable-1 / DD-opus-a-1 + ibd-cross-opus-1): a file the run writes in
-// place in --out is one of its own inputs, or (inlining-budget-diff) a symlink / extra hard link at such a name. Five roots:
-// bytecode-budget, deopt-diff, ic-diff, inlining-budget-diff, shape-diff (allocation-diff keeps its own pinned refusal, not tested
-// here; shape-diff joined in b107 G-X B2 with ROW 1 before, ROW 2 and ROW 6; ROW 8 in b107 G-E B4 (Q-B107-SDOUTNAMES (a))).
+// place in --out is one of its own inputs, or (inlining-budget-diff) a symlink / extra hard link at such a name. Six roots:
+// bytecode-budget, deopt-diff, ic-diff, inlining-budget-diff, shape-diff, code-size-diff (allocation-diff keeps its own pinned
+// refusal, not tested here; shape-diff joined in b107 G-X B2 with ROW 1 before, ROW 2 and ROW 6; ROW 8 in b107 G-E B4
+// (Q-B107-SDOUTNAMES (a)); code-size-diff joined in csd-130f G3-B3 (PLAN A14-1) with ROW 1 before + after, ROW 2, ROW 6, ROW 8).
 // Fix: lib/common.sh rep_refuse (report.txt + OUT_NAMES, -ef) called before the first spawn or write; ibd fills OUT_NAMES =
 // budget.<tier>.tsv all.<tier>.diff.txt <fn>.<tier>.diff.txt per tier and refuses a symlink / hard link at each of them.
 //   ROW 1  driver mode, a DRIVER that IS D/report.txt (before; after too for the two-driver tools), --out D: rc 2, 0 fake-node
@@ -21,13 +22,18 @@
 //          AND changes the input's sha256 (the destroyed driver / symlink target / hard-link twin; ibd rows: after VERDICT SAME).
 //          shape-diff (ruling Q-B103-SDTWIN (a)): c1618a5 has no shape-diff.sh and its prototype eb7c1b65 meets both rows, so its
 //          twin is an exact-once, count-checked mutant of a private copy of the live root with the rep_refuse call dropped: it must
-//          reach the fake node (>= 1 spawn) AND change the input's sha256
+//          reach the fake node (>= 1 spawn) AND change the input's sha256. code-size-diff (PLAN A14-1): no pre-1.3.0 root, so the
+//          same mutant twin form (its own root, its rep_refuse call dropped) for each of its ROW 1 / ROW 2 rows
 //   ROW 6  must-fail controls: a DRIVER named report.txt OUTSIDE --out is not refused by the new text and spawns node (>= 1)
 //   ROW 8  env OUT_NAMES ('*' with cwd = D, 'drv.js') never joins the bb / dd / ic / shape-diff refusal list (r1 B1; shape-diff:
-//          ruling Q-B107-SDOUTNAMES (a), b107 G-E B4 assigns OUT_NAMES="" at init). 8 rows (4 tools x 2 values); shape-diff's 2
-//          rows have an old twin: the 9770f78 built root (sha256/8 edecd742, before the fix) must give the named refusal
+//          ruling Q-B107-SDOUTNAMES (a), b107 G-E B4 assigns OUT_NAMES="" at init; code-size-diff: PLAN A14-6, OUT_NAMES="" at
+//          init, A14-1 joins it here with no old twin). 10 rows (5 tools x 2 values); shape-diff's 2
+//          rows have an old twin: the 9770f78 built root (sha256/8 edecd742, before the fix) must give the named refusal;
+//          code-size-diff's 2 rows have a ROW 5-form mutant twin (PLAN A17-2): its live root with the `OUT_NAMES=""` line
+//          dropped must give the same named refusal (rc 2, 0 spawns, `<D>/drv.js is an input file of this run`)
 //   ROW 7  retention: the mkdtemp top is removed in after(); the live `git status --porcelain` `??` set is unchanged
-// Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture), else exits 0.
+// Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (code-size-diff's
+// probe, whose expression names process.platform, gets a 3-field `node V8 platform-arch` line), else exits 0.
 // No timing assertions. Private dirs (and a private TMPDIR per case) under one mkdtemp top.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -99,7 +105,7 @@ function fakeText(dir) {
         'case "$1" in',
         '  --version) echo v26.8.2; exit 0 ;;',
         `  --v8-options) cat ${JSON.stringify(OPTS_FIX)}; exit 0 ;;`,
-        '  -p) echo "v26.8.2 (V8 0)"; exit 0 ;;',
+        '  -p) case "$2" in *process.platform*) echo "v26.8.2 14.6.202.34-node.28 darwin-arm64" ;; *) echo "v26.8.2 (V8 0)" ;; esac; exit 0 ;;',
         'esac', 'for a; do last="$a"; done', 'cat -- "$last" 2>/dev/null', 'exit 0', ''].join('\n');
 }
 // one TurboFan compile unit of read.set inlining helper (the ibd self-test's mm.trace): old roots run to VERDICT SAME, exit 0
@@ -129,13 +135,13 @@ function run(root, c, argv, what, extra = {}, cwd = c.cwd) {
 // every entry under --out (recursive, sorted): a refusal before any write leaves this list as it was
 const tree = (c) => readdirSync(c.o, { recursive: true }).map(String).sort();
 // driver mode argv for a before / after pair (bytecode-budget takes ONE driver: the before)
-const SD = 'shape-diff';
+const SD = 'shape-diff', CSD = 'code-size-diff';
 const DRIVERS = (tool, b, a) => (tool === 'bytecode-budget' ? ['--fn', 'add', b] : tool === 'inlining-budget-diff' ? [...IBDA, b, a] : ['--fn', 'add', b, a]);
 
 // ROWS: name -> { tools, setup(c) -> { argv, victim, want } }. victim = the file whose sha256 must not move; want = a stderr fragment.
 const ROWS = {};
 const inputMsg = (c, n) => `--out: ${c.o}/${n} is an input file of this run`;
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD, CSD]) {
     ROWS[`R1-before ${tool}`] = { row: 1, tool, setup: (c) => {
         const v = join(c.o, 'report.txt'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
         return { argv: DRIVERS(tool, v, join(c.x, 'after.js')), victim: v, want: inputMsg(c, 'report.txt') };
@@ -204,16 +210,20 @@ ROWS['R4-fn-diff-before-driver ibd'] = { row: 4, tool: IBD, setup: (c) => {
     return { argv: ['--only-fn', ...IBDA, v, join(c.x, 'a.js')], victim: v, want: inputMsg(c, 'read.set.turbo.diff.txt') };
 } };
 
-// the shape-diff twin: an exact-once, count-checked edit of a private copy of the live root (the rep_refuse call dropped)
-let SDREP = null;
-function sdRepMut() {
-    if (SDREP) return SDREP;
-    const live = rd(LIVE(SD)), from = '  rep_refuse "${POS[@]}"\n';
+// the shape-diff / code-size-diff twin: an exact-once, count-checked edit of a private copy of the live root (the rep_refuse
+// call dropped)
+const MUT_TOOLS = [SD, CSD];
+const REPMUT = {};
+function repMut(t) {
+    if (REPMUT[t]) return REPMUT[t];
+    const live = rd(LIVE(t)), from = '  rep_refuse "${POS[@]}"\n';
     const n = live.split(from).length - 1;
-    assert.equal(n, 1, `sd mutant: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
-    const p = join(mk('mut'), `${SD}.sh`);
-    writeFileSync(p, live.split(from).join('')); chmodSync(p, 0o755);
-    return (SDREP = p);
+    assert.equal(n, 1, `${t} mutant: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
+    const src = live.split(from).join('');
+    assert.notEqual(src, live, `${t} mutant: the copy equals the live root`);
+    const p = join(mk('mut'), `${t}.sh`);
+    writeFileSync(p, src); chmodSync(p, 0o755);
+    return (REPMUT[t] = p);
 }
 
 // the ONE oracle: the list of failed expectations (empty = the fixed behaviour)
@@ -236,10 +246,10 @@ for (const [name, R] of Object.entries(ROWS)) {
         const r = run(LIVE(R.tool), c, s.argv, name);
         assert.deepEqual(problems(r, c, s, sha0, tree0), [], msg(r));
     });
-    if (R.tool === SD) {
+    if (MUT_TOOLS.includes(R.tool)) {
         test(`ROW 5 mutant twin ${name} (rep_refuse dropped): >= 1 spawn and the input's sha256 changed`, { skip }, () => {
             const c = mkCase(); const s = R.setup(c); const sha0 = sha(s.victim); const tree0 = tree(c);
-            const r = run(sdRepMut(), c, s.argv, `${name} (mutant)`);
+            const r = run(repMut(R.tool), c, s.argv, `${name} (mutant)`);
             const bad = problems(r, c, s, sha0, tree0);
             assert.ok(bad.some((b) => /^[1-9][0-9]* fake-node spawns != 0$/.test(b)), `the mutant never reached node: ${JSON.stringify(bad)}\n${msg(r)}`);
             assert.ok(bad.some((b) => b.startsWith('input sha256 changed: ')), `the mutant left the input unchanged: ${JSON.stringify(bad)}\n${msg(r)}`);
@@ -256,7 +266,7 @@ for (const [name, R] of Object.entries(ROWS)) {
 }
 
 // ROW 6 must-fail controls: a driver named report.txt OUTSIDE --out (and an --out with no report.txt) is not refused by the new text
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD, CSD]) {
     test(`ROW 6 control ${tool}: a DRIVER named report.txt outside --out is not refused by the new text, >= 1 spawn`, { skip }, () => {
         const c = mkCase();
         const v = join(c.x, 'report.txt'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
@@ -268,9 +278,10 @@ for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget
 }
 
 // ROW 8 (b74 F-C r1 B1): bytecode-budget / deopt-diff / ic-diff / shape-diff assign OUT_NAMES="" themselves (shape-diff since
-// b107 G-E B4, ruling Q-B107-SDOUTNAMES (a)), so an inherited OUT_NAMES never joins the refusal list: a DRIVER D/drv.js inside
-// --out D, env OUT_NAMES = '*' (cwd = D, so the glob names drv.js) or 'drv.js', is not refused by the new text and spawns node.
-// Red on a build that reads the inherited value (b74 F-C before r1; for shape-diff the 9770f78 root, the old twin below).
+// b107 G-E B4, ruling Q-B107-SDOUTNAMES (a); code-size-diff since csd-130d G2-B1, PLAN A14-6), so an inherited OUT_NAMES never
+// joins the refusal list: a DRIVER D/drv.js inside --out D, env OUT_NAMES = '*' (cwd = D, so the glob names drv.js) or 'drv.js',
+// is not refused by the new text and spawns node. Red on a build that reads the inherited value (b74 F-C before r1; for shape-diff
+// the 9770f78 root, the old twin below; code-size-diff has no such root (PLAN A14-1), so its twin is the mutant below, A17-2).
 const SD_OLD_SHA = '9770f78', SD_OLD_SHA8 = 'edecd742';
 const haveSdOld = spawn('git', ['cat-file', '-e', `${SD_OLD_SHA}^{commit}`], { cwd: PKG }, 'git cat-file sd').status === 0 ? true : `commit ${SD_OLD_SHA} not available (shallow clone?)`;
 const SDOLDSKIP = skip || (haveSdOld === true || CI_STRICT ? false : haveSdOld);
@@ -284,18 +295,43 @@ function sdOldRoot() {
     writeFileSync(p, g.stdout); chmodSync(p, 0o755);
     return (SDOLD = p);
 }
+// the code-size-diff ROW 8 twin (PLAN A17-2): an exact-once, count-checked copy of the live root with its `OUT_NAMES=""` line
+// (the option-init reset of PLAN A14-6) dropped, so the inherited value joins rep_refuse
+let CSDON = null;
+function outNamesMut() {
+    if (CSDON) return CSDON;
+    const live = rd(LIVE(CSD)), from = '\nOUT_NAMES=""';
+    const n = live.split(from).length - 1;
+    assert.equal(n, 1, `${CSD} OUT_NAMES mutant: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
+    const at = live.indexOf(from), end = live.indexOf('\n', at + 1);
+    const src = live.slice(0, at) + live.slice(end);
+    assert.notEqual(src, live, `${CSD} OUT_NAMES mutant: the copy equals the live root`);
+    assert.ok(!src.includes(from), `${CSD} OUT_NAMES mutant: the reset line is still there`);
+    const p = join(mk('csdon'), `${CSD}.sh`);
+    writeFileSync(p, src); chmodSync(p, 0o755);
+    return (CSDON = p);
+}
 function row8(root, tool, val, what) {
     const c = mkCase();
     const v = join(c.o, 'drv.js'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
     return { c, v, r: run(root, c, DRIVERS(tool, v, join(c.x, 'after.js')), what, { OUT_NAMES: val }, c.o) };
 }
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', SD]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', SD, CSD]) {
     for (const val of ['*', 'drv.js']) {
         test(`ROW 8 ${tool}: env OUT_NAMES=${JSON.stringify(val)}, a DRIVER D/drv.js inside --out D is not refused, >= 1 spawn`, { skip }, () => {
             const { c, r } = row8(LIVE(tool), tool, val, `${tool} OUT_NAMES`);
             assert.ok(!/is an input file of this run/.test(r.stderr), msg(r));
             assert.ok(c.spawns() >= 1, `0 spawns: refused before node\n${msg(r)}`);
         });
+        if (tool === CSD) {   // PLAN A17-2 (r1 n1): the ROW 5-form mutant twin, the OUT_NAMES reset line dropped
+            test(`ROW 8 mutant twin ${tool} (OUT_NAMES="" dropped): env OUT_NAMES=${JSON.stringify(val)} -> the named refusal, rc 2, 0 spawns`, { skip }, () => {
+                const { c, v, r } = row8(outNamesMut(), tool, val, `${tool} OUT_NAMES (mutant)`);
+                assert.equal(r.status, 2, msg(r));
+                assert.equal(c.spawns(), 0, `the refusal must precede every spawn\n${msg(r)}`);
+                assert.ok(r.stderr.split('\n').includes(`${CSD}: ${inputMsg(c, 'drv.js')} (${v}): the run would overwrite it`), `the named refusal is missing\n${msg(r)}`);
+            });
+            continue;
+        }
         if (tool !== SD) continue;
         test(`ROW 8 OLD twin ${tool} ${SD_OLD_SHA} (${SD_OLD_SHA8}): env OUT_NAMES=${JSON.stringify(val)} -> the named refusal, rc 2, 0 spawns`, { skip: SDOLDSKIP }, () => {
             const { c, v, r } = row8(sdOldRoot(), tool, val, `${tool} OUT_NAMES (old)`);

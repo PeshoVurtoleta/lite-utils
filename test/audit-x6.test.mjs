@@ -1,17 +1,20 @@
-// test/audit-x6.test.mjs -- b67 group G-X6, helper batch H1: black-box rows for the newline / CR refusal of all six roots
-// (bytecode-budget, deopt-diff, ic-diff, allocation-diff, inlining-budget-diff, shape-diff), from .handoff/PLAN-b67-gx6.md ASSERTIONS 1-3, 5
+// test/audit-x6.test.mjs -- b67 group G-X6, helper batch H1: black-box rows for the newline / CR refusal of all seven roots
+// (bytecode-budget, deopt-diff, ic-diff, allocation-diff, inlining-budget-diff, shape-diff, code-size-diff), from .handoff/PLAN-b67-gx6.md ASSERTIONS 1-3, 5
 // and ADDENDUM A1 (ruling Q-B66-X6), never from what a root printed. Written BEFORE the fix; the G-X6 coder batch B1 made
 // the live rows pass (addendum A3: no row is marked expected-to-fail). OLD twin = `git show dc4a10c:<root>`
 // per tool, SKIP when the commit is unreachable, FAIL under CI_STRICT. shape-diff (b107 G-X B2, ruling Q-B103-SDTWIN (a)) has no
 // dc4a10c root and its prototype eb7c1b65 meets every row below, so its twin per row is an exact-once, count-checked mutant
 // of a private copy of the live root (SD_MUT: the row's refusal call dropped), named by the problem it must raise.
+// code-size-diff (csd-130f G3-B3, PLAN A14-3) joins ROW 1 (T1, T1-CR, T5b, T5b-CR) and ROW 3 only; no dc4a10c root, so its
+// ROW 2 twin is the same SD_MUT form on a private copy of its own live root (T1: `nl_refuse "the cwd"`, T5b: `nl_dir "--out
+// (resolved)"` dropped).
 //   ROW 1  T1 (cwd = dir `q<NL>VERDICT SAME<NL>z`, --out .), T1-CR (same with CR), T5b (clean cwd, --out slsub/../p, slsub ->
 //          <dir>/sub), T5b-CR: rc 2, 0 fake-node spawns, 0 stdout bytes, stderr EXACTLY
 //          `<tool>: <label>: a newline or a CR is not allowed (it would forge report lines)\nVERDICT NO-VERDICT\n`, label `the cwd`
 //          (T1) / `--out (resolved)` (T5b); no line equal `VERDICT SAME` in stdout / stderr / any report.txt; no `p` created.
 //   ROW 2  OLD twin per row: the dc4a10c root FAILS the same oracle (the oracle is one function, asserted empty live, non-empty old)
 //   ROW 3  must-fail controls T6 (cwd = symlink to the dir, logical PWD, --out .) and T5a (--out sl/o, sl -> dir): 0 hits of the
-//          new text and >= 1 spawn, all 6 tools (a nl_dir that always used pwd -P would fail T6)
+//          new text and >= 1 spawn, all 7 tools (a nl_dir that always used pwd -P would fail T6)
 //   ROW 4  addendum A1: --out new/../slsub/../p (new absent, slsub -> dir/sub): rc 2, 0 spawns, label `--out (resolved)`, no p created; old twin;
 //          control A1c `--out new/../sl/x` (sl -> dir) is in ROW 3: clean
 //   ROW 5  addendum A2 / A4 (d): the fake node at `<case>/n<CR>x/node`, `--node <that absolute path>`, clean private cwd, --out . : all 6 tools,
@@ -96,9 +99,11 @@ const TOOLS = {
     'allocation-diff': (d) => ['--zero', d.a],
     'inlining-budget-diff': (d) => [d.a, d.b],
     'shape-diff': (d) => ['--fn', 'f', d.a, d.b],   // driver mode (b107 G-X B2)
+    'code-size-diff': (d) => ['--fn', 'f', d.a, d.b],   // ROWS 1 and 3 only (csd-130f G3-B3, PLAN A14-3)
 };
-const NAMES = Object.keys(TOOLS);
-const SD = 'shape-diff';
+const SD = 'shape-diff', CSD = 'code-size-diff';
+const NAMES = Object.keys(TOOLS).filter((t) => t !== CSD);   // the six roots of every row csd does not join
+const MUT_TOOLS = [SD, CSD];   // twins are mutants of the live root
 const OLD_NAMES = NAMES.filter((t) => t !== SD);   // the roots dc4a10c has
 const LIVE = (t) => join(PKG, `${t}.sh`);
 
@@ -132,22 +137,24 @@ const SD_DROP = {
 };
 const SD_MUT = { T1: 'cwd', 'T1-CR': 'cwd', T5b: 'outres', 'T5b-CR': 'outres', A1: 'outres', N5: 'node', N5p: 'noderes', T7: 'drvres', 'T7-CR': 'drvres' };
 const SDM = {};
-function sdMut(kind) {   // an exact-once, count-checked edit of a private copy of the live root
+function sdMut(kind, tool = SD) {   // an exact-once, count-checked edit of a private copy of the live root
     const id = SD_MUT[kind], from = SD_DROP[id][0];
-    if (SDM[id]) return SDM[id];
-    const live = rd(LIVE(SD));
+    if (SDM[`${tool} ${id}`]) return SDM[`${tool} ${id}`];
+    const live = rd(LIVE(tool));
     const n = live.split(from).length - 1;
-    assert.equal(n, 1, `sd mutant ${id}: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
-    const p = join(mk('mut'), `${SD}.sh`);
-    writeFileSync(p, live.split(from).join('')); chmodSync(p, 0o755);
-    return (SDM[id] = p);
+    assert.equal(n, 1, `${tool} mutant ${id}: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
+    const src = live.split(from).join('');
+    assert.notEqual(src, live, `${tool} mutant ${id}: the copy equals the live root`);
+    const p = join(mk('mut'), `${tool}.sh`);
+    writeFileSync(p, src); chmodSync(p, 0o755);
+    return (SDM[`${tool} ${id}`] = p);
 }
-// the sd twin: the mutant fails the row WITH the named problem (a crashed child or another failure is not a kill)
-function sdKilled(bad, kind, r) {
+// the sd / csd twin: the mutant fails the row WITH the named problem (a crashed child or another failure is not a kill)
+function sdKilled(bad, kind, r, tool = SD) {
     const re = SD_DROP[SD_MUT[kind]][1];
     assert.ok(bad.some((b) => re.test(b)), `mutant ${SD_MUT[kind]} (${kind}) did not raise ${re}: ${JSON.stringify(bad)}\n${msg(r)}`);
     const alt = SD_DROP[SD_MUT[kind]][2];
-    if (alt) assert.equal(r.stderr, `${SD}: ${alt}: a newline or a CR is not allowed (it would forge report lines)\nVERDICT NO-VERDICT\n`, `mutant ${SD_MUT[kind]} (${kind}): not the later ${alt} refusal (a crash is not a kill)\n${msg(r)}`);
+    if (alt) assert.equal(r.stderr, `${tool}: ${alt}: a newline or a CR is not allowed (it would forge report lines)\nVERDICT NO-VERDICT\n`, `mutant ${SD_MUT[kind]} (${kind}): not the later ${alt} refusal (a crash is not a kill)\n${msg(r)}`);
 }
 
 // ---- fake node ----
@@ -245,7 +252,7 @@ const NEWTEXT = /a newline or a CR is not allowed/;
 
 // ROW 1 / 4 live and ROW 2 old twin
 for (const kind of Object.keys(KINDS)) {
-    for (const tool of NAMES) {
+    for (const tool of kind === 'A1' ? NAMES : [...NAMES, CSD]) {   // csd: ROW 1 only, not ROW 4 (PLAN A14-3)
         const name = `${kind} ${tool}`;
         test(`ROW ${kind === 'A1' ? 4 : 1} ${name}: rc 2, 0 spawns, 0 stdout bytes, exact die line + VERDICT NO-VERDICT, nothing forged / created`, { skip }, () => {
             const c = mkCase(KINDS[kind].sep);
@@ -253,11 +260,11 @@ for (const kind of Object.keys(KINDS)) {
             const bad = problems(r, c, tool, kind);
             assert.deepEqual(bad, [], msg(r));
         });
-        if (tool === SD) {
+        if (MUT_TOOLS.includes(tool)) {
             test(`ROW 2 mutant twin ${name} (${SD_MUT[kind]} dropped): fails the row with ${SD_DROP[SD_MUT[kind]][1]}`, { skip }, () => {
                 const c = mkCase(KINDS[kind].sep);
-                const r = run(sdMut(kind), tool, c, KINDS[kind].cwd(c), KINDS[kind].out);
-                sdKilled(problems(r, c, tool, kind), kind, r);
+                const r = run(sdMut(kind, tool), tool, c, KINDS[kind].cwd(c), KINDS[kind].out);
+                sdKilled(problems(r, c, tool, kind), kind, r, tool);
             });
             continue;
         }
@@ -277,7 +284,7 @@ const CONTROLS = {
     A1c: { cwd: (c) => c.cwd, out: 'new/../sl/x' }, // addendum A1 (b): the head prints the logical sl/x, clean
 };
 for (const ctl of Object.keys(CONTROLS)) {
-    for (const tool of NAMES) {
+    for (const tool of [...NAMES, CSD]) {
         test(`ROW 3 control ${ctl} ${tool}: 0 hits of the new die text, >= 1 spawn`, { skip }, () => {
             const c = mkCase(LF);
             const r = run(LIVE(tool), tool, c, CONTROLS[ctl].cwd(c), CONTROLS[ctl].out);

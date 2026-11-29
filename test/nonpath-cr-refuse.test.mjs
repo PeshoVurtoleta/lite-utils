@@ -1,22 +1,24 @@
 // test/nonpath-cr-refuse.test.mjs -- b77 F-G (LEDGER #126, ruling Q-B75-NONPATH; Q-B76-FGPATH (a)): a newline or a CR in a RAW
 // non-path value or in an option NAME is refused, exit 2, before any spawn or write and before any refusal prints it. Oracle =
 // .handoff/PLAN-b76-fg.md section 3 ASSERTIONS A1-A6 (the shape of ref-cr-refuse ROW 12), not the code.
-//   A1  109 rows on the live roots (ad = allocation-diff, bb = bytecode-budget, dd = deopt-diff, ic = ic-diff, ibd =
-//       inlining-budget-diff, sd = shape-diff, joined in b107 G-X B2: 16 rows); the label is the option name:
-//       U   `unknown option` (sd: `option name`, its parser refuses a CR / LF in any option NAME before the option switch),
+//   A1  127 rows on the live roots (ad = allocation-diff, bb = bytecode-budget, dd = deopt-diff, ic = ic-diff, ibd =
+//       inlining-budget-diff, sd = shape-diff, joined in b107 G-X B2: 16 rows; csd = code-size-diff, joined in csd-130f G3-B3
+//       (PLAN A14-2, amended by A17-1) in the U / F / R / V / N / T families: 18 rows); the label is the option name:
+//       U   `unknown option` (sd, csd: `option name`, their parsers refuse a CR / LF in any option NAME before the option switch),
 //           every tool: U1 `--zz<CR>` the first argument, U2 `--zz<CR>=v` after `--runs 3`, U3 `--zz<LF>`;
-//           U4 `-z<CR>` the first argument on ad, bb, dd, ic, sd (ADDENDUM A1: ibd reads a single-dash arg as a DRIVER) (23)
-//       F   `--fn`: F1 `x<CR>`, F2 `add,x<CR>` (ibd `m0,x<CR>`) on bb report, dd driver, ic, ibd, sd; F1 on bb --diff, dd file mode (12)
-//       R   `--runs`: R1 `3<CR>`, R2 `3<LF>` x 6 tools, R1 on ad --zero (13)
+//           U4 `-z<CR>` the first argument on ad, bb, dd, ic, sd, csd (ADDENDUM A1: ibd reads a single-dash arg as a DRIVER) (27)
+//       F   `--fn`: F1 `x<CR>`, F2 `add,x<CR>` (ibd `m0,x<CR>`) on bb report, dd driver, ic, ibd, sd, csd; F1 on bb --diff, dd file
+//           mode (14)
+//       R   `--runs`: R1 `3<CR>`, R2 `3<LF>` x 7 tools, R1 on ad --zero (15)
 //       V   `--v8-flags`: V1 `<CR>x`, V2 a deny flag + CR (`--stress-concurrent-inlining<CR>`, bb `--eval<CR>`), V3 the
 //           allowlist-only `--foo-bar<CR>`, V4 position 2 `--no-lazy-feedback-allocation <CR>x`, V6 `--stack-size=100<CR>x`
-//           (the P5 shape) x 6 tools; V5 `--max-inlined-bytecode-size=1<CR>` on bb, ibd (32)
-//       N   `--node`: N1 `nosuch<CR>`, N2 `<x>/no<CR>/node` (missing), N3 env NODE=`nosuch<CR>` with no --node x 6 tools;
-//           N4 bb `<x>/a<LF>b/node` (missing) (19). No row demands a PATH-resolved name (Q-B76-FGPATH (a))
+//           (the P5 shape) x 7 tools; V5 `--max-inlined-bytecode-size=1<CR>` on bb, ibd (37)
+//       N   `--node`: N1 `nosuch<CR>`, N2 `<x>/no<CR>/node` (missing), N3 env NODE=`nosuch<CR>` with no --node x 7 tools;
+//           N4 bb `<x>/a<LF>b/node` (missing) (22). No row demands a PATH-resolved name (Q-B76-FGPATH (a))
 //       M   bb gate `--max` (with --node-version v26.8.2): M1 `a<CR>`, M2 `add=1<CR>`, M3 `add=1,b<CR>=1` (3)
 //       W   bb gate `--node-version`: W1 `v26.8.2<CR>`, W2 `v26.8.2<LF>` (2)
 //       X   `--fixtures` with --self-test: X1 bb `<x>/fx<CR>`, X2 bb `<x>/fx<LF>`, X3 dd `<x>/fx<CR>` (3)
-//       T   ibd `--tiers`: T1 `turbo<CR>`, T2 `turbo,<CR>maglev` (2)
+//       T   `--tiers`: T1 `turbo<CR>`, T2 `turbo,<CR>maglev` on ibd, csd (4)
 //       EVERY row: rc 2, 0 fake-node spawns, 0 stdout bytes, stderr EXACTLY `<tool>: <label>: a newline or a CR is not allowed
 //       (it would forge report lines)\nVERDICT NO-VERDICT\n`, no CR on stderr, no --out dir (`--out <dir>/o` in every mode that
 //       takes it; --self-test takes none), the case tree unchanged
@@ -24,28 +26,31 @@
 //       carries the raw value with its CR / LF byte (the echo); V3 also >= 2 fake-node spawns before the echo; V6 only fails the
 //       row (P5 decides the wording). SKIP when 861f3d3 is unreachable, FAIL under CI=true. No sd row has an A2 twin (ruling
 //       Q-B103-SDTWIN (a)): 861f3d3 has no shape-diff.sh and the prototype eb7c1b65 meets all 16 sd rows, so the sd twins are the
-//       A5 sd mutants (M1 sd, M2 sd x4; V6 sd: the M2 sd --v8-flags mutant reaches node and creates --out)
+//       A5 sd mutants (M1 sd, M2 sd x4; V6 sd: the M2 sd --v8-flags mutant reaches node and creates --out). No csd row has one
+//       either (PLAN A14-2: no pre-1.3.0 root): its twins are the A5 csd mutants (M1 csd, M2 csd x5; V6 csd as V6 sd)
 //   A4  (regression / parity pins, green on both roots by design) controls: per site family per tool the same shape without the CR / LF (`--zz`, `--fn 1x`, `--runs x`, `--runs 1`,
 //       `--v8-flags x.js`, the deny flag, `--foo-bar`, `--node nosuch-g`, ...) plus the six G9 newline texts: rc 2, NOT the new
 //       text, and rc + stdout + stderr + spawn count byte-identical to the 861f3d3 root in the same case (A3 parity of G1-G12);
 //       sd controls: byte-identical to its prototype `git show 4dc6a53:research/shape-diff/shape-diff.prototype.sh` (eb7c1b65),
-//       SKIP when 4dc6a53 is unreachable, FAIL under CI=true
-//       budget: per tool except sd one valid run (a logging shim that execs this node): no new text, the spawn argv log identical on live
+//       SKIP when 4dc6a53 is unreachable, FAIL under CI=true. No csd control (no parity twin: PLAN A14-2)
+//       budget: per tool except sd and csd one valid run (a logging shim that execs this node): no new text, the spawn argv log identical on live
 //       and 861f3d3 (F-G adds 0 spawns), rc 0 / 1 (on node v26.8.2, the version the tools' grammars are recorded on; another
 //       node: rc equal live / old)
 //   A5  mutants of the live roots (count-checked, exactly one match or the test FAILS), each run on a copy under the mkdtemp top:
 //       M1 the arm dropped (x5), M2 each new nl_refuse line dropped (24), M3 the block moved above `NODE_RES=$NODE_BIN` (x5),
 //       M4 the first entry only (11: --fn x4, --v8-flags x5, --max, --tiers), M5 the arm matching the newline only (x5), M6 the arm narrowed
 //       to `--*` (x4: ad, bb, dd, ic; ADDENDUM A1). sd (b107): M1 sd the `option name` line dropped, M2 sd each of its 4 value lines
-//       dropped (59 mutants in all).
+//       dropped. csd (PLAN A14-2): M1 csd the `option name` line dropped, M2 csd its --fn / --runs / --v8-flags / --node / --tiers
+//       line dropped (PLAN A17-1) (65 mutants in all).
 //       Killed = the row is red AND the mutated stderr carries the CR / LF (the echo). Revert check per mutant: on the
 //       unmutated live root both halves of that kill assertion fail for every named row
 //   A6  retention: the mkdtemp top is removed in after(); the live `git status --porcelain` `??` set is unchanged; 0 --out dirs
-//       across the 109 live rows
+//       across the 127 live rows
 //   A3  self-test counts: live AND 861f3d3 --self-test, rc 0 and `self-test: N check(s) ok`, N = ad 85 (861f3d3: 83), bb 69,
 //       dd 107, ic 83, ibd 92 (the PLAN numbers: F-G adds no check; Q-ADZ-NC (a) added ad rows 84 / 85 in 1.1.2); the
-//       861f3d3 half SKIPs / CI=true FAILs as A2
-// Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p, else prints its
+//       861f3d3 half SKIPs / CI=true FAILs as A2. No csd count here (csd joins A1 / A5 only)
+// Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (csd's probe, whose
+// expression names process.platform, gets a 3-field `node V8 platform-arch` line), else prints its
 // last argument's file and exits 0; it is also first on PATH. Editor env stripped, NODE / NODE_V8_COVERAGE set undefined.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -137,7 +142,7 @@ function fakeText(dir) {
         'case "$1" in',
         '  --version) echo v26.8.2; exit 0 ;;',
         `  --v8-options) cat ${JSON.stringify(OPTS_FIX)}; exit 0 ;;`,
-        '  -p) echo "v26.8.2 (V8 0)"; exit 0 ;;',
+        '  -p) case "$2" in *process.platform*) echo "v26.8.2 14.6.202.34-node.28 darwin-arm64" ;; *) echo "v26.8.2 (V8 0)" ;; esac; exit 0 ;;',
         'esac', 'for a; do last="$a"; done', 'cat -- "$last" 2>/dev/null', 'exit 0', ''].join('\n');
 }
 // a driver every tool reads a verdict from on a real node (ad's markers, an IC site in add, m0 inlines add)
@@ -163,8 +168,11 @@ function mkCase() {
 const tree = (c) => readdirSync(c.dir, { recursive: true }).map(String).sort().map((p) => { const s = lstatSync(join(c.dir, p)); return `${p} ${s.isDirectory() ? 'd' : s.size}`; });
 
 const AD = 'allocation-diff', BB = 'bytecode-budget', DD = 'deopt-diff', IC = 'ic-diff', IBD = 'inlining-budget-diff', SD = 'shape-diff';
+const CSD = 'code-size-diff';
 const TOOLS = [['ad', AD], ['bb', BB], ['dd', DD], ['ic', IC], ['ibd', IBD], ['sd', SD]];
-const TOOL = { ad: AD, 'ad-zero': AD, bb: BB, 'bb-diff': BB, 'bb-gate': BB, dd: DD, 'dd-file': DD, ic: IC, ibd: IBD, 'bb-st': BB, 'dd-st': DD, sd: SD };
+// csd (PLAN A14-2, A17-1) joins the A1 U / F / R / V / N / T rows: no A4 control / budget (no parity twin), no A3 count
+const TOOLS_A1 = TOOLS.concat([['csd', CSD]]);
+const TOOL = { ad: AD, 'ad-zero': AD, bb: BB, 'bb-diff': BB, 'bb-gate': BB, dd: DD, 'dd-file': DD, ic: IC, ibd: IBD, 'bb-st': BB, 'dd-st': DD, sd: SD, csd: CSD };
 // the valid context of each mode: [[opt, value]...], flags, positionals. A row overrides one option (null drops it)
 const BASE = {
     ad: (c) => [[], [], [c.drv, c.drv2]],
@@ -177,6 +185,7 @@ const BASE = {
     ic: (c) => [[['--fn', 'add']], [], [c.drv, c.drv2]],
     ibd: (c) => [[['--fn', 'm0'], ['--tiers', 'turbo'], ['--runs', '2']], ['--no-bytecode'], [c.drv, c.drv2]],
     sd: (c) => [[['--fn', 'add']], [], [c.drv, c.drv2]],
+    csd: (c) => [[['--fn', 'add']], [], [c.drv, c.drv2]],
 };
 // a row / control spec: { mode, over: { opt: value | null }, lead: [...], env: {...}, noNode, st: (c) => argv (--self-test) }
 function argvOf(S, c) {
@@ -195,30 +204,30 @@ function run(root, c, S, what) {
 // ---- A1 rows ----
 const ROWS = {};
 const row = (id, label, echo, S) => { ROWS[id] = { id, label, echo, tool: TOOL[S.mode], ...S }; };
-const MODE = { ad: 'ad', bb: 'bb', dd: 'dd', ic: 'ic', ibd: 'ibd', sd: 'sd' };
-// sd refuses a CR / LF in any option NAME (`nl_refuse "option name"`, before its option switch; prototype and port alike)
-const ULABEL = (k) => (k === 'sd' ? 'option name' : 'unknown option');
-for (const [k] of TOOLS) {
+const MODE = { ad: 'ad', bb: 'bb', dd: 'dd', ic: 'ic', ibd: 'ibd', sd: 'sd', csd: 'csd' };
+// sd and csd refuse a CR / LF in any option NAME (`nl_refuse "option name"`, before the option switch; sd prototype and port alike)
+const ULABEL = (k) => (k === 'sd' || k === 'csd' ? 'option name' : 'unknown option');
+for (const [k] of TOOLS_A1) {
     row(`U1 ${k}`, ULABEL(k), `--zz${CR}`, { mode: MODE[k], lead: [`--zz${CR}`] });
     row(`U2 ${k}`, ULABEL(k), `--zz${CR}`, { mode: MODE[k], lead: ['--runs', '3', `--zz${CR}=v`], over: () => ({ '--runs': null }) });
     row(`U3 ${k}`, ULABEL(k), `--zz${NL}`, { mode: MODE[k], lead: [`--zz${NL}`] });
     // U4 (ADDENDUM A1): a single-dash option name; ibd reads a single-dash arg as a DRIVER (the F-F rows cover it)
     if (k !== 'ibd') row(`U4 ${k}`, ULABEL(k), `-z${CR}`, { mode: MODE[k], lead: [`-z${CR}`] });
 }
-for (const m of ['bb', 'dd', 'ic', 'ibd', 'sd']) {
+for (const m of ['bb', 'dd', 'ic', 'ibd', 'sd', 'csd']) {
     row(`F1 ${m}`, '--fn', `x${CR}`, { mode: m, over: () => ({ '--fn': `x${CR}` }) });
     const f2 = m === 'ibd' ? `m0,x${CR}` : `add,x${CR}`;
     row(`F2 ${m}`, '--fn', `x${CR}`, { mode: m, over: () => ({ '--fn': f2 }) });
 }
 row('F1 bb-diff', '--fn', `x${CR}`, { mode: 'bb-diff', over: () => ({ '--fn': `x${CR}` }) });
 row('F1 dd-file', '--fn', `x${CR}`, { mode: 'dd-file', over: () => ({ '--fn': `x${CR}` }) });
-for (const [k] of TOOLS) {
+for (const [k] of TOOLS_A1) {
     row(`R1 ${k}`, '--runs', `3${CR}`, { mode: k, over: () => ({ '--runs': `3${CR}` }) });
     row(`R2 ${k}`, '--runs', `3${NL}`, { mode: k, over: () => ({ '--runs': `3${NL}` }) });
 }
 row('R1 ad-zero', '--runs', `3${CR}`, { mode: 'ad-zero', over: () => ({ '--runs': `3${CR}` }) });
-const DENY = { ad: '--stress-concurrent-inlining', bb: '--eval', dd: '--stress-concurrent-inlining', ic: '--stress-concurrent-inlining', ibd: '--stress-concurrent-inlining', sd: '--stress-concurrent-inlining' };
-for (const [k] of TOOLS) {
+const DENY = { ad: '--stress-concurrent-inlining', bb: '--eval', dd: '--stress-concurrent-inlining', ic: '--stress-concurrent-inlining', ibd: '--stress-concurrent-inlining', sd: '--stress-concurrent-inlining', csd: '--stress-concurrent-inlining' };
+for (const [k] of TOOLS_A1) {
     const v8 = (id, val, echo, extra = {}) => row(`${id} ${k}`, '--v8-flags', echo, { mode: k, over: () => ({ '--v8-flags': val }), ...extra });
     v8('V1', `${CR}x`, `${CR}x`);
     v8('V2', `${DENY[k]}${CR}`, `${DENY[k]}${CR}`);
@@ -227,7 +236,7 @@ for (const [k] of TOOLS) {
     if (k === 'bb' || k === 'ibd') v8('V5', `--max-inlined-bytecode-size=1${CR}`, `--max-inlined-bytecode-size=1${CR}`);
     v8('V6', `--stack-size=100${CR}x`, null, { v6: true });
 }
-for (const [k] of TOOLS) {
+for (const [k] of TOOLS_A1) {
     row(`N1 ${k}`, '--node', `nosuch${CR}`, { mode: k, over: () => ({ '--node': `nosuch${CR}` }) });
     row(`N2 ${k}`, '--node', `no${CR}/node`, { mode: k, over: (c) => ({ '--node': `${c.x}/no${CR}/node` }) });
     row(`N3 ${k}`, '--node', `nosuch${CR}`, { mode: k, noNode: true, env: { NODE: `nosuch${CR}` } });
@@ -243,7 +252,9 @@ row('X2 bb', '--fixtures', `fx${NL}`, { mode: 'bb-st', st: (c) => ['--self-test'
 row('X3 dd', '--fixtures', `fx${CR}`, { mode: 'dd-st', st: (c) => ['--self-test', '--fixtures', `${c.x}/fx${CR}`] });
 row('T1 ibd', '--tiers', `turbo${CR}`, { mode: 'ibd', over: () => ({ '--tiers': `turbo${CR}` }) });
 row('T2 ibd', '--tiers', `${CR}maglev`, { mode: 'ibd', over: () => ({ '--tiers': `turbo,${CR}maglev` }) });
-const FAM = { U: 23, F: 12, R: 13, V: 32, N: 19, M: 3, W: 2, X: 3, T: 2 };
+row('T1 csd', '--tiers', `turbo${CR}`, { mode: 'csd', over: () => ({ '--tiers': `turbo${CR}` }) });   // PLAN A17-1
+row('T2 csd', '--tiers', `${CR}maglev`, { mode: 'csd', over: () => ({ '--tiers': `turbo,${CR}maglev` }) });
+const FAM = { U: 27, F: 14, R: 15, V: 37, N: 22, M: 3, W: 2, X: 3, T: 4 };
 
 const want = (tool, label) => `${tool}: ${label}: a newline or a CR is not allowed (it would forge report lines)\nVERDICT NO-VERDICT\n`;
 // the ONE oracle: the list of failed expectations (empty = the fixed behaviour)
@@ -272,19 +283,23 @@ function liveRow(id) {
     return LIVE_RES[id];
 }
 
-test('A1 census: 109 rows, per family U 23 / F 12 / R 13 / V 32 / N 19 / M 3 / W 2 / X 3 / T 2', () => {
+test('A1 census: 127 rows, per family U 27 / F 14 / R 15 / V 37 / N 22 / M 3 / W 2 / X 3 / T 4', () => {
     const got = {};
     for (const id of Object.keys(ROWS)) got[id[0]] = (got[id[0]] || 0) + 1;
     assert.deepEqual(got, FAM);
-    assert.equal(Object.keys(ROWS).length, 109);
+    assert.equal(Object.keys(ROWS).length, 127);
     assert.equal(Object.values(ROWS).filter((R) => R.tool === SD).length, 16);
+    // csd (PLAN A14-2, A17-1): U 4, F 2, R 2, V 5 (no V5: not a bb / ibd flag shape), N 3, T 2, no other family
+    const csd = {};
+    for (const R of Object.values(ROWS).filter((x) => x.tool === CSD)) csd[R.id[0]] = (csd[R.id[0]] || 0) + 1;
+    assert.deepEqual(csd, { U: 4, F: 2, R: 2, V: 5, N: 3, T: 2 });
 });
 for (const [id, R] of Object.entries(ROWS)) {
     test(`A1 ${id} (${R.tool}, label ${R.label}): rc 2, 0 spawns, the exact G-X6 refusal, no CR on stderr, no --out, the case tree unchanged`, { skip }, () => {
         const x = liveRow(id);
         assert.deepEqual(x.bad, [], msg(x.r));
     });
-    if (R.tool === SD) continue;   // no A2 twin: the A5 sd mutants are (Q-B103-SDTWIN (a))
+    if (R.tool === SD || R.tool === CSD) continue;   // no A2 twin: the A5 sd / csd mutants are (Q-B103-SDTWIN (a); PLAN A14-2)
     test(`A2 OLD twin ${id}: the ${OLD_SHA} root fails the row${R.v6 ? '' : ' and echoes the raw value'}${R.v3 ? ' after >= 2 spawns' : ''}`, { skip: OLDSKIP }, () => {
         const x = runRow(oldRoot(R.tool), R, `${id} (old)`);
         assert.ok(x.bad.length > 0, `old root already meets the row (the row has no teeth)\n${msg(x.r)}`);
@@ -422,6 +437,13 @@ MUTANTS.push({ id: 'M1 sd option-name line dropped', tool: SD, edits: [['  nl_re
 for (const [o, v] of [['--fn', 'FNLIST'], ['--runs', 'RUNS'], ['--v8-flags', 'V8FLAGS'], ['--node', 'NODE_BIN']]) {
     MUTANTS.push({ id: `M2 sd ${o} line dropped`, tool: SD, edits: [[NLR(o, v), ':']], rows: rowsOf('sd', (R) => R.label === o && !R.v6) });
 }
+// csd (PLAN A14-2): one mutant per family it joins. M1 csd: the option-name line dropped, its `unknown option: $a` arm echoes
+// the name; M2 csd: the --fn / --runs / --v8-flags / --node / --tiers line dropped (PLAN A17-1), a later check echoes the value
+// (V6 csd: its own test below)
+MUTANTS.push({ id: 'M1 csd option-name line dropped', tool: CSD, edits: [['  nl_refuse "option name" "$a"\n', '']], rows: rowsOf('csd', (R) => R.id[0] === 'U') });
+for (const [o, v] of [['--fn', 'FNLIST'], ['--runs', 'RUNS'], ['--v8-flags', 'V8FLAGS'], ['--node', 'NODE_BIN'], ['--tiers', 'TIERS']]) {
+    MUTANTS.push({ id: `M2 csd ${o} line dropped`, tool: CSD, edits: [[NLR(o, v), ':']], rows: rowsOf('csd', (R) => R.label === o && !R.v6) });
+}
 const MUT = {};
 function mutRoot(m) {
     if (MUT[m.id]) return MUT[m.id];
@@ -433,14 +455,16 @@ function mutRoot(m) {
     writeFileSync(p, src); chmodSync(p, 0o755);
     return (MUT[m.id] = p);
 }
-test('A5 census: 59 mutants (M1 6, M2 28, M3 5, M4 11, M5 5, M6 4), each naming >= 1 row', () => {
+test('A5 census: 65 mutants (M1 7, M2 33, M3 5, M4 11, M5 5, M6 4), each naming >= 1 row', () => {
     const got = {};
     for (const m of MUTANTS) { got[m.id.slice(0, 2)] = (got[m.id.slice(0, 2)] || 0) + 1; assert.ok(m.rows.length > 0, `${m.id} names no row`); }
-    assert.deepEqual(got, { M1: 6, M2: 28, M3: 5, M4: 11, M5: 5, M6: 4 });
-    assert.equal(MUTANTS.length, 59);
-    // every sd row has its twin: a kill-set row of an sd mutant, or V6 sd (its own test below)
-    const sdKill = new Set(MUTANTS.filter((m) => m.tool === SD).flatMap((m) => m.rows).concat(['V6 sd']));
-    assert.deepEqual(Object.values(ROWS).filter((R) => R.tool === SD && !sdKill.has(R.id)).map((R) => R.id), []);
+    assert.deepEqual(got, { M1: 7, M2: 33, M3: 5, M4: 11, M5: 5, M6: 4 });
+    assert.equal(MUTANTS.length, 65);
+    // every sd / csd row has its twin: a kill-set row of an sd / csd mutant, or V6 sd / V6 csd (their own test below)
+    for (const [t, k] of [[SD, 'sd'], [CSD, 'csd']]) {
+        const kill = new Set(MUTANTS.filter((m) => m.tool === t).flatMap((m) => m.rows).concat([`V6 ${k}`]));
+        assert.deepEqual(Object.values(ROWS).filter((R) => R.tool === t && !kill.has(R.id)).map((R) => R.id), [], t);
+    }
 });
 for (const m of MUTANTS) {
     test(`A5 mutant ${m.id}: rows ${m.rows.join(', ')} go red with the raw value on stderr`, { skip }, () => {
@@ -460,18 +484,21 @@ for (const m of MUTANTS) {
     });
 }
 
-// V6 sd (no echo: the P5 shape forges the report head): the M2 sd --v8-flags mutant runs node and creates --out, which the row forbids
-test('A5 mutant M2 sd --v8-flags line dropped: V6 sd goes red with >= 1 fake-node spawn and the --out dir created', { skip }, () => {
-    const p = mutRoot(MUTANTS.find((m) => m.id === 'M2 sd --v8-flags line dropped'));
-    const x = runRow(p, ROWS['V6 sd'], 'V6 sd (M2 sd --v8-flags)');
-    assert.ok(x.bad.some((b) => /^[1-9][0-9]* fake-node spawns != 0$/.test(b)), `no spawn: ${JSON.stringify(x.bad)}\n${msg(x.r)}`);
-    assert.ok(x.bad.includes('--out dir created'), `no --out dir: ${JSON.stringify(x.bad)}\n${msg(x.r)}`);
-    assert.deepEqual(liveRow('V6 sd').bad, [], 'revert: V6 sd is red on the live root');
-});
+// V6 sd / V6 csd (no echo: the P5 shape forges the report head): the M2 --v8-flags mutant runs node and creates --out, which the
+// row forbids
+for (const k of ['sd', 'csd']) {
+    test(`A5 mutant M2 ${k} --v8-flags line dropped: V6 ${k} goes red with >= 1 fake-node spawn and the --out dir created`, { skip }, () => {
+        const p = mutRoot(MUTANTS.find((m) => m.id === `M2 ${k} --v8-flags line dropped`));
+        const x = runRow(p, ROWS[`V6 ${k}`], `V6 ${k} (M2 ${k} --v8-flags)`);
+        assert.ok(x.bad.some((b) => /^[1-9][0-9]* fake-node spawns != 0$/.test(b)), `no spawn: ${JSON.stringify(x.bad)}\n${msg(x.r)}`);
+        assert.ok(x.bad.includes('--out dir created'), `no --out dir: ${JSON.stringify(x.bad)}\n${msg(x.r)}`);
+        assert.deepEqual(liveRow(`V6 ${k}`).bad, [], `revert: V6 ${k} is red on the live root`);
+    });
+}
 
-test('A6: 0 --out dirs created across the 109 live rows', { skip }, () => {
+test('A6: 0 --out dirs created across the 127 live rows', { skip }, () => {
     for (const id of Object.keys(ROWS)) liveRow(id);
-    assert.equal(Object.keys(LIVE_RES).length, 109);
+    assert.equal(Object.keys(LIVE_RES).length, 127);
     assert.equal(OUT_MADE, 0);
 });
 
