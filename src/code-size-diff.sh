@@ -365,7 +365,7 @@ reported_summary() { # records fn npath [ctx]: with ctx (diff mode), each size i
     }
     substr($0, 1, length(p)) == p && $5 == np {
       t = $2; sz = (cx == "") ? $4 : $4 "B" ($7 == 1 ? "(ctx)" : "")
-      list[t] = (t in list) ? (list[t] "," sz) : sz
+      if (t in list) list[t] = list[t] "," sz; else list[t] = sz
     }
     END {
       out = ""

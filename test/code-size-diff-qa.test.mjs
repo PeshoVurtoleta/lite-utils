@@ -14,6 +14,14 @@
 //       rows are code-size-diff-live.test.mjs's).
 //   O8  C-34 (PLAN A18-3): the out-input-refuse ROW 8 OLD twin -- the 21675f0 prototype reads an inherited OUT_NAMES and
 //       refuses a DRIVER D/drv.js inside --out D (rc 2, 0 spawns, the named refusal) where the live root spawns.
+//   P1  csd-131a Unit A (mawk create-before-RHS trap in reported_summary): extracts reported_summary from the root and from
+//       the live prototype (one bash spawn each) and compares the exact REPORTED text for the canned record set. Passes on
+//       old AND new code under BSD / GNU awk: a regression pin, NOT the law-6 gate (W1 is the gate; the M-mawk twin is the
+//       mawk emulation: the fixed statement edited to the unguarded append, which prints the leading comma mawk printed).
+//   W1  csd-131a law-6 static gate (no spawn): no shipped script (root *.sh, src/, lib/) nor research/code-size-diff/**/*.sh
+//       has a per-line awk statement that assigns `a[..] = ... (k in a) ...` / `length(a)` (mawk creates the left-hand side
+//       first). Twin: the f4bb16b files give exactly the 3 old sites. KNOWN BLIND SPOT: a statement continued over several
+//       lines (the scan is per line).
 // Spawns only via capSync (spawn-cap.mjs; S5 census). /bin/bash, never PATH bash. Private dirs under one mkdtemp top
 // `csdq-`, removed in after(). Overrides for revert checks: CSDQ_ROOT (the root under test), CSDQ_MOCKS
 // (a mocks/run.mjs copy), CSDQ_OLD (a file used as the O8 old twin instead of the git pin).
@@ -285,3 +293,110 @@ for (const val of ['*', 'drv.js']) {
             `old: the named refusal is missing\n${msg(old.r)}`);
     });
 }
+
+// ---- P1 / M-mawk: reported_summary, the mawk create-before-RHS trap (csd-131a Unit A) ------------------------------------
+// Expected values come from the Unit A plan ASSERTIONS 1 and 2 (record set R = TASK 0), not from running the code.
+const R_RECS = ['C natFn\tturbo\tturbo\t240\tdrv.js\t3:10\t0', 'C natFn\tignition\tignition\t39\tdrv.js\t3:10\t0',
+    'C natFn\tmaglev\tmaglev\t688\tdrv.js\t3:10\t0', 'C natFn\tturbo\tturbo\t256\tdrv.js\t3:10\t1',
+    'C natFn\tmaglev\tmaglev\t700\tdrv.js\t3:10\t0', 'C natFn\tturbo\tturbo\t999\tother.js\t3:10\t0',
+    'C natFnX\tturbo\tturbo\t111\tdrv.js\t3:10\t0'];
+const ROOT_CALLS = ['natFn drv.js', 'natFn drv.js ctx', 'nope drv.js'];   // root: records fn npath [ctx]
+const PROTO_CALLS = ['natFn'];                                           // prototype: records fn
+const P1_ROOT = ['ignition=39B  maglev=688,700B  turbo=240,256B', 'ignition=39B  maglev=688B,700B  turbo=240B,256B(ctx)', '(none)'];
+const P1_PROTO = ['ignition=39B  maglev=688,700B  turbo=240,256,999B'];
+const MAWK_NOCTX = 'ignition=,39B  maglev=,688,700B  turbo=,240,256B';   // ASSERTION 2 (CI run 46351241745 form)
+const FIXED_STMT = 'if (t in list) list[t] = list[t] "," sz; else list[t] = sz';
+const MAWK_STMT = 'list[t] = list[t] "," sz';
+const EXTRACT_SH = ['f=$1; shift',
+    'n=$(grep -c \'^reported_summary() {\' "$f"); [ "$n" = 1 ] || { echo "BLOCKS=$n"; exit 90; }',
+    'sed -n \'/^reported_summary() {/,/^}/p\' "$f" > "$f.blk"; [ "$(tail -n 1 "$f.blk")" = "}" ] || { echo "NOEND"; exit 91; }',
+    '. "$f.blk"; R=$(cat "$f.recs")',
+    'for c in "$@"; do reported_summary "$R" $c; done', ''].join('\n');
+let P1_SPAWNS = 0;
+// one bash spawn: cut reported_summary out of `text`, call it with R for each call shape; returns the output lines
+function summaryLines(text, calls, what) {
+    const d = mk('p1');
+    writeFileSync(join(d, 'f.sh'), text, 'latin1');
+    writeFileSync(join(d, 'f.sh.recs'), R_RECS.join('\n'), 'latin1');
+    P1_SPAWNS++;
+    const r = run(BASH, ['-c', EXTRACT_SH, 'x', join(d, 'f.sh'), ...calls], { cwd: d, env: cleanEnv({ PWD: d, TMPDIR: d }) }, what, 60000);
+    assert.equal(r.status, 0, `${what}: extraction/call failed\n${msg(r)}`);
+    return r.stdout.split('\n').slice(0, -1);
+}
+// [] = the REPORTED text equals the ASSERTION 1 strings; else the problems
+const p1Problems = (got, want, label) => (JSON.stringify(got) === JSON.stringify(want) ? [] : [`${label}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`]);
+
+test('P1 reported_summary (csd-131a): the root and the prototype print the exact REPORTED lists (no leading comma) -- passes on old AND new under BSD / GNU awk; a regression pin, not the law-6 gate (W1 is the gate; M-mawk is the mawk emulation)', { skip }, () => {
+    const root = summaryLines(readFileSync(ROOT, 'latin1'), ROOT_CALLS, 'P1 root reported_summary');
+    const proto = summaryLines(readFileSync(join(PKG, 'research', 'code-size-diff', 'code-size-diff.prototype.sh'), 'latin1'), PROTO_CALLS, 'P1 prototype reported_summary');
+    assert.deepEqual([...p1Problems(root, P1_ROOT, 'root'), ...p1Problems(proto, P1_PROTO, 'prototype')], []);
+});
+
+test('P1 M-mawk twin (csd-131a): the fixed root statement edited to the unguarded `list[t] = list[t] "," sz` (what mawk does with the old line) prints exactly the CI 46351241745 form, and the P1 comparison is red on it', { skip }, () => {
+    const mut = editOnce(readFileSync(ROOT, 'latin1'), FIXED_STMT, MAWK_STMT, 'M-mawk');
+    const got = summaryLines(mut, ROOT_CALLS.slice(0, 1), 'M-mawk reported_summary');
+    assert.deepEqual(got, [MAWK_NOCTX]);
+    assert.equal(p1Problems(got, P1_ROOT.slice(0, 1), 'mutant').length, 1, 'the P1 comparison did not flag the mutant');
+});
+
+test('P1 budget (csd-131a A5): P1 + M-mawk used exactly 3 bash spawns', { skip }, (t) => {
+    if (P1_SPAWNS === 0) { t.skip('P1 rows not run in this selection'); return; }
+    assert.equal(P1_SPAWNS, 3);
+});
+
+// ---- W1: the law-6 static scan (csd-131a Unit A) ------------------------------------------------------------------------
+// a statement `a[..] op= ... (k in a) ...` or `... length(a)` on one line: mawk creates a[..] before it reads the RHS.
+const W1_RE = /\b([A-Za-z_]\w*)\[[^\]\n]*\]\s*[-+*\/%^]?=(?!=)[^;{}\n]*(?:[( ]in\s+\1\b|\blength\(\s*\1\s*\))/;
+function w1Scan(text) {   // -> the 1-based line numbers with a finding (whole-line # comments dropped)
+    const out = [];
+    text.split('\n').forEach((l, i) => { if (!/^\s*#/.test(l) && W1_RE.test(l)) out.push(i + 1); });
+    return out;
+}
+function shFiles(rel) {   // *.sh under rel (non-recursive unless deep)
+    const abs = join(PKG, rel);
+    return readdirSync(abs, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.sh')).map((e) => (rel ? rel + '/' : '') + e.name);
+}
+function shDeep(rel) {
+    const out = [];
+    for (const e of readdirSync(join(PKG, rel), { withFileTypes: true })) {
+        if (e.isDirectory()) out.push(...shDeep(rel + '/' + e.name));
+        else if (e.name.endsWith('.sh')) out.push(rel + '/' + e.name);
+    }
+    return out;
+}
+const W1_OLD_PIN = 'f4bb16b';
+const W1_OLD_FILES = ['src/code-size-diff.sh', 'code-size-diff.sh', 'research/code-size-diff/code-size-diff.prototype.sh'];
+const hasW1Pin = skip ? 'POSIX hosts only'
+    : run('git', ['-C', PKG, 'cat-file', '-e', `${W1_OLD_PIN}^{commit}`], {}, 'csdq git cat-file f4bb16b', 30000).status === 0
+        ? true : `no git history with ${W1_OLD_PIN}: not checked, never passed`;
+
+test('W1 live (csd-131a law 6): 0 findings over every shipped script (root, src, lib) and research/code-size-diff/**/*.sh; the scan set is non-empty (>= 7 root, >= 7 src, lib non-empty, the 3 fixed files + probes/run-probes.sh in it)', () => {
+    const root = shFiles(''), src = shFiles('src'), lib = shFiles('lib'), res = shDeep('research/code-size-diff');
+    assert.ok(root.length >= 7, `root *.sh: ${root.length}`);
+    assert.ok(src.length >= 7, `src/*.sh: ${src.length}`);
+    assert.ok(lib.length >= 1, 'lib/*.sh is empty');
+    const all = [...root, ...src, ...lib, ...res];
+    for (const f of [...W1_OLD_FILES, 'research/code-size-diff/probes/run-probes.sh']) assert.ok(all.includes(f), `${f} is not in the scan set`);
+    const found = [];
+    for (const f of all) for (const n of w1Scan(readFileSync(join(PKG, f), 'latin1'))) found.push(`${f}:${n}`);
+    assert.deepEqual(found, []);
+});
+
+test(`W1 history twin (csd-131a): the ${W1_OLD_PIN} copies of the 3 fixed files give exactly the 3 old sites -- the gate is red on the old code (skips without ${W1_OLD_PIN} history, FAILS under CI=true)`, { skip: skip || histSkip(hasW1Pin) }, () => {
+    histGate(hasW1Pin);
+    const found = [];
+    for (const f of W1_OLD_FILES) {
+        const g = run('git', ['-C', PKG, 'show', `${W1_OLD_PIN}:${f}`], { encoding: 'buffer' }, `csdq git show ${W1_OLD_PIN}:${f}`, 60000);
+        assert.equal(g.status, 0, `git show ${W1_OLD_PIN}:${f} failed: ${g.stderr}`);
+        for (const n of w1Scan(g.stdout.toString('latin1'))) found.push(`${f}:${n}`);
+    }
+    assert.deepEqual(found, ['src/code-size-diff.sh:368', 'code-size-diff.sh:632', 'research/code-size-diff/code-size-diff.prototype.sh:435']);
+});
+
+test('W1 inline twins (csd-131a): each must-fail line is flagged exactly once, each must-pass line is not', () => {
+    const bad = ['      list[t] = (t in list) ? (list[t] "," sz) : sz', 'a[k, j] = ((k, j) in a) ? 1 : 0', 'n[x] += (x in n)', 'a[n] = length(a)'];
+    const good = ['      ' + FIXED_STMT, '{ seen[$1] = 1 } END { for (k in seen) print k }', 'x = (a[k] == (k in a))',
+        '# list[t] = (t in list) ? 1 : 0', 'b[t] = (t in list) ? 1 : 0'];
+    for (const l of bad) assert.deepEqual(w1Scan(l), [1], `must-fail not flagged: ${l}`);
+    for (const l of good) assert.deepEqual(w1Scan(l), [], `must-pass flagged: ${l}`);
+});

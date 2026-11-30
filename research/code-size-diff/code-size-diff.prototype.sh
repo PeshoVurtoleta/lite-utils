@@ -432,7 +432,7 @@ reported_summary() {
     }
     substr($0, 1, length(p)) == p {
       t = $2; sz = $4
-      list[t] = (t in list) ? (list[t] "," sz) : sz
+      if (t in list) list[t] = list[t] "," sz; else list[t] = sz
     }
     END {
       out = ""

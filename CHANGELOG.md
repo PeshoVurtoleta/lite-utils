@@ -11,6 +11,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a CLI-only package, so the old badge could only show an error); added a node badge (read from `engines.node`) and
   a dependencies-0 badge.
 
+### Fixed
+
+- code-size-diff's REPORTED lists (report mode `REPORTED all tiers:` and diff mode `REPORTED before:` /
+  `REPORTED after:`) no longer start with a comma under mawk, the default awk on Debian and Ubuntu (1.3.0 printed
+  e.g. `ignition=,39B  turbo=,240B`): the statement `list[t] = (t in list) ? ... : sz` tested `(t in list)` while
+  assigning `list[t]`, and mawk creates `list[t]` before it evaluates the right-hand side, so the test was always
+  true. No verdict, exit code or other line changes; a static test now bans that shape in every shipped script, src/
+  and lib/.
+
 ## [1.3.0] - 2026-11-30
 
 Minor release: code-size-diff (`code-size-diff.sh`, `bin: code-size-diff`), the eighth tool. The known-answer corpus
