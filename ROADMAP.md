@@ -16,8 +16,10 @@ G-C the deopt-diff T11 SIGPIPE fix).
 b104-b120 code / docs, b117 real-code pass, b121 release; T-1 / T-2 deferred to the class-window patch by Q-B119-T1 (a), now 1.3.1 by Q-REL-ORDER (a)).
 1.2.1 RELEASED 2026-11-28: commit 4ba780b, tag v1.2.1, npm latest 1.2.1 (the drift patch, Q-REL-ORDER (a); b123 code
 7dabf05: ic-diff IC state `H`, allocation-diff `(interleaved)` young GCs).
-Next: the post-1.0 minors (section 3, "Post-1.0 minors"; D-5) in the Q-REL-ORDER (a) order: 1.3.0 code-size-diff
-next, its Linux x64 capture first (`.github/workflows/research-capture.yml`, Q-REL-CI (a)). The guard fix F-H1 is PARKED
+1.3.0 RELEASED 2026-11-30: commit 7bbc65d, tag v1.3.0, npm latest 1.3.0 (code-size-diff, the csd-130 program,
+Q-REL-ORDER (a)).
+Next: the post-1.0 minors (section 3, "Post-1.0 minors"; D-5) in the Q-REL-ORDER (a) order: 1.3.1 class-window
+next (a research drop + recheck before any planner), then 1.4.0 import-audit. The guard fix F-H1 is PARKED
 per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
@@ -255,8 +257,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      (V8 12.4 / 13.6; Q-B123-GCSET (a)). Found by the known-answer corpus (b122 F-B122-1 / F-B122-2; LEDGER #156,
      #157). RELEASED 2026-11-28 (commit 4ba780b, tag v1.2.1, npm 1.2.1; gate 4741 tests, 4724 pass, 0 fail,
      17 skip).
-     1.3.0 code-size-diff (csd-130 program, Q-REL-ORDER (a)): release step prepared 2026-11-30 (gate 4924 tests, 4906
-     pass, 0 fail, 18 skip; mocks corpus 157/157); tag / push / publish by the maintainer.
+     1.3.0 code-size-diff (csd-130 program, Q-REL-ORDER (a)): RELEASED 2026-11-30 (commit 7bbc65d, tag v1.3.0, npm
+     1.3.0; gate 4924 tests, 4906 pass, 0 fail, 18 skip; mocks corpus 157/157).
      1.3.1 class-window (was "1.2.1": class identity for T-1 / T-2 from V8 source spans; intake
      .handoff/research/post-1.0/class-window/INTAKE-1.2.1.md): research drop + recheck before any planner; after
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).
@@ -264,7 +266,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      self-tests + probes on ubuntu-latest, node 22 / 24 / 26; `npm test` does not change. Written in b124:
      `.github/workflows/research-capture.yml` (code-size-diff + import-audit, plus bytecode-context by Q-L12-CI
      (a); class-window joins once cw-r2 moves its drop to a tracked `research/class-window/`); the maintainer
-     triggers it once after the push.
+     triggered it on 2026-11-28 (run 46087278472) and 2026-11-29 (run 46214935427), both success.
      Release blockers added 2026-11-26 (maintainer: "Yes, add to roadmap"), from the real-project pass on
      LiteSignal (b112, evidence .handoff/b112/real-signal/HANDBACK.md), fixed before 1.2.0 ships:
      - F1 (wrong verdict): it reports instability when one side builds an object literal with a property count
@@ -283,7 +285,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      and LiteYggdrasil (the b70 set): known-DIFF and known-SAME pairs with expectations written before any run, A/A
      (same path and different path lengths) and an injected must-fail per package. Gate: every A/A SAME, every
      must-fail DIFF, 0 open wrong-verdict findings; a wrong verdict means fix + full re-run before /release.
-  4. 1.3.0 code-size-diff (L4 below).
+  4. 1.3.0 code-size-diff (L4 below): RELEASED 2026-11-30 (commit 7bbc65d, tag v1.3.0, npm 1.3.0).
   Scope note (maintainer 2026-11-27): its research also covers L8 ir-diff (the final-IR multiset) and decides whether
   the two are one tool with modes or two; brief .handoff/research/post-1.0/BRIEF-code-size-diff-v4.md section E.
   5. 1.4.0 import-audit (L1 below).
@@ -358,7 +360,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   1 vs 2 moves `refreshComputed` TurboFan 2828 -> 3752 B (REPORTED, v26.8.2, --runs 5, darwin-arm64, 2026-11-28
   01:27Z; .handoff/research/post-1.0/csd-c6/LiteSignal/SCORE.tsv). The 4 new Q-ids of
   .handoff/PROPOSAL-code-size-diff.md (Q-C6-TIERMISS, Q-C6-OFFTIER, Q-C6-PIN, Q-C6-DRIFT) are ruled (a) (maintainer,
-  2026-11-28); next: the planner on the ruled PROPOSAL. Research item (Q-C6-DRIFT (a)): the F-C6-1 cause (ASLR /
+  2026-11-28); planned in csd-130, shipped in 1.3.0. Research item (Q-C6-DRIFT (a)): the F-C6-1 cause (ASLR /
   heap layout; `--no-maglev-build-code-on-background` not yet probed).
 - L5 heap object counts by constructor, before vs after: the bytes / retention gap allocation-diff
   leaves (S-7: counts, not bytes). Check overlap with lite-leak first.
