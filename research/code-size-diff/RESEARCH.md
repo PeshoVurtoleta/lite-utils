@@ -138,6 +138,13 @@ v26.8.2 / v26.3.1 / v22.23.5 / v24.22.3 / v27-alpha). v4: `run-probes.sh` rc 0 w
 - S-8 natives (`natives-ctrl` vs `natives-diff`): must-SAME rc 0, must-DIFF rc 1, 20/20 identical on all 5.
   Turbo before -> after: v22 244 -> 276, v24 / v26 220 -> 244, v27 212 -> 244. Ignition 12 -> 63 on all 5.
 - Getter order (D2, v26.8.2): `get` 920 B, `get value` 836 B (max(turbo,maglev)); both orders rc 0.
+  csd-131a (FILLER 245) rewrote probes/getter-order.mjs: CI run 46351241745 (node v26.13.1 linux-x64)
+  read a `get` null-control NO-VERDICT (2 records differ, first `maglev 756B` in run 2 only); 46348544362 failed D2
+  rc 0:2, reason never logged. Both targets are now loop-free 646 B
+  straight-line bodies (no OSR inside them, above every inlining cap on 22..27), so their tiers follow their own call
+  counts. New sizes, max(turbo,maglev), PRELIMINARY (2026-11-30, noisy host, K=10 per node): v26.8.2 / v26.3.1 `get`
+  3016 B, `get value` 3448 B; v24 3280 / 3192; v27 1512 / 3448; v22 (turbo) 1096 / 1012. The old-driver flake
+  never reproduced locally (0 in 84 iterations, up to 48 busy processes): a CI dispatch is the real test.
 - Comma in a dir is escaped as `\x2C` with 0 raw commas on all 5 (6-10 hits per node).
 - C3: 7 dirs (`sp dir`, `a,b`, `x [1]`, `x for 0x1`, `q'dir`, `q"dir`, `c:dir`) x `.mjs` / `.cjs` = 14 pairs -> SAME
   with non-zero bytes on all 5. In the raw logs (v26.8.2, v22.23.5), ESM URLs %-encode space, `[`, `]` and `"`
