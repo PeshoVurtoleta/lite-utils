@@ -15,6 +15,16 @@
 #                     a git-archive private copy of HEAD per R-5 (.handoff/PROPOSAL-bytecode-context.md). R5 real
 #                     code is NOT run here: it needs sibling-repo history
 #   - class-window    joins once cw-r2 moves its drop to a tracked research/class-window/ (today under .handoff/)
+# mawk lanes (rulings Q-B124-MAWK, Q-POST130-MAWKSCOPE (a), Q-POST130-MAWKGATE (a); precedent shape-probe.yml /
+# Q-B104-MAWK): the four drop runners csd-self-test, csd-probes, ia-self-test, ia-probes each run a second time as
+# <name>-mawk, with mawk first on PATH for that runner only. ubuntu-latest's PATH awk is GNU Awk, so mawk runs only via
+# a shim: the step "install mawk if absent" records "mawk already present: <path>" (b105: /usr/bin/mawk 1.3.4
+# 20260129, preinstalled) or runs `sudo apt-get update -q && sudo apt-get install -y mawk`, then links
+# $RUNNER_TEMP/mawk-shim/awk -> $(command -v mawk) (the step fails if there is no mawk) and writes the record, the
+# mawk path and the shim's resolved target to mawk-install.txt. Each -mawk step runs
+# `PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash cap.sh <name>-mawk ...`, so its provenance block's `awk identity:`
+# line names the awk the runner actually sees. Nothing else gets a mawk twin: no shipped-root lane, no ia-attacks
+# twin; the bc lanes are unchanged (they pass --awk BIN, no shim).
 # Legs: ubuntu-latest x node 22 / 24 / 26 (setup-node resolves the latest of each major; the log records which).
 # Every runner gets: NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE / NODE_REDIRECT_WARNINGS / CDPATH unset,
 # NODE = the absolute path of the setup-node `node`, stdin </dev/null, cwd and TMPDIR in a private mktemp dir under
@@ -24,10 +34,14 @@
 # summary line. research/ is never edited.
 # Verdict (last step; fails the leg): for each GATING runner of the selected drop(s), exit 0 AND the last log line is
 # its own summary line:
-#   csd-self-test  ^self-test: <n> check(s) ok$
-#   csd-probes     ^code-size-diff probes (v<matrix node>.x.y): <n> assertion(s) ok$
-#   ia-self-test   ^self-test: <n> check(s) ok$
-#   ia-probes      ^OVERALL PASS$
+#   csd-self-test       ^self-test: <n> check(s) ok$
+#   csd-self-test-mawk  ^self-test: <n> check(s) ok$  (+ mawk identity, below)
+#   csd-probes          ^code-size-diff probes (v<matrix node>.x.y): <n> assertion(s) ok$
+#   csd-probes-mawk     ^code-size-diff probes (v<matrix node>.x.y): <n> assertion(s) ok$  (+ mawk identity)
+#   ia-self-test        ^self-test: <n> check(s) ok$
+#   ia-self-test-mawk   ^self-test: <n> check(s) ok$  (+ mawk identity)
+#   ia-probes           ^OVERALL PASS$
+#   ia-probes-mawk      ^OVERALL PASS$  (+ mawk identity)
 #   bc-probes-awk  ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$
 #   bc-probes-mawk ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$  (or ABSENT, below)
 #   bc-probes-gawk ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$  (or ABSENT, below)
@@ -38,13 +52,17 @@
 # on PATH` prints `ABSENT <run>` and does not fail the leg; bc-probes-awk absent is a FAIL. Exit 3 is one of
 # bc.sh's OWN exits (before the exec: 2 = bad argument, 3 = ABSENT, 4 = no private tree); after the exec the
 # status is run-probes.sh's (any status), so the ABSENT branch also needs the exact ABSENT last line.
+# mawk identity (FAIL CLOSED; the four -mawk lanes only): the lane passes only if ALSO the FIRST `^awk identity: ` line
+# of its log's provenance block (before `== begin output`) matches `^awk identity: mawk `; a missing shim or a failed
+# install would otherwise run GNU awk and pass. A missing identity line is a FAIL; the PASS / FAIL line prints the
+# identity. These four have no ABSENT branch.
 # ia-attacks is REPORTED only (never fails the leg; continue-on-error, so not even its timeout does): its frozen
 # ATTACK-EXPECT.tsv holds the HONEST verdicts of the ia-1.4.0 reviewer attacks, several of which the v1 prototype is
 # known to MISS (U2 REJECTED (DESIGN)); the row the capture is for is `ROW nulkey ...` in ia-attacks.rows.log
 # (BSD grep: NO-VERDICT; GNU grep >= 3.5: unverified).
 # A step killed by its timeout leaves `started ...` in its .rc file, which the verdict reads as a failure: each
-# runner step `exec`s cap.sh, so the runner signal reaches the process that writes the .rc file. Runner steps use
-# !cancelled() (a cancelled run stops them); upload and verdict use always().
+# runner step `exec`s cap.sh, so the runner signal reaches the process that writes the .rc file. Runner steps and the
+# mawk install step use !cancelled() (a cancelled run stops them); upload and verdict use always().
 # Artifact per leg: research-capture-ubuntu-latest-node-<node> (retention 30 days), uploaded even when a step failed.
 # Dispatch (the file must be on the default branch first; input drop = all | code-size-diff | import-audit |
 # bytecode-context):
@@ -83,10 +101,10 @@ jobs:
   capture:
     name: capture (ubuntu-latest, node ${{ matrix.node }})
     runs-on: ubuntu-latest
-    # nominal: each runner is minutes locally (b124 macOS dry run); every runner step has its own 20 min cap, and
-    # 8 runner steps x 20 min = 160 min < 180, so even if every runner hangs the upload + verdict steps still run
-    # inside this job cap
-    timeout-minutes: 180
+    # nominal: each runner is minutes locally (b124 macOS dry run); every runner step has its own 20 min cap and the
+    # mawk install step a 10 min cap: 12 runner steps x 20 min + 10 min = 250 min < 270 (hosted max 360), so even if
+    # every runner hangs the upload + verdict steps still run inside this job cap (20 min left, as before)
+    timeout-minutes: 270
     strategy:
       fail-fast: false
       matrix:
@@ -188,6 +206,22 @@ jobs:
           EOS
       - name: record provenance (before the env strip)
         run: bash "$RUNNER_TEMP/prov.sh" 2>&1 | tee "$OUT/provenance.txt"
+      - name: install mawk if absent + mawk shim (code-size-diff / import-audit mawk lanes)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff' || inputs.drop == 'import-audit') }}
+        timeout-minutes: 10
+        run: |
+          if command -v mawk >/dev/null 2>&1; then
+            echo "mawk already present: $(command -v mawk)" | tee "$OUT/mawk-install.txt"
+          else
+            echo "mawk absent: sudo apt-get update -q && sudo apt-get install -y mawk" | tee "$OUT/mawk-install.txt"
+            sudo apt-get update -q && sudo apt-get install -y mawk
+          fi
+          m="$(command -v mawk)" || { echo "FAIL: no mawk on PATH after the install" | tee -a "$OUT/mawk-install.txt"; exit 1; }
+          echo "command -v mawk: $m" | tee -a "$OUT/mawk-install.txt"
+          shim="$RUNNER_TEMP/mawk-shim"
+          mkdir -p "$shim"
+          ln -sf "$m" "$shim/awk"
+          echo "shim: $shim/awk -> $(readlink -f "$shim/awk")" | tee -a "$OUT/mawk-install.txt"
       - name: code-size-diff --self-test
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff') }}
         timeout-minutes: 20
@@ -196,6 +230,14 @@ jobs:
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" csd-probes /bin/bash "$GITHUB_WORKSPACE/research/code-size-diff/probes/run-probes.sh"
+      - name: code-size-diff --self-test (mawk first on PATH)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff') }}
+        timeout-minutes: 20
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" csd-self-test-mawk /bin/bash "$GITHUB_WORKSPACE/research/code-size-diff/code-size-diff.prototype.sh" --self-test
+      - name: code-size-diff run-probes (mawk first on PATH)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff') }}
+        timeout-minutes: 20
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" csd-probes-mawk /bin/bash "$GITHUB_WORKSPACE/research/code-size-diff/probes/run-probes.sh"
       - name: import-audit --self-test
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
@@ -204,6 +246,14 @@ jobs:
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" ia-probes /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
+      - name: import-audit --self-test (mawk first on PATH)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
+        timeout-minutes: 20
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" ia-self-test-mawk /bin/bash "$GITHUB_WORKSPACE/research/import-audit/import-audit.prototype.sh" --self-test
+      - name: import-audit run-probes (mawk first on PATH)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
+        timeout-minutes: 20
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" ia-probes-mawk /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
       - name: import-audit run-attacks (REPORTED only, NUL-key row)
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
@@ -236,31 +286,43 @@ jobs:
           DROP: ${{ inputs.drop }}
         run: |
           case "$DROP" in
-            all) runs="csd-self-test csd-probes ia-self-test ia-probes bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
-            code-size-diff) runs="csd-self-test csd-probes" ;;
-            import-audit) runs="ia-self-test ia-probes" ;;
+            all) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk
+              bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
+            code-size-diff) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk" ;;
+            import-audit) runs="ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk" ;;
             bytecode-context) runs="bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
             *) echo "FAIL: unknown drop input [$DROP]"; exit 1 ;;
           esac
           bad=0
           for r in $runs; do
-            absent=''
+            absent=''; idre=''
             case "$r" in
+              csd-self-test|ia-self-test) re='^self-test: [0-9]+ check\(s\) ok$' ;;
+              csd-self-test-mawk|ia-self-test-mawk) re='^self-test: [0-9]+ check\(s\) ok$'; idre='^awk identity: mawk ' ;;
               csd-probes) re="^code-size-diff probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): [0-9]+ assertion\(s\) ok\$" ;;
+              csd-probes-mawk) re="^code-size-diff probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): [0-9]+ assertion\(s\) ok\$"; idre='^awk identity: mawk ' ;;
               ia-probes) re='^OVERALL PASS$' ;;
+              ia-probes-mawk) re='^OVERALL PASS$'; idre='^awk identity: mawk ' ;;
               bc-probes-awk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$' ;;
               bc-probes-mawk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$'; absent='^ABSENT: no mawk on PATH$' ;;
               bc-probes-gawk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$'; absent='^ABSENT: no gawk on PATH$' ;;
-              *) re='^self-test: [0-9]+ check\(s\) ok$' ;;
+              *) echo "FAIL $r: no summary line is defined for this runner"; bad=1; continue ;;
             esac
             rc="$(head -n 1 "$OUT/$r.rc" 2>/dev/null || echo missing)"
             last="$(tail -n 1 "$OUT/$r.log" 2>/dev/null || echo missing)"
-            if [ "$rc" = "0" ] && printf '%s\n' "$last" | grep -Eq "$re"; then
-              echo "PASS $r: exit 0, last line: $last"
+            id=''
+            if [ -n "$idre" ]; then
+              # the FIRST awk identity line of the provenance block (prov.sh, run by cap.sh in the runner env)
+              id="$(sed '/^== begin output$/q' "$OUT/$r.log" 2>/dev/null | grep -m 1 '^awk identity: ' || true)"
+              [ -n "$id" ] || id='missing'
+            fi
+            if [ "$rc" = "0" ] && printf '%s\n' "$last" | grep -Eq "$re" \
+              && { [ -z "$idre" ] || printf '%s\n' "$id" | grep -Eq "$idre"; }; then
+              echo "PASS $r: exit 0, last line: $last${idre:+, $id}"
             elif [ -n "$absent" ] && [ "$rc" = "3" ] && printf '%s\n' "$last" | grep -Eq "$absent"; then
               echo "ABSENT $r (the image has no such awk; not a failure)"
             else
-              echo "FAIL $r: exit=[$rc], last line: [$last] (want $re)"; bad=1
+              echo "FAIL $r: exit=[$rc], last line: [$last] (want $re)${idre:+, identity: [$id] (want $idre)}"; bad=1
             fi
           done
           case "$DROP" in
