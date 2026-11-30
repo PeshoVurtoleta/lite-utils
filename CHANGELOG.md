@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- README badges: the bundlephobia bundle-size badge is replaced by npm unpacked size (bundlephobia refuses to build
+  a CLI-only package, so the old badge could only show an error); added a node badge (read from `engines.node`) and
+  a dependencies-0 badge.
+
 ## [1.3.0] - 2026-11-30
 
 Minor release: code-size-diff (`code-size-diff.sh`, `bin: code-size-diff`), the eighth tool. The known-answer corpus

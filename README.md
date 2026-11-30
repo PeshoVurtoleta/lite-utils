@@ -6,9 +6,11 @@
 
 [![npm version](https://img.shields.io/npm/v/@zakkster/lite-utils.svg?style=for-the-badge&color=latest)](https://www.npmjs.com/package/@zakkster/lite-utils)
 [![sponsor](https://img.shields.io/badge/sponsor-PeshoVurtoleta-ea4aaa.svg?logo=github)](https://github.com/sponsors/PeshoVurtoleta)
-[![npm bundle size](https://img.shields.io/bundlephobia/minzip/@zakkster/lite-utils?style=for-the-badge)](https://bundlephobia.com/result?p=@zakkster/lite-utils)
+[![npm unpacked size](https://img.shields.io/npm/unpacked-size/@zakkster/lite-utils?style=for-the-badge)](https://www.npmjs.com/package/@zakkster/lite-utils?activeTab=code)
 [![npm downloads](https://img.shields.io/npm/dm/@zakkster/lite-utils?style=for-the-badge&color=blue)](https://www.npmjs.com/package/@zakkster/lite-utils)
 [![npm total downloads](https://img.shields.io/npm/dt/@zakkster/lite-utils?style=for-the-badge&color=blue)](https://www.npmjs.com/package/@zakkster/lite-utils)
+[![node](https://img.shields.io/node/v/@zakkster/lite-utils?style=for-the-badge)](./package.json)
+![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
 [![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 
 ## The V8 diff kit the ecosystem was missing
