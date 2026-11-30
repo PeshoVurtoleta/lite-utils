@@ -95,7 +95,7 @@ belong here.
   `%NeverOptimizeFunction`) to force tier-up at a fixed point, so the pair is deterministic and runs in
   `npm test`. A control that is not reproducible over 20 local runs is moved out of `npm test` and
   recorded as STATISTICAL.
-  Status (code-size-diff, csd-130, unreleased 1.3.0): `test/code-size-diff-live.test.mjs` runs the TF / MG / SP lanes
+  Status (code-size-diff, csd-130, 1.3.0): `test/code-size-diff-live.test.mjs` runs the TF / MG / SP lanes
   (A/A + ctrl-vs-diff each) on node 22.23.5 / 24.22.3 / the running node. EXACT where `live/repro.txt` has same=20 and
   marker=20; elsewhere codes only (C-4). The native list above is illustrative (C-9): the MG lane forces Maglev with
   `%OptimizeMaglevOnNextCall`, not `%OptimizeFunctionOnNextCall`; MG on node 22 (Maglev off) is the expected NO-VERDICT
@@ -104,7 +104,7 @@ belong here.
 - S-9 Real-trace fixtures: alongside hand-written canned text, each self-test also runs on traces captured
   from node v26.8.2 (`test/fixtures/<script>/node-26.8.2/`), with the node version and capture command in a
   README beside them.
-  Status (code-size-diff, csd-130, unreleased 1.3.0): no `--fixtures` flag (`--self-test` takes no other argument).
+  Status (code-size-diff, csd-130, 1.3.0): no `--fixtures` flag (`--self-test` takes no other argument).
   `test/code-size-diff-fixtures.test.mjs` replays 18 v26.8.2 `--log-code` traces (`test/fixtures/code-size-diff/node-26.8.2/`,
   node version and capture command in its PROVENANCE.txt) through the built root with `replay-node.sh`, a fake node.
 - S-10 ASCII-only sources and docs (U+00D7 and U+00B5 excepted). MIT (c) Zahary Shinikchiev.
@@ -255,6 +255,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      (V8 12.4 / 13.6; Q-B123-GCSET (a)). Found by the known-answer corpus (b122 F-B122-1 / F-B122-2; LEDGER #156,
      #157). RELEASED 2026-11-28 (commit 4ba780b, tag v1.2.1, npm 1.2.1; gate 4741 tests, 4724 pass, 0 fail,
      17 skip).
+     1.3.0 code-size-diff (csd-130 program, Q-REL-ORDER (a)): release step prepared 2026-11-30 (gate 4924 tests, 4906
+     pass, 0 fail, 18 skip; mocks corpus 157/157); tag / push / publish by the maintainer.
      1.3.1 class-window (was "1.2.1": class identity for T-1 / T-2 from V8 source spans; intake
      .handoff/research/post-1.0/class-window/INTAKE-1.2.1.md): research drop + recheck before any planner; after
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).

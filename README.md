@@ -22,7 +22,7 @@ answer in its own trace output, but reading two traces by eye does not scale and
 flags, reduces the trace to a normalized multiset, compares it between two builds, and ends with a `VERDICT` line and
 an exit code. Anything it cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-Install (version 1.2.1), three ways:
+Install (version 1.3.0), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -626,11 +626,12 @@ holds only for the build it was measured on.
 
 ## Testing
 
-`npm test` runs 4741 tests (node:test), 4724 pass / 0 fail / 17 skip in one local run (2026-11-27, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 1782 s, host QUIET at start (load1 1.55 vs baseline 2.34); the 1.2.1 release gate,
-tree 7dabf05 + the 1.2.1 release-step files, before this line was filled; a measurement, not a guarantee).
+`npm test` runs 4924 tests (node:test), 4906 pass / 0 fail / 18 skip in one local run (2026-11-30, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 1809 s, host QUIET at start (load1 2.14 vs baseline 1.34; load15 13.68 at end); the
+1.3.0 release gate, tree 56996fb + the 1.3.0 release-step files, before this line was filled; a measurement, not a
+guarantee).
 
-Test files of code-size-diff (new in 1.3.0; the total above is re-measured at the release step):
+Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
 - `test/code-size-diff-fixtures.test.mjs`: 18 tests (16 + 2 M3) replay 18 real node v26.8.2 `--log-code` traces, plus
   the captured location-less Wasm / .ts records of `wasm-locless/`, through the built root via

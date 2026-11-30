@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-30
+
+Minor release: code-size-diff (`code-size-diff.sh`, `bin: code-size-diff`), the eighth tool. The known-answer corpus
+grows to 157 cases (22 for code-size-diff). No other tool's behavior changes.
+
 ### Added
 
 - code-size-diff (`code-size-diff.sh`, `bin: code-size-diff`, the eighth tool and the seventh bash root): the compiled
