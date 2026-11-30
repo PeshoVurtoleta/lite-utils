@@ -54,6 +54,7 @@
 #   - Maglev size may not repeat run to run on real code: null-control NO-VERDICT names the tier
 #   - a driver that calls %NeverOptimizeFunction reads NO-VERDICT (its log carries a code-disable-optimization event
 #     and an unmarked bytecode record)
+#   - a driver that runs WebAssembly can read NO-VERDICT (a .ts driver, or one that calls fetch(), runs Wasm too)
 
 unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS
 unset CDPATH
@@ -283,8 +284,8 @@ END {
 # shellcheck disable=SC2016
 TURBOLEV_AWK='
 { sub(/\r$/, "") }
-/^  --turbolev \(/        { cur = "tl"; next }
-/^  --turbolev-future \(/ { cur = "tlf"; next }
+/^  --turbolev \(/        { cur = "tl"; tl = "?"; next }
+/^  --turbolev-future \(/ { cur = "tlf"; tlf = "?"; next }
 /^  --/                   { cur = ""; next }
 cur != "" && /default:/ {
   s = $0
@@ -736,6 +737,10 @@ EOF
   check "turbolev check: both off" "$GOT" "off off"
   GOT=$(printf '  --turbolev (use maglev)\n        type: bool  default: --turbolev\n' | awk "$TURBOLEV_AWK")
   check "turbolev check: default on detected" "$GOT" "on absent"
+  GOT=$(printf '  --turbolev (x)\n  --maglev (y)\n        type: bool  default: --maglev\n' | awk "$TURBOLEV_AWK")
+  GOT="$GOT,$(printf '  --turbolev (x)\n        type: bool  default: --no-turbolev\n  --turbolev-future (y)\n' | awk "$TURBOLEV_AWK")"
+  GOT="$GOT,$(printf '  --maglev (y)\n        type: bool  default: --maglev\n' | awk "$TURBOLEV_AWK")"
+  check "TL-unit: turbolev check: a stanza with no default line reads ? (only a missing stanza reads absent)" "$GOT" "? absent,off ?,absent absent"
 
   # D3: LEDGER law 4 verbatim v8fl_ok allowlist checks
   V8FL_TAB=$'\nmaglev bool\nmax-inlined-bytecode-size int\nsparkplug-filter string\nlog-code bool\nturbolev bool\n'
@@ -787,8 +792,15 @@ if [[ "${1:-}" == "--v8-options" ]]; then
     off) printf '  --maglev (enable maglev)\n        type: bool  default: --no-maglev\n' ;;
     garbage) printf '  --maglev (enable maglev)\n        type: bool  default: maybe\n' ;;
   esac
-  printf '  --turbolev (enable turbolev)\n        type: bool  default: --no-turbolev\n'
-  printf '  --turbolev-future (enable turbolev future)\n        type: bool  default: --no-turbolev-future\n'
+  case "${CSD_STUB_TL:-off}" in
+    off|future) printf '  --turbolev (enable turbolev)\n        type: bool  default: --no-turbolev\n' ;;
+    on) printf '  --turbolev (enable turbolev)\n        type: bool  default: --turbolev\n' ;;
+    nodefault) printf '  --turbolev (enable turbolev)\n        type: bool\n' ;;
+  esac
+  case "${CSD_STUB_TL:-off}" in
+    future) printf '  --turbolev-future (enable turbolev future)\n        type: bool  default: --turbolev-future\n' ;;
+    *) printf '  --turbolev-future (enable turbolev future)\n        type: bool  default: --no-turbolev-future\n' ;;
+  esac
   exit 0
 fi
 lf=""
@@ -812,6 +824,13 @@ if [[ -n "$lf" ]]; then
     printf "code-creation,JS,12,300,0x2100,%s,hot file://%s/%s:2:13,0x3000,+'" "$sz" "$pp" "$drv"; printf '\n'
     printf "code-creation,JS,13,400,0x2200,596,hot file://%s/%s:2:13,0x3000,*'\n" "$pp" "$drv"
   } > "$d/isolate-0x7500000000-$$-$b"
+  case "${CSD_STUB_BAD:-}" in
+    two) cp "$d/isolate-0x7500000000-$$-$b" "$d/isolate-0x7600000000-$$-$b" ;;
+    v8v) printf 'v8-version,14,6,202,34,-node.28,0\n' >> "$d/isolate-0x7500000000-$$-$b" ;;
+    nul) printf 'new,CodeRange,0x1\0,0\n' >> "$d/isolate-0x7500000000-$$-$b" ;;
+    nonl) printf 'new,CodeRange,0x1,0' >> "$d/isolate-0x7500000000-$$-$b" ;;
+    none) rm -f "$d/isolate-0x7500000000-$$-$b" ;;
+  esac
 fi
 exit 0
 STUBEOF
@@ -908,6 +927,35 @@ STUBEOF
   p3="$p3;$rc:$(stub_spawns):${msg%%$'\n'*}"
   check "P3: --no-turbolev runs (VERDICT OK); --no-interpreted-frames-native-stack goes to the allowlist (2 spawns)" "$p3" \
     "0:1;2:2:code-size-diff: --v8-flags must not set --no-interpreted-frames-native-stack: only V8 tuning flags of this node binary are accepted (node's own options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)"
+
+  # TL (CSD-fable-1, CSD_STUB_TL): default-on Turbolev (on / future) and a --turbolev stanza with no default line exit 2
+  # after the -p probe and the two --v8-options reads (3 spawns, no trace run). RN (CSD-fable-2, Q-CSD130O-RUNS (a)):
+  # --runs is 1-2 decimal digits read base 10; the refusals run before the DRIVER check (a missing DRIVER: a build that
+  # lets one through stops at "DRIVER not readable", never in seq), 08 is 8 runs. LG (CSD-fable-4, CSD_STUB_BAD): each
+  # log-integrity refusal of run_side, by its reason
+  local tl_k tl_got="" tl_res rn_k rn_got="" rn_want="" lg_k lg_got=""
+  tl_res="$(cd -- "$stub_dir" && pwd)/node"
+  for tl_k in on nodefault future; do
+    : >"$stub_cnt"; rc=0; msg=$(CSD_STUB_LOG="$stub_cnt" CSD_STUB_TL="$tl_k" /bin/bash "$SELF" --node "$stub_node" --report --runs 2 --tiers turbo --fn hot "$dummy" 2>&1) || rc=$?
+    tl_got="$tl_got$rc:$(stub_spawns):${msg%%$'\n'*};"
+  done
+  check "TL: default-on Turbolev (on off / off on) and a --turbolev stanza with no default line -> exit 2 before any trace run (3 spawns)" "$tl_got" \
+    "2:3:code-size-diff: Turbolev is on by default in this V8 (on off); --log-code cannot distinguish Turbolev from TurboFan;2:3:code-size-diff: cannot read the --turbolev default from $tl_res --v8-options;2:3:code-size-diff: Turbolev is on by default in this V8 (off on); --log-code cannot distinguish Turbolev from TurboFan;"
+  for rn_k in 024 010 00 21 1 18446744073709551618; do
+    : >"$stub_cnt"; rc=0; msg=$(CSD_STUB_LOG="$stub_cnt" /bin/bash "$SELF" --node "$stub_node" --report --runs "$rn_k" --fn hot "$ST_D/no-such-driver.mjs" 2>&1) || rc=$?
+    rn_got="$rn_got$rc:$(stub_spawns):${msg%%$'\n'*};"; rn_want="${rn_want}2:0:code-size-diff: --runs must be 2..20, got '$rn_k';"
+  done
+  check "RN-refuse: --runs 024 / 010 / 00 / 21 / 1 / 2^64+2 refused exit 2 with 0 spawns, the value as typed" "$rn_got" "$rn_want"
+  : >"$stub_cnt"; rm -f "$stub_run"; rc=0
+  msg=$(CSD_STUB_LOG="$stub_cnt" CSD_STUB_RUN="$stub_run" /bin/bash "$SELF" --node "$stub_node" --report --runs 08 --fn hot "$dummy" 2>&1) || rc=$?
+  check "RN-08: --runs 08 -> 8 runs (11 spawns: -p, 2 --v8-options, 8 runs), rc 0, head 'runs 8'" \
+    "$rc:$(stub_spawns):$(printf '%s\n' "$msg" | grep -c '^mode    report  runs 8  ' || true)" "0:11:1"
+  for lg_k in two v8v nul nonl none; do
+    rm -f "$stub_run"; rc=0; msg=$(CSD_STUB_LOG="$stub_cnt" CSD_STUB_RUN="$stub_run" CSD_STUB_BAD="$lg_k" /bin/bash "$SELF" --node "$stub_node" --report --runs 2 --fn hot "$dummy" 2>/dev/null) || rc=$?
+    lg_got="$lg_got$rc:$(printf '%s\n' "$msg" | grep -c '^VERDICT NO-VERDICT$' || true):$(printf '%s\n' "$msg" | sed -n 's/^  hot: NO-VERDICT -- //p');"
+  done
+  check "LG: 2 isolate logs / 2 v8-version lines / a NUL byte / no final newline / no log -> NO-VERDICT, each by its reason" "$lg_got" \
+    "2:1:another isolate or process logged (2 isolate-0x*-*-run.log files) in run 1;2:1:the log holds 2 v8-version line(s), want 1 in run 1;2:1:a NUL byte in the log in run 1;2:1:the log has no final newline in run 1;2:1:no code log (no isolate-0x*-*-run.log written) in run 1;"
 
   # C1 (SD-neon-5): --out SYMLINK/ and --out SYMLINK/. refused exit 2 with 0 spawns
   local real_out="$ST_D/real_out" sym_out="$ST_D/sym_out" real_out2="$ST_D/real_out2" sym_out2="$ST_D/sym_out2"
@@ -1033,13 +1081,14 @@ STUBEOF
   for p9_w in "a DIFF means the machine code changed, not that the function's source did (edits outside its body -- module scope or the class's field layout -- can move it; cause UNVERIFIED)" \
     "Maglev size may not repeat run to run on real code: null-control NO-VERDICT names the tier" \
     "a driver that calls %NeverOptimizeFunction reads NO-VERDICT (its log carries a code-disable-optimization event and an unmarked bytecode record)" \
-    "name@path-suffix"; do
+    "name@path-suffix" \
+    "a driver that runs WebAssembly can read NO-VERDICT (a .ts driver, or one that calls fetch(), runs Wasm too)"; do
     case "$p9_n" in *"$p9_w"*) p9="$p9:1" ;; *) p9="$p9:0" ;; esac
   done
   for p9_w in --max --node-version --platform-arch prototype WITHIN OVER; do
     case "$msg" in *"$p9_w"*) p9="$p9:$p9_w" ;; esac
   done
-  check "P9: -h -> header on stdout, rc 2, stderr empty; both limits, NEVEROPT limit, name@path-suffix; 0 dropped words" "$p9" "2:0:1:1:1:1"
+  check "P9: -h -> header on stdout, rc 2, stderr empty; both limits, NEVEROPT limit, name@path-suffix, Wasm limit; 0 dropped words" "$p9" "2:0:1:1:1:1:1"
 
   # P10 (G1 A10 + G2 A16, PLAN A3): the `  --maglev (` default sets the DEFAULT tiers (on -> turbo,maglev; off / absent
   # -> turbo; unreadable -> exit 2 before any trace spawn); listed --tiers never change and skip the read. Then
@@ -1426,8 +1475,8 @@ nl_refuse "--v8-flags" "$V8FLAGS"
 nl_refuse "DRIVER" ${POS[@]+"${POS[@]}"}
 [[ -z "$OUT" ]] || nl_refuse "--out" "$OUT"
 
-RE_INT='^[0-9]+$'
-[[ "$RUNS" =~ $RE_INT && "$RUNS" -ge 2 && "$RUNS" -le 20 ]] || die "--runs must be 2..20, got '$RUNS'"
+RUNS_ARG=$RUNS; RE_INT='^[0-9]{1,2}$'
+[[ "$RUNS" =~ $RE_INT ]] && RUNS=$((10#$RUNS)) && [[ $RUNS -ge 2 && $RUNS -le 20 ]] || die "--runs must be 2..20, got '$RUNS_ARG'"
 
 # D5: non-empty + no leading/trailing/double comma on --tiers
 [[ -n "$TIERS" ]] || die "--tiers must not be empty"

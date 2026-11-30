@@ -16,8 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a bad suffix, an empty entry, an exact duplicate, or a name both bare and with a suffix exits 2 before any spawn),
   `--tiers LIST` (subset of turbo, maglev, sparkplug, ignition; default `turbo,maglev` where Maglev is on by default,
   else `turbo`; OSR keys ride with their base tier; a listed tier reached on neither side is NO-VERDICT), `--runs N`
-  (2..20, default 3; run 1 vs the later runs is the null control), `--node`, `--v8-flags` (the allowlist; the tool's
-  pinned trace flags, `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and every
+  (1-2 decimal digits read base 10, 2..20, default 3; `08` is 8 runs, `024` is refused; run 1 vs the later runs is the
+  null control), `--node`, `--v8-flags` (the allowlist; the tool's pinned
+  trace flags, `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and every
   `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag are refused),
   `--out DIR`.
   Exit codes: diff 0 SAME / 1 DIFF / 2 NO-VERDICT; report 0 OK / 2 NO-VERDICT. `-h` prints to stdout and exits 2.
@@ -26,7 +27,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as V8 logs them (`\x2C`, `\\`, `%XX` of a `file:///` URL); any other escape or control byte is NO-VERDICT naming the
   target. Output: verdict line, `reached on BEFORE only` / `AFTER only` and `not reached on either side` sub-lines, one
   `note:` line for a differing non-selected tier, `REPORTED script:` and the REPORTED sizes (`<n>B`, `<n>B(ctx)` for a
-  context-specialized code object). A driver that calls `%NeverOptimizeFunction` reads NO-VERDICT (stated in `-h`).
+  context-specialized code object). A driver that calls `%NeverOptimizeFunction` reads NO-VERDICT; a driver that runs
+  WebAssembly can read NO-VERDICT
+  (a .ts driver, or one that calls fetch(), runs Wasm too); both are stated in `-h`.
   The report-mode OK line is `  <entry>: OK -- measured in [<judged>]`; it replaces the research prototype's
   `OK -- max(<tiers>)=<n>B` text (C-39; the prototype is research-only, so this is not a change to a shipped
   behavior).
@@ -36,19 +39,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Docs: README.md and llms.txt gain a code-size-diff section and the counts move to eight tools (seven bash, one node);
   mocks/README.md and ROADMAP S-8 / S-9 status lines follow.
 - Tests (repo-only): `test/code-size-diff-fixtures.test.mjs` with `test/fixtures/code-size-diff/replay-node.sh` replays
-  real node v26.8.2 `--log-code` traces through the built root with a fake node (ROADMAP S-9; 16 rows, no new CLI);
+  real node v26.8.2 `--log-code` traces through the built root with a fake node (ROADMAP S-9; 18 tests: the 16 rows plus
+  2 M3 rows, no new CLI);
   `test/code-size-diff-live.test.mjs` runs the S-8 live lanes TF / MG / SP on real node spawns, EXACT on the node
   versions with a `test/fixtures/code-size-diff/live/repro.txt` row and exit-code-only elsewhere (C-4; the v22 / v24 lanes
   SKIP without `.handoff/nodes`); `test/code-size-diff-qa.test.mjs` holds the qa gap rows. The tool joins the existing
   roster tests (pack, tracked, build, alloc-per-op-qa, audit-g0, audit-sig, audit-x6, out-input-refuse,
   nonpath-cr-refuse, final-trap).
-- Known-answer corpus (repo-only, not in `files[]`, not in `npm test`): `mocks/code-size-diff/` holds 18 cases (14
+- Known-answer corpus (repo-only, not in `files[]`, not in `npm test`): `mocks/code-size-diff/` holds 21 cases (17
   diff-mode, 4 report-mode) and its catalog README. The runner gains mode `report` (OK exit 0 / NO-VERDICT exit 2; an
   exit 1 is fatal `RC1`) and self-test rows S15-S17 (DETERMINISTIC: they run in `npm test` via
-  `test/mocks-runner.test.mjs`). REPORTED: `--tool code-size-diff --repeat 2` read `18/18 as expected (OK=14 LIMIT=2
+  `test/mocks-runner.test.mjs`). REPORTED (the 18 cases before nm-1 added 3): `--tool code-size-diff --repeat 2` read
+  `18/18 as expected (OK=14 LIMIT=2
   TEETH-OK=2 KNOWN=0 KNOWN-MATCH=0 fail=0)` on node v26.8.2, v22.23.5 and v24.22.3 (2026-11-29 16:41-16:43Z, host
   QUIET (quiet-lock, baseline 2.34), load1 1.51-2.00, runner node v26.8.2); the corpus runs by hand and once per
   /release.
+
+### Fixed
+
+Audit wave csd-130o on code-size-diff 1.3.0, fixed in csd-130q (pre-release; no published version had them):
+
+- code-size-diff `--runs` (M1): octal `024`, `08` and a 2^64 wrap were mis-parsed. It now takes the sibling tools'
+  form: 1-2 decimal digits read base 10, 2..20; `08` is 8 runs (the `mode` line prints `runs 8`), `024`, `00`, `21`,
+  `1` and a 20-digit value are refused exit 2 with 0 spawns, the value as typed (LEDGER F9 port).
+- code-size-diff Turbolev default (M2): a `--v8-options` stanza for `--turbolev` or `--turbolev-future` with no readable
+  default line now exits 2 (`cannot read the --turbolev default`); only a node that does not list the flag reads
+  Turbolev absent. This is a CLASS-3 fail-closed hardening on a shim-only shape, NOT a wrong-verdict fix.
+- code-size-diff Wasm limit (M3, documented, no code change): a driver that runs WebAssembly can read NO-VERDICT
+  (a .ts driver, or one that calls fetch(), runs Wasm too); stated in `-h`. qa csd-130q found it is "can", not
+  "always" (Q-CSD130Q-WASMDOC (a)): a never-called WebAssembly.Module and a `--no-liftoff` run with no JS at TurboFan
+  read a correct OK, while a Wasm-loop driver, a .ts driver and a `fetch()` driver read NO-VERDICT (REPORTED: qa
+  csd-130q and the reviewer, v22.23.5 / v24.22.3 / v26.8.2; the W and TS-AA NO-VERDICT is live-gated by the new rows).
+- code-size-diff `--self-test` (M4): seven guards gained self-test rows; `--self-test` reads `104 check(s) ok` (was 99),
+  DETERMINISTIC. Repo-only tests: `test/code-size-diff-live.test.mjs` 28 tests (was
+  22; the new W and TS-AA rows on node v22.23.5, v24.22.3 and v26.8.2 assert the NO-VERDICT; the v22 / v24 legs SKIP
+  without CSDL_NODES_DIR) and `test/code-size-diff-fixtures.test.mjs` 18 tests (was 16; two M3 rows: an oracle on the
+  captured location-less Wasm /
+  .ts records and a replay that appends them). 28 / 28 and 18 / 18 passed with CSDL_NODES_DIR set (darwin-arm64; coder
+  QUIET,
+  load1 1.79-2.15 vs baseline 1.34).
+
+### Tests
+
+- Known-answer corpus (repo-only): grew from 115 to 156 cases in commit 3db740b (41 new cases, tighter matchers and
+  forbid lists across eight tools; unit nm-1).
 
 ## [1.2.1] - 2026-11-28
 

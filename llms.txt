@@ -238,14 +238,16 @@ Question: how many bytes of native code did V8 compile for each NAMED function, 
   turbo, e.g. node 22; an unreadable default exits 2). OSR keys ride with their base tier. A LISTED tier reached on
   neither side is NO-VERDICT; an unlisted default tier reached on neither side is a sub-line `<t> not reached on either
   side`.
-- `--runs N` (2..20, default 3; run 1 vs the later runs is the null control), `--node`, `--v8-flags` (allowlist;
+- `--runs N` (1-2 decimal digits, read base 10; 2..20, default 3; run 1 vs the later runs is the null
+  control), `--node`, `--v8-flags` (allowlist;
   refused: `*concurrent-recompilation*`, `*concurrent-sparkplug*`, `*stress-concurrent-inlining*`, `--turbolev`,
   `--turbolev-future`, `--interpreted-frames-native-stack`), `--out DIR` (keeps `DIR/report.txt` and
   `DIR/raw/<side>/run.<k>.{log,out}`), `--self-test` (takes no other argument).
 - `-h` / `--help` prints to STDOUT and exits 2.
 - Exit: diff 0 SAME / 1 DIFF / 2 NO-VERDICT; report 0 OK / 2 NO-VERDICT (never 1). NO-VERDICT: a refusal, an unreadable
   or unknown log record, an ambiguous target, null-control drift, missing compile evidence, a moved target (its script
-  differs between sides), default-on Turbolev. Precedence: NO-VERDICT > DIFF > SAME. Every verdict ends in a `VERDICT <v>`
+  differs between sides), default-on Turbolev (also an unreadable `--turbolev` or `--turbolev-future` default: exit 2).
+  Precedence: NO-VERDICT > DIFF > SAME. Every verdict ends in a `VERDICT <v>`
   line (`VERDICT OK` in report mode).
 - Output (diff), per target: `  <entry>: SAME -- identical code-size multiset in [<judged>]` or `  <entry>: DIFF --
   code-size multiset differs in [<judged>]` (then the differing records), sub-lines `<t> reached on BEFORE only` /
@@ -258,7 +260,8 @@ Question: how many bytes of native code did V8 compile for each NAMED function, 
 - Limits: a DIFF means the machine code changed, not that the function's source did (cause UNVERIFIED); Maglev size may
   not repeat run to run on real code (a null-control NO-VERDICT names the tier); a driver that calls
   `%NeverOptimizeFunction` reads NO-VERDICT (its log carries a code-disable-optimization event and an unmarked
-  bytecode record); on node 22 (Maglev off) `--tiers maglev` reads NO-VERDICT naming maglev.
+  bytecode record); a driver that runs WebAssembly can read NO-VERDICT (a .ts driver, or one that calls fetch(),
+  runs Wasm too); on node 22 (Maglev off) `--tiers maglev` reads NO-VERDICT naming maglev.
 - Tier: a verdict on a recorded log (fixtures replay, `--self-test`) is DETERMINISTIC; the live lanes (TF / MG / SP) are
   EXACT (DETERMINISTIC) on node versions with a repro-table row and exit-code-only elsewhere; a verdict on a user driver
   is STATISTICAL and the sizes are REPORTED, never gated.

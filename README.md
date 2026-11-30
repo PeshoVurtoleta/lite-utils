@@ -363,15 +363,19 @@ calls the function `hot` enough times to compile it (name the functions to compa
   (node 22: Maglev off); an unreadable default exits 2 before any trace run. The OSR keys `maglev-osr` / `turbo-osr`
   ride with their base tier. A tier you LIST that neither side reaches in run 1 is `NO-VERDICT`; a default tier that
   neither side reaches is only a sub-line (below).
-- **`--runs N`.** 2..20, default 3. Run 1 vs runs 2..N of the same side is the null control. `--node`, `--out DIR`
+- **`--runs N`.** 1-2 decimal digits read base 10, 2..20, default 3: `08` is 8 runs and the `mode` line
+  prints `runs 8`; `024` and a 20-digit value are refused with 0 spawns. Run 1 vs runs 2..N of the same side is the null
+  control. `--node`, `--out DIR`
   (keeps `DIR/report.txt` and `DIR/raw/<side>/run.<k>.{log,out}`; refusals exit 2 before any spawn or write) and
   `--self-test` (canned, stub-node and CLI-refusal checks; takes no other argument) are as in the other tools.
 - **`--v8-flags`.** The same runtime allowlist as the other tools, plus a code-size set of refusals: the tool pins its
   trace flags (`--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot`), so every
   `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag is refused, and so are
   `--turbolev`, `--turbolev-future` and `--interpreted-frames-native-stack` (exit 2 before any node spawn). If the node
-  has Turbolev on by default the tool exits 2: `--log-code` cannot tell Turbolev code from TurboFan code.
-- **`-h` goes to stdout** and exits 2 (C-1); the text states three of the limits below and `name@path-suffix`.
+  has Turbolev on by default the tool exits 2: `--log-code` cannot tell Turbolev code from TurboFan code. If this node's
+  `--v8-options` stanza for `--turbolev` or `--turbolev-future` has no readable default line, the tool also exits 2
+  (`cannot read the --turbolev default`); only a node that does not list the flag reads Turbolev absent.
+- **`-h` goes to stdout** and exits 2 (C-1); the text states four of the limits below and `name@path-suffix`.
 - **Exit.** Diff: 0 `SAME` (identical code-size multiset for every target), 1 `DIFF` (the multiset differs for at
   least one target), 2 `NO-VERDICT`. Report: 0 `OK` (every target measured), 2 `NO-VERDICT`; report mode never exits 1.
   `NO-VERDICT` is a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing
@@ -401,7 +405,9 @@ calls the function `hot` enough times to compile it (name the functions to compa
   repeat and a `(try --tiers <R>)` hint. Maglev size may not repeat run to run on real code; the reason names the tier.
 - **Not detected / refused.** A driver that calls `%NeverOptimizeFunction` reads `NO-VERDICT`: its log carries a
   `code-disable-optimization` event and an unmarked bytecode record (C-5). A target with no compile in the selected tiers
-  reads `NO-VERDICT` (`no compile of '<fn>' ...`: a warm-up hint, or `no such name or never called`).
+  reads `NO-VERDICT` (`no compile of '<fn>' ...`: a warm-up hint, or `no such name or never called`). A driver that runs
+  WebAssembly can read `NO-VERDICT` (a .ts driver, or one that
+  calls fetch(), runs Wasm too).
 - **Tier.** Verdicts on a recorded log (the fixtures replay and `--self-test`) are DETERMINISTIC. The live lanes
   (TF, MG, SP; below, Testing) are EXACT (DETERMINISTIC) on node versions with a repro-table row and assert exit
   codes only elsewhere (C-4). A verdict on a user driver is STATISTICAL (tier-up timing; Maglev size may not repeat), and
@@ -625,7 +631,9 @@ tree 7dabf05 + the 1.2.1 release-step files, before this line was filled; a meas
 
 Test files of code-size-diff (new in 1.3.0; the total above is re-measured at the release step):
 
-- `test/code-size-diff-fixtures.test.mjs`: 16 rows replay 18 real node v26.8.2 `--log-code` traces through the built
+- `test/code-size-diff-fixtures.test.mjs`: 18 tests (16 + 2 M3) replay 18 real node v26.8.2 `--log-code` traces, plus
+  the
+  captured location-less Wasm / .ts records of `wasm-locless/`, through the built
   root via `test/fixtures/code-size-diff/replay-node.sh` (a fake node; no real node spawn). They cover sha256 and line
   identity with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / report / sparkplug verdicts
   with edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard and tmp
@@ -716,7 +724,9 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   (edits outside its body, in module scope or the class's field layout, can move it; cause UNVERIFIED). Maglev size
   may not repeat run to run on real code: a null-control `NO-VERDICT` names the tier. A driver that calls
   `%NeverOptimizeFunction` reads `NO-VERDICT` (its log carries a `code-disable-optimization` event and an unmarked
-  bytecode record). A node with Turbolev on by default is `NO-VERDICT` (`--log-code` cannot tell Turbolev from
+  bytecode record). A driver that runs WebAssembly can read `NO-VERDICT` (a .ts driver, or one that calls fetch(), runs
+  Wasm
+  too). A node with Turbolev on by default is `NO-VERDICT` (`--log-code` cannot tell Turbolev from
   TurboFan). On node 22 (Maglev off) a `--tiers maglev` target reads `NO-VERDICT` naming maglev; the live MG lane
   asserts exactly that. The live lanes' native list is illustrative: the MG lane forces Maglev with
   `%OptimizeMaglevOnNextCall`. In report mode the `NO-VERDICT` for a listed tier that was not reached says `not

@@ -1,0 +1,8 @@
+# csd-130p capture; user: the fixtures M3 row (Q-CSD130P-WASM (a), document-only: these records read NO-VERDICT): REAL location-less JS code-creation records, node v26.8.2 (v8 14.6.202.34-node.28, darwin-arm64).
+# Captured by the TASK 0 probe (.handoff/csd-130p/evidence/task0/probe.sh, 2026-11-29T22:48Z) with
+#   LC_ALL=C awk 'BEGIN { FS = "," } $1 == "code-creation" && $2 == "JS" && index($7, " ") == 0'
+# over the raw --log-code log of a driver run on that node. Every line is NF=9, kind 5.
+# W-v26.log : a hand-assembled Wasm module called in a loop (2 records: Liftoff empty marker + a `*` record, wasm-function[0]).
+# TS-v26.log: a minimal .ts driver; type stripping runs amaro, which is Wasm (466 records: wasm-function[N] + __wbindgen_add_to_stack_pointer).
+file=W-v26.log lines=2 sha256=13c20091707aae1545debe054ab6ad671af33f297ecc1544dcaec9acdfbd41b1
+file=TS-v26.log lines=466 sha256=10fc5732500de0bb2e12458346f911664059b31ccb31564a4ffc4c18062d46e8

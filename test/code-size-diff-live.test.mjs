@@ -22,7 +22,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
-import { mkdtempSync, readFileSync, readdirSync, mkdirSync, copyFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, mkdirSync, copyFileSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,8 +64,8 @@ function reproRow(lane, diff, version) { return REPRO[`${lane}${diff ? '-DIFF' :
 
 // ---- checkers (pure: they take a result { status, out, logs, outs }) ---------------------------------------------------
 // logs / outs: the 6 raw files O/raw/{before,after}/run.<k>.{log,out}, k = 1..3 (null when --out did not write one)
-const WARM_LISTED = /^  \S+: NO-VERDICT -- (turbo|maglev|sparkplug|ignition) \(listed in --tiers\) not reached on either side in run 1 \(warm up more, or drop it from --tiers\)$/;   // src/code-size-diff.sh:501
-const WARM_NOCOMP = /^  \S+: NO-VERDICT -- no compile of '[^']+' in selected tiers \([a-z,]+\) on either side in run 1 \(saw ignition bytecode x[0-9]+ before, x[0-9]+ after: warm up more, or include --tiers ignition\)$/;   // src/code-size-diff.sh:507
+const WARM_LISTED = /^  \S+: NO-VERDICT -- (turbo|maglev|sparkplug|ignition) \(listed in --tiers\) not reached on either side in run 1 \(warm up more, or drop it from --tiers\)$/;   // src/code-size-diff.sh:502
+const WARM_NOCOMP = /^  \S+: NO-VERDICT -- no compile of '[^']+' in selected tiers \([a-z,]+\) on either side in run 1 \(saw ignition bytecode x[0-9]+ before, x[0-9]+ after: warm up more, or include --tiers ignition\)$/;   // src/code-size-diff.sh:508
 const ALLOW = [WARM_LISTED, WARM_NOCOMP];
 function nvLines(out) { return out.split('\n').filter((l) => l.includes(': NO-VERDICT -- ')); }
 
@@ -77,7 +77,7 @@ function chkRefusal(r) {   // lib/common.sh die(): `code-size-diff: <text>`; usa
     assert.ok(!r.out.includes('code-size-diff: '), `a code-size-diff: die is not a verdict\n${r.out}`);
     assert.ok(!r.out.includes('code-size-diff.sh -- '), `usage text is not a verdict\n${r.out}`);
 }
-function chkReasons(r) {   // src/code-size-diff.sh:428 (driver exited), :474 (null control)
+function chkReasons(r) {   // src/code-size-diff.sh:429 (driver exited), :475 (null control)
     assert.ok(!r.out.includes('driver exited'), `a driver exited reason is not a verdict\n${r.out}`);
     assert.ok(!r.out.includes('null control'), `a null-control reason is not a verdict\n${r.out}`);
 }
@@ -112,11 +112,11 @@ function chkExact(r, status, verdict, fn, marker, label) {
 }
 function exactSame(r, fn, marker, label) {
     chkExact(r, 0, 'SAME', fn, marker, label);
-    assert.ok(r.out.split('\n').some((l) => l.startsWith(`  ${fn}: SAME -- identical code-size multiset in [`)), `${label}: no ${fn} SAME line\n${r.out}`);   // src:511
+    assert.ok(r.out.split('\n').some((l) => l.startsWith(`  ${fn}: SAME -- identical code-size multiset in [`)), `${label}: no ${fn} SAME line\n${r.out}`);   // src:512
 }
 function exactDiff(r, fn, marker, label) {
     chkExact(r, 1, 'DIFF', fn, marker, label);
-    assert.ok(r.out.split('\n').some((l) => l.startsWith(`  ${fn}: DIFF -- code-size multiset differs in [`)), `${label}: no ${fn} DIFF line\n${r.out}`);   // src:512
+    assert.ok(r.out.split('\n').some((l) => l.startsWith(`  ${fn}: DIFF -- code-size multiset differs in [`)), `${label}: no ${fn} DIFF line\n${r.out}`);   // src:513
 }
 // expected NO-VERDICT form (repro marker=0: MG on v22, Maglev off): exit 2, reason naming maglev, 0 `driver exited`
 function exactNoMaglev(r, fn, label) {
@@ -206,6 +206,83 @@ for (const lane of LANES) {
             });
         }
     }
+}
+
+// ---- M3 (Q-CSD130P-WASM (a), document-only): a Wasm driver and a .ts driver on REAL node spawns read NO-VERDICT -----------
+// A process that RUNS WebAssembly (Liftoff code) writes location-less JS records (`wasm-function[N]`, empty or `*` marker);
+// a .ts driver does too (type stripping runs amaro, which is Wasm). The tool keeps its fail-closed read (no skip; the -h Limits
+// bullet documents it): the targets here read NO-VERDICT `unreadable code log ... unknown code tier marker`. Per node present
+// (v22 / v24 dirs, v26 PATH): W (Wasm loop, --report --tiers ignition --fn hot) -> exit 2, one NO-VERDICT line; TS-AA (t-ctrl.ts
+// vs itself, --tiers ignition --fn hot) -> exit 2, a before: then an after: NO-VERDICT line, same tail. --tiers ignition: a
+// build that skips the records reads exit 0 deterministically (the bytecode size of `hot`), so these rows are reliably red
+// there. The marker text is unpinned (the v22 / v24 record shapes were never captured). Drivers: the
+// .handoff/csd-130p/evidence/task0/drivers/ sources, as strings. The src line refs of the checkers above (:67-68 / :80 /
+// :115 / :119) are those of src 417003b5 (root fc749431).
+const M3_W = [
+    '// W: a hand-assembled Wasm module (export add: i32 x i32 -> i32) called in a loop from hot',
+    'const bytes = new Uint8Array([',
+    '  0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,',
+    '  0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f,',
+    '  0x03, 0x02, 0x01, 0x00,',
+    '  0x07, 0x07, 0x01, 0x03, 0x61, 0x64, 0x64, 0x00, 0x00,',
+    '  0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b,',
+    ']);',
+    'const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});',
+    'const add = inst.exports.add;',
+    'function hot(a, b) { return add(a, b) | 0; }',
+    'let acc = 0;',
+    'for (let i = 0; i < 200000; i++) acc = hot(acc, i & 7);',
+    'if (acc === 0.5) console.log(acc);',
+    '',
+].join('\n');
+const M3_TS = (body) => [
+    '// TS: a minimal TypeScript driver (annotations make type stripping run)',
+    'interface Pt { x: number; y: number }',
+    `function hot(p: Pt, k: number): number { return ${body}; }`,
+    'let acc: number = 0;',
+    'const pt: Pt = { x: 3, y: 4 };',
+    'for (let i: number = 0; i < 200000; i++) acc = (acc + hot(pt, i & 15)) | 0;',
+    'if (acc === 0.5) console.log(acc);',
+    '',
+].join('\n');
+const M3_TS_CTRL = M3_TS('(p.x * k + p.y) | 0');
+
+// files: [[name, text], ...] staged in a private dir; args: root args after --node/--runs 3
+function m3Run(node, files, args) {
+    const d = priv('m3');
+    try {
+        mkdirSync(join(d, 'tmp'));
+        for (const [n, t] of files) writeFileSync(join(d, n), t);
+        const r = capSync('bash', [ROOT, '--node', node.bin, '--runs', '3', ...args],
+            { encoding: 'utf8', cwd: d, env: { ...ENV, TMPDIR: join(d, 'tmp') }, maxBuffer: 64 * 1024 * 1024 }, TOOL_CAP, `code-size-diff.sh M3 ${args[args.length - 1]} (live)`);
+        return { status: r.status, out: r.stdout + r.stderr };
+    } finally { rm(d); }
+}
+const M3_W_ARGS = ['--report', '--tiers', 'ignition', '--fn', 'hot', 'w.mjs'];
+const M3_TS_ARGS = ['--tiers', 'ignition', '--fn', 'hot'];
+// sides: [''] (report) or ['before: ', 'after: '] (diff): the NO-VERDICT lines, exactly these, in this order
+function m3Check(r, sides, label) {
+    assert.equal(r.status, 2, `${label}: exit ${r.status}, want 2\n${r.out}`);
+    chkVerdict(r, 'NO-VERDICT');
+    chkRefusal(r);
+    chkReasons(r);
+    const nv = nvLines(r.out);
+    assert.equal(nv.length, sides.length, `${label}: ${nv.length} NO-VERDICT lines, want ${sides.length}\n${r.out}`);
+    sides.forEach((side, i) => assert.match(nv[i], new RegExp(`^  hot: NO-VERDICT -- ${side}unreadable code log in run 1: unknown code tier marker .* at log line [0-9]+`), `${label}: NO-VERDICT line ${i + 1}\n${r.out}`));
+}
+const M3_NODES = NODES.map((n) => ({ ...n }));
+for (const node of M3_NODES) {
+    const tag = `on ${node.label} ${node.version || '-'}`;
+    test(`M3 W: a Wasm-loop .mjs, --report --tiers ignition --fn hot -> exit 2, NO-VERDICT unreadable code log ${tag}`, { skip }, (t) => {
+        if (!node.version) { t.skip(node.why); return; }
+        const r = m3Run(node, [['w.mjs', M3_W]], M3_W_ARGS);
+        m3Check(r, [''], `M3 W ${tag}`);
+    });
+    test(`M3 TS-AA: t-ctrl.ts vs itself, --tiers ignition --fn hot -> exit 2, NO-VERDICT unreadable code log before and after ${tag}`, { skip }, (t) => {
+        if (!node.version) { t.skip(node.why); return; }
+        const r = m3Run(node, [['t-ctrl.ts', M3_TS_CTRL]], [...M3_TS_ARGS, 't-ctrl.ts', 't-ctrl.ts']);
+        m3Check(r, ['before: ', 'after: '], `M3 TS-AA ${tag}`);
+    });
 }
 
 // ---- C1 controls (spawn-free): the checkers the lane rows use, on synthetic results -----------------------------------

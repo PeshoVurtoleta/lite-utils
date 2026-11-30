@@ -398,7 +398,7 @@ test('A8 replay node fails closed (exit 9) on every form it must not answer, eac
   }
 });
 
-// the built root's PROBE_ENV (src line 823) strips NODE_OPTIONS from every probe / trace spawn
+// the built root's PROBE_ENV (root line 824) strips NODE_OPTIONS from every probe / trace spawn
 function leakOutcome(d, root) {
   const a = stage(d, 'a', 'tf-ctrl', runs('tf-ctrl', [1, 2, 3]));
   const r = runRoot(d, ['--report', ...TF, a], 'A8 PROBE_ENV leak', { NODE_OPTIONS: '--no-warnings' }, root);
@@ -406,7 +406,7 @@ function leakOutcome(d, root) {
 }
 const leakGreen = (o) => o.status === 0 && o.verdicts.length === 1 && o.verdicts[0] === 'VERDICT OK';
 
-test('A8 env leak through the root: the root strips NODE_OPTIONS twice (startup unset, line 58, and PROBE_ENV, line 823); a copy that strips neither is read red', () => withTmp((d) => {
+test('A8 env leak through the root: the root strips NODE_OPTIONS twice (startup unset, line 59, and PROBE_ENV, line 824); a copy that strips neither is read red', () => withTmp((d) => {
   const real = leakOutcome(d, ROOT);
   assert.ok(leakGreen(real), `the root with NODE_OPTIONS in the env: ${JSON.stringify(real)}`);
   const src = readFileSync(ROOT, 'utf8');
@@ -428,6 +428,50 @@ test('A8 env leak through the root: the root strips NODE_OPTIONS twice (startup 
   const bad = mk('m-both.sh', src.split(A).join('PROBE_ENV=(env ').split(B).join('unset NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS\n'));
   assert.ok(!leakGreen(bad), `the double mutant must read red: ${JSON.stringify(bad)}`);
   assert.notEqual(bad.status, 0);
+}));
+
+// ---- M3 (Q-CSD130P-WASM (a), document-only): location-less JS records (WebAssembly code, a .ts driver's amaro) read NO-VERDICT
+// The tool keeps its fail-closed read (no skip; the -h Limits bullet documents it). Captured REAL node v26.8.2 lines
+// (test/fixtures/code-size-diff/wasm-locless/, PROVENANCE.txt there): W-v26.log 2 records (Liftoff empty marker + a kind-5 `*`
+// record), TS-v26.log 466 records (empty marker). Oracle: a JS parse (NF 9, $7 has no space = no script location), independent
+// of the tool awk; the expected log line = the fixture's line count + the 1-based position of the first appended empty-marker record.
+const WASM_DIR = join(FX, 'wasm-locless');
+const wasmLines = (name) => readFileSync(join(WASM_DIR, name), 'latin1').split('\n').filter(Boolean);
+const isLocless = (l) => { const f = l.split(','); return f.length === 9 && f[0] === 'code-creation' && f[1] === 'JS' && !f[6].includes(' '); };
+const withLocless = (name) => {   // the fixture log + the captured location-less lines (W then TS), a new buffer
+  const extra = [...wasmLines('W-v26.log'), ...wasmLines('TS-v26.log')].join('\n') + '\n';
+  const t = logBuf(name).toString('latin1');
+  return Buffer.from(t + (t.endsWith('\n') ? '' : '\n') + extra, 'latin1');
+};
+const stageLocless = (d) => {
+  const a = stage(d, 'a', 'tf-ctrl', runs('tf-ctrl', [1, 2, 3]));
+  const b = stage(d, 'b', 'tf-ctrl', [1, 2, 3].map((k) => ({ name: `tf-ctrl.run${k}.log`, buf: withLocless(`tf-ctrl.run${k}.log`) })));
+  return [a, b];
+};
+
+test('M3 oracle: the captured lines are real location-less JS records (2 Wasm-loop + 466 .ts, one kind-5 `*`)', () => {
+  assert.deepEqual([wasmLines('W-v26.log').length, wasmLines('TS-v26.log').length], [2, 466]);
+  for (const n of ['W-v26.log', 'TS-v26.log']) for (const l of wasmLines(n)) assert.ok(isLocless(l), `${n}: not a location-less JS record: ${l}`);
+  assert.equal(wasmLines('W-v26.log').filter((l) => l.split(',')[8] === '*').length, 1, 'one `*` marker record');
+  assert.ok(wasmLines('W-v26.log').every((l) => l.split(',')[2] === '5'), 'kind 5 (v26)');
+  // the real fixture logs hold none of them (so the row below adds exactly these)
+  for (const k of [1, 2, 3]) assert.equal(logBuf(`tf-ctrl.run${k}.log`).toString('latin1').split('\n').filter(isLocless).length, 0);
+  assert.equal(PROV.node, 'v26.8.2');
+});
+
+test('M3: tf-ctrl A/A with the captured location-less JS lines appended to the 3 AFTER logs -> exit 2, one VERDICT NO-VERDICT, after: unknown code tier marker at the first empty-marker line', () => withTmp((d) => {
+  const base = logBuf('tf-ctrl.run1.log').toString('latin1');
+  const extra = [...wasmLines('W-v26.log'), ...wasmLines('TS-v26.log')];
+  const k = extra.findIndex((l) => l.split(',')[8] === '');
+  assert.ok(k >= 0, 'an empty-marker record is appended');
+  const L = base.split('\n').length - (base.endsWith('\n') ? 1 : 0) + k + 1;
+  const [a, b] = stageLocless(d);
+  const r = runRoot(d, [...TF, a, b], 'M3');
+  assert.equal(r.status, 2, r.out + r.err);
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
+  const nat = lineOf(r.out, /^  natFn: /);
+  assert.equal(nat.length, 1, r.out);
+  assert.match(nat[0], new RegExp(`^  natFn: NO-VERDICT -- after: unreadable code log in run 1: unknown code tier marker  at log line ${L}( \\(\\+[0-9]+ more X line\\(s\\)\\))?$`));
 }));
 
 test('A8 retention: no csdf- dir is left in os.tmpdir() by this file', () => {

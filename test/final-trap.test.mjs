@@ -10,9 +10,9 @@
 // FAKE_EOF heredoc :1199 / :1208, code :1503 / :1670). Its old twin for A0 is the prototype eb7c1b65 (Q-B103-SDTWIN (a)):
 // an inline-rm trap, no G-SIG-1 trap line, no LC_ALL anchor. cleanEnv drops NODE (npm exports it; a root reads $NODE).
 // 1.3.0 (csd-130f G3-B4, PLAN.md A14-4 / A16): code-size-diff (csd) is the 7th root (census by hand at code-size-diff.sh
-// 1bf5d266: sites :1585 `    FINAL=1; exit 0` the self-test pass, :1905 the diff verdict case, :1932 the report verdict
-// case; raw 12 = comment :5 / :23 / :39 / :821 / :1560, quoted 0, STUBEOF heredoc :1046 / :1056 / :1070 / :1080, code
-// :1585 / :1905 / :1932). Its old twin for A0 is the csd-c6 prototype 45375555 at 21675f0 (A18, Q-CSD130F-A0TWIN (a)):
+// 1bf5d266; csd-130q refresh at root fc749431: sites :1634 `    FINAL=1; exit 0` the self-test pass, :1954 the diff verdict case, :1981 the report verdict
+// case; raw 12 = comment :5 / :23 / :39 / :822 / :1609, quoted 0, STUBEOF heredoc :1051 / :1068 / :1082 / :1099, code
+// :1634 / :1954 / :1981). Its old twin for A0 is the csd-c6 prototype 45375555 at 21675f0 (A18, Q-CSD130F-A0TWIN (a)):
 // no G-SIG-1 trap line, no LC_ALL anchor (a bare `export LC_ALL=C`), as the sd one. Its last line is `fi` (A16-2) and its
 // self-test pass has no `then FINAL=1; exit 0;` (A16-3): its A3 last-line check and must-fails have their own forms.
 // Teeth: every A1 / A2 / stderr-closed row has a must-fail twin = the same mutant of a copy of the live root with the
@@ -57,8 +57,8 @@ const TOOLS = {
     'ic-diff': [2, 11, { comment: 2, quoted: 7, heredoc: 0, code: 2 }],
     'inlining-budget-diff': [2, 5, { comment: 1, quoted: 2, heredoc: 0, code: 2 }],
     'shape-diff': [2, 7, { comment: 1, quoted: 2, heredoc: 2, code: 2 }],   // b107 census (header)
-    // csd-130f census (header): sites :1585 / :1905 / :1932; comment :5 :23 :39 :821 :1560; heredoc (STUBEOF) :1046
-    // :1056 :1070 :1080
+    // csd-130f census (header): sites :1634 / :1954 / :1981; comment :5 :23 :39 :822 :1609; heredoc (STUBEOF) :1051
+    // :1068 :1082 :1099 (root fc749431)
     'code-size-diff': [3, 12, { comment: 5, quoted: 0, heredoc: 4, code: 3 }],
 };
 // the G-SIG-1 trap line (b70), the 465881b one (G-FINAL, silent on any rc 2) and the literal pre-G-FINAL one (each root
