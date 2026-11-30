@@ -171,7 +171,19 @@ rc2=0; o2=$(/bin/bash "$PROTO" --node "$NODE_BIN" --runs 2 --report --fn "get va
 assert_eq "D2 both orders exit 0" "$rc1:$rc2" "0:0"
 assert_contains "D2 'get,get value' reports 'get value'" "$o1" "  get value: OK"
 assert_contains "D2 'get value,get' reports 'get'" "$o2" "  get: OK"
-printf '%s\n' "$o1" | grep -E '  (get|get value): OK|REPORTED all tiers:' | sed 's/^/  DATA GETTER /'
+# A failing D2 side prints its whole output (CI run 46348544362: rc 0:2 on node 26, reason never logged; FILLER 245).
+# It runs before the DATA line, and that line tolerates no match: under set -e + pipefail a grep with no hit would
+# otherwise abort the script before the diagnostics and the summary line.
+for d2 in 1 2; do
+  if [[ "$d2" == 1 ]]; then d2rc=$rc1; d2o=$o1; d2fn="get,get value"; d2want="  get value: OK"
+  else d2rc=$rc2; d2o=$o2; d2fn="get value,get"; d2want="  get: OK"; fi
+  case "$d2o" in *"$d2want"*) d2hit=1 ;; *) d2hit=0 ;; esac
+  if [[ "$d2rc" -ne 0 || "$d2hit" -eq 0 ]]; then
+    printf '  DIAG D2 --fn "%s": rc=%s, full output follows\n' "$d2fn" "$d2rc"
+    printf '%s\n' "$d2o" | sed 's/^/  DIAG D2 | /'
+  fi
+done
+printf '%s\n' "$o1" | { grep -E '  (get|get value): OK|REPORTED all tiers:' || true; } | sed 's/^/  DATA GETTER /'
 
 echo "=== 9. S-8 natives control: must-SAME + must-DIFF through prototype + 20-run repeatability ==="
 rc=0; out=$(/bin/bash "$PROTO" --node "$NODE_BIN" --runs 2 --v8-flags "--allow-natives-syntax" --fn natFn "$DIR/natives-ctrl.mjs" "$DIR/natives-ctrl.mjs" 2>&1) || rc=$?
