@@ -13,8 +13,6 @@
   "argv": [
     "--node",
     "{node}",
-    "--v8-flags",
-    "--allow-natives-syntax",
     "--report",
     "--fn",
     "cold,ghost",

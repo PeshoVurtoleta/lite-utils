@@ -17,10 +17,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `--tiers LIST` (subset of turbo, maglev, sparkplug, ignition; default `turbo,maglev` where Maglev is on by default,
   else `turbo`; OSR keys ride with their base tier; a listed tier reached on neither side is NO-VERDICT), `--runs N`
   (1-2 decimal digits read base 10, 2..20, default 3; `08` is 8 runs, `024` is refused; run 1 vs the later runs is the
-  null control), `--node`, `--v8-flags` (the allowlist; the tool's pinned
-  trace flags, `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and every
-  `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag are refused),
-  `--out DIR`.
+  null control), `--node`, `--v8-flags` (the allowlist; the tool's pinned trace flags, `--turbolev`,
+  `--turbolev-future`, `--interpreted-frames-native-stack` and every `*concurrent-recompilation*`,
+  `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag are refused), `--out DIR`.
   Exit codes: diff 0 SAME / 1 DIFF / 2 NO-VERDICT; report 0 OK / 2 NO-VERDICT. `-h` prints to stdout and exits 2.
   NO-VERDICT covers a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing
   compile evidence, a moved target (its script differs between sides) and default-on Turbolev. Script paths are decoded
@@ -46,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   SKIP without `.handoff/nodes`); `test/code-size-diff-qa.test.mjs` holds the qa gap rows. The tool joins the existing
   roster tests (pack, tracked, build, alloc-per-op-qa, audit-g0, audit-sig, audit-x6, out-input-refuse,
   nonpath-cr-refuse, final-trap).
-- Known-answer corpus (repo-only, not in `files[]`, not in `npm test`): `mocks/code-size-diff/` holds 21 cases (17
+- Known-answer corpus (repo-only, not in `files[]`, not in `npm test`): `mocks/code-size-diff/` holds 22 cases (18
   diff-mode, 4 report-mode) and its catalog README. The runner gains mode `report` (OK exit 0 / NO-VERDICT exit 2; an
   exit 1 is fatal `RC1`) and self-test rows S15-S17 (DETERMINISTIC: they run in `npm test` via
   `test/mocks-runner.test.mjs`). REPORTED (the 18 cases before nm-1 added 3): `--tool code-size-diff --repeat 2` read
@@ -71,13 +70,11 @@ Audit wave csd-130o on code-size-diff 1.3.0, fixed in csd-130q (pre-release; no 
   read a correct OK, while a Wasm-loop driver, a .ts driver and a `fetch()` driver read NO-VERDICT (REPORTED: qa
   csd-130q and the reviewer, v22.23.5 / v24.22.3 / v26.8.2; the W and TS-AA NO-VERDICT is live-gated by the new rows).
 - code-size-diff `--self-test` (M4): seven guards gained self-test rows; `--self-test` reads `104 check(s) ok` (was 99),
-  DETERMINISTIC. Repo-only tests: `test/code-size-diff-live.test.mjs` 28 tests (was
-  22; the new W and TS-AA rows on node v22.23.5, v24.22.3 and v26.8.2 assert the NO-VERDICT; the v22 / v24 legs SKIP
-  without CSDL_NODES_DIR) and `test/code-size-diff-fixtures.test.mjs` 18 tests (was 16; two M3 rows: an oracle on the
-  captured location-less Wasm /
+  DETERMINISTIC. Repo-only tests: `test/code-size-diff-live.test.mjs` 28 tests (was 22; the new W and TS-AA rows on node
+  v22.23.5, v24.22.3 and v26.8.2 assert the NO-VERDICT; the v22 / v24 legs SKIP without CSDL_NODES_DIR) and
+  `test/code-size-diff-fixtures.test.mjs` 18 tests (was 16; two M3 rows: an oracle on the captured location-less Wasm /
   .ts records and a replay that appends them). 28 / 28 and 18 / 18 passed with CSDL_NODES_DIR set (darwin-arm64; coder
-  QUIET,
-  load1 1.79-2.15 vs baseline 1.34).
+  QUIET, load1 1.79-2.15 vs baseline 1.34).
 
 ### Tests
 

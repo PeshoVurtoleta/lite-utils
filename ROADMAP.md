@@ -346,7 +346,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   optimization off (`--no-turbo-escape`, inlining off); indirect answer to the deferred
   escape-analysis item. Probe that the `--no-` forms are accepted.
 - L4 optimized-code size diff: machine-code size per function per tier from `--log-code` records;
-  catches inlining bloat that bytecode-budget cannot see; reuses ic-diff's code-creation parser.
+  reuses ic-diff's code-creation parser.
   C6 real-code rung input (LiteSignal, research/signal/README.md, UNVERIFIED claim of a 2026-11-26 audit):
   `refreshComputed` TurboFan code 2,700 B with one registry vs 3,832 B once a second `createRegistry()` runs, same
   commit: a 1-vs-2-registries driver pair, expectation written before the run.

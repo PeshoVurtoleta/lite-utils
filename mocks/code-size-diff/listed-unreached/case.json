@@ -3,7 +3,7 @@
   "mode": "diff",
   "class": "a listed tier neither side reaches in run 1",
   "kind": "guard",
-  "claim": "code-size-diff README: a tier you LIST in --tiers that neither side reaches in run 1 is NO-VERDICT (a natives-forced TurboFan target never reaches Maglev)",
+  "claim": "code-size-diff README: a tier you LIST in --tiers that neither side reaches in run 1 is NO-VERDICT. V8 premise of the case (not README text): a natives-forced TurboFan target never reaches Maglev",
   "files": {
     "before": {
       "src": "program.mjs",

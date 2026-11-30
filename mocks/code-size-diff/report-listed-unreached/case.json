@@ -3,7 +3,7 @@
   "mode": "report",
   "class": "report mode: a listed tier the driver does not reach in run 1",
   "kind": "guard",
-  "claim": "code-size-diff README: a tier you LIST in --tiers that the driver does not reach in run 1 is NO-VERDICT in report mode (a natives-forced TurboFan target never reaches Maglev)",
+  "claim": "code-size-diff README: a tier you LIST in --tiers that the driver does not reach in run 1 is NO-VERDICT in report mode. V8 premise of the case (not README text): a natives-forced TurboFan target never reaches Maglev",
   "files": {
     "drv": {
       "src": "program.mjs",

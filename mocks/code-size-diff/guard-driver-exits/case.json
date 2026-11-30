@@ -3,7 +3,7 @@
   "mode": "diff",
   "class": "after side cannot load its module graph (sibling ./dep.mjs not staged)",
   "kind": "guard",
-  "claim": "code-size-diff.sh prints driver exited <rc> in run <k> for a driver that exits non-zero; README Exit: NO-VERDICT is a refusal, an unreadable log, null-control drift or missing compile evidence, never a measured side",
+  "claim": "code-size-diff.sh prints driver exited <rc> in run <k> for a driver that exits non-zero (root :693); README Exit: \"`NO-VERDICT` is a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing compile evidence, a moved target (its script differs between sides) or default-on Turbolev.\"",
   "files": {
     "before": {
       "src": "program.mjs",

@@ -365,9 +365,9 @@ calls the function `hot` enough times to compile it (name the functions to compa
   neither side reaches is only a sub-line (below).
 - **`--runs N`.** 1-2 decimal digits read base 10, 2..20, default 3: `08` is 8 runs and the `mode` line
   prints `runs 8`; `024` and a 20-digit value are refused with 0 spawns. Run 1 vs runs 2..N of the same side is the null
-  control. `--node`, `--out DIR`
-  (keeps `DIR/report.txt` and `DIR/raw/<side>/run.<k>.{log,out}`; refusals exit 2 before any spawn or write) and
-  `--self-test` (canned, stub-node and CLI-refusal checks; takes no other argument) are as in the other tools.
+  control. `--node`, `--out DIR` (keeps `DIR/report.txt` and `DIR/raw/<side>/run.<k>.{log,out}`; refusals exit 2
+  before any spawn or write, so a refused run never truncates an older `DIR/report.txt`: it keeps its old `VERDICT`
+  line) and `--self-test` (canned, stub-node and CLI-refusal checks; takes no other argument) are as in the other tools.
 - **`--v8-flags`.** The same runtime allowlist as the other tools, plus a code-size set of refusals: the tool pins its
   trace flags (`--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot`), so every
   `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag is refused, and so are
@@ -391,8 +391,9 @@ calls the function `hot` enough times to compile it (name the functions to compa
   non-selected tier whose sizes differ, then
   `    REPORTED script: <path>`, `    REPORTED before:` and `    REPORTED after:` (sizes as `<n>B`, or `<n>B(ctx)` for a
   context-specialized code object). A `NO-VERDICT` target prints no sub-lines and no `REPORTED` lines: a side check
-  prints one line per failing side (`  <entry>: NO-VERDICT -- before: <why>` and / or `-- after: <why>`, so two lines
-  when both fail); the pair judge prints one `  <entry>: NO-VERDICT -- <why>` line.
+  prints one line per failing side (`  <entry>: NO-VERDICT -- before: <why>` and / or
+  `  <entry>: NO-VERDICT -- after: <why>`, so two lines when both fail); the pair judge prints one
+  `  <entry>: NO-VERDICT -- <why>` line.
 - **Output (report).** `  <entry>: OK -- measured in [<judged>]`, then `    <t> not reached` lines, `    REPORTED script:
   <path>` and `    REPORTED all tiers: ...` (no `(ctx)` mark in report mode). This replaces the `OK -- max(<tiers>)=<n>B`
   line of the research prototype (C-10, C-39). A listed tier not reached reads `NO-VERDICT -- <t> (listed in --tiers)
@@ -632,12 +633,11 @@ tree 7dabf05 + the 1.2.1 release-step files, before this line was filled; a meas
 Test files of code-size-diff (new in 1.3.0; the total above is re-measured at the release step):
 
 - `test/code-size-diff-fixtures.test.mjs`: 18 tests (16 + 2 M3) replay 18 real node v26.8.2 `--log-code` traces, plus
-  the
-  captured location-less Wasm / .ts records of `wasm-locless/`, through the built
-  root via `test/fixtures/code-size-diff/replay-node.sh` (a fake node; no real node spawn). They cover sha256 and line
-  identity with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / report / sparkplug verdicts
-  with edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard and tmp
-  retention (ROADMAP S-9). DETERMINISTIC.
+  the captured location-less Wasm / .ts records of `wasm-locless/`, through the built root via
+  `test/fixtures/code-size-diff/replay-node.sh` (a fake node; no real node spawn). They cover sha256 and line identity
+  with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / report / sparkplug verdicts with
+  edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard and tmp retention
+  (ROADMAP S-9). DETERMINISTIC.
 - `test/code-size-diff-live.test.mjs`: S-8 live lanes TF / MG / SP, each an A/A pair (exit 0) and a ctrl-vs-diff pair
   (exit 1), 3 runs per side, on node 22.23.5, 24.22.3 and the running node. A lane on a node version is EXACT when
   `test/fixtures/code-size-diff/live/repro.txt` has same=20 and marker=20: the exit code, one `VERDICT` line, the lane
@@ -721,16 +721,15 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   - A source directory whose name looks like a frame bracket (e.g. `a) [x+1 at y/`) can still be mis-split by the
     frame reader (documented, not fixed).
 - `code-size-diff` limits (C-5, C-9, C-4): a `DIFF` means the machine code changed, not that the function's source did
-  (edits outside its body, in module scope or the class's field layout, can move it; cause UNVERIFIED). Maglev size
-  may not repeat run to run on real code: a null-control `NO-VERDICT` names the tier. A driver that calls
+  (edits outside its body, in module scope or the class's field layout, can move it; cause UNVERIFIED). Maglev size may
+  not repeat run to run on real code: a null-control `NO-VERDICT` names the tier. A driver that calls
   `%NeverOptimizeFunction` reads `NO-VERDICT` (its log carries a `code-disable-optimization` event and an unmarked
   bytecode record). A driver that runs WebAssembly can read `NO-VERDICT` (a .ts driver, or one that calls fetch(), runs
-  Wasm
-  too). A node with Turbolev on by default is `NO-VERDICT` (`--log-code` cannot tell Turbolev from
-  TurboFan). On node 22 (Maglev off) a `--tiers maglev` target reads `NO-VERDICT` naming maglev; the live MG lane
-  asserts exactly that. The live lanes' native list is illustrative: the MG lane forces Maglev with
-  `%OptimizeMaglevOnNextCall`. In report mode the `NO-VERDICT` for a listed tier that was not reached says `not
-  reached in run 1`; diff mode says `not reached on either side in run 1`.
+  Wasm too). A node with Turbolev on by default is `NO-VERDICT` (`--log-code` cannot tell Turbolev from TurboFan). On
+  node 22 (Maglev off) a `--tiers maglev` target reads `NO-VERDICT` naming maglev; the live MG lane asserts exactly
+  that. The live lanes' native list is illustrative: the MG lane forces Maglev with `%OptimizeMaglevOnNextCall`. In
+  report mode the `NO-VERDICT` for a listed tier that was not reached says `not reached in run 1`; diff mode says `not
+  reached on either side in run 1`.
 - `shape-diff` LEAD (LEDGER #147): the filter that dropped a `(+N maps)` generalization with identical representations
   is closed by M2a (such a line is no longer a no-op) and a target `[reconfiguring]` line is a `RECONF` verdict record.
   A back-pointer-less attribute reconfigure normalizes (`MAP_NORMALIZE`, `NO-VERDICT`, fail-closed); that path stays
