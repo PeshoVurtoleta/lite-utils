@@ -390,6 +390,15 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   trace describes a Turbolev compile, what code-kind / tier marker its code objects carry, whether deopt reasons and
   `--log-code` records change), and state per tool what a Turbolev mode would need. First signal: the CI node-latest leg
   (a default flip there turns ibd's live rows NO-VERDICT).
+  Validated 2026-12-01 (an outside research note checked by the main session: repo + V8-source agents and one probe
+  run under the quiet lock on v22.23.5 / v24.22.3 / v26.8.2 / v26.13.1 / v27.0.0-alpha.0.1.0, REPORTED, host
+  PRELIMINARY; .handoff/research/post-1.0/l7-l9-l10-validate/VALIDATION.md): `--turbolev` still default off on v24 /
+  v26 / v27a (v22 has no such flag); under `--turbolev` the TurboFan inliner lines vanish and inlining prints as
+  Maglev-style `greedy inlining` inside the `(target TURBOFAN_JS)` compile (the code-kind label is shared);
+  `--max-turbolev-*` flags exist on v26 / v27a. Not probed: whether `--log-code` tags Turbolev code differently.
+  F-V1 (lead for the node-latest leg once node 27 ships, not a 1.3.1 item): on v27a `--trace-maglev-inlining` prints
+  ANSI colour escapes and a non-ASCII glyph even to a file, with `[ML:<id>]` / `[TLV:<id>]` prefixes, without
+  `--turbolev`; what ibd's maglev tier does on it is UNVERIFIED.
 - L8 ir-diff (folded into the 1.3.0 code-size-diff research, maintainer 2026-11-27): the final Turboshaft IR of a target
   fn (`--trace-turbo-graph --trace-turbo-filter=<fn>`, stdout, works on stock node 22 and 26) as a multiset of
   Allocate, DeoptimizeIf[reason], Call[target] and write barriers, BEFORE vs AFTER. REPORTED (2026-11-27, untimed,
@@ -408,6 +417,14 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
 - L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) is a documented "Not
   detected" of deopt-diff. A deopt-diff minor / patch item after 1.2.1: probe its grammar on 22-27, attribute it to the
   target, A/A, must-fail.
+  Validated 2026-12-01 (VALIDATION.md, as L7; 5 runs per node): the line prints on all 5 nodes as `[marking dependent
+  code 0x.. <Code KIND> (0x.. <SharedFunctionInfo name>) (opt id N) for deoptimization, reason: <phrase>]`, 0 bailout
+  lines between markers on v24+. The reason is a spaced phrase (v24+ `dependent prototype chain changed`, `dependent
+  field type constness changed`; v22 only `code dependencies`); KIND is v22 `TURBOFAN`, v24+ `MAGLEV` / `TURBOFAN_JS`
+  (one line per code object); the opt id differs between builds (strip it). Printed to stdout by
+  Deoptimizer::TraceMarkForDeoptimization under `--trace-deopt` (glue / tear risk as `[bailout`, LEDGER #93(d)). A code
+  object is marked once, so one mutation per process per dependency group; group names move between V8 versions
+  (kContextCellChangedGroup, kEmptyContextExtensionGroup): probe them per node.
 - L10 feedback-diff (lead) and tier-diff (lead). feedback-diff: the FeedbackVector V8 prints at Maglev compile
   (`--print-maglev-code`, node >= 24; prints nothing on 22): BinaryOp / CompareOp / Call feedback, `is in object`,
   `is double`, Map[N] instance size -- blind spots of ic-diff and shape-diff. `--print-opt-code-filter` does NOT filter
@@ -417,6 +434,14 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   warm-up / concurrency dependent: STATISTICAL until research shows a
   deterministic setup. Threshold flags (`--invocation-count-for-maglev=N`, `--no-turbofan`) are tuning flags every tool
   already accepts in `--v8-flags`: a docs recipe, never a verdict on raw counts.
+  Validated 2026-12-01 (VALIDATION.md, as L7): `--log-feedback-vector` records DO carry per-slot feedback on release
+  nodes (`slot #0 BinaryOp BinaryOp:SignedSmall` at invocation 402, `BinaryOp:Number` at 802, v26.8.2): snapshots when
+  logged, not the final state. The invocation count runs into the printed address (no separator), and v22's layout
+  differs from v24+. `--logfile` needs `--no-logfile-per-isolate` (else isolate-<addr>-<pid>-<name>.log);
+  `--trace-opt-filter` does not exist (rc 9 on every node; real filters: `--maglev-print-filter` v24+,
+  `--maglev-filter`, `--print-opt-code-filter`, `--turbo-filter`); `--print-maglev-code` printed `slot #` lines on v24 /
+  v26 but none on v27a (UNVERIFIED why): probe per node. `[delaying optimization of <fn>, IC changed]` prints on v24+
+  only, mostly for Node internals (name selection needed).
 - L11 pointer-compressed lane (lead, b125 from LiteSignal research/signal/README.md section 2): stock node runs
   without pointer compression (32-bit Smi payloads; a pointer-compressed build has 31-bit Smis), so a cost that exists
   only on Chrome / Electron (e.g. LiteSignal LEDGER #34: 12 B per int32 counter write outside the 31-bit Smi range) is
