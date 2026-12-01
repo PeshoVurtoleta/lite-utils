@@ -93,6 +93,8 @@ TMP_DIR=""
 #   T <fn><TAB><count>     REPORTED normal monomorphic Transition/InitialMap site count.
 #   N <fn>                 fn owns a Transition whose from or to map has no map-details line (elements
 #                          kind unknown, Q-B103-SD-D5 (a)): judge_side reads NO-VERDICT for fn.
+#   A <fn><TAB><reason>    fn compiled at >= 2 locations and the 1.3.1 class-window check (cw_ident) did not read
+#                          ONE class: <reason> = `class-window: <class>: <text>` (judge_side: ambiguous NO-VERDICT).
 #   UM <class><TAB><owner><TAB><detail>
 #     - Non-target instability event from ANY non-target owner (NONE, Builtin:*, user:<fn>,
 #       or node:<fn>). WHY include non-target user JS and node:* (Q-SD-OWNER (a), fixes RECHECK N1):
@@ -146,12 +148,1004 @@ function add_code(s, z, f, b, p, tag) {
   nc++; cs[nc] = s; ce[nc] = s + z; cf[nc] = f; cb[nc] = b; cp[nc] = p; ctag[nc] = tag; lv[nc] = 1
   gen++
 }
+function init_tables(   i, h, kw, ne, zs, hk, kc) {
+  h = "0123456789abcdef"
+  for (i = 0; i < 16; i++) {
+    HEX[substr(h, i + 1, 1)] = i
+    HEX[toupper(substr(h, i + 1, 1))] = i
+  }
+  # Printable ASCII table (32..126) for decoding \xHH / \u00HH portably
+  ASCII_PRINT = " !\"#$%&\047()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+  for (i = 0; i < length(ASCII_PRINT); i++) {
+    CHR[32 + i] = substr(ASCII_PRINT, i + 1, 1)
+  }
+  CHR[9] = "\t"; CHR[10] = "\n"; CHR[13] = "\r"
+  # Raw high-byte lookup (0x80..0xFF) in LC_ALL=C for decoding V8 raw UTF-8 in code-creation $7
+  for (i = 128; i <= 255; i++) {
+    ORD[sprintf("%c", i)] = i
+  }
+
+  # Keywords after which "/" starts a regex literal (not division)
+  split("return throw case in of typeof void delete new yield await instanceof else do export default", kw, " ")
+  for (i in kw) REGEX_KW[kw[i]] = 1
+  # Q-CW-FB1 (b): the CLOSED list of PUNC tokens after which a / settles regex (= ( , + operator punctuators, as
+  # this tokenizer splits them: only => ++ -- == != <= >= are 2-char). NOT in it: ) ] } ++ -- . ; { [ / @ # \
+  split("= ( , => == != <= >= < > + - * % & | ^ ! ~ ? :", ro, " ")
+  for (i in ro) RE_OPS[ro[i]] = 1
+
+  # Tokens that cannot end a field initializer expression before ASI newline
+  split("+ - * / % & | ^ = == != <= >= < > ? : , . => ! ~ ( [ { typeof void delete new await yield in instanceof return throw case of", ne, " ")
+  for (i in ne) NO_EXPR_END[ne[i]] = 1
+
+  # Unicode Zs space separators beyond ASCII / U+00A0 / U+FEFF (Nit 2: refused in code via TOK_ERR)
+  split("\\u1680 \\u2000 \\u2001 \\u2002 \\u2003 \\u2004 \\u2005 \\u2006 \\u2007 \\u2008 \\u2009 \\u200a \\u202f \\u205f \\u3000", zs, " ")
+  for (i in zs) UNI_ZS[zs[i]] = 1
+
+  # Q-CW-SLASH (a): a ( frame directly after one of these IDs carries a statement-head record (plus for await)
+  split("if while for with", hk, " ")
+  for (i in hk) HEAD_KW[hk[i]] = 1
+  # Q-CW-SLASHCLOSE (a) step e: the STRUCTURE EVENT kinds K1-K10 that the AGREE compare reads
+  split("1 2 3 4 5 6 7 8 9 10", kc, " ")
+  for (i in kc) KCMP[kc[i]] = 1
+  RNAME[1] = "DIV"; RNAME[2] = "RE"
+}
+
+function hex2(s,   a, b) {
+  a = substr(s, 1, 1); b = substr(s, 2, 1)
+  if (!(a in HEX) || !(b in HEX)) return -1
+  return HEX[a] * 16 + HEX[b]
+}
+function hex4(s,   hi, lo) {
+  hi = hex2(substr(s, 1, 2)); lo = hex2(substr(s, 3, 2))
+  if (hi < 0 || lo < 0) return -1
+  return hi * 256 + lo
+}
+function hex4_str(n,   d0, d1, d2, d3, h) {
+  h = "0123456789abcdef"
+  d3 = n % 16; n = int(n / 16)
+  d2 = n % 16; n = int(n / 16)
+  d1 = n % 16; n = int(n / 16)
+  d0 = n % 16
+  return substr(h, d0 + 1, 1) substr(h, d1 + 1, 1) substr(h, d2 + 1, 1) substr(h, d3 + 1, 1)
+}
+
+# Normalize an escaped V8 CSV field OR raw UTF-8 string (V8 writes raw UTF-8 in code-creation $7
+# while escaping non-ASCII as \xHH/\uHHHH in script-source!) into canonical ASCII \uHHHH form.
+function norm_esc_str(raw,   i, n, ch, nx, v, b0, b1, b2, b3, cp, hi, lo, out) {
+  out = ""; n = length(raw); i = 1
+  while (i <= n) {
+    ch = substr(raw, i, 1)
+    if (ch in ORD) {
+      b0 = ORD[ch]
+      if (b0 >= 192 && b0 <= 223 && i + 1 <= n && (substr(raw, i + 1, 1) in ORD)) {
+        b1 = ORD[substr(raw, i + 1, 1)]
+        cp = (b0 - 192) * 64 + (b1 - 128)
+        out = out "\\u" hex4_str(cp); i += 2; continue
+      } else if (b0 >= 224 && b0 <= 239 && i + 2 <= n && (substr(raw, i + 1, 1) in ORD) && (substr(raw, i + 2, 1) in ORD)) {
+        b1 = ORD[substr(raw, i + 1, 1)]; b2 = ORD[substr(raw, i + 2, 1)]
+        cp = (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+        out = out "\\u" hex4_str(cp); i += 3; continue
+      } else if (b0 >= 240 && b0 <= 247 && i + 3 <= n && (substr(raw, i + 1, 1) in ORD) && (substr(raw, i + 2, 1) in ORD) && (substr(raw, i + 3, 1) in ORD)) {
+        b1 = ORD[substr(raw, i + 1, 1)]; b2 = ORD[substr(raw, i + 2, 1)]; b3 = ORD[substr(raw, i + 3, 1)]
+        cp = (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128) - 65536
+        hi = 55296 + int(cp / 1024); lo = 56320 + (cp % 1024)
+        out = out "\\u" hex4_str(hi) "\\u" hex4_str(lo); i += 4; continue
+      }
+      out = out "\\u" hex4_str(b0); i++; continue
+    }
+    if (ch != "\\") { out = out ch; i++; continue }
+    if (i == n) { out = out "\\"; i++; continue }
+    nx = substr(raw, i + 1, 1)
+    if (nx == "n") { out = out "\n"; i += 2 }
+    else if (nx == "r") { out = out "\r"; i += 2 }
+    else if (nx == "t") { out = out "\t"; i += 2 }
+    else if (nx == "\\") { out = out "\\"; i += 2 }
+    else if (nx == "\"") { out = out "\""; i += 2 }
+    else if (nx == "\047") { out = out "\047"; i += 2 }
+    else if (nx == "x" && i + 3 <= n) {
+      v = hex2(substr(raw, i + 2, 2))
+      if (v < 0) { out = out ch; i++ }
+      else if (v in CHR) { out = out CHR[v]; i += 4 }
+      else { out = out "\\u" hex4_str(v); i += 4 }
+    } else if (nx == "u" && i + 5 <= n) {
+      v = hex4(substr(raw, i + 2, 4))
+      if (v < 0) { out = out ch; i++ }
+      else if (v in CHR) { out = out CHR[v]; i += 6 }
+      else { out = out "\\u" hex4_str(v); i += 6 }
+    } else {
+      out = out ch; i++
+    }
+  }
+  return out
+}
+
+# Sequential unescape of script-source per V8 csvparser.mjs rules (Q-CW-OFFSETS (a)):
+# Populates U[0..ULEN-1] with EXACTLY one entry per UTF-16 code unit (matches code-source-info offsets!).
+function unescape_units(raw,   i, n, ch, nx, v) {
+  ULEN = 0; UNESC_ERR = ""
+  n = length(raw); i = 1
+  while (i <= n) {
+    ch = substr(raw, i, 1)
+    if (ch != "\\") {
+      U[ULEN++] = ch; i++; continue
+    }
+    if (i == n) { UNESC_ERR = "dangling backslash at end of script-source"; return 0 }
+    nx = substr(raw, i + 1, 1)
+    if (nx == "n") { U[ULEN++] = "\n"; i += 2 }
+    else if (nx == "r") { U[ULEN++] = "\r"; i += 2 }
+    else if (nx == "t") { U[ULEN++] = "\t"; i += 2 }
+    else if (nx == "\\") { U[ULEN++] = "\\"; i += 2 }
+    else if (nx == "\"") { U[ULEN++] = "\""; i += 2 }
+    else if (nx == "\047") { U[ULEN++] = "\047"; i += 2 }
+    else if (nx == "x") {
+      if (i + 3 > n) { UNESC_ERR = "truncated \\x escape"; return 0 }
+      v = hex2(substr(raw, i + 2, 2))
+      if (v < 0) { UNESC_ERR = "invalid \\x hex escape"; return 0 }
+      U[ULEN++] = (v in CHR) ? CHR[v] : ("\\u" hex4_str(v))
+      i += 4
+    } else if (nx == "u") {
+      if (i + 5 > n) { UNESC_ERR = "truncated \\u escape"; return 0 }
+      v = hex4(substr(raw, i + 2, 4))
+      if (v < 0) { UNESC_ERR = "invalid \\u hex escape"; return 0 }
+      U[ULEN++] = (v in CHR) ? CHR[v] : ("\\u" hex4_str(v))
+      i += 6
+    } else {
+      UNESC_ERR = "unknown csv escape \\" nx
+      return 0
+    }
+  }
+  return 1
+}
+
+# Nit 3: \u000b (VT) and \u000c (FF) match what unescape_units actually emits (dead "\f"/"\v" removed).
+# Q-CW-LSPS (a) (cw-r3e): U+2028 / U+2029 are LineTerminators (is_nl) AND whitespace here, so lex sets bol and
+# NL_WS on them, as V8 does (a following --> is an HTML close comment in .cjs; row 1 and ASI see the line break).
+function is_ws(c) { return (c == " " || c == "\t" || c == "\r" || c == "\n" || c == "\\u000b" || c == "\\u000c" || c == "\\u00a0" || c == "\\ufeff" || c == "\\u2028" || c == "\\u2029") }
+function is_nl(c) { return (c == "\n" || c == "\r" || c == "\\u2028" || c == "\\u2029") }
+function is_id_start(c) {
+  if (length(c) == 1) return (c ~ /^[A-Za-z_$]$/)
+  return (substr(c, 1, 2) == "\\u" && !is_ws(c) && !is_nl(c) && !(c in UNI_ZS))
+}
+function is_id_part(c) {
+  if (length(c) == 1) return (c ~ /^[A-Za-z0-9_$]$/)
+  return (substr(c, 1, 2) == "\\u" && !is_ws(c) && !is_nl(c) && !(c in UNI_ZS))
+}
+
+function push_tok(kind, txt, s, e, dp,   mem, fa) {
+  mem = 0; fa = 0
+  if (kind == "ID") {
+    # Row 2 member-name flag: an IdentifierName right after a . or ?. (a . of a ... is not one)
+    mem = (LT_K == "PUNC" && LT_T == "." && !(LT_S > 0 && U[LT_S - 1] == ".")) ? 1 : 0
+    # for await ( record: the ID await directly after the ID for
+    fa = (txt == "await" && LT_K == "ID" && LT_T == "for" && !LT_MEM) ? 1 : 0
+  }
+  if (RD) {
+    rd_push(kind, txt, s, e, dp)
+  } else {
+    NTOK++
+    TK_K[NTOK] = kind
+    TK_T[NTOK] = txt
+    TK_S[NTOK] = s
+    TK_E[NTOK] = e
+    TK_D[NTOK] = dp
+  }
+  if (kind == "ID") {
+    PREV_REGEX = (txt in REGEX_KW) ? 1 : 0
+  } else if (kind == "NUM" || kind == "STR" || kind == "TPL" || kind == "REGEX") {
+    PREV_REGEX = 0
+  } else if (txt == ")" || txt == "]" || txt == "++" || txt == "--") {
+    PREV_REGEX = 0
+  } else {
+    PREV_REGEX = 1
+  }
+  # Last significant token (STATE); the gap flags restart after every token
+  LT_K = kind; LT_T = txt; LT_S = s; LT_E = e
+  LT_MEM = mem; LT_FA = fa; LT_SH = 0
+  NL_WS = 0; NL_CM = 0
+  NSTEP++
+}
+
+# A private per-reading token list + its STRUCTURE EVENTS (Q-CW-SLASHCLOSE (a); K10 Q-CW-SLASHBRACKET (a)).
+# K7 (comment opens) and K9 (template opens) are recorded where the lexer scans them.
+function rd_push(kind, txt, s, e, dp,   n) {
+  n = ++RN[RD]
+  RK_K[RD, n] = kind; RK_T[RD, n] = txt; RK_S[RD, n] = s; RK_E[RD, n] = e; RK_D[RD, n] = dp
+  if (kind == "ID" && txt == "class") ev_add(1, s)
+  else if (kind == "PUNC" && txt == "{") ev_add(2, s)
+  else if (kind == "TPL_HEAD") ev_add(2, e - 2)
+  else if ((kind == "PUNC" || kind == "TPL_TAIL") && txt == "}") ev_add(3, s)
+  else if (kind == "PUNC" && txt == "(") ev_add(4, s)
+  else if (kind == "PUNC" && txt == ")") ev_add(5, s)
+  else if (kind == "PUNC" && txt == ";") ev_add(6, s)
+  else if (kind == "STR") ev_add(8, s)
+  else if (kind == "PUNC" && txt == "[") BAL++
+  else if (kind == "PUNC" && txt == "]") {
+    BAL--
+    if (BAL < BMIN) { BMIN = BAL; ev_add(10, s) }
+  }
+}
+function ev_add(k, o,   n) {
+  n = ++EVN[RD]
+  EVK[RD, n] = k; EVS[RD, n] = o
+}
+
+# Scan template literal body starting at pos (immediately after ` or template-closing }).
+function scan_tpl(pos,   c, st) {
+  st = pos
+  while (pos < ULEN) {
+    c = U[pos]
+    if (c == "\\") {
+      pos += 2
+      if (pos > ULEN) { TOK_ERR = "unclosed escape in template literal"; return -1 }
+      continue
+    }
+    if (c == "`") {
+      push_tok("TPL", "`", st, pos + 1, DEPTH)
+      return pos + 1
+    }
+    if (c == "$" && pos + 1 < ULEN && U[pos + 1] == "{") {
+      push_tok("TPL_HEAD", "${", st, pos + 2, DEPTH)
+      DEPTH++
+      BTOP++
+      BSTACK[BTOP] = "T"
+      BHEAD[BTOP] = ""
+      return pos + 2
+    }
+    pos++
+  }
+  TOK_ERR = "unclosed template literal"
+  return -1
+}
+
+# Regex literal scan from the / at pos, bounded by lim; returns the end (after the flags) or -1 (TOK_ERR set).
+# Q-CW-PREREAD2 (a): the flags are IdentifierPart units, read by is_id_part (the predicate the identifier scan
+# uses), so the identifier of a DIV reading and the flags of an RE reading end at the same unit. A non-ASCII
+# flag unit (a \uXXXX unit is_id_part accepts, or a raw high byte) cannot be classified exactly here: -2,
+# TOK_ERR set, a refusal at every caller (step a never turns it into a division reading). V8 rejects every
+# such flag.
+function re_scan(pos, lim,   in_cc, closed) {
+  pos++; in_cc = 0; closed = 0
+  while (pos < lim) {
+    if (U[pos] == "\\") {
+      pos += 2
+      if (pos > lim) { TOK_ERR = "unclosed escape in regex"; return -1 }
+      continue
+    }
+    if (is_nl(U[pos])) { TOK_ERR = "unterminated regex literal"; return -1 }
+    if (U[pos] == "[") { in_cc = 1; pos++; continue }
+    if (U[pos] == "]") { in_cc = 0; pos++; continue }
+    if (U[pos] == "/" && !in_cc) { pos++; closed = 1; break }
+    pos++
+  }
+  if (!closed) { TOK_ERR = "unclosed regex literal"; return -1 }
+  # Q-CW-PREREAD3 (a): a digit as the FIRST flag unit refuses (-2): there the DIV reading scans a NUM
+  # ([0-9A-Za-z_.]), which can end at another unit than the flags (F-R3C-1: NUM `1a.` eats the `.`). A digit after
+  # a first flag that is a letter, `$` or `_` stays a flag (the ID of the DIV reading ends where the flags end).
+  if (pos < lim && U[pos] ~ /^[0-9]$/) { TOK_ERR = "digit-first regex flag " U[pos]; return -2 }
+  while (pos < lim && is_id_part(U[pos])) {
+    if (length(U[pos]) > 1) { TOK_ERR = "non-ASCII regex flag " U[pos]; return -2 }
+    pos++
+  }
+  if (pos < lim && (U[pos] in ORD)) { TOK_ERR = "non-ASCII regex flag (raw byte)"; return -2 }
+  return pos
+}
+
+# LINE: from p to the first LineTerminator (is_nl) after p, or to the end of input.
+function line_end(p,   i) {
+  for (i = p + 1; i < ULEN; i++) if (is_nl(U[i])) return i
+  return ULEN
+}
+
+# The / FAST PATH (Q-CW-SLASH / SLASH2 / SLASH3 (a)), rows in order; the first row that matches decides.
+# Returns "DIV", "RE", "ERR" (TOK_ERR set, class slash) or "" (undecided: step a, then the agreement check).
+function slash_route() {
+  # Row 1 (Q-CW-SLASH3 (a)): a division-settling previous token, a LineTerminator in whitespace or in a /* */ comment
+  if ((LT_K == "PRIV" || (LT_K == "ID" && LT_MEM) || (LT_K != "" && !PREV_REGEX)) && (NL_WS || NL_CM)) return sl_refuse("LineTerminator between a division token and /", 0)
+  # Row 2 (Q-CW-SLASH2 (a)): exact settles; the member-name settle precedes every keyword rule
+  if (LT_K == "PRIV") return "DIV"
+  if (LT_K == "ID" && LT_MEM) return "DIV"
+  if (LT_K == "ID" && LT_T == "extends") return "RE"
+  # Row 2 (Q-CW-RCNEWREF (a)): division settles, only when no LineTerminator lies between the token and the /.
+  # Row 1 refuses that case first and returns in every mode (the C.3 AGREE-ONLY control included), so this guard
+  # is redundant; keeps the ruled condition visible.
+  if (!NL_WS && !NL_CM) {
+    if (LT_K == "ID" && !(LT_T in REGEX_KW)) return "DIV"
+    if (LT_K == "NUM" || LT_K == "STR" || LT_K == "TPL" || LT_K == "REGEX") return "DIV"
+    if (LT_K == "PUNC" && LT_T == "]") return "DIV"
+    if (LT_K == "PUNC" && LT_T == ")" && !LT_SH) return "DIV"
+  }
+  # Row 2 (Q-CW-FB1 (b)): regex settles after = ( , and the closed operator list RE_OPS
+  if (LT_K == "PUNC" && (LT_T in RE_OPS)) return "RE"
+  # Row 3 (Q-CW-SLASH / SLASH2 (a)): refuse
+  if (LT_K == "PUNC" && LT_T == "}") return sl_refuse("after }", 1)
+  if (LT_K == "PUNC" && LT_T == ")" && LT_SH) return sl_refuse("after statement-head )", 1)
+  if (LT_K == "PUNC" && LT_T == "++") return sl_refuse("after ++", 1)
+  if (LT_K == "PUNC" && LT_T == "--") return sl_refuse("after --", 1)
+  if (LT_K == "ID" && LT_T == "of") return sl_refuse("after of", 1)
+  if (SCR_CJS && LT_K == "ID" && LT_T == "await") return sl_refuse("after .cjs await", 1)
+  if (SCR_CJS && LT_K == "ID" && LT_T == "yield") return sl_refuse("after .cjs yield", 1)
+  return ""
+}
+# A fast-path refusal (rows 1 and 3); a row-3 refusal met inside a reading names that reading.
+function sl_refuse(why, r3) {
+  TOK_ERR = (RD && r3) ? ("slash: in the " RNAME[RD] " reading: " why) : ("slash: " why)
+  return "ERR"
+}
+
+# Lexer STATE save / load (slot 1 = reading DIV, slot 2 = reading RE).
+function st_save(r,   i, s) {
+  RS_POS[r] = LX_POS; RS_BOL[r] = LX_BOL; RS_DEP[r] = DEPTH; RS_PR[r] = PREV_REGEX
+  RS_LK[r] = LT_K; RS_LT[r] = LT_T; RS_LS[r] = LT_S; RS_LE[r] = LT_E
+  RS_MEM[r] = LT_MEM; RS_SH[r] = LT_SH; RS_FA[r] = LT_FA; RS_NW[r] = NL_WS; RS_NC[r] = NL_CM
+  RS_BAL[r] = BAL; RS_BMIN[r] = BMIN
+  s = ""
+  for (i = 1; i <= BTOP; i++) s = s BSTACK[i] BHEAD[i] "|"
+  RS_FST[r] = s; RS_TOP[r] = BTOP
+}
+function st_load(r,   i, parts) {
+  LX_POS = RS_POS[r]; LX_BOL = RS_BOL[r]; DEPTH = RS_DEP[r]; PREV_REGEX = RS_PR[r]
+  LT_K = RS_LK[r]; LT_T = RS_LT[r]; LT_S = RS_LS[r]; LT_E = RS_LE[r]
+  LT_MEM = RS_MEM[r]; LT_SH = RS_SH[r]; LT_FA = RS_FA[r]; NL_WS = RS_NW[r]; NL_CM = RS_NC[r]
+  BAL = RS_BAL[r]; BMIN = RS_BMIN[r]
+  BTOP = RS_TOP[r]
+  split(RS_FST[r], parts, "|")
+  for (i = 1; i <= BTOP; i++) { BSTACK[i] = substr(parts[i], 1, 1); BHEAD[i] = substr(parts[i], 2) }
+}
+
+# Step c RESYNC: both readings just emitted the same token (kind, text, start, end) and their STATEs are equal.
+function rd_resync() {
+  if (RS_POS[1] != RS_POS[2]) return 0
+  if (RS_LK[1] != RS_LK[2] || RS_LT[1] != RS_LT[2] || RS_LS[1] != RS_LS[2] || RS_LE[1] != RS_LE[2]) return 0
+  if (RS_FST[1] != RS_FST[2]) return 0
+  if (RS_BAL[1] != RS_BAL[2]) return 0
+  if (RS_MEM[1] != RS_MEM[2]) return 0
+  if (RS_SH[1] != RS_SH[2]) return 0
+  if (RS_FA[1] != RS_FA[2]) return 0
+  return 1
+}
+
+# Advance reading r by one token. 1 = a token; 0 = refusal (TOK_ERR names the route).
+function rd_step(r,   rc) {
+  RD = r; st_load(r)
+  rc = lex(1)
+  if (rc == 1) { st_save(r); return 1 }
+  if (rc == 2) { TOK_ERR = "slash: no resync on the line"; return 0 }
+  return rd_err(r)
+}
+# Step d: a reading error is a nested / or row-3 refusal (already named), the LINE end (the reading runs on a
+# LINE-bounded copy of the input, so every "unclosed ..." error is the LINE end or EOF), or a scan error.
+function rd_err(r) {
+  if (substr(TOK_ERR, 1, 7) == "slash: ") return 0
+  if (substr(TOK_ERR, 1, 9) == "unclosed ") { TOK_ERR = "slash: no resync on the line"; return 0 }
+  return ag_scanerr(r)
+}
+function ag_scanerr(r) {
+  TOK_ERR = "slash: scan error in the " RNAME[r] " reading: " TOK_ERR; return 0
+}
+
+# Step e AGREE: the same STRUCTURE EVENTS (count, and kind + start offset at each index) inside the WINDOW.
+function ag_events(   i, n1, n2, k, o) {
+  n1 = 0; n2 = 0
+  for (i = 1; i <= EVN[1]; i++) if (EVK[1, i] in KCMP) { n1++; F1K[n1] = EVK[1, i]; F1S[n1] = EVS[1, i] }
+  for (i = 1; i <= EVN[2]; i++) if (EVK[2, i] in KCMP) { n2++; F2K[n2] = EVK[2, i]; F2S[n2] = EVS[2, i] }
+  for (i = 1; i <= n1 || i <= n2; i++) {
+    if (i <= n1 && i <= n2 && F1K[i] == F2K[i] && F1S[i] == F2S[i]) continue
+    if (i > n2 || (i <= n1 && F1S[i] <= F2S[i])) { k = F1K[i]; o = F1S[i] } else { k = F2K[i]; o = F2S[i] }
+    TOK_ERR = "slash: structure differs: K" k " at " o
+    return 0
+  }
+  return 1
+}
+
+# Step f: the main token stream takes reading r and resumes at the WINDOW end in the STATE of that reading.
+function ag_take(r,   i) {
+  st_load(r)
+  for (i = 1; i <= RN[r]; i++) {
+    NTOK++
+    TK_K[NTOK] = RK_K[r, i]; TK_T[NTOK] = RK_T[r, i]; TK_S[NTOK] = RK_S[r, i]; TK_E[NTOK] = RK_E[r, i]; TK_D[NTOK] = RK_D[r, i]
+  }
+  return 1
+}
+
+# The AGREEMENT CHECK (Q-CW-SLASHCLOSE (a)) for a / at p that the FAST PATH does not decide and step a leaves
+# with an RE reading. Nonzero = accepted (main state = the STATE of the taken reading at the WINDOW end).
+function agree(p,   rc) {
+  ULEN_MAIN = ULEN
+  rc = ag_run(p)
+  RD = 0; ULEN = ULEN_MAIN
+  return rc
+}
+function ag_run(p,   e, a, b, rc) {
+  SF_PR = PREV_REGEX
+  RD_LIM = line_end(p)
+  RN[1] = 0; RN[2] = 0; EVN[1] = 0; EVN[2] = 0
+  BAL = 0; BMIN = 0
+  st_save(1); st_save(2)
+  ULEN = RD_LIM
+  # READING DIV lexes p as the punctuator /
+  RD = 1; st_load(1)
+  push_tok("PUNC", "/", p, p + 1, DEPTH); LX_POS = p + 1; LX_BOL = 0
+  st_save(1)
+  # READING RE lexes p as a regex literal
+  RD = 2; st_load(2)
+  e = re_scan(p, ULEN)
+  if (e < 0) return rd_err(2)
+  push_tok("REGEX", "/", p, e, DEPTH); LX_POS = e; LX_BOL = 0
+  st_save(2)
+  # Step b: lockstep, always the reading whose last token ends first (both on a tie)
+  while (!rd_resync()) {
+    a = RS_LE[1]; b = RS_LE[2]
+    if (a <= b) { rc = rd_step(1); if (rc != 1) return rc }
+    if (b <= a) { rc = rd_step(2); if (rc != 1) return rc }
+  }
+  if (!ag_events()) return 0
+  return ag_take(SF_PR ? 2 : 1)
+}
+
+# O(N) fail-closed JS tokenizer over UTF-16 unit array U[0..ULEN-1].
+function tokenize(   pos, bol, i) {
+  NTOK = 0; TOK_ERR = ""
+  DEPTH = 0; BTOP = 0; PREV_REGEX = 1
+  RD = 0; LT_K = ""; LT_T = ""; LT_S = -1; LT_E = 0; LT_MEM = 0; LT_SH = 0; LT_FA = 0; NL_WS = 0; NL_CM = 0
+  pos = 0; bol = 1
+
+  # Hashbang (#!) at offset 0
+  if (ULEN >= 2 && U[0] == "#" && U[1] == "!") {
+    pos = 2
+    while (pos < ULEN && !is_nl(U[pos])) pos++
+  }
+
+  LX_POS = pos; LX_BOL = bol
+  if (!lex(0)) return 0
+  for (i = 1; i <= BTOP; i++) if (BSTACK[i] != "P") { TOK_ERR = "unclosed brace at EOF"; return 0 }
+  if (BTOP != 0) { TOK_ERR = "unclosed paren at EOF"; return 0 }
+  return 1
+}
+
+# One lexer for the main stream and both readings of the agreement check. step 0: lex to the end (main);
+# step 1: stop after one token (a reading). Returns 1 (a token, step mode), 2 (end of input), 0 (TOK_ERR).
+function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
+  pos = LX_POS; bol = LX_BOL; NSTEP = 0
+  while (pos < ULEN) {
+    if (step && NSTEP) break
+    c = U[pos]
+
+    # Whitespace & newlines
+    if (is_ws(c)) {
+      if (is_nl(c)) { bol = 1; NL_WS = 1 }
+      pos++; continue
+    }
+
+    # Nit 2: refuse Unicode Zs space separators in code (cannot smuggle a hidden class keyword)
+    if (c in UNI_ZS) {
+      TOK_ERR = "unsupported Unicode space separator " c
+      return 0
+    }
+
+    # Single-line // comment
+    if (c == "/" && pos + 1 < ULEN && U[pos + 1] == "/") {
+      if (RD) ev_add(7, pos)
+      pos += 2
+      while (pos < ULEN && !is_nl(U[pos])) pos++
+      continue
+    }
+
+    # Block /* ... */ comment
+    if (c == "/" && pos + 1 < ULEN && U[pos + 1] == "*") {
+      if (RD) ev_add(7, pos)
+      pos += 2
+      while (pos + 1 < ULEN && !(U[pos] == "*" && U[pos + 1] == "/")) {
+        if (is_nl(U[pos])) { bol = 1; NL_CM = 1 }
+        pos++
+      }
+      if (pos + 1 >= ULEN) { TOK_ERR = "unclosed block comment"; return 0 }
+      pos += 2; continue
+    }
+
+    # Blocker 6: HTML-like comments allowed ONLY in .cjs; refused fail-closed outside .cjs
+    if (c == "<" && pos + 3 < ULEN && U[pos + 1] == "!" && U[pos + 2] == "-" && U[pos + 3] == "-") {
+      if (!SCR_CJS) { TOK_ERR = "HTML-like comment outside .cjs"; return 0 }
+      if (RD) ev_add(7, pos)
+      pos += 4
+      while (pos < ULEN && !is_nl(U[pos])) pos++
+      continue
+    }
+    if (bol && c == "-" && pos + 2 < ULEN && U[pos + 1] == "-" && U[pos + 2] == ">") {
+      if (!SCR_CJS) { TOK_ERR = "HTML-like comment outside .cjs"; return 0 }
+      if (RD) ev_add(7, pos)
+      pos += 3
+      while (pos < ULEN && !is_nl(U[pos])) pos++
+      continue
+    }
+    bol = 0
+
+    # Strings \047...\047 and "..."
+    if (c == "\047" || c == "\"") {
+      q = c; st = pos; pos++
+      while (pos < ULEN && U[pos] != q) {
+        if (U[pos] == "\\") {
+          pos += 2
+          if (pos > ULEN) { TOK_ERR = "unclosed escape in string"; return 0 }
+          continue
+        }
+        if (is_nl(U[pos])) { TOK_ERR = "unterminated string literal"; return 0 }
+        pos++
+      }
+      if (pos >= ULEN) { TOK_ERR = "unclosed string literal"; return 0 }
+      push_tok("STR", q, st, pos + 1, DEPTH)
+      pos++; continue
+    }
+
+    # Template literal `...`
+    if (c == "`") {
+      if (RD) ev_add(9, pos)
+      pos = scan_tpl(pos + 1)
+      if (pos < 0) return 0
+      continue
+    }
+
+    # The / decision: Q-CW-SLASH / SLASH2 / SLASH3 (a) FAST PATH, else the Q-CW-SLASHCLOSE (a) AGREEMENT CHECK
+    if (c == "/") {
+      rt = slash_route()
+      if (rt == "ERR") return 0
+      if (rt == "") {
+        # Step a: no RE reading when the regex scan does not close before the end of the LINE -> division
+        e = re_scan(pos, line_end(pos))
+        # Q-CW-PREREAD2 / PREREAD3 (a): an unclassifiable or digit-first flag refuses (-2); only a scan that does not
+        # close is division
+        if (e == -2) return 0
+        if (e < 0) { TOK_ERR = ""; rt = "DIV" }
+        # Step b: inside a reading a further / is decided by the FAST PATH and step a only
+        else if (RD) { TOK_ERR = "slash: nested / in a window"; return 0 }
+        else {
+          LX_POS = pos; LX_BOL = bol
+          if (!agree(pos)) return 0
+          pos = LX_POS; bol = LX_BOL
+          continue
+        }
+      }
+      if (rt == "RE") {
+        e = re_scan(pos, ULEN)
+        if (e < 0) return 0
+        push_tok("REGEX", "/", pos, e, DEPTH)
+        pos = e
+        continue
+      }
+    }
+
+    # Identifiers & private identifiers (#name)
+    if (c == "#" && pos + 1 < ULEN && is_id_start(U[pos + 1])) {
+      st = pos; txt = "#"; pos++
+      while (pos < ULEN && is_id_part(U[pos])) { txt = txt U[pos]; pos++ }
+      push_tok("PRIV", txt, st, pos, DEPTH)
+      continue
+    }
+    if (is_id_start(c)) {
+      st = pos; txt = ""
+      while (pos < ULEN && is_id_part(U[pos])) { txt = txt U[pos]; pos++ }
+      push_tok("ID", txt, st, pos, DEPTH)
+      continue
+    }
+
+    # Numbers
+    if (c ~ /^[0-9]$/ || (c == "." && pos + 1 < ULEN && U[pos + 1] ~ /^[0-9]$/)) {
+      st = pos; pos++
+      while (pos < ULEN && U[pos] ~ /^[0-9A-Za-z_.]/) pos++
+      push_tok("NUM", "0", st, pos, DEPTH)
+      continue
+    }
+
+    # Braces (tracking regular vs template ${...} frames)
+    if (c == "{") {
+      push_tok("PUNC", "{", pos, pos + 1, DEPTH)
+      DEPTH++
+      BTOP++
+      BSTACK[BTOP] = "B"
+      BHEAD[BTOP] = ""
+      pos++; continue
+    }
+    if (c == "}") {
+      if (BTOP <= 0) { TOK_ERR = "unmatched closing brace }"; return 0 }
+      if (BSTACK[BTOP] == "P") { TOK_ERR = "closer } does not match the open frame"; return 0 }
+      DEPTH--
+      if (BSTACK[BTOP] == "T") {
+        BTOP--
+        push_tok("TPL_TAIL", "}", pos, pos + 1, DEPTH)
+        pos = scan_tpl(pos + 1)
+        if (pos < 0) return 0
+        continue
+      }
+      BTOP--
+      push_tok("PUNC", "}", pos, pos + 1, DEPTH)
+      pos++; continue
+    }
+
+    # Parens (Q-CW-SLASH (a) paren-keyword stack): a ( frame records an if / while / for / with / for await head
+    if (c == "(") {
+      hd = ""
+      if (LT_K == "ID" && !LT_MEM && (LT_T in HEAD_KW)) hd = LT_T
+      if (LT_K == "ID" && !LT_MEM && LT_T == "await" && LT_FA) hd = "for await"
+      push_tok("PUNC", "(", pos, pos + 1, DEPTH)
+      BTOP++; BSTACK[BTOP] = "P"; BHEAD[BTOP] = hd
+      pos++; continue
+    }
+    if (c == ")") {
+      if (BTOP <= 0) { TOK_ERR = "unmatched closing paren )"; return 0 }
+      if (BSTACK[BTOP] != "P") { TOK_ERR = "closer ) does not match the open frame"; return 0 }
+      sh = (BHEAD[BTOP] != ""); BTOP--
+      push_tok("PUNC", ")", pos, pos + 1, DEPTH)
+      LT_SH = sh
+      pos++; continue
+    }
+
+    # Two-char punctuators relevant to JS grammar
+    if (pos + 1 < ULEN) {
+      nx = c U[pos + 1]
+      if (nx == "=>" || nx == "++" || nx == "--" || nx == "==" || nx == "!=" || nx == "<=" || nx == ">=") {
+        push_tok("PUNC", nx, pos, pos + 2, DEPTH)
+        pos += 2; continue
+      }
+    }
+
+    push_tok("PUNC", c, pos, pos + 1, DEPTH)
+    pos++
+  }
+  LX_POS = pos; LX_BOL = bol
+  if (step && NSTEP) return 1
+  return 2
+}
+
+# Helpers for Q-CW-V24INIT (a) positive class-body element parser
+function has_nl_between(t1, t2,   p) {
+  for (p = TK_E[t1]; p < TK_S[t2]; p++) {
+    if (is_nl(U[p])) return 1
+  }
+  return 0
+}
+
+function skip_balanced(idx, op, cl, limit,   d, j) {
+  if (idx >= limit || TK_T[idx] != op) return -1
+  d = 0
+  for (j = idx; j < limit; j++) {
+    if (TK_T[j] == op) d++
+    else if (TK_T[j] == cl) {
+      d--
+      if (d == 0) return j
+    }
+  }
+  return -1
+}
+
+function skip_brace(idx, limit,   j, wd) {
+  if (idx >= limit || TK_T[idx] != "{") return -1
+  wd = TK_D[idx]
+  for (j = idx + 1; j < limit; j++) {
+    if (TK_T[j] == "}" && TK_D[j] == wd) return j
+  }
+  return -1
+}
+
+function parse_prop_name(idx, limit) {
+  if (idx >= limit) return -1
+  if (TK_T[idx] == "[") return skip_balanced(idx, "[", "]", limit)
+  if (TK_K[idx] == "ID" || TK_K[idx] == "PRIV" || TK_K[idx] == "STR" || TK_K[idx] == "NUM") return idx
+  return -1
+}
+
+function record_field_elem(is_st, es, ee) {
+  if (is_st) {
+    if (stat_n == 0) stat_first_s = es
+    stat_last_e = ee
+    stat_n++
+  } else {
+    if (inst_n == 0) inst_first_s = es
+    inst_last_e = ee
+    inst_n++
+  }
+}
+
+# Parse top-level class body elements inside (cls_b0_tok, cls_b1_tok) per Q-CW-V24INIT (a).
+# Populates: has_exp_ctor, ctor_paren_s, ctor_body_e,
+#            inst_n, inst_first_s, inst_last_e,
+#            stat_n, stat_first_s, stat_last_e.
+# Returns 1 on valid class body, 0 on fail-closed error (sets BODY_ERR).
+function parse_class_body(   t, cur, nxt, ne, cp, cb, p, pd, bd, is_st, es, ee, pt, ck, ct, closed) {
+  BODY_ERR = ""
+  has_exp_ctor = 0; ctor_paren_s = -1; ctor_body_e = -1
+  inst_n = 0; inst_first_s = -1; inst_last_e = -1
+  stat_n = 0; stat_first_s = -1; stat_last_e = -1
+
+  t = cls_b0_tok + 1
+  while (t < cls_b1_tok) {
+    if (TK_T[t] == ";") { t++; continue }
+
+    is_st = 0; es = TK_S[t]; cur = t
+    # Optional `static` modifier (not followed by =, ;, (, or })
+    if (TK_K[cur] == "ID" && TK_T[cur] == "static") {
+      nxt = cur + 1
+      if (nxt < cls_b1_tok && TK_T[nxt] != "=" && TK_T[nxt] != ";" && TK_T[nxt] != "(" && TK_T[nxt] != "}") {
+        is_st = 1
+        cur = nxt
+        # Static initialization block: `static { ... }`
+        if (TK_T[cur] == "{") {
+          cb = skip_brace(cur, cls_b1_tok)
+          if (cb < 0) { BODY_ERR = "unclosed static block"; return 0 }
+          record_field_elem(1, es, TK_E[cb])
+          t = cb + 1
+          continue
+        }
+      }
+    }
+
+    # Generator method: `*name(...) { ... }`
+    if (TK_T[cur] == "*") {
+      ne = parse_prop_name(cur + 1, cls_b1_tok)
+      if (ne < 0 || ne + 1 >= cls_b1_tok || TK_T[ne + 1] != "(") { BODY_ERR = "malformed generator method"; return 0 }
+      cp = skip_balanced(ne + 1, "(", ")", cls_b1_tok)
+      if (cp < 0 || cp + 1 >= cls_b1_tok || TK_T[cp + 1] != "{") { BODY_ERR = "malformed generator method body"; return 0 }
+      cb = skip_brace(cp + 1, cls_b1_tok)
+      if (cb < 0) { BODY_ERR = "unclosed generator method body"; return 0 }
+      t = cb + 1
+      continue
+    }
+
+    # Async method or async generator: `async [*] name(...) { ... }` (no newline after async)
+    if (TK_K[cur] == "ID" && TK_T[cur] == "async" && cur + 1 < cls_b1_tok && !has_nl_between(cur, cur + 1)) {
+      if (TK_T[cur + 1] == "*") {
+        ne = parse_prop_name(cur + 2, cls_b1_tok)
+        if (ne < 0 || ne + 1 >= cls_b1_tok || TK_T[ne + 1] != "(") { BODY_ERR = "malformed async generator method"; return 0 }
+        cp = skip_balanced(ne + 1, "(", ")", cls_b1_tok)
+        if (cp < 0 || cp + 1 >= cls_b1_tok || TK_T[cp + 1] != "{") { BODY_ERR = "malformed async generator body"; return 0 }
+        cb = skip_brace(cp + 1, cls_b1_tok)
+        if (cb < 0) { BODY_ERR = "unclosed async generator body"; return 0 }
+        t = cb + 1
+        continue
+      } else if (TK_T[cur + 1] != "(" && TK_T[cur + 1] != "=" && TK_T[cur + 1] != ";" && TK_T[cur + 1] != "}") {
+        ne = parse_prop_name(cur + 1, cls_b1_tok)
+        if (ne > 0 && ne + 1 < cls_b1_tok && TK_T[ne + 1] == "(") {
+          cp = skip_balanced(ne + 1, "(", ")", cls_b1_tok)
+          if (cp < 0 || cp + 1 >= cls_b1_tok || TK_T[cp + 1] != "{") { BODY_ERR = "malformed async method body"; return 0 }
+          cb = skip_brace(cp + 1, cls_b1_tok)
+          if (cb < 0) { BODY_ERR = "unclosed async method body"; return 0 }
+          t = cb + 1
+          continue
+        }
+      }
+    }
+
+    # Getter / setter accessor: `get|set name(...) { ... }`
+    if (TK_K[cur] == "ID" && (TK_T[cur] == "get" || TK_T[cur] == "set") && cur + 1 < cls_b1_tok) {
+      if (TK_T[cur + 1] != "(" && TK_T[cur + 1] != "=" && TK_T[cur + 1] != ";" && TK_T[cur + 1] != "}") {
+        ne = parse_prop_name(cur + 1, cls_b1_tok)
+        if (ne > 0 && ne + 1 < cls_b1_tok && TK_T[ne + 1] == "(") {
+          cp = skip_balanced(ne + 1, "(", ")", cls_b1_tok)
+          if (cp < 0 || cp + 1 >= cls_b1_tok || TK_T[cp + 1] != "{") { BODY_ERR = "malformed accessor body"; return 0 }
+          cb = skip_brace(cp + 1, cls_b1_tok)
+          if (cb < 0) { BODY_ERR = "unclosed accessor body"; return 0 }
+          t = cb + 1
+          continue
+        }
+      }
+    }
+
+    # Regular method, constructor, or field definition
+    ne = parse_prop_name(cur, cls_b1_tok)
+    if (ne < 0) { BODY_ERR = "unexpected class element token " TK_T[cur]; return 0 }
+    nxt = ne + 1
+
+    # Method or explicit constructor
+    if (nxt < cls_b1_tok && TK_T[nxt] == "(") {
+      cp = skip_balanced(nxt, "(", ")", cls_b1_tok)
+      if (cp < 0 || cp + 1 >= cls_b1_tok || TK_T[cp + 1] != "{") { BODY_ERR = "malformed method body"; return 0 }
+      cb = skip_brace(cp + 1, cls_b1_tok)
+      if (cb < 0) { BODY_ERR = "unclosed method body"; return 0 }
+      if (!is_st && cur == ne && TK_K[cur] == "ID" && TK_T[cur] == "constructor") {
+        if (has_exp_ctor) { BODY_ERR = "duplicate explicit constructor"; return 0 }
+        has_exp_ctor = 1
+        ctor_paren_s = TK_S[nxt]
+        ctor_body_e = TK_E[cb]
+      }
+      t = cb + 1
+      continue
+    }
+
+    # Field definition with initializer: `<name> = <expr>`
+    if (nxt < cls_b1_tok && TK_T[nxt] == "=") {
+      p = nxt + 1
+      if (p >= cls_b1_tok) { BODY_ERR = "missing field initializer"; return 0 }
+      pd = 0; bd = 0; closed = 0
+      while (p < cls_b1_tok) {
+        if (TK_D[p] > cls_depth) { p++; continue }
+        # Check ASI boundary at top level of class body
+        if (pd == 0 && bd == 0 && p > nxt + 1 && has_nl_between(p - 1, p)) {
+          pt = TK_T[p - 1]; ck = TK_K[p]; ct = TK_T[p]
+          if (!(pt in NO_EXPR_END) && (ck == "PRIV" || ck == "STR" || ck == "NUM" || (ck == "ID" && ct != "in" && ct != "instanceof"))) {
+            ee = TK_E[p - 1]
+            record_field_elem(is_st, es, ee)
+            t = p
+            closed = 1
+            break
+          }
+        }
+        if (TK_T[p] == ";" && pd == 0 && bd == 0) {
+          if (p == nxt + 1) { BODY_ERR = "empty field initializer"; return 0 }
+          ee = TK_E[p - 1]
+          record_field_elem(is_st, es, ee)
+          t = p + 1
+          closed = 1
+          break
+        }
+        if (TK_T[p] == "(") pd++
+        else if (TK_T[p] == ")") { if (pd <= 0) { BODY_ERR = "unmatched ) in field initializer"; return 0 }; pd-- }
+        else if (TK_T[p] == "[") bd++
+        else if (TK_T[p] == "]") { if (bd <= 0) { BODY_ERR = "unmatched ] in field initializer"; return 0 }; bd-- }
+        p++
+      }
+      if (!closed) {
+        if (pd != 0 || bd != 0) { BODY_ERR = "unclosed paren/bracket in field initializer"; return 0 }
+        ee = TK_E[p - 1]
+        record_field_elem(is_st, es, ee)
+        t = cls_b1_tok
+      }
+      continue
+    }
+
+    # Uninitialized field definition: `<name>;` or `<name>\n...` or `<name> }`
+    ee = TK_E[ne]
+    record_field_elem(is_st, es, ee)
+    if (nxt < cls_b1_tok && TK_T[nxt] == ";") {
+      t = nxt + 1
+    } else if (nxt == cls_b1_tok || has_nl_between(ne, nxt)) {
+      t = nxt
+    } else {
+      BODY_ERR = "unexpected token after field name " TK_T[nxt]
+      return 0
+    }
+  }
+  return 1
+}
+
+# Parse target name match in code-creation $7 (`<name> <url>:<line>:<col>`)
+function match_target_cc(name_loc,   pfx, pl, norm_nl, rest) {
+  norm_nl = norm_esc_str(name_loc)
+  pfx = TARGET_NORM " "
+  pl = length(pfx)
+  if (substr(norm_nl, 1, pl) != pfx) return ""
+  rest = substr(norm_nl, pl + 1)
+  if (substr(rest, 1, 1) == "/" || substr(rest, 1, 8) == "file:///") return rest
+  return ""
+}
+
+# 1.3.1 class-window T-1 (class identity), cold path: END runs it only for a target with LN[f] >= 2 locations.
+# The block above is prototype 9648ef9e :157-:1023 verbatim (2 single quotes spelled \047: MAP_AWK is single-quoted).
+# cw_ident ports the prototype END :1115-:1226: "" = ONE (no A record), else the A record reason
+# `class-window: <class>: <text>` (classes: research/class-window/cases/REASONS.tsv), or the unaudited-V8 reason.
+# The V8 gate runs first; prototype LOG_ERR rows are X records (failx) here; the tokenizer runs once per script id.
+function cw_why(c, x) { gsub(/[^ -~]/, "?", x); return "class-window: " c ": " x }
+function cw_ident(f,   n_locs, li, k, sid, s, e, scr, n_scrs, the_scr, seen_scr, lnorm, l_has_csi, l_sid, l_s, l_e, n_sids, the_sid, seen_sid, ncls, cls_kw, cls_b0, cls_b1, t, j, tt, pd, bd, open_t, close_t, n_ctor, n_v22, n_inst, n_stat) {
+  if (!(V8K in V8AUD)) return "class-window: unaudited: class-window not audited for V8 " V8K
+  n_locs = LN[f]
+  TARGET_NORM = norm_esc_str(f)
+  n_scrs = 0
+  for (li = 1; li <= n_locs; li++) {
+    lnorm[li] = match_target_cc(f " " locs[f, li])
+    scr = lnorm[li]; sub(/:[0-9]+:[0-9]+$/, "", scr)
+    if (!(scr in seen_scr)) { seen_scr[scr] = 1; n_scrs++; the_scr = scr }
+  }
+  if (n_scrs != 1) return cw_why("script-count", "target " f " compiled across " n_scrs " scripts")
+
+  # Attach per-cc code-source-info spans to each distinct compiled location (R5: missing CSI fails closed)
+  n_sids = 0; the_sid = ""
+  for (k = 1; k <= n_cc; k++) {
+    if (cc_f[k] != f || !cc_has_csi[k]) continue
+    li = cc_li[k]
+    sid = cc_sid[k]; s = cc_s[k]; e = cc_e[k]
+    if (!l_has_csi[li]) {
+      l_has_csi[li] = 1; l_sid[li] = sid; l_s[li] = s; l_e[li] = e
+    } else if (l_sid[li] != sid || l_s[li] != s || l_e[li] != e) {
+      return cw_why("csi", "conflicting code-source-info spans for location " lnorm[li])
+    }
+  }
+  for (li = 1; li <= n_locs; li++) {
+    if (!l_has_csi[li]) return cw_why("csi", "missing code-source-info span for location " lnorm[li])
+    sid = l_sid[li]
+    if (!(sid in seen_sid)) { seen_sid[sid] = 1; n_sids++; the_sid = sid }
+  }
+  if (n_sids != 1) return cw_why("sid", "target locations span " n_sids " distinct script ids")
+  if (!(the_sid in ss_seen)) return cw_why("sid", "missing script-source for script id " the_sid)
+  if (ss_url[the_sid] != the_scr) return cw_why("sid", "script-source url mismatch for sid " the_sid)
+
+  # Unescape script-source + O(N) fail-closed JS tokenizer, once per script id (U / TK_* stay for the next target)
+  if (CW_TSID != the_sid "") {   # a string compare: a strnum sid 030 is not sid 30
+    CW_TSID = the_sid ""
+    SCR_CJS = (ss_url[the_sid] ~ /\.cjs$/) ? 1 : 0
+    if (!unescape_units(ss_raw[the_sid])) CW_TERR = cw_why("unescape", UNESC_ERR)
+    else if (!tokenize()) CW_TERR = (substr(TOK_ERR, 1, 7) == "slash: ") ? cw_why("slash", substr(TOK_ERR, 8)) : cw_why("tokenizer", TOK_ERR)
+    else CW_TERR = ""
+  }
+  if (CW_TERR != "") return CW_TERR
+
+  # Find every `class <TARGET_NORM>` in the token stream (require ncls == 1)
+  ncls = 0
+  cls_kw = -1; cls_b0_tok = -1; cls_b1_tok = -1; cls_b0 = -1; cls_b1 = -1; cls_depth = -1
+  for (t = 1; t <= NTOK; t++) {
+    if (TK_K[t] == "ID" && TK_T[t] == "class" && (t == 1 || TK_T[t - 1] != ".")) {
+      if (t + 1 <= NTOK && TK_K[t + 1] == "ID" && TK_T[t + 1] == TARGET_NORM) {
+        pd = 0; bd = 0; open_t = -1
+        for (j = t + 2; j <= NTOK; j++) {
+          tt = TK_T[j]
+          if (tt == "(") pd++
+          else if (tt == ")") pd--
+          else if (tt == "[") bd++
+          else if (tt == "]") bd--
+          else if (tt == "{" && pd == 0 && bd == 0 && TK_D[j] == TK_D[t]) { open_t = j; break }
+        }
+        if (open_t < 0) return cw_why("header", "malformed class header for " f)
+        close_t = -1
+        for (j = open_t + 1; j <= NTOK; j++) {
+          if (TK_T[j] == "}" && TK_D[j] == TK_D[open_t]) { close_t = j; break }
+        }
+        if (close_t < 0) return cw_why("header", "unclosed class body for " f)
+        ncls++
+        cls_kw = TK_S[t]
+        cls_b0_tok = open_t; cls_b1_tok = close_t
+        cls_b0 = TK_S[open_t]; cls_b1 = TK_S[close_t]
+        cls_depth = TK_D[open_t] + 1
+      }
+    }
+  }
+  if (ncls != 1) return cw_why("class-count", "found " ncls " class declarations named " f " (want 1)")
+
+  # Parse top-level class body elements into explicit ctor + instance/static field-group boundaries
+  if (!parse_class_body()) return cw_why("body", BODY_ERR)
+
+  # Classify EVERY compiled location against the 4 positive allowlist shapes (Q-CW-V24INIT (a))
+  n_ctor = 0; n_v22 = 0; n_inst = 0; n_stat = 0
+  for (li = 1; li <= n_locs; li++) {
+    s = l_s[li]; e = l_e[li]
+    # Shape 1: DEF_CTOR (0-length span at `class` keyword)
+    if (s == e && s == cls_kw) {
+      n_ctor++; continue
+    }
+    # Shape 2: EXP_CTOR (at top-level `constructor(`)
+    if (has_exp_ctor && s == ctor_paren_s && e >= ctor_paren_s && e <= ctor_body_e) {
+      n_ctor++; continue
+    }
+    # Shape 3: V22_INIT (exact class body span { .. }, only if class has >= 1 field or static block)
+    if ((inst_n > 0 || stat_n > 0) && s == cls_b0 && (e == cls_b1 || e == cls_b1 + 1)) {
+      n_v22++; continue
+    }
+    # Shape 4: V24_INIT positive allowlist (Q-CW-V24INIT (a))
+    # Accept ONLY exact [first_start, last_end] of instance group or static group; at most 1 per group.
+    if (inst_n > 0 && s == inst_first_s && e == inst_last_e) {
+      n_inst++
+      if (n_inst > 1) return cw_why("duplicate", "duplicate V24_INIT span for instance field group (" s ".." e ")")
+      continue
+    }
+    if (stat_n > 0 && s == stat_first_s && e == stat_last_e) {
+      n_stat++
+      if (n_stat > 1) return cw_why("duplicate", "duplicate V24_INIT span for static element group (" s ".." e ")")
+      continue
+    }
+    return cw_why("allowlist", "location " lnorm[li] " span " s ".." e " not in class " f " allowlist (kw=" cls_kw " body=" cls_b0 ".." cls_b1 ")")
+  }
+
+  # Blocker 2: require exactly 1 constructor location
+  if (n_ctor != 1) return cw_why("ctor-count", "want exactly 1 constructor location, got " n_ctor)
+  if (n_v22 > 1) return cw_why("init-mix", "too many V22_INIT spans (" n_v22 " > 1)")
+  if (n_v22 > 0 && (n_inst > 0 || n_stat > 0)) return cw_why("init-mix", "mixed V22_INIT and V24_INIT spans")
+  return ""
+}
 BEGIN {
   FS = ","
   NF_N = split(fns, FNS, ",")
   nc = 0; gen = 0; NX = 0; NM = 0; NUM = 0; NUMC = 0
+  init_tables()   # class-window tokenizer tables
+  V8K = "?"; n_cc = 0; last_cc = 0
+  split("12.4 13.6 14.6 15.6", t, " ")   # Q-CW-V8AUDIT (a): the closed list of audited V8 versions (maj.min)
+  for (i in t) V8AUD[t[i]] = 1
 
-  split("v8-version v8-platform new delete heap-available heap-capacity script-source code-source-info sfi-move code-deopt map-create code-disable-optimization", t, " ")
+  split("v8-platform new delete heap-available heap-capacity sfi-move code-deopt map-create code-disable-optimization", t, " ")
   for (i in t) EV[t[i]] = 1
 
   split("Builtin BytecodeHandler RegExp Stub Handler Wasm", t, " ")
@@ -179,6 +1173,7 @@ $1 == "map-details" {
   next
 }
 $1 == "code-creation" {
+  last_cc = 0
   if (index($0, "\t") > 0) { failx("code-creation contains TAB"); next }
   if ($2 in NONJS) {
     if (NF != 7 || $5 !~ /^0x[0-9a-fA-F]+$/ || length($5) > 15 || $6 !~ /^[0-9]+$/) {
@@ -200,13 +1195,14 @@ $1 == "code-creation" {
     COMP[f] = 1
     if ($9 in opt_mk) EXEC[f] = 1
     floc = substr($7, length(f) + 2)
-    if (!(f in FDEF)) FDEF[f] = floc
-    else if (FDEF[f] != floc) AMBIG[f] = 1
+    if (!((f, floc) in loc_idx)) { loc_idx[f, floc] = ++LN[f]; locs[f, LN[f]] = floc }
+    cc_f[++n_cc] = f; cc_addr[n_cc] = $5; cc_li[n_cc] = loc_idx[f, floc]; last_cc = n_cc
   }
   add_code(hex($5), $6 + 0, f, BASE, SCR, js_owner_tag($2, $7))
   next
 }
 $1 == "code-move" {
+  last_cc = 0
   if (NF != 3 || $2 !~ /^0x[0-9a-fA-F]+$/ || $3 !~ /^0x[0-9a-fA-F]+$/ || length($2) > 15 || length($3) > 15) {
     failx("code-move does not parse"); next
   }
@@ -311,6 +1307,32 @@ $1 == "map" {
   MCNT[sk]++
   next
 }
+# 1.3.1 class-window (T-1) input rows (prototype 9648ef9e :1034-:1049, :1092-:1108), after the map rule so a map line
+# pays no extra test. V8K (maj.min) comes ONLY from a v8-version row at log line 1 (Q-CW131-T2LINE1 (a)); any other
+# placement or a non-numeric part -> "?" (cw_ident refuses it as not audited)
+$1 == "v8-version" { V8K = (NR == 1 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/) ? ($2 "." $3) : "?"; next }
+$1 == "script-source" {
+  last_cc = 0
+  if (NF != 4 || $2 !~ /^[0-9]+$/) { failx("script-source does not parse"); next }
+  if (substr($3, 1, 5) == "node:") next   # a node: script never holds a target: not stored
+  u_norm = norm_esc_str($3)
+  # Blocker 4: conflicting duplicate script-source rows for one sid
+  if (($2 in ss_seen) && (ss_raw[$2] != $4 || ss_url[$2] != u_norm)) { failx("conflicting script-source rows for sid " $2); next }
+  ss_url[$2] = u_norm; ss_raw[$2] = $4; ss_seen[$2] = 1
+  next
+}
+# Blocker 3: accept code-source-info ONLY when directly tied to last_cc (the target code-creation just before it)
+$1 == "code-source-info" {
+  if (last_cc > 0 && $2 == cc_addr[last_cc]) {
+    if (NF < 5 || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/) { failx("code-source-info does not parse"); next }
+    if (!cc_has_csi[last_cc]) {
+      cc_has_csi[last_cc] = 1; cc_sid[last_cc] = $3; cc_s[last_cc] = $4 + 0; cc_e[last_cc] = $5 + 0
+    } else if (cc_sid[last_cc] != $3 || cc_s[last_cc] != $4 + 0 || cc_e[last_cc] != $5 + 0) {
+      failx("conflicting code-source-info rows for " $2)
+    }
+  }
+  next
+}
 $1 in EV { next }
 { failx("unknown event " safe($1)) }
 END {
@@ -320,7 +1342,7 @@ END {
     if (f in EXEC) print "R " f
     if (f in TCNT) printf "T %s\t%d\n", f, TCNT[f]
     if (f in NEK) print "N " f
-    if (f in AMBIG) print "A " f
+    if (LN[f] >= 2) { cw_r = cw_ident(f); if (cw_r != "") printf "A %s\t%s\n", f, cw_r }
   }
   for (i = 1; i <= NM; i++) {
     sk = MORD[i]
@@ -660,7 +1682,7 @@ reported_fn_meta() {
 # judge_side FN MSDIR SIDE: checks driver rc, log integrity, global X, lib/nullctl.sh file cmp -s,
 # AND execution guard on EVERY run 1..N (fixes RECHECK D12 where guard checked run 1 only!).
 judge_side() {
-  local fn="$1" msdir="$2" side="$3" n i x f1 fk dl st comp ran safe_fn
+  local fn="$1" msdir="$2" side="$3" n i x f1 fk dl st comp ran safe_fn cw
   JV=NO-VERDICT; JWHY=""
   n=${#JRC[@]}
   for ((i = 0; i < n; i++)); do
@@ -672,10 +1694,12 @@ judge_side() {
     if [[ -n "$x" ]]; then JWHY="unreadable shape trace in run $((i + 1)): $x"; return 0; fi
   done
   # Q-B103-SD-D5 (a): a Transition of fn whose from or to map has no map-details line (MAP_AWK's N record) hides its
-  # elements kind: per run, pure bash (no spawn)
+  # elements kind: per run, pure bash (no spawn). 1.3.1 class-window: the A record `A <fn><TAB><reason>` is a T-1
+  # refusal; its reason is appended in parentheses (Q-CW-OUT (a)), read by parameter expansion (no spawn)
   for ((i = 0; i < n; i++)); do
     case $'\n'"${JREC[$i]}"$'\n' in
-      *$'\n'"A $fn"$'\n'*) JWHY="ambiguous target function '$fn' defined at >1 location in run $((i + 1))"; return 0 ;;
+      *$'\n'"A $fn"$'\t'*) cw=$'\n'"${JREC[$i]}"$'\n'; cw=${cw#*$'\n'"A $fn"$'\t'}; cw=${cw%%$'\n'*}
+        JWHY="ambiguous target function '$fn' defined at >1 location in run $((i + 1)) ($cw)"; return 0 ;;
       *$'\n'"N $fn"$'\n'*) JWHY="elements kind unknown for a Transition in '$fn' (no map-details line) in run $((i + 1))"; return 0 ;;
     esac
   done
@@ -1383,18 +2407,19 @@ EOF
     "E mk|RECONF|s.mjs:3|x: kData, attrs: [WEC]|2;O mk|RECONF|x: kData, attrs: [WEC];UE RECONF|user:helper|y: ACCESSORS, attrs: [];UE RECONF|node:setup|v: kData, attrs: [WEC];UE RECONF|<runtime>|z: kData, attrs: [W_C];UE RECONF|mk|u: kData, attrs: [WEC];#X malformed reconfiguring line (no trailing ]) at out line 1;#X malformed reconfiguring line (missing frame bracket) at out line 1;#X malformed reconfiguring line (payload) at out line 1;#E mk|RECONF|s.mjs:3|{symbol 0xADDR}: kData, attrs: [WEC]|1;#X malformed reconfiguring loc at out line 1;#X reconfiguring line contains TAB at out line 1;"
 
   # Test 48: M3 (C-27): target mk compiled at two locations (d.mjs:5:1, e.mjs:9:1) -> A mk; the judge refuses it, and reads
-  # A before N in the same run (the Transition has no map-details line); without the A record the N refusal shows
+  # A before N in the same run (the Transition has no map-details line); without the A record the N refusal shows.
+  # 1.3.1 class-window: d.mjs and e.mjs are 2 scripts -> the A record names the script-count refusal (Q-CW-OUT (a))
   L48='v8-version,14,6,202,34,-node.28,0'$'\n''code-creation,JS,10,200,0x200000000,64,mk file:///w/d.mjs:5:1,0x300000001,~'
   L48="$L48"$'\n''code-creation,JS,13,300,0x200001000,256,mk file:///w/e.mjs:9:1,0x300000002,*'
   L48="$L48"$'\n''map,Transition,310,0x701,0x702,0x200000010,5,3,,x'
   REC48=$(printf '%s\n' "$L48" | awk -v fns=mk -v inc_trans=0 "$MAP_AWK")
   JRC=(0 0); JLOG=("" ""); JREC=("$REC48" "$REC48")
   judge_side mk "$msdir" g_m3; j48a="$JV:$JWHY"
-  JREC=("${REC48//${nl}A mk/}" "${REC48//${nl}A mk/}")
+  JREC=("${REC48//${nl}A mk${tb}class-window: script-count: target mk compiled across 2 scripts/}" "${REC48//${nl}A mk${tb}class-window: script-count: target mk compiled across 2 scripts/}")
   judge_side mk "$msdir" g_m3n; j48b="$JV:$JWHY"
   check "M3 (C-27) MAP_AWK + judge_side: a target fn defined at >1 location -> A; NO-VERDICT 'ambiguous target function', A judged before N" \
     "$(mrec mk "$L48")#$j48a#$j48b" \
-    "K mk;R mk;T mk|1;N mk;A mk;#NO-VERDICT:ambiguous target function 'mk' defined at >1 location in run 1#NO-VERDICT:elements kind unknown for a Transition in 'mk' (no map-details line) in run 1"
+    "K mk;R mk;T mk|1;N mk;A mk|class-window: script-count: target mk compiled across 2 scripts;#NO-VERDICT:ambiguous target function 'mk' defined at >1 location in run 1 (class-window: script-count: target mk compiled across 2 scripts)#NO-VERDICT:elements kind unknown for a Transition in 'mk' (no map-details line) in run 1"
 
   # Test 49: M4 fold + O (C-23): optimized-frame hits (markers + / *, with o / ' / new) fold into the FIRST interpreted
   # site of the same fn / kind / detail (s.mjs:9, not s.mjs:11); a key with none is ONE <file>:opt site; one O line per
