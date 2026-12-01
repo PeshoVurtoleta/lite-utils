@@ -2530,6 +2530,539 @@ EOF
     "$(mrec dictArr "${M58}map-move,700,0xa01")#$(mrec dictArr "${M58}map-move,700,0xa01,0xb01,0")#$(mrec dictArr "${M58}map-move,700,0xa01,0xzz1")" \
     "K dictArr;X map-move does not parse at log line 10;#K dictArr;X map-move does not parse at log line 10;#K dictArr;X map-move does not parse at log line 10;"
 
+  # --- 1.3.1 class-window rows (Q-CW-SELFTEST (a), PLAN-G2 G2-5). CW<n> = row n of the prototype 9648ef9e self-test
+  # (research/class-window/class-window.prototype.sh): its 168 identity rows (rows 1-11 and 45 are fields rows, T-2;
+  # row 181 reads a corrupt .gz, a path shape-diff does not have). Each log runs after the canned v8-version line (V8
+  # 14.6, audited); the expectation follows from the prototype's own decision by rule: a 1-location target -> K only;
+  # ONE -> K only; AMBIGUOUS -> K + `A <fn>|class-window: <class>: <text>` (class = the longest matching
+  # research/class-window/cases/REASONS.tsv prefix; text = the reason minus its `js tokenizer failed: [slash: ]` /
+  # `script-source unescape failed: ` / `class body parse failed: ` wrapper); a log error -> K + the X line (the
+  # failx text, log line + 1). CW38 names its target as the log spells it (\xc4; awk -v un-escapes \\xc4 once).
+  # cwrec: the MAP_AWK records filtered to K / A / X (mrec's ;-joined records, filtered in bash: 0 extra spawns)
+  local CWV='v8-version,14,6,202,34,-node.28,0' CWS CWC1 CWI1 CWT CWB CWU CW2T CW2S0 CW2S10 CWR CWJ cwj1 cwj2
+  cwrec() {
+    local r o="" x
+    r=$(mrec "$1" "$2")
+    while [[ $r == *';'* ]]; do x=${r%%;*}; r=${r#*;}; case $x in 'K '*|'A '*|'X '*) o="$o$x;" ;; esac; done
+    printf '%s' "$o$r"
+  }
+  cwraw() { local r; r=$(mrec "$1" "$2"); r=${r%;}; r=${r//|/$tb}; printf '%s' "${r//;/$nl}"; }   # mrec back to records
+  cwc() { check "$1" "$(cwrec "$2" "$CWV"$'\n'"$4")" "$3"; }   # label fns want log
+  cwp() {   # label want probe [url]: the prototype's probe_case log (class C { x = 1; } + one probe line, 2 locations)
+    local u="${4:-file:///w/p.mjs}"
+    cwc "$1" C "$2" "script-source,30,$u,class C { x = 1; }\\n$3"$'\n'"code-creation,JS,10,100,0x1000,30,C $u:1:1,0x9001,~"$'\n'"code-source-info,0x1000,30,0,0,C0O0"$'\n'"code-creation,JS,10,110,0x2000,40,C $u:1:11,0x9002,~"$'\n'"code-source-info,0x2000,30,10,15,C0O10"
+  }
+  cwc 'CW12 identity: 1-location target prints ONE <sid> without span (Nit 1)' 'C' 'K C;' \
+'script-source,10,file:///w/one.mjs,class C { constructor(v) { this.y = v; } }
+code-creation,JS,10,100,0x1000,40,C file:///w/one.mjs:1:22,0x9001,~
+code-source-info,0x1000,10,21,40,C0O21'
+  cwc 'CW13 identity: V24_INIT instance group + EXP_CTOR -> ONE' 'C' 'K C;' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,17,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW14 identity: V24_INIT static + instance groups + EXP_CTOR -> ONE' 'C' 'K C;' \
+'script-source,10,file:///w/both.mjs,class C {\n  static s = 1;\n  x = 2;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/both.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,24,C0O12
+code-creation,JS,10,105,0x1500,30,C file:///w/both.mjs:3:3,0x9002,~
+code-source-info,0x1500,10,28,33,C0O28
+code-creation,JS,10,110,0x2000,40,C file:///w/both.mjs:4:14,0x9003,~
+code-source-info,0x2000,10,48,67,C0O48'
+  cwc 'CW15 identity: V24_INIT static block+field interleaved around inst -> ONE' 'C' 'K C;' \
+'script-source,10,file:///w/mix.mjs,class C {\n  static { C.k = 1; }\n  x = 2;\n  static s = 3;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/mix.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,55,C0O12
+code-creation,JS,10,105,0x1500,30,C file:///w/mix.mjs:3:3,0x9002,~
+code-source-info,0x1500,10,34,39,C0O34
+code-creation,JS,10,110,0x2000,40,C file:///w/mix.mjs:5:14,0x9003,~
+code-source-info,0x2000,10,70,89,C0O70'
+  cwc 'CW16 identity: DEF_CTOR + V22_INIT -> ONE' 'C' 'K C;' \
+'script-source,11,file:///w/b.mjs,class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/b.mjs:1:1,0x9001,~
+code-source-info,0x1000,11,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/b.mjs:1:9,0x9002,~
+code-source-info,0x2000,11,8,18,C0O8'
+  cwc 'CW17 identity: V22_INIT on field-less class refused' 'C' 'K C;A C|class-window: allowlist: location file:///w/nf.mjs:1:9 span 8..42 not in class C allowlist (kw=0 body=8..41);' \
+'script-source,11,file:///w/nf.mjs,class C { constructor(v) { this.y = v; } }
+code-creation,JS,10,100,0x1000,30,C file:///w/nf.mjs:1:9,0x9001,~
+code-source-info,0x1000,11,8,42,C0O8
+code-creation,JS,10,110,0x2000,40,C file:///w/nf.mjs:1:22,0x9002,~
+code-source-info,0x2000,11,21,40,C0O21'
+  cwc 'CW18 identity: allowlist rejects V24_INIT start mismatch' 'C' 'K C;A C|class-window: allowlist: location file:///w/a.mjs:2:4 span 13..17 not in class C allowlist (kw=0 body=8..52);' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:4,0x9001,~
+code-source-info,0x1000,10,13,17,C0O13
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW19 identity: allowlist rejects V24_INIT end mismatch' 'C' 'K C;A C|class-window: allowlist: location file:///w/a.mjs:2:3 span 12..16 not in class C allowlist (kw=0 body=8..52);' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,16,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW20 identity: allowlist rejects V24_INIT static start mismatch' 'C' 'K C;A C|class-window: allowlist: location file:///w/st.mjs:2:4 span 13..24 not in class C allowlist (kw=0 body=8..59);' \
+'script-source,10,file:///w/st.mjs,class C {\n  static s = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/st.mjs:2:4,0x9001,~
+code-source-info,0x1000,10,13,24,C0O13
+code-creation,JS,10,110,0x2000,40,C file:///w/st.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,39,58,C0O39'
+  cwc 'CW21 identity: allowlist rejects V24_INIT static end mismatch' 'C' 'K C;A C|class-window: allowlist: location file:///w/st.mjs:2:3 span 12..23 not in class C allowlist (kw=0 body=8..59);' \
+'script-source,10,file:///w/st.mjs,class C {\n  static s = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/st.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,23,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/st.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,39,58,C0O39'
+  cwc 'CW22 identity: allowlist rejects duplicate V24_INIT in instance group' 'C' 'K C;A C|class-window: duplicate: duplicate V24_INIT span for instance field group (12..17);' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,17,C0O12
+code-creation,JS,10,105,0x1500,30,C file:///w/a.mjs:2:4,0x9002,~
+code-source-info,0x1500,10,12,17,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9003,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW23 identity: allowlist rejects duplicate V24_INIT in static group' 'C' 'K C;A C|class-window: duplicate: duplicate V24_INIT span for static element group (12..24);' \
+'script-source,10,file:///w/st.mjs,class C {\n  static s = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/st.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,24,C0O12
+code-creation,JS,10,105,0x1500,30,C file:///w/st.mjs:2:4,0x9002,~
+code-source-info,0x1500,10,12,24,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/st.mjs:3:14,0x9003,~
+code-source-info,0x2000,10,39,58,C0O39'
+  cwc 'CW24 identity: default-param arrow C rejected (Blocker 1 U2A1)' 'C' 'K C;A C|class-window: allowlist: location file:///w/u2a1.mjs:1:17 span 16..22 not in class C allowlist (kw=0 body=8..72);' \
+'script-source,10,file:///w/u2a1.mjs,class C { m(C = w => w) { return C(1); } constructor(v) { this.y = v; } }
+code-creation,JS,10,100,0x1000,30,C file:///w/u2a1.mjs:1:17,0x9001,~
+code-source-info,0x1000,10,16,22,C0O16
+code-creation,JS,10,110,0x2000,40,C file:///w/u2a1.mjs:1:53,0x9002,~
+code-source-info,0x2000,10,52,71,C0O52'
+  cwc 'CW25 identity: n_ctor == 0 refused (Blocker 2 / MX-ncls0)' 'C' 'K C;A C|class-window: ctor-count: want exactly 1 constructor location, got 0;' \
+'script-source,10,file:///w/noctor.mjs,class C {\n  static s = 1;\n  x = 2;\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/noctor.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,24,C0O12
+code-creation,JS,10,105,0x1500,30,C file:///w/noctor.mjs:3:3,0x9002,~
+code-source-info,0x1500,10,28,33,C0O28'
+  cwc 'CW26 identity: CSI address reuse refused (Blocker 3 S3)' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/a.mjs:2:3;' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-creation,JS,10,105,0x1000,30,other file:///w/a.mjs:2:3,0x9009,~
+code-source-info,0x1000,10,12,17,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW27 identity: code-move onto stale address refused (Blocker 3 S4)' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/a.mjs:2:3;' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,90,0x3000,30,other file:///w/a.mjs:2:3,0x9009,~
+code-source-info,0x3000,10,12,17,C0O12
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-move,0x1000,0x3000
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW28 identity: conflicting 2nd code-source-info row refused (Blocker 3)' 'C' 'K C;X conflicting code-source-info rows for 0x1000 at log line 5;' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-source-info,0x1000,10,12,17,C0O12
+code-source-info,0x1000,10,12,18,C0O12
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW29 identity: conflicting duplicate script-source refused (Blocker 4 S5a)' 'C' 'K C;X conflicting script-source rows for sid 10 at log line 3;' \
+'script-source,10,file:///w/a.mjs,class C { x = 1; }
+script-source,10,file:///w/a.mjs,class C { y = 2; }
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:1:1,0x9001,~
+code-source-info,0x1000,10,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:1:11,0x9002,~
+code-source-info,0x2000,10,10,15,C0O10'
+  cwc 'CW30 identity: malformed JS code-creation raises LOG_ERR (Nit 5)' 'C' 'K C;X JS code-creation does not parse (JS) at log line 3;' \
+'script-source,10,file:///w/a.mjs,class C { x = 1; }
+code-creation,JS,10,100,badaddr,30
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:1:11,0x9002,~
+code-source-info,0x2000,10,10,15,C0O10'
+  cwc 'CW31 identity: malformed code-move raises LOG_ERR (Nit 5)' 'C' 'K C;X code-move does not parse at log line 5;' \
+'script-source,10,file:///w/a.mjs,class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:1:1,0x9001,~
+code-source-info,0x1000,10,0,0,C0O0
+code-move,bad,0x2000
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:1:11,0x9002,~
+code-source-info,0x2000,10,10,15,C0O10'
+  cwc 'CW32 identity: R5 missing code-source-info -> AMBIGUOUS' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/a.mjs:2:3;' \
+'script-source,10,file:///w/a.mjs,class C {\n  x = 1;\n  constructor(v) { this.y = v; }\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:2:3,0x9001,~
+code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:3:14,0x9002,~
+code-source-info,0x2000,10,32,51,C0O32'
+  cwc 'CW33 identity: tokenizer skips decoys in all lexical states (.cjs) -> ONE' 'C' 'K C;' \
+'script-source,12,file:///w/tok.cjs,#!/bin/node\n// class C {}\n/* class C {} */\n<!-- class C {}\nconst s="class C {}";\nconst t=`${1} class C {}`;\nconst r=/class C {}/;\nclass C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/tok.cjs:8:1,0x9001,~
+code-source-info,0x1000,12,130,130,C0O130
+code-creation,JS,10,110,0x2000,40,C file:///w/tok.cjs:8:11,0x9002,~
+code-source-info,0x2000,12,140,145,C0O140'
+  cwc 'CW34 identity: HTML comment <!-- outside .cjs refused (Blocker 6)' 'C' 'K C;A C|class-window: tokenizer: HTML-like comment outside .cjs;' \
+'script-source,12,file:///w/esm.mjs,<!-- class C {}\nclass C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/esm.mjs:2:1,0x9001,~
+code-source-info,0x1000,12,16,16,C0O16
+code-creation,JS,10,110,0x2000,40,C file:///w/esm.mjs:2:11,0x9002,~
+code-source-info,0x2000,12,26,31,C0O26'
+  cwc 'CW35 identity: Unicode Zs U+3000 in code refused (Nit 2)' 'C' 'K C;A C|class-window: tokenizer: unsupported Unicode space separator \u3000;' \
+'script-source,12,file:///w/zs.mjs,class C { x = 1; }\n{ class\u3000C { y = 2; } }
+code-creation,JS,10,100,0x1000,30,C file:///w/zs.mjs:1:1,0x9001,~
+code-source-info,0x1000,12,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/zs.mjs:1:11,0x9002,~
+code-source-info,0x2000,12,10,15,C0O10'
+  cwc 'CW36 identity: VT \x0b whitespace separates class tokens (Nit 3)' 'C' 'K C;A C|class-window: class-count: found 2 class declarations named C (want 1);' \
+'script-source,12,file:///w/vt.mjs,class C { x = 1; }\n{ class\x0bC { y = 2; } }
+code-creation,JS,10,100,0x1000,30,C file:///w/vt.mjs:1:1,0x9001,~
+code-source-info,0x1000,12,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/vt.mjs:1:11,0x9002,~
+code-source-info,0x2000,12,10,15,C0O10'
+  cwc 'CW37 identity: R1/R2 UTF-16 unit offsets with emoji + \x2C -> ONE' 'C' 'K C;' \
+'script-source,16,file:///w/u.mjs,const s="2\xd7\xb5\ud83d\ude00\x2C";\nclass C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/u.mjs:2:1,0x9001,~
+code-source-info,0x1000,16,18,18,C0O18
+code-creation,JS,10,110,0x2000,40,C file:///w/u.mjs:2:11,0x9002,~
+code-source-info,0x2000,16,28,33,C0O28'
+  cwc 'CW38 identity: R2 non-ASCII class name \u00c4 -> ONE' '\\xc4' 'K \xc4;' \
+'script-source,18,file:///w/na.mjs,class \xc4 { x = 1; }
+code-creation,JS,10,100,0x1000,30,\xc4 file:///w/na.mjs:1:1,0x9001,~
+code-source-info,0x1000,18,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,\xc4 file:///w/na.mjs:1:11,0x9002,~
+code-source-info,0x2000,18,10,15,C0O10'
+  cwc 'CW39 identity: unclosed block comment fails closed' 'C' 'K C;A C|class-window: tokenizer: unclosed block comment;' \
+'script-source,19,file:///w/bad.mjs,/* unclosed comment class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/bad.mjs:1:1,0x9001,~
+code-source-info,0x1000,19,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/bad.mjs:1:5,0x9002,~
+code-source-info,0x2000,19,5,10,C0O5'
+  cwc 'CW40 identity: target compiled across 2 scripts -> AMBIGUOUS (MI1)' 'C' 'K C;A C|class-window: script-count: target C compiled across 2 scripts;' \
+'script-source,20,file:///w/s1.mjs,class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/s1.mjs:1:11,0x9001,~
+code-source-info,0x1000,20,10,15,C0O10
+code-creation,JS,10,110,0x2000,40,C file:///w/s2.mjs:1:11,0x9002,~
+code-source-info,0x2000,20,10,15,C0O10'
+  cwc 'CW41 identity: two class C with only 2nd compiled -> AMBIGUOUS (MI3)' 'C' 'K C;A C|class-window: class-count: found 2 class declarations named C (want 1);' \
+'script-source,21,file:///w/two2.mjs,class C { a = 1; }\n{ class C { x = 1; } }
+code-creation,JS,10,100,0x1000,30,C file:///w/two2.mjs:2:3,0x9001,~
+code-source-info,0x1000,21,21,21,C0O21
+code-creation,JS,10,110,0x2000,40,C file:///w/two2.mjs:2:13,0x9002,~
+code-source-info,0x2000,21,31,36,C0O31'
+  cwc 'CW42 identity: function C with 2 inner spans -> AMBIGUOUS (MT9)' 'C' 'K C;A C|class-window: class-count: found 0 class declarations named C (want 1);' \
+'script-source,22,file:///w/fn0.mjs,function C() { x = 1; y = 2; }
+code-creation,JS,10,100,0x1000,30,C file:///w/fn0.mjs:1:16,0x9001,~
+code-source-info,0x1000,22,15,20,C0O15
+code-creation,JS,10,110,0x2000,40,C file:///w/fn0.mjs:1:23,0x9002,~
+code-source-info,0x2000,22,22,27,C0O22'
+  cwc 'CW43 identity: 2 scripts, csi on one sid -> AMBIGUOUS (N6 MI1 flip)' 'C' 'K C;A C|class-window: script-count: target C compiled across 2 scripts;' \
+'script-source,20,file:///w/s2.mjs,class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/s1.mjs:1:1,0x9001,~
+code-source-info,0x1000,20,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/s2.mjs:1:11,0x9002,~
+code-source-info,0x2000,20,10,15,C0O10'
+  cwc 'CW44 identity: function C with kw + group spans -> AMBIGUOUS (N6 MT9 flip)' 'C' 'K C;A C|class-window: class-count: found 0 class declarations named C (want 1);' \
+'script-source,22,file:///w/fn1.mjs,function C() { x = 1; y = 2; }
+code-creation,JS,10,100,0x1000,30,C file:///w/fn1.mjs:1:1,0x9001,~
+code-source-info,0x1000,22,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/fn1.mjs:1:16,0x9002,~
+code-source-info,0x2000,22,15,27,C0O15'
+  cwp 'CW46 slash row 3: after } refused' 'K C;A C|class-window: slash: after };' '{} /x/i;'
+  cwp 'CW47 slash: after expression ) allowed' 'K C;' '(a + b) / 2;'
+  cwp 'CW48 slash: // after } allowed' 'K C;' '{} // c'
+  cwp 'CW49 slash: /* after } allowed' 'K C;' '{} /* c */ x;'
+  cwp 'CW50 slash: /* and // after ) allowed' 'K C;' '(a) /* c */ // d'
+  cwp 'CW51 slash row 3: if ((a)) /x/ refused' 'K C;A C|class-window: slash: after statement-head );' 'if ((a)) /x/i;'
+  cwp 'CW52 slash: if ((a) / 2) allowed' 'K C;' 'if ((a) / 2) x;'
+  cwp 'CW53 slash row 3: for (const r of [a]) /x/ refused' 'K C;A C|class-window: slash: after statement-head );' 'for (const r of [a]) /x/i;'
+  cwp 'CW54 slash row 3: do ; while (0) /x/ refused' 'K C;A C|class-window: slash: after statement-head );' 'do ; while (0) /x/i;'
+  cwp 'CW55 slash row 3: for await (...) /x/ refused' 'K C;A C|class-window: slash: after statement-head );' 'for await (const x of y) /x/i;'
+  cwp 'CW56 slash row 3: .cjs with (o) /x/ refused' 'K C;A C|class-window: slash: after statement-head );' 'with (o) /x/i;' 'file:///w/p.cjs'
+  cwp 'CW57 slash row 3: if (a) /x/ inside a template refused' 'K C;A C|class-window: slash: after statement-head );' 'x = `${(() => { if (a) /x/i })()}`;'
+  cwp 'CW58 slash row 3: after ++ refused' 'K C;A C|class-window: slash: after ++;' 'a++ /x/i;'
+  cwp 'CW59 slash row 3: after -- refused' 'K C;A C|class-window: slash: after --;' 'a-- /x/i;'
+  cwp 'CW60 slash row 3: after of refused' 'K C;A C|class-window: slash: after of;' 'of / 1;'
+  cwp 'CW61 slash row 3: .cjs await / refused' 'K C;A C|class-window: slash: after .cjs await;' 'await / 1;' 'file:///w/p.cjs'
+  cwp 'CW62 slash row 3: .cjs yield / refused' 'K C;A C|class-window: slash: after .cjs yield;' 'yield / 1;' 'file:///w/p.cjs'
+  cwp 'CW63 slash: ESM await /x/ allowed' 'K C;' 'await /x/i;'
+  cwp 'CW64 slash: ESM yield /x/ in a generator allowed' 'K C;' 'function* g() { yield /x/i; }'
+  cwp 'CW65 slash row 2: this.#n / 2 allowed' 'K C;' 'this.#n / 2;'
+  cwp 'CW66 slash row 2: o.return / 1 allowed' 'K C;' 'o.return / 1;'
+  cwp 'CW67 slash row 2: o?.default / 2 allowed' 'K C;' 'o?.default / 2;'
+  cwp 'CW68 slash row 2: extends /=/ allowed' 'K C;' 'class D extends /=/.constructor {}'
+  cwp 'CW69 slash row 2: this.#n / (a) / 2 allowed' 'K C;' 'this.#n / (a) / 2;'
+  cwp 'CW70 slash row 2: o.return / (a) / 1 allowed' 'K C;' 'o.return / (a) / 1;'
+  cwp 'CW71 slash: [...typeof /x/] agreement accept' 'K C;' 'x = [...typeof /x/];'
+  cwp 'CW72 slash: [...typeof /(a)/ 2] agreement refuse' 'K C;A C|class-window: slash: structure differs: K4 at 35;' 'x = [...typeof /(a)/ 2];'
+  cwp 'CW73 slash row 2: extends /[(]/ allowed' 'K C;' 'class D extends /[(]/.constructor {}'
+  cwp 'CW74 slash row 1: let z LF /x/ refused' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'let z\n/x/'
+  cwp 'CW75 slash row 1: x LF / 2 refused' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x\n/ 2'
+  cwp 'CW76 slash row 1: x /* LF */ / 2 refused' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x /*\n*/ / 2'
+  cwp 'CW77 slash: x /* */ / 2 allowed' 'K C;' 'x /* */ / 2'
+  cwp 'CW78 paren: unbalanced ) refused' 'K C;A C|class-window: tokenizer: unmatched closing paren );' 'x = a);'
+  cwp 'CW79 paren: ( } interleave refused' 'K C;A C|class-window: tokenizer: closer } does not match the open frame;' 'x = ( };'
+  cwp 'CW80 paren: open ( at EOF refused' 'K C;A C|class-window: tokenizer: unclosed paren at EOF;' 'x = (a;'
+  cwp 'CW81 paren: { ) interleave refused' 'K C;A C|class-window: tokenizer: closer ) does not match the open frame;' '{ );'
+  cwp 'CW82 agree K1 accept (RESYNC at class)' 'K C;' 'x = in/ b /i class;'
+  cwp 'CW83 agree K2 accept (RESYNC at {)' 'K C;' 'x = in/ b /i {}'
+  cwp 'CW84 agree K3 accept (RESYNC at })' 'K C;' '{ in/ b /i }'
+  cwp 'CW85 agree K4 accept (RESYNC at ()' 'K C;' 'x = in/ b /i (c);'
+  cwp 'CW86 agree K5 accept (RESYNC at ))' 'K C;' '( in/ b /i );'
+  cwp 'CW87 agree K6 accept (RESYNC at ;)' 'K C;' 'x = in/ b /i;'
+  cwp 'CW88 agree K7 accept (comment open in both)' 'K C;' 'x = in/ o.b/i /* c */ d;'
+  cwp 'CW89 agree K8 accept (RESYNC at a string)' 'K C;' 'x = in/ b /i "s";'
+  cwp 'CW90 agree K9 accept (RESYNC at a template)' 'K C;' 'x = in/ b /i `t`;'
+  cwp 'CW91 agree K10 accept (RESYNC at the outer ])' 'K C;' 'x = o[in/ b /i];'
+  cwp 'CW92 disagree K1 refuse' 'K C;A C|class-window: slash: structure differs: K1 at 29;' 'x = in/ b class/ c;'
+  cwp 'CW93 disagree K2 refuse' 'K C;A C|class-window: slash: structure differs: K2 at 28;' 'x = in/ b{ extends/ {/ c }'
+  cwp 'CW94 disagree K3 refuse' 'K C;A C|class-window: slash: structure differs: K3 at 26;' '{ in/ b} extends/ }c/ d'
+  cwp 'CW95 disagree K4 refuse' 'K C;A C|class-window: slash: structure differs: K4 at 28;' 'x = in/ b( extends/ (c/ d )'
+  cwp 'CW96 disagree K5 refuse' 'K C;A C|class-window: slash: structure differs: K5 at 26;' '( in/ b) extends/ )/ c'
+  cwp 'CW97 disagree K6 refuse' 'K C;A C|class-window: slash: structure differs: K6 at 28;' 'x = in/ b;/ c;'
+  cwp 'CW98 disagree K7 refuse' 'K C;A C|class-window: slash: structure differs: K7 at 29;' 'x = in/ b\\/* c */ d;'
+  cwp 'CW99 disagree K8 refuse' 'K C;A C|class-window: slash: structure differs: K8 at 28;' 'x = in/ b"c"/ d;'
+  cwp 'CW100 disagree K9 refuse' 'K C;A C|class-window: slash: structure differs: K9 at 28;' 'x = in/ b`c`/ d;'
+  cwc 'CW101 disagree K10 refuse ([in/2]=[[1]/ 3]; in a class body)' 'C' 'K C;A C|class-window: slash: structure differs: K10 at 17;' \
+'script-source,31,file:///w/k10.mjs,class C {\n  [in/2]=[[1]/ 3];\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/k10.mjs:1:1,0x9001,~
+code-source-info,0x1000,31,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/k10.mjs:2:3,0x9002,~
+code-source-info,0x2000,31,12,27,C0O12'
+  cwp 'CW102 agree step a: x = in/ 2 no window' 'K C;' 'x = in/ 2;'
+  cwp 'CW103 agree step d: no resync on the line' 'K C;A C|class-window: slash: no resync on the line;' 'x = in/ b /i\n;'
+  cwp 'CW104 agree step b: nested / refused' 'K C;A C|class-window: slash: nested / in a window;' 'x = in/ b in/ d /;'
+  cwp 'CW105 agree step d: scan error in DIV' 'K C;A C|class-window: slash: scan error in the DIV reading: HTML-like comment outside .cjs;' 'x = in/<!--/;'
+  cwp 'CW106 agree step d: scan error in RE' 'K C;A C|class-window: slash: scan error in the RE reading: HTML-like comment outside .cjs;' 'x = in/ b\x27/<!--\x27;'
+  cwp 'CW107 agree STATE: frame-stack difference refused' 'K C;A C|class-window: slash: no resync on the line;' 'x in/ b/if(c\n);'
+  cwp 'CW108 agree STATE: bracket-balance difference refused' 'K C;A C|class-window: slash: no resync on the line;' 'x = in/ b\\[/ d;'
+  cwp 'CW109 agree STATE: member-flag source refused at step a (digit-first)' 'K C;A C|class-window: tokenizer: digit-first regex flag 2;' 'x in/ o.b/2a. return /x/;'
+  cwp 'CW110 agree STATE: popped-) record difference refused' 'K C;A C|class-window: slash: in the DIV reading: after statement-head );' 'x in/ o.b/if(c) /x/i;'
+  cwp 'CW111 agree STATE: for-await difference refused' 'K C;A C|class-window: slash: in the DIV reading: after statement-head );' 'x in/ o.b/for await(c) /x/i;'
+  cwc 'CW112 same-result: group end x = in/ b /i; (step f)' 'C' 'K C;' \
+'script-source,32,file:///w/sr1.mjs,class C {\n  x = in/ b /i;\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/sr1.mjs:1:1,0x9001,~
+code-source-info,0x1000,32,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/sr1.mjs:2:3,0x9002,~
+code-source-info,0x2000,32,12,24,C0O12'
+  cwc 'CW113 same-result: /a/i; as a class element (step f)' 'C' 'K C;A C|class-window: body: unexpected class element token /;' \
+'script-source,33,file:///w/sr2.mjs,class C {\n  x = 1; /a/i;\n}
+code-creation,JS,10,100,0x1000,30,C file:///w/sr2.mjs:1:1,0x9001,~
+code-source-info,0x1000,33,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/sr2.mjs:2:3,0x9002,~
+code-source-info,0x2000,33,12,17,C0O12'
+  cwc 'CW114 same-result: in/ b/ class C {...} (step f)' 'C' 'K C;' \
+'script-source,34,file:///w/sr3.mjs,in/ b/ class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/sr3.mjs:1:8,0x9001,~
+code-source-info,0x1000,34,7,7,C0O7
+code-creation,JS,10,110,0x2000,40,C file:///w/sr3.mjs:1:18,0x9002,~
+code-source-info,0x2000,34,17,22,C0O17'
+  cwc 'CW115 route: u2 canned source -> after }' 'C' 'K C;A C|class-window: slash: after };' \
+'script-source,42,file:///w/lib.mjs,let q;\nexport class C {\n  constructor(v) { this.v = v; }\n  m() { return {} / 1 }/*/ */\n}\nq = {} / 1; { class C {/*/ */ ;\n  static s = 1; x2 = {} / 1 }/*/ */ }\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:3:14,0x2000,~
+code-source-info,0x1000,42,37,55,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:7:3,0x2100,~
+code-source-info,0x1100,42,123,135,C0O1,,
+code-creation,JS,12,1002,0x1200,40,C file:///w/lib.mjs:3:14,0x2000,*
+code-source-info,0x1200,42,37,55,C0O1,,'
+  cwc 'CW116 route: of canned source -> after of' 'C' 'K C;A C|class-window: slash: after of;' \
+'script-source,42,file:///w/lib.mjs,var of\nexport class C {\n  constructor(v) { this.v = v; }\n  m() { return of / 1 }/*/ */\n}\nof= of / 1; { class C {/*/ */ ;\n  static s = 1; x2 = of / 1 }/*/ */ }\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:3:14,0x2000,~
+code-source-info,0x1000,42,37,55,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:7:3,0x2100,~
+code-source-info,0x1100,42,123,135,C0O1,,
+code-creation,JS,12,1002,0x1200,40,C file:///w/lib.mjs:3:14,0x2000,*
+code-source-info,0x1200,42,37,55,C0O1,,'
+  cwc 'CW117 route: asi2 canned source -> LineTerminator' 'C' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' \
+'script-source,42,file:///w/lib.mjs,let q;\nexport class C {\n  constructor(v) { this.v = v; }\n  m() { let z\n/[/*]/ } } // */\nlet w\n/[/*]/; q = class C { // */ }\n  static s = 1; x2 = q / 1 }\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:3:14,0x2000,~
+code-source-info,0x1000,42,37,55,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:8:3,0x2100,~
+code-source-info,0x1100,42,126,138,C0O1,,
+code-creation,JS,12,1002,0x1200,40,C file:///w/lib.mjs:3:14,0x2000,*
+code-source-info,0x1200,42,37,55,C0O1,,'
+  cwc 'CW118 route: pp-moved canned source -> after ++' 'C' 'K C;A C|class-window: slash: after ++;' \
+'script-source,42,file:///w/lib.mjs,let q;\nexport class C {\n  [++/2]=[[1]/.lastIndex](b) {};\n  x = 1;\n}\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:2:8,0x2000,~
+code-source-info,0x1000,42,14,14,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:3:3,0x2100,~
+code-source-info,0x1100,42,26,64,C0O1,,'
+  cwc 'CW119 route: if (0) /=/ source -> after statement-head )' 'C' 'K C;A C|class-window: slash: after statement-head );' \
+'script-source,42,file:///w/lib.mjs,let q;\nexport class C {\n  constructor(v) { this.v = v; }\n}\nif (0) /=/; { class C {/*/ */ ;\n  static s = 1 } }\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:3:14,0x2000,~
+code-source-info,0x1000,42,37,55,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:6:3,0x2100,~
+code-source-info,0x1100,42,99,111,C0O1,,'
+  cwp 'CW120 settle DIV: ID / (b) / 2' 'K C;' 'x = a / (b) / 2;'
+  cwp 'CW121 settle DIV: NUM / (b) / 2' 'K C;' 'x = 1 / (b) / 2;'
+  cwp 'CW122 settle DIV: STR / (b) / 2' 'K C;' 'x = "s" / (b) / 2;'
+  cwp 'CW123 settle DIV: template tail / (b) / 2' 'K C;' 'x = `t` / (b) / 2;'
+  cwp 'CW124 settle DIV: REGEX / (b) / 2' 'K C;' 'x = /r/ / (b) / 2;'
+  cwp 'CW125 settle DIV: ] / (b) / 2' 'K C;' 'x = o[0] / (b) / 2;'
+  cwp 'CW126 settle DIV: expression ) / (b) / 2' 'K C;' 'x = (a) / (b) / 2;'
+  cwp 'CW127 settle DIV: .cjs let / (b) / 2' 'K C;' 'let / (b) / 2;' 'file:///w/p.cjs'
+  cwp 'CW128 settle DIV: async / (b) / 2' 'K C;' 'async / (b) / 2;'
+  cwp 'CW129 settle DIV: .cjs static / (b) / 2' 'K C;' 'static / (b) / 2;' 'file:///w/p.cjs'
+  cwp 'CW130 near-miss DIV: typeof / (b) / 2 -> check' 'K C;A C|class-window: slash: structure differs: K4 at 32;' 'x = typeof / (b) / 2;'
+  cwp 'CW131 near-miss DIV: ESM await / (b) / 2 -> check' 'K C;A C|class-window: slash: structure differs: K4 at 27;' 'await / (b) / 2;'
+  cwp 'CW132 near-miss DIV: yield / (b) / 2 in a generator -> check' 'K C;A C|class-window: slash: structure differs: K4 at 43;' 'function* g() { yield / (b) / 2; }'
+  cwp 'CW133 near-miss DIV: NUM LF / -> row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x = 1\n/ (b) / 2;'
+  cwp 'CW134 near-miss DIV: STR LF / -> row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x = "s"\n/ (b) / 2;'
+  cwp 'CW135 near-miss DIV: template tail LF / -> row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x = `t`\n/ (b) / 2;'
+  cwp 'CW136 near-miss DIV: REGEX LF / -> row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x = /r/\n/ (b) / 2;'
+  cwp 'CW137 near-miss DIV: ] LF / -> row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x = o[0]\n/ (b) / 2;'
+  cwp 'CW138 near-miss DIV: ) LF / -> row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x = (a)\n/ (b) / 2;'
+  cwp 'CW139 near-miss DIV: template ${ / (b) / 2 -> check' 'K C;A C|class-window: slash: structure differs: K4 at 29;' 'x = `${ / (b) / 2}`;'
+  cwp 'CW140 settle RE: = /(c)/' 'K C;' 'x = /(c)/;'
+  cwp 'CW141 settle RE: ( /(c)/' 'K C;' 'f(/(c)/);'
+  cwp 'CW142 settle RE: , /(c)/' 'K C;' 'f(a\x2c /(c)/);'
+  cwp 'CW143 settle RE: => /(c)/' 'K C;' 'f = () => /(c)/;'
+  cwp 'CW144 settle RE: == /(c)/' 'K C;' 'x = a == /(c)/;'
+  cwp 'CW145 settle RE: != /(c)/' 'K C;' 'x = a != /(c)/;'
+  cwp 'CW146 settle RE: <= /(c)/' 'K C;' 'x = a <= /(c)/;'
+  cwp 'CW147 settle RE: >= /(c)/' 'K C;' 'x = a >= /(c)/;'
+  cwp 'CW148 settle RE: < /(c)/' 'K C;' 'x = a < /(c)/;'
+  cwp 'CW149 settle RE: > /(c)/' 'K C;' 'x = a > /(c)/;'
+  cwp 'CW150 settle RE: + /(c)/' 'K C;' 'x = a + /(c)/;'
+  cwp 'CW151 settle RE: - /(c)/' 'K C;' 'x = a - /(c)/;'
+  cwp 'CW152 settle RE: * /(c)/' 'K C;' 'x = a * /(c)/;'
+  cwp 'CW153 settle RE: % /(c)/' 'K C;' 'x = a % /(c)/;'
+  cwp 'CW154 settle RE: & /(c)/' 'K C;' 'x = a & /(c)/;'
+  cwp 'CW155 settle RE: | /(c)/' 'K C;' 'x = a | /(c)/;'
+  cwp 'CW156 settle RE: ^ /(c)/' 'K C;' 'x = a ^ /(c)/;'
+  cwp 'CW157 settle RE: ! /(c)/' 'K C;' 'x = !/(c)/;'
+  cwp 'CW158 settle RE: ~ /(c)/' 'K C;' 'x = ~/(c)/;'
+  cwp 'CW159 settle RE: ? /(c)/' 'K C;' 'x = a ? /(c)/ : b;'
+  cwp 'CW160 settle RE: : /(c)/' 'K C;' 'x = a ? b : /(c)/;'
+  cwp 'CW161 settle RE: = LF /(c)/' 'K C;' 'x =\n/(c)/;'
+  cwp 'CW162 near-miss RE: [ /(c)/ -> check' 'K C;A C|class-window: slash: structure differs: K4 at 25;' 'x = [/(c)/];'
+  cwp 'CW163 near-miss RE: ; /(c)/ -> check' 'K C;A C|class-window: slash: structure differs: K4 at 21;' ';/(c)/;'
+  cwp 'CW164 near-miss RE: / /(c)/ -> check' 'K C;A C|class-window: slash: structure differs: K4 at 28;' 'x = a / /(c)/;'
+  cwp 'CW165 near-miss RE: { /(c)/ -> check' 'K C;A C|class-window: slash: structure differs: K4 at 22;' '{ /(c)/ }'
+  cwp 'CW166 settle RE: = /class C {}/ (F-B1 shape)' 'K C;' 'const r=/class C {}/;'
+  cwc 'CW167 flags: F-E1 in/x/a1. -> both readings agree (Q-CW-PREREAD2 (a))' 'C' 'K C;A C|class-window: class-count: found 0 class declarations named C (want 1);' \
+'script-source,34,file:///w/b3.mjs,in/x/a1. class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/b3.mjs:1:10,0x9001,~
+code-source-info,0x1000,34,9,9,C0O9
+code-creation,JS,10,110,0x2000,40,C file:///w/b3.mjs:1:20,0x9002,~
+code-source-info,0x2000,34,19,24,C0O19'
+  cwc 'CW168 flags: in/x/$_. -> both readings agree ($ _ flags)' 'C' 'K C;A C|class-window: class-count: found 0 class declarations named C (want 1);' \
+'script-source,34,file:///w/b3.mjs,in/x/$_. class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/b3.mjs:1:10,0x9001,~
+code-source-info,0x1000,34,9,9,C0O9
+code-creation,JS,10,110,0x2000,40,C file:///w/b3.mjs:1:20,0x9002,~
+code-source-info,0x2000,34,19,24,C0O19'
+  cwp 'CW169 flags: non-ASCII \u flag after = refused' 'K C;A C|class-window: tokenizer: non-ASCII regex flag \u00e9;' 'x = /c/\u00e9;'
+  cwp 'CW170 flags: non-ASCII \u flag at step a refused' 'K C;A C|class-window: tokenizer: non-ASCII regex flag \u00e9;' 'x = a in/c/\u00e9;'
+  cwp 'CW171 flags: raw high byte after a regex refused' 'K C;A C|class-window: tokenizer: non-ASCII regex flag (raw byte);' 'x = /c/'$'\xe9'';'
+  cwc 'CW172 flags: F-R3C-1 in/x/1a. -> digit-first flag refused (Q-CW-PREREAD3 (a))' 'C' 'K C;A C|class-window: tokenizer: digit-first regex flag 1;' \
+'script-source,34,file:///w/b3.mjs,in/x/1a. class C { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/b3.mjs:1:10,0x9001,~
+code-source-info,0x1000,34,9,9,C0O9
+code-creation,JS,10,110,0x2000,40,C file:///w/b3.mjs:1:20,0x9002,~
+code-source-info,0x2000,34,19,24,C0O19'
+  cwp 'CW173 flags: near-miss in/c/a1 (digit after a letter flag) accepted' 'K C;' 'x = a in/c/a1;'
+  cwp 'CW174 regex: LineTerminator inside an RE-settled regex body refused (R29)' 'K C;A C|class-window: tokenizer: unterminated regex literal;' 'x = /a\nclass C {}\n/;'
+  cwp 'CW175 flags: digit-first flag before a second class C refused (decision flip)' 'K C;A C|class-window: tokenizer: digit-first regex flag 1;' 'a in/x/1a. class C { y = 2; }'
+  cwc 'CW176 lsps: U+2028 then --> in .cjs is a comment (class 0-36)' 'C' 'K C;' \
+'script-source,30,file:///w/l1.cjs,class C { x = 1; m() { a\u2028--> }} {{\n}}
+code-creation,JS,10,100,0x1000,30,C file:///w/l1.cjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/l1.cjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  cwc 'CW177 lsps: U+2029 then --> in .cjs is a comment (class 0-36)' 'C' 'K C;' \
+'script-source,30,file:///w/p1.cjs,class C { x = 1; m() { a\u2029--> }} {{\n}}
+code-creation,JS,10,100,0x1000,30,C file:///w/p1.cjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/p1.cjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  cwc 'CW178 lsps: U+2028 then --> in .js refused' 'C' 'K C;A C|class-window: tokenizer: HTML-like comment outside .cjs;' \
+'script-source,30,file:///w/l1.js,class C { x = 1; m() { a\u2028--> }} {{\n}}
+code-creation,JS,10,100,0x1000,30,C file:///w/l1.js:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/l1.js:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  cwc 'CW179 lsps: U+2029 then --> in .mjs refused' 'C' 'K C;A C|class-window: tokenizer: HTML-like comment outside .cjs;' \
+'script-source,30,file:///w/p1.mjs,class C { x = 1; m() { a\u2029--> }} {{\n}}
+code-creation,JS,10,100,0x1000,30,C file:///w/p1.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/p1.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  cwp 'CW180 lsps: x U+2028 / 2 refused by row 1' 'K C;A C|class-window: slash: LineTerminator between a division token and /;' 'x\u2028/ 2'
+
+  # --- CWN1-CWN11: the new 1.3.1 rows (PLAN-G2 G2-5 + rows for the G2-B1 survivor mutants). The class-window part of
+  # each expectation is the prototype's decision on the same log (R1-R4 above); the V8 part is Q-CW-V8AUDIT (a) (12.4 /
+  # 13.6 / 14.6 / 15.6), Q-CW131-T2LINE1 (a) (V8 only from a line-1 v8-version row, else ?) and Q-CW131-V8TEXT (c).
+  # CWB = a ONE log: class C { x = 1; } with a default-constructor location and the field-group location
+  CWS='script-source,30,file:///w/p.mjs,class C { x = 1; }'
+  CWC1='code-creation,JS,10,100,0x1000,30,C file:///w/p.mjs:1:1,0x9001,~'
+  CWI1='code-source-info,0x1000,30,0,0,C0O0'
+  CWT='code-creation,JS,10,110,0x2000,40,C file:///w/p.mjs:1:11,0x9002,~'$'\n''code-source-info,0x2000,30,10,15,C0O10'
+  CWB="$CWS"$'\n'"$CWC1"$'\n'"$CWI1"$'\n'"$CWT"
+  CWU='class-window: unaudited: class-window not audited for V8 '
+  check 'CWN1 V8 12.4 / 13.6 / 15.6 (audited): a ONE log -> K only, no A record' \
+    "$(cwrec C 'v8-version,12,4,254,21,-node.57,0'$'\n'"$CWB")#$(cwrec C 'v8-version,13,6,233,8,-node.1,0'$'\n'"$CWB")#$(cwrec C 'v8-version,15,6,75,50,-node.11,0'$'\n'"$CWB")" \
+    'K C;#K C;#K C;'
+  check 'CWN2 V8 12.2 / 13.2 / x,y / a v8-version row on line 2 (not audited) -> A unaudited with the exact text (V8 ? when not read from line 1)' \
+    "$(cwrec C 'v8-version,12,2,297,3,-node.1,0'$'\n'"$CWB")#$(cwrec C 'v8-version,13,2,152,41,-node.1,0'$'\n'"$CWB")#$(cwrec C 'v8-version,x,y,0,0,-node.1,0'$'\n'"$CWB")#$(cwrec C 'v8-platform,macos,macos'$'\n'"$CWV"$'\n'"$CWB")#$(cwrec C 'v8-version,13,2,152,41,-node.1,0'$'\n'"$CWS"$'\n'"$CWC1"$'\n'"$CWT")#$(cwrec C 'v8-version,14,x,0,0,-node.1,0'$'\n'"$CWB")" \
+    'K C;A C|class-window: unaudited: class-window not audited for V8 12.2;#K C;A C|class-window: unaudited: class-window not audited for V8 13.2;#K C;A C|class-window: unaudited: class-window not audited for V8 ?;#K C;A C|class-window: unaudited: class-window not audited for V8 ?;#K C;A C|class-window: unaudited: class-window not audited for V8 13.2;#K C;A C|class-window: unaudited: class-window not audited for V8 ?;'
+  CWJ=$(cwraw C 'v8-version,13,2,152,41,-node.1,0'$'\n'"$CWB")
+  JRC=(0 0); JLOG=("" ""); JREC=("$CWJ" "$CWJ")
+  judge_side C "$msdir" g_cw1; cwj1="$JV:$JWHY"
+  CWJ=$(cwraw C 'v8-version,x,y,0,0,-node.1,0'$'\n'"$CWB")
+  JRC=(0 0); JLOG=("" ""); JREC=("$CWJ" "$CWJ")
+  judge_side C "$msdir" g_cw2; cwj2="$JV:$JWHY"
+  check 'CWN3 judge_side: an unaudited V8 (13.2, x,y) -> NO-VERDICT, the ambiguous line + the verbatim suffix (Q-CW131-V8TEXT (c))' \
+    "$cwj1#$cwj2" \
+    "NO-VERDICT:ambiguous target function 'C' defined at >1 location in run 1 (class-window: unaudited: class-window not audited for V8 13.2)#NO-VERDICT:ambiguous target function 'C' defined at >1 location in run 1 (class-window: unaudited: class-window not audited for V8 ?)"
+  CW2T='script-source,30,file:///w/t.mjs,class C { x = 1; } class D { y = 2; }'
+  CW2T="$CW2T"$'\n''code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~'$'\n''code-source-info,0x1000,30,0,0,C0O0'
+  CW2T="$CW2T"$'\n''code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~'$'\n''code-source-info,0x2000,30,10,15,C0O10'
+  CW2T="$CW2T"$'\n''code-creation,JS,10,120,0x3000,30,D file:///w/t.mjs:1:20,0x9003,~'$'\n''code-source-info,0x3000,30,19,19,C0O19'
+  CW2T="$CW2T"$'\n''code-creation,JS,10,130,0x4000,40,D file:///w/t.mjs:1:30,0x9004,~'$'\n''code-source-info,0x4000,30,29,33,C0O29'
+  check 'CWN4 2 targets in 1 script (C ONE, D with a span outside its allowlist), both --fn orders: each target is judged on its own locations' \
+    "$(cwrec C,D "$CWV"$'\n'"$CW2T")#$(cwrec D,C "$CWV"$'\n'"$CW2T")" \
+    'K C;K D;A D|class-window: allowlist: location file:///w/t.mjs:1:30 span 29..33 not in class D allowlist (kw=19 body=27..36);#K D;A D|class-window: allowlist: location file:///w/t.mjs:1:30 span 29..33 not in class D allowlist (kw=19 body=27..36);K C;'
+  CW2S0='script-source,0,file:///w/a.mjs,class C { x = 1; }'$'\n''script-source,010,file:///w/b.mjs,let q = 0;\nclass D { y = 2; }'
+  CW2S0="$CW2S0"$'\n''code-creation,JS,10,100,0x1000,30,C file:///w/a.mjs:1:1,0x9001,~'$'\n''code-source-info,0x1000,0,0,0,C0O0'
+  CW2S0="$CW2S0"$'\n''code-creation,JS,10,110,0x2000,40,C file:///w/a.mjs:1:11,0x9002,~'$'\n''code-source-info,0x2000,0,10,15,C0O10'
+  CW2S0="$CW2S0"$'\n''code-creation,JS,10,120,0x3000,30,D file:///w/b.mjs:2:1,0x9003,~'$'\n''code-source-info,0x3000,010,11,11,C0O11'
+  CW2S0="$CW2S0"$'\n''code-creation,JS,10,130,0x4000,40,D file:///w/b.mjs:2:11,0x9004,~'$'\n''code-source-info,0x4000,010,21,26,C0O21'
+  CW2S10=${CW2S0//script-source,0,/script-source,10,}; CW2S10=${CW2S10//,0x1000,0,/,0x1000,10,}; CW2S10=${CW2S10//,0x2000,0,/,0x2000,10,}
+  check 'CWN5 2 targets in 2 scripts (script ids 0 / 010, then 10 / 010), both --fn orders: both ONE (the tokenizer runs again for each script id; its cache key is a string)' \
+    "$(cwrec C,D "$CWV"$'\n'"$CW2S0")#$(cwrec D,C "$CWV"$'\n'"$CW2S0")#$(cwrec C,D "$CWV"$'\n'"$CW2S10")#$(cwrec D,C "$CWV"$'\n'"$CW2S10")" \
+    'K C;K D;#K D;K C;#K C;K D;#K D;K C;'
+  cwc 'CWN6 lsps: U+2029 then --> in .js refused (RECHECK-cw-r3e nit 3: the PS twin of CW178)' 'C' 'K C;A C|class-window: tokenizer: HTML-like comment outside .cjs;' \
+'script-source,30,file:///w/p1.js,class C { x = 1; m() { a\u2029--> }} {{\n}}
+code-creation,JS,10,100,0x1000,30,C file:///w/p1.js:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/p1.js:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  check 'CWN7 code-source-info pairing: a csi row after a code-move, a non-target code-creation or a script-source row is not paired -> csi missing' \
+    "$(cwrec C "$CWV"$'\n'"$CWS"$'\n'"$CWC1"$'\n''code-move,0x1000,0x5000'$'\n'"$CWI1"$'\n'"$CWT")#$(cwrec C "$CWV"$'\n'"$CWS"$'\n'"$CWC1"$'\n''code-creation,JS,10,105,0x3000,20,other file:///w/p.mjs:5:1,0x9003,~'$'\n'"$CWI1"$'\n'"$CWT")#$(cwrec C "$CWV"$'\n'"$CWS"$'\n'"$CWC1"$'\n''script-source,31,file:///w/q.mjs,let z = 1;'$'\n'"$CWI1"$'\n'"$CWT")" \
+    'K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;#K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;#K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;'
+  cwc 'CWN8 a code-source-info row for another address right after the target code-creation is not paired -> csi missing' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;' \
+    "$CWS"$'\n'"$CWC1"$'\n''code-source-info,0x1111,30,0,0,C0O0'$'\n'"$CWT"
+  cwc 'CWN9 a non-printable byte in a reason (a raw 0x01 in the script url) prints as ? (one printable A record)' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/a?b.mjs:1:1;' \
+    "script-source,30,file:///w/a"$'\001'"b.mjs,class C { x = 1; }"$'\n'"code-creation,JS,10,100,0x1000,30,C file:///w/a"$'\001'"b.mjs:1:1,0x9001,~"$'\n'"code-creation,JS,10,110,0x2000,40,C file:///w/a"$'\001'"b.mjs:1:11,0x9002,~"$'\n''code-source-info,0x2000,30,10,15,C0O10'
+  cwc 'CWN10 ctor-count: an explicit-constructor location plus a default-constructor location (2 constructor locations) refused (0 = CW25)' 'C' 'K C;A C|class-window: ctor-count: want exactly 1 constructor location, got 2;' \
+'script-source,10,file:///w/k.mjs,class C { constructor(v) { this.y = v; } }
+code-creation,JS,10,100,0x1000,30,C file:///w/k.mjs:1:1,0x9001,~
+code-source-info,0x1000,10,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/k.mjs:1:22,0x9002,~
+code-source-info,0x2000,10,21,40,C0O21'
+  # CWN11: real capture, node v26.3.1 (V8 14.6): the research corpus case L01-inst-field (.handoff evidence
+  # class-window/logs/v26.3.1/L01-inst-field.log.gz, sha256/8 d862ff5e): log line 1, its lib.mjs script-source row and
+  # the 4 target code-creation rows with the code-source-info row after each (interpreted ~ and optimized +'), the
+  # capture's temp path replaced by /w; the prototype prints ONE 88:7-63 on the whole log and on this excerpt
+  IFS= read -r -d '' CWR <<'SD_CW_REAL' || true
+v8-version,14,6,202,34,-node.20,0
+script-source,88,file:///w/lib.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\n
+code-creation,JS,10,434342,0x2c34e59caf8,8,C file:///w/lib.mjs:2:3,0x1d0a752b5c28,~
+code-source-info,0x2c34e59caf8,88,19,24,C0O23C7O24,,
+code-creation,JS,10,435286,0x2c34e59d910,25,C file:///w/lib.mjs:3:14,0x1d0a752b5be0,~
+code-source-info,0x2c34e59d910,88,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,12,435497,0x115e801a0,336,C file:///w/lib.mjs:2:3,0x1d0a752b5c28,+'
+code-source-info,0x115e801a0,88,19,24,C16O19C16O19C32O19C36O23C60O23C64O23C88O24C108O24,,
+code-creation,JS,12,435522,0x115ec0040,420,C file:///w/lib.mjs:3:14,0x1d0a752b5be0,+'
+code-source-info,0x115ec0040,88,39,62,C16O39C16O39C16O39C32O39C36O23I0C60O23I0C64O23I0C88O56C100O52C104O52C128O61C148O61,F0O39,S0x1d0a752b5c28
+SD_CW_REAL
+  CWR=${CWR%$'\n'}
+  check 'CWN11 real capture node v26.3.1 (V8 14.6): script-source + code-source-info rows of a real log (corpus L01-inst-field) -> K only (ONE)' \
+    "$(cwrec C "$CWR")" 'K C;'
+
   echo
   if [[ $fails -eq 0 ]]; then
     echo "self-test: $oks check(s) ok"

@@ -80,6 +80,7 @@
 #   fields-no-write no ReplaceDescriptors write on the target chain [R71]
 #
 decision	rank	class	check_line	set_line	id	pattern	tail
+AMBIGUOUS	0	unaudited	1026	1026	R72	class-window not audited for V8 	var
 AMBIGUOUS	1	log	829	750	R01	malformed script-source at line 	var
 AMBIGUOUS	1	log	829	756	R02	conflicting script-source rows for sid 	var
 AMBIGUOUS	1	log	829	771	R03	malformed JS code-creation at line 	var
