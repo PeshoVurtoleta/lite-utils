@@ -1,0 +1,36 @@
+id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
+R3B1	r3/R3B1	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	blocker 1 live: byte copy of cw-r2-review u3/b1-case (} route hides D header); route S2 after }
+R3B1c	r3/R3B1c	r3-attack-canned	identity	C	canned.log	-	AMBIGUOUS slash	canned log cw-r2-review u2/canned.log (1 cell; 83274a68 ONE 42:14-157); route S2 after }
+R3B2	r3/R3B2	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	statement-head ) route: if (0) /=/ hides m's } and if (0) /=} q =/ hides the D header; route S3
+R3B2w	r3/R3B2w	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	as R3B2 with while (0); route S3
+R3B2f	r3/R3B2f	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	as R3B2 with for (;0;); route S3
+R3B2fa	r3/R3B2fa	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	as R3B2 with for await (const x of []) (async m / m2, top-level await); route S3; with: self-test row only (sloppy-only, no class file)
+R3B3	r3/R3B3	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	R3B1 minus the hidden instance field x2 (resync by method m2): live r2 wrong ONE on v24+ (A2 explore-1/1b.log); route S2 after }
+R3S1c	r3/R3S1c	r3-attack-canned	identity	C	canned.log	-	AMBIGUOUS slash	canned log prompt-review/of.log (1 cell; 83274a68 ONE 42:14-157); route S6 after of
+R3S2pp	r3/R3S2pp	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	++ route: ++/=/.lastIndex hides m's } and ++/=} q =/.lastIndex the D header; route S4
+R3S2mm	r3/R3S2mm	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	-- route, as R3S2pp; route S5
+R3S2of	r3/R3S2of	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	of route live (var of; of.log source minus x2, resync by m2); route S6
+R3S2aw	r3/R3S2aw	r3-attack	identity	C	drv.cjs	lib.cjs	AMBIGUOUS slash	.cjs await route (var await; await / 1 is division in a script); route S7
+R3S2yd	r3/R3S2yd	r3-attack	identity	C	drv.cjs	lib.cjs	AMBIGUOUS slash	.cjs yield route outside every class body: yield / 1 hides the TARGET header (83274a68 class-count); route S8
+R3X1	r3/R3X1	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-79	exact settle row 2: this.#n / 2 is division (83274a68 reads a regex: tokenizer refusal)
+R3X2	r3/R3X2	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:32-95	exact settle row 2: o.return / 1 is division (83274a68: tokenizer refusal)
+R3X3	r3/R3X3	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:33-98	exact settle row 2: o?.default / 2 is division (83274a68: tokenizer refusal)
+R3X4	r3/R3X4	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:42-94	exact settle row 2: class D extends /=/.constructor {} is a regex (83274a68: tokenizer refusal)
+R3S3c	r3/R3S3c	r3-attack-canned	identity	C	canned.log	-	AMBIGUOUS slash	canned log prompt-review/asi2.log (1 cell; 83274a68 ONE 42:14-151); route S1 LineTerminator
+R3S3	r3/R3S3	r3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS slash	LineTerminator route live: let z + LF + /[/*]/ in a method (asi2.log source minus x2); route S1
+R3K10c	r3/R3K10c	r3-attack-canned	identity	C	canned.log	-	AMBIGUOUS slash	canned log cw-r3-prompt pp-moved.log (1 cell; 83274a68 ONE 42:14-66); route S4 after ++; AGREE-ONLY: step e K10
+R3L1	r3/R3L1	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:27-89	legit: (a + b) / 2 division after an expression ) (step a: no RE reading)
+R3L2	r3/R3L2	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:41-98	legit: regex /x/ after ( (agreement: RESYNC at ), K5 in both)
+R3L3	r3/R3L3	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:48-108	legit: regex /x/ after , (agreement: RESYNC at ))
+R3L4	r3/R3L4	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-92	legit: regex /x/ after = in a constructor body (RESYNC at ;)
+R3L5	r3/R3L5	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-110	legit: regex /x/ after return (RESYNC at .)
+R3L6	r3/R3L6	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-247	legit: // and /* comments right after } and ) (no / token)
+R3L7	r3/R3L7	r3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-63	legit: regex literal /x/g as a field initializer (RESYNC at ;)
+R3N1	r3/R3N1	r3-newref	identity	C	drv.mjs	lib.mjs	ONE {sid}:20-81	NEWREF example: k / 2; // c (step a closes on the //; DIV meets the comment then the LINE end); forecast S11 [r3b re-pin: settled by Q-CW-RCNEWREF (a) / Q-CW-FB1 (b); was AMBIGUOUS slash]
+R3N2	r3/R3N2	r3-newref	identity	C	drv.mjs	lib.mjs	ONE {sid}:41-109	NEWREF example: (a / b) * (c / d) (K5 / K4 only in the DIV reading); forecast S15 [r3b re-pin: settled by Q-CW-RCNEWREF (a) / Q-CW-FB1 (b); was AMBIGUOUS slash]
+R3N3	r3/R3N3	r3-newref	identity	C	drv.mjs	lib.mjs	ONE {sid}:55-125	NEWREF example: f(x / 2) + g(y / 2) (K5 / K4 only in the DIV reading); forecast S15 [r3b re-pin: settled by Q-CW-RCNEWREF (a) / Q-CW-FB1 (b); was AMBIGUOUS slash]
+R3N4	r3/R3N4	r3-newref	identity	C	drv.mjs	lib.mjs	ONE {sid}:41-100	NEWREF example: regex holding ( in f(/(a)/) (K4 / K5 only in the DIV reading); forecast S15 [r3b re-pin: settled by Q-CW-RCNEWREF (a) / Q-CW-FB1 (b); was AMBIGUOUS slash]
+R3N5	r3/R3N5	r3-newref	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-68	NEWREF example: regex holding a quote in /'/.source (DIV reading: unterminated string); forecast S13 [r3b re-pin: settled by Q-CW-RCNEWREF (a) / Q-CW-FB1 (b); was AMBIGUOUS slash]
+R3T2	r3/R3T2	r3-teeth-v24	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	MA2 live killer (decision flip on v24+): x = this.of + LF + method m; tokenizer keeps x open (of in NO_EXPR_END), V8 ASI; v24+ ONLY (orchestrator ruling F-A2-1 (a)): allowlist group checks run only on V24_INIT logs; v22 reads ONE {sid}:7-83 via V22_INIT whole-body match
+R3T4a	r3/R3T4a	r3-teeth	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	MA4a live killer (REASON-CLASS flip: allowlist -> duplicate on v24+, -> init-mix on v22): static C = () => 0 ends at stat_last_e
+R3T4b	r3/R3T4b	r3-teeth-v24	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	MA4b live killer (decision flip on v24+): static a = this.of + LF + method m; v24+ ONLY (orchestrator ruling F-A2-1 (a)): allowlist group checks run only on V24_INIT logs; v22 reads ONE {sid}:7-90 via V22_INIT whole-body match

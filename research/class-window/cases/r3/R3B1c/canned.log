@@ -1,0 +1,7 @@
+script-source,42,file:///w/lib.mjs,let q;\nexport class C {\n  constructor(v) { this.v = v; }\n  m() { return {} / 1 }/*/ */\n}\nq = {} / 1; { class C {/*/ */ ;\n  static s = 1; x2 = {} / 1 }/*/ */ }\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:3:14,0x2000,~
+code-source-info,0x1000,42,37,55,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:7:3,0x2100,~
+code-source-info,0x1100,42,123,135,C0O1,,
+code-creation,JS,12,1002,0x1200,40,C file:///w/lib.mjs:3:14,0x2000,*
+code-source-info,0x1200,42,37,55,C0O1,,

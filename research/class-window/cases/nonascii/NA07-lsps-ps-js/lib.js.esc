@@ -1,0 +1,3 @@
+class C { x = 1; m() { a\xe2\x80\xa9--> }} {{
+}}
+module.exports = { C };

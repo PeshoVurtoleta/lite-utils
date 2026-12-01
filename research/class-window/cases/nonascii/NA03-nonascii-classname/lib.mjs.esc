@@ -1,0 +1,4 @@
+export class \xc3\x84 {
+  x = 1;
+  constructor(v) { this.y = v | 0; }
+}

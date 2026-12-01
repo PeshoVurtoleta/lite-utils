@@ -1,0 +1,5 @@
+script-source,42,file:///w/lib.mjs,let q;\nexport class C {\n  [++/2]=[[1]/.lastIndex](b) {};\n  x = 1;\n}\n
+code-creation,JS,10,1000,0x1000,20,C file:///w/lib.mjs:2:8,0x2000,~
+code-source-info,0x1000,42,14,14,C0O1,,
+code-creation,JS,10,1001,0x1100,20,C file:///w/lib.mjs:3:3,0x2100,~
+code-source-info,0x1100,42,26,64,C0O1,,

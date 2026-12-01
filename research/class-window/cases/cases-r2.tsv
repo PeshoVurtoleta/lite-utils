@@ -1,0 +1,16 @@
+id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
+R2A1-arrow-nearest-start	r2-attacks/R2A1-arrow-nearest-start	r2-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	arrow C at nearest reachable start offset (inst_first_s + 2)
+R2A2-arrow-exact-last-end	r2-attacks/R2A2-arrow-exact-last-end	r2-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	arrow C ends exactly at inst_last_e while start > inst_first_s
+R2A3a-field-nested-named-class-C	r2-attacks/R2A3a-field-nested-named-class-C	r2-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS class-count	field initializer contains named nested class C with fields
+R2A3b-field-nested-anon-class-C	r2-attacks/R2A3b-field-nested-anon-class-C	r2-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	field C initializer is anonymous nested class with fields (SetFunctionName C)
+R2A4-computed-key-arrow-C	r2-attacks/R2A4-computed-key-arrow-C	r2-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	computed key expression contains C = () => 0
+R2A5-two-v24-spans-one-group	r2-attacks/R2A5-two-v24-spans-one-group	r2-attack-canned	identity	C	canned.log	-	AMBIGUOUS duplicate	canned log: two distinct V24_INIT spans matching same instance group (1 cell)
+R2A6-ctor-param-anon-class	r2-attacks/R2A6-ctor-param-anon-class	r2-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2A8 shape in constructor default parameter (anonymous class with fields)
+R2L1-order-B-S-I	r2-legit/R2L1-order-B-S-I	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-124	static block, static field, instance field
+R2L2-order-B-I-S	r2-legit/R2L2-order-B-I-S	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-124	static block, instance field, static field
+R2L3-order-S-B-I	r2-legit/R2L3-order-S-B-I	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-124	static field, static block, instance field
+R2L4-order-S-I-B	r2-legit/R2L4-order-S-I-B	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-124	static field, instance field, static block
+R2L5-order-I-B-S	r2-legit/R2L5-order-I-B-S	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-124	instance field, static block, static field
+R2L6-order-I-S-B	r2-legit/R2L6-order-I-S-B	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-124	instance field, static field, static block
+R2L7-interleaved-I-S-I	r2-legit/R2L7-interleaved-I-S-I	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-114	static field interleaved between two instance fields
+R2L8-interleaved-I-B-I	r2-legit/R2L8-interleaved-I-B-I	r2-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-120	static block interleaved between two instance fields

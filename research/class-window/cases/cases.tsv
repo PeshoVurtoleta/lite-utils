@@ -1,0 +1,66 @@
+id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
+L01-inst-field	L01-inst-field	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-63	instance field + explicit ctor
+L02-static-field	L02-static-field	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-70	static field + explicit ctor
+L03-both-fields	L03-both-fields	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-79	static + instance fields + explicit ctor (1 init on v22, 2 on v24+)
+L04-uninit-field	L04-uninit-field	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-64	fields with no initializer
+L05-private-field	L05-private-field	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-99	private #x fields + explicit ctor
+L06-computed-key	L06-computed-key	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:24-82	computed field key + explicit ctor
+L07-default-ctor	L07-default-ctor	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-35	fields with default constructor (0-length span at class keyword)
+L08-extends-super	L08-extends-super	legit	identity	D	drv.mjs	lib.mjs	ONE {sid}:51-126	subclass extends base with super() and own field
+L09a-class-expr-anon	L09a-class-expr-anon	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}	anonymous class expression assigned to const C
+L09b-class-expr-named	L09b-class-expr-named	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:17-73	named class expression class C assigned to const K
+L10-class-in-fn	L10-class-in-fn	legit	identity	C	drv.mjs	drv.mjs	ONE {sid}:21-83	class C with fields defined inside a function (also class-in-fn-vs-top scenario)
+L11-cjs-class	L11-cjs-class	legit	identity	C	drv.cjs	lib.cjs	ONE {sid}:0-56	class with fields in a CommonJS (.cjs) module
+L12-two-classes-one-file	L12-two-classes-one-file	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:35-91	two distinct classes (A and C) in one file; target C
+L13-static-block	L13-static-block	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-76	class with static initialization block + explicit ctor
+L14-accessors-methods	L14-accessors-methods	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-155	getters, setters, methods alongside fields and ctor
+L15-field-arrow-fn-cls	L15-field-arrow-fn-cls	legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-136	fields whose values are arrow, function, and inner class expressions (different names)
+L16-fb32-lane	L16-fb32-lane	legit	identity	P	drv.mjs	drv.mjs	ONE {sid}:107-159	b117 FastBit32 lane repro (class P with x = 0)
+L17-ygg-lane	L17-ygg-lane	legit	identity	Pt	drv.mjs	drv.mjs	ONE {sid}:73-154	b117 Yggdrasil lane repro (class Pt with static ORIGIN = 0)
+L18-mocks-box	L18-mocks-box	legit	identity	Box	drv.mjs	drv.mjs	ONE {sid}:98-152	mocks/shape-diff/class-instance-fields program (class Box)
+L19-fields-pub	L19-fields-pub	legit	fields	C	drv.mjs	lib.mjs	CLASS_FIELDS	T-2 legit: public instance field CopyAddDescriptor class_fields_symbol
+L20-fields-priv	L20-fields-priv	legit	fields	C	drv.mjs	lib.mjs	CLASS_FIELDS	T-2 legit: private #brand + instance field class_fields_symbol
+L21-fields-mocks-added	L21-fields-mocks-added	legit	fields	Extra	drv.mjs	drv.mjs	CLASS_FIELDS	T-2 legit: mocks/shape-diff/added-class-with-fields/after.mjs
+T01-strings-comments-regex	T01-strings-comments-regex	tok-resilience	identity	C	drv.mjs	lib.mjs	ONE {sid}:235-345	decoy class C / constructor( / braces inside strings, template, //, /* */, and regex
+T02-cjs-html-comment	T02-cjs-html-comment	tok-resilience	identity	C	drv.cjs	lib.cjs	ONE {sid}:67-129	CJS Annex B HTML comment <!-- class C { before real class C
+T03-hashbang	T03-hashbang	tok-resilience	identity	C	drv.mjs	drv.mjs	ONE {sid}:20-76	hashbang line #! at offset 0 before class C
+T04-regex-vs-division	T04-regex-vs-division	tok-resilience	identity	C	drv.mjs	lib.mjs	ONE {sid}:81-157	division operators / before regex /class C {}/ (tests regex-vs-div state)
+T05-asi-no-semicolons	T05-asi-no-semicolons	tok-resilience	identity	C	drv.mjs	lib.mjs	ONE {sid}:22-93	ASI edge case: no semicolons on fields or statements
+T06-asi-computed-field	T06-asi-computed-field	tok-resilience	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-99	ASI after computed bracket field (x=1; then [sym] without trailing semicolon before y=2 and ctor)
+T07-multiline-block-comment	T07-multiline-block-comment	tok-resilience	identity	C	drv.mjs	lib.mjs	ONE {sid}:39-95	multi-line /* ... */ block comment with decoy class C (cannot be swallowed as regex; kills MT3)
+T08-hashbang-decoy	T08-hashbang-decoy	tok-resilience	identity	C	drv.mjs	drv.mjs	ONE {sid}:33-89	hashbang line #! containing decoy class C { (kills MT1-hashbang)
+A01-x1sym	A01-x1sym	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 REVIEW-U2-r1 x1sym: class C + C[Symbol()]=0 + parenthesized function C
+A02-x1sym-fields	A02-x1sym-fields	attack	fields	C	drv.mjs	lib.mjs	NOT_CLASS_FIELDS fields-to-map	b119 x1sym in fields mode: C[Symbol()]=0 prints <Symbol: (UNKNOWN)>
+A03-x2stat	A03-x2stat	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 REVIEW-U2-r1 x2stat: static field class C + parenthesized function C writing K.t=1
+A04-x6h5w	A04-x6h5w	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 REVIEW-U2-r1 x6h5w: field class C + parenthesized function C writing K.t=1
+A05-h1	A05-h1	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 h1: field class C never constructed + nested function C
+A06-h1s	A06-h1s	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 h1s: static-field class C never constructed + nested function C
+A07-h1sv22	A07-h1sv22	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 h1sv22: static+instance field class C never constructed + nested function C
+A08-h2	A08-h2	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 h2: field-less class C + parenthesized function C both run
+A09-h2s	A09-h2s	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 h2s: static-field class C + parenthesized function C both run
+A10-h5	A10-h5	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	b119 h5: field class C run + parenthesized function C never called
+A11-n1-two-fns	A11-n1-two-fns	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS class-count	two function C definitions (no class)
+A12-n2-cls-and-fn	A12-n2-cls-and-fn	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	field class C + nested function C both run
+A13-n3-two-files	A13-n3-two-files	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS script-count	same class name C in two distinct files
+A14-n4-two-cls-one-file	A14-n4-two-cls-one-file	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS class-count	two class C declarations in one file (block-scoped)
+A15-fields-bare-sym	A15-fields-bare-sym	attack	fields	C	drv.mjs	lib.mjs	NOT_CLASS_FIELDS fields-to-map	T-2 attack: C[Symbol()] = 0 on field-less class
+A16-fields-quoted-sym	A16-fields-quoted-sym	attack	fields	C	drv.mjs	lib.mjs	NOT_CLASS_FIELDS fields-key	T-2 attack: user Symbol('(class_fields_symbol)') prints quoted description
+A17-fields-later-sym	A17-fields-later-sym	attack	fields	C	drv.mjs	lib.mjs	NOT_CLASS_FIELDS fields-from-icc	T-2 attack: real class with field PLUS later C[Symbol()] = 0 write on class map
+A18-fields-static-prop	A18-fields-static-prop	attack	fields	C	drv.mjs	lib.mjs	NOT_CLASS_FIELDS fields-key	T-2 attack: static field CopyAddDescriptor uses named key s, not symbol(hash)
+A19-r3-field-fn-named-C	A19-r3-field-fn-named-C	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: field value is named function C inside class C body
+A20-r3-field-async-named-C	A20-r3-field-async-named-C	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: field value is async function C inside class C body
+A21-r3-field-gen-named-C	A21-r3-field-gen-named-C	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: field value is generator function* C inside class C body
+A22-r3-field-cls-named-C	A22-r3-field-cls-named-C	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS class-count	R3 attack: field value is inner class C inside class C body (ncls == 2)
+A23-r3-method-named-C	A23-r3-method-named-C	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: method named C inside class C body (span starts with '(')
+A24-r3-arrow-field-C	A24-r3-arrow-field-C	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: arrow function assigned to field named C (inferred name C, RHS)
+A25-nested-fn-in-ctor	A25-nested-fn-in-ctor	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	nested function C declared inside class C constructor body
+A26-r3-unparen-arrow-field	A26-r3-unparen-arrow-field	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: unparenthesized single-arg arrow assigned to field C (span starts at w, not '('; kills MI8)
+A27-nested-unparen-arrow-ctor	A27-nested-unparen-arrow-ctor	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	R3 attack: unparenthesized arrow const C = w => ... inside ctor body (span starts at w, nested; kills MI9)
+R1a-literal-x2c	R1a-literal-x2c	r1-unescape	identity	C	drv.mjs	lib.mjs	ONE {sid}:36-105	R1: literal \x2C and raw commas before class C
+R1b-backslashes-tabs	R1b-backslashes-tabs	r1-unescape	identity	C	drv.mjs	lib.mjs	ONE {sid}:34-101	R1: backslashes and raw tab characters before and inside class C
+R1c-crlf	nonascii/R1c-crlf	r1-unescape	identity	C	drv.mjs	lib.mjs	ONE {sid}:21-86	R1: CRLF line endings throughout lib.mjs
+R1d-u-escapes	R1d-u-escapes	r1-unescape	identity	C	drv.mjs	lib.mjs	ONE {sid}:35-104	R1: literal \u0041 and \n escapes in string before class C
+NA01-suite-mult-micro	nonascii/NA01-suite-mult-micro	r2-nonascii	identity	C	drv.mjs	lib.mjs	ONE {sid}:27-96	R2: U+00D7 and U+00B5 in string before class C
+NA02-astral-emoji	nonascii/NA02-astral-emoji	r2-nonascii	identity	C	drv.mjs	lib.mjs	ONE {sid}:25-94	R2: astral surrogate-pair emojis before class C (tests UTF-16 unit offsets)
+NA03-nonascii-classname	nonascii/NA03-nonascii-classname	r2-nonascii	identity	\u00c4	drv.mjs	lib.mjs	ONE {sid}:7-63	R2: non-ASCII class name U+00C4 with instance field and ctor
+R5-missing-csi	R5-missing-csi	r5-missing-csi	identity	C	canned.log	-	AMBIGUOUS csi	R5: target code object lacks code-source-info span -> fail closed AMBIGUOUS

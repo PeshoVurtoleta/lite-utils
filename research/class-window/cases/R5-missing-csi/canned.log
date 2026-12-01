@@ -1,0 +1,5 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,42,file:///w/lib.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\n
+code-creation,JS,10,100,0x200001000,40,C file:///w/lib.mjs:2:3,0x30001,~
+code-creation,JS,10,110,0x200002000,40,C file:///w/lib.mjs:3:14,0x30002,~
+code-source-info,0x200002000,42,38,63,C0O38

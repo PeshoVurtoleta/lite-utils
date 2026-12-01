@@ -1,0 +1,9 @@
+7cd4e35b9a34e80af8d73963aa116219c6fd7fe7e6509c1eeb5b3bcbb25a981f  NA01-suite-mult-micro/lib.mjs
+84fd0bf46e6c603a97bf2b2aa2ba9cf5f17d2b2a7a24d88a7992aa76f67aa178  NA02-astral-emoji/lib.mjs
+6d6e0c9684618422c589446f97d28e476da11566dc6e86502e3c0b6c17fda4f7  NA03-nonascii-classname/drv.mjs
+053b8ebdb3b9f0dbd823f33a95a93d0ff2fcdea680528f69b98c963ca989a2a2  NA03-nonascii-classname/lib.mjs
+b2fe305c34caf5fc90f69cec4b85cdcca448474fe363455ae44b4d13897106f7  R1c-crlf/lib.mjs
+5535d056d0447b2f39544fa1e925645ae96e33c0b0429389fc29499a33071fb5  NA04-lsps-ls-cjs/lib.cjs
+1beb2d863beb21a85d462e2ba1c5c5bc957d69091b7fcb40e51081835ea6cf0d  NA05-lsps-ps-cjs/lib.cjs
+5535d056d0447b2f39544fa1e925645ae96e33c0b0429389fc29499a33071fb5  NA06-lsps-ls-js/lib.js
+1beb2d863beb21a85d462e2ba1c5c5bc957d69091b7fcb40e51081835ea6cf0d  NA07-lsps-ps-js/lib.js

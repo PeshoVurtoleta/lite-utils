@@ -1,0 +1,8 @@
+id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
+U2A1-param-arrow-noflds	u2a/U2A1-param-arrow-noflds	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2 review: method default-param arrow named C (span at w, top depth, not RHS) + ctor; no fields
+U2A2-param-arrow-field	u2a/U2A2-param-arrow-field	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2 review: as U2A1 plus instance field x (the real T-1 shape)
+U2A3-computed-key-arrow	u2a/U2A3-computed-key-arrow	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2 review: arrow named C by a default param inside a computed field key [..] (bd>0, no braces)
+U2A4-static-only-two-arrows	u2a/U2A4-static-only-two-arrows	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2 review: two static-method default-param arrows named C; no ctor or initializer ever compiled (n_ctor 0)
+U2A6-ctor-param-arrow	u2a/U2A6-ctor-param-arrow	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2 review: ctor default-param arrow named C (inside ctor parens, not at ctor_paren_s) + field
+U2A7-fields-empty-desc-sym	u2a/U2A7-fields-empty-desc-sym	attack	fields	C	drv.mjs	lib.mjs	NOT_CLASS_FIELDS fields-key	U2 review probe: Symbol("") empty description on a field-less class; records how $10 and map-details print it
+U2A8-param-anon-class-v22	u2a/U2A8-param-anon-class-v22	attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	U2 review: anonymous derived class named C by a method default param; v22 V22-style initializer span starts at its { whose token depth is the outer class depth

@@ -1,0 +1,1 @@
+NOT_CLASS_FIELDS fields-key

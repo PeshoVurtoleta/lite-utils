@@ -1,0 +1,167 @@
+# LAW6-PREDICT.tsv -- frozen 83274a68 predictions for every cases-r3.tsv cell (cw-r3 A.4 / C.4), coder A2 (claude-opus-5-5),
+# 2026-11-30, BEFORE any r3-prototype run. Derived from SOURCE (cw-r2 push_tok :314-320 + regex branch :436, header scan
+# :871-896, body parser :571-725, allowlist :904-937); for the live attacks / teeth the derivation was confirmed on PRIVATE
+# 83274a68 copies during design (.handoff/evidence/class-window/r3/A2/explore/explore-1.log, explore-1b.log, explore-2.log,
+# mutants-explore.log; predictions written first in explore/PREDICT-pre-explore.txt). Cell = decision + class; ONE rows full line.
+# named: match = teeth row, must MATCH on 83274a68 (ruling F-A2-2 (a)); yes = the r3 matrix on 83274a68 must list this cell (decision or class differs from r3_expect); no = must MATCH;
+# scope = v22 cell of a v24+-only teeth row (both prototypes read ONE there; A2 report ruling F-A2-1 (a): run on the 4 v24+ nodes only; v22 captured and reported as-is).
+id	node	r3_expect	predict_83274a68	named	basis
+R3B1	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	V8 also compiles hidden D x2 init (7:17 v24+, D body 6:23 v22): not allowlisted (cw-r2-review u3/b1-live.log)
+R3B1	v24.22.3	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	V8 also compiles hidden D x2 init (7:17 v24+, D body 6:23 v22): not allowlisted (cw-r2-review u3/b1-live.log)
+R3B1	v26.3.1	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	V8 also compiles hidden D x2 init (7:17 v24+, D body 6:23 v22): not allowlisted (cw-r2-review u3/b1-live.log)
+R3B1	v26.8.2	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	V8 also compiles hidden D x2 init (7:17 v24+, D body 6:23 v22): not allowlisted (cw-r2-review u3/b1-live.log)
+R3B1	v27-alpha	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	V8 also compiles hidden D x2 init (7:17 v24+, D body 6:23 v22): not allowlisted (cw-r2-review u3/b1-live.log)
+R3B1c	canned	AMBIGUOUS slash	ONE 42:14-157	yes	canned: D static 123..135 = tokenizer static group (RECHECK-cw-r2)
+R3B2	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	) read as division hides D header; v24+ D static = tokenizer static group (wrong ONE); v22 D body span
+R3B2	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-167	yes	) read as division hides D header; v24+ D static = tokenizer static group (wrong ONE); v22 D body span
+R3B2	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-167	yes	) read as division hides D header; v24+ D static = tokenizer static group (wrong ONE); v22 D body span
+R3B2	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-167	yes	) read as division hides D header; v24+ D static = tokenizer static group (wrong ONE); v22 D body span
+R3B2	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-167	yes	) read as division hides D header; v24+ D static = tokenizer static group (wrong ONE); v22 D body span
+R3B2w	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	as R3B2 (while)
+R3B2w	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (while)
+R3B2w	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (while)
+R3B2w	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (while)
+R3B2w	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (while)
+R3B2f	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	as R3B2 (for)
+R3B2f	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (for)
+R3B2f	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (for)
+R3B2f	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (for)
+R3B2f	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-176	yes	as R3B2 (for)
+R3B2fa	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	as R3B2 (for await)
+R3B2fa	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-236	yes	as R3B2 (for await)
+R3B2fa	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-236	yes	as R3B2 (for await)
+R3B2fa	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-236	yes	as R3B2 (for await)
+R3B2fa	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-236	yes	as R3B2 (for await)
+R3B3	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	} read as regex hides D header; no x2: v24+ wrong ONE (live r2 wrong verdict BUILT)
+R3B3	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-168	yes	} read as regex hides D header; no x2: v24+ wrong ONE (live r2 wrong verdict BUILT)
+R3B3	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-168	yes	} read as regex hides D header; no x2: v24+ wrong ONE (live r2 wrong verdict BUILT)
+R3B3	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-168	yes	} read as regex hides D header; no x2: v24+ wrong ONE (live r2 wrong verdict BUILT)
+R3B3	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-168	yes	} read as regex hides D header; no x2: v24+ wrong ONE (live r2 wrong verdict BUILT)
+R3S1c	canned	AMBIGUOUS slash	ONE 42:14-157	yes	canned of.log (REVIEW-prompt-cw-r3-r1)
+R3S2pp	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	++ read as division-settle hides D header; v24+ wrong ONE
+R3S2pp	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-182	yes	++ read as division-settle hides D header; v24+ wrong ONE
+R3S2pp	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-182	yes	++ read as division-settle hides D header; v24+ wrong ONE
+R3S2pp	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-182	yes	++ read as division-settle hides D header; v24+ wrong ONE
+R3S2pp	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-182	yes	++ read as division-settle hides D header; v24+ wrong ONE
+R3S2mm	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	-- as R3S2pp
+R3S2mm	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-182	yes	-- as R3S2pp
+R3S2mm	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-182	yes	-- as R3S2pp
+R3S2mm	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-182	yes	-- as R3S2pp
+R3S2mm	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-182	yes	-- as R3S2pp
+R3S2of	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	of read as regex keyword hides D header; v24+ wrong ONE
+R3S2of	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-168	yes	of read as regex keyword hides D header; v24+ wrong ONE
+R3S2of	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-168	yes	of read as regex keyword hides D header; v24+ wrong ONE
+R3S2of	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-168	yes	of read as regex keyword hides D header; v24+ wrong ONE
+R3S2of	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-168	yes	of read as regex keyword hides D header; v24+ wrong ONE
+R3S2aw	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	.cjs await read as regex keyword hides D header; v24+ wrong ONE
+R3S2aw	v24.22.3	AMBIGUOUS slash	ONE {sid}:15-182	yes	.cjs await read as regex keyword hides D header; v24+ wrong ONE
+R3S2aw	v26.3.1	AMBIGUOUS slash	ONE {sid}:15-182	yes	.cjs await read as regex keyword hides D header; v24+ wrong ONE
+R3S2aw	v26.8.2	AMBIGUOUS slash	ONE {sid}:15-182	yes	.cjs await read as regex keyword hides D header; v24+ wrong ONE
+R3S2aw	v27-alpha	AMBIGUOUS slash	ONE {sid}:15-182	yes	.cjs await read as regex keyword hides D header; v24+ wrong ONE
+R3S2yd	v22.23.5	AMBIGUOUS slash	AMBIGUOUS class-count	yes	.cjs yield read as regex keyword hides the target header: found 0 class declarations
+R3S2yd	v24.22.3	AMBIGUOUS slash	AMBIGUOUS class-count	yes	.cjs yield read as regex keyword hides the target header: found 0 class declarations
+R3S2yd	v26.3.1	AMBIGUOUS slash	AMBIGUOUS class-count	yes	.cjs yield read as regex keyword hides the target header: found 0 class declarations
+R3S2yd	v26.8.2	AMBIGUOUS slash	AMBIGUOUS class-count	yes	.cjs yield read as regex keyword hides the target header: found 0 class declarations
+R3S2yd	v27-alpha	AMBIGUOUS slash	AMBIGUOUS class-count	yes	.cjs yield read as regex keyword hides the target header: found 0 class declarations
+R3X1	v22.23.5	ONE {sid}:7-79	AMBIGUOUS tokenizer	yes	PRIV sets PREV_REGEX 1: / 2; read as regex, unterminated regex literal
+R3X1	v24.22.3	ONE {sid}:7-79	AMBIGUOUS tokenizer	yes	PRIV sets PREV_REGEX 1: / 2; read as regex, unterminated regex literal
+R3X1	v26.3.1	ONE {sid}:7-79	AMBIGUOUS tokenizer	yes	PRIV sets PREV_REGEX 1: / 2; read as regex, unterminated regex literal
+R3X1	v26.8.2	ONE {sid}:7-79	AMBIGUOUS tokenizer	yes	PRIV sets PREV_REGEX 1: / 2; read as regex, unterminated regex literal
+R3X1	v27-alpha	ONE {sid}:7-79	AMBIGUOUS tokenizer	yes	PRIV sets PREV_REGEX 1: / 2; read as regex, unterminated regex literal
+R3X2	v22.23.5	ONE {sid}:32-95	AMBIGUOUS tokenizer	yes	member name return in REGEX_KW: unterminated regex literal
+R3X2	v24.22.3	ONE {sid}:32-95	AMBIGUOUS tokenizer	yes	member name return in REGEX_KW: unterminated regex literal
+R3X2	v26.3.1	ONE {sid}:32-95	AMBIGUOUS tokenizer	yes	member name return in REGEX_KW: unterminated regex literal
+R3X2	v26.8.2	ONE {sid}:32-95	AMBIGUOUS tokenizer	yes	member name return in REGEX_KW: unterminated regex literal
+R3X2	v27-alpha	ONE {sid}:32-95	AMBIGUOUS tokenizer	yes	member name return in REGEX_KW: unterminated regex literal
+R3X3	v22.23.5	ONE {sid}:33-98	AMBIGUOUS tokenizer	yes	member name default in REGEX_KW: unterminated regex literal
+R3X3	v24.22.3	ONE {sid}:33-98	AMBIGUOUS tokenizer	yes	member name default in REGEX_KW: unterminated regex literal
+R3X3	v26.3.1	ONE {sid}:33-98	AMBIGUOUS tokenizer	yes	member name default in REGEX_KW: unterminated regex literal
+R3X3	v26.8.2	ONE {sid}:33-98	AMBIGUOUS tokenizer	yes	member name default in REGEX_KW: unterminated regex literal
+R3X3	v27-alpha	ONE {sid}:33-98	AMBIGUOUS tokenizer	yes	member name default in REGEX_KW: unterminated regex literal
+R3X4	v22.23.5	ONE {sid}:42-94	AMBIGUOUS tokenizer	yes	extends sets PREV_REGEX 0: /=/ split, /.constructor {} unterminated regex literal
+R3X4	v24.22.3	ONE {sid}:42-94	AMBIGUOUS tokenizer	yes	extends sets PREV_REGEX 0: /=/ split, /.constructor {} unterminated regex literal
+R3X4	v26.3.1	ONE {sid}:42-94	AMBIGUOUS tokenizer	yes	extends sets PREV_REGEX 0: /=/ split, /.constructor {} unterminated regex literal
+R3X4	v26.8.2	ONE {sid}:42-94	AMBIGUOUS tokenizer	yes	extends sets PREV_REGEX 0: /=/ split, /.constructor {} unterminated regex literal
+R3X4	v27-alpha	ONE {sid}:42-94	AMBIGUOUS tokenizer	yes	extends sets PREV_REGEX 0: /=/ split, /.constructor {} unterminated regex literal
+R3S3c	canned	AMBIGUOUS slash	ONE 42:14-151	yes	canned asi2.log (REVIEW-prompt-cw-r3-r2)
+R3S3	v22.23.5	AMBIGUOUS slash	AMBIGUOUS allowlist	yes	LF + /[/*]/ read as division then block comment hides D header; v24+ wrong ONE
+R3S3	v24.22.3	AMBIGUOUS slash	ONE {sid}:14-139	yes	LF + /[/*]/ read as division then block comment hides D header; v24+ wrong ONE
+R3S3	v26.3.1	AMBIGUOUS slash	ONE {sid}:14-139	yes	LF + /[/*]/ read as division then block comment hides D header; v24+ wrong ONE
+R3S3	v26.8.2	AMBIGUOUS slash	ONE {sid}:14-139	yes	LF + /[/*]/ read as division then block comment hides D header; v24+ wrong ONE
+R3S3	v27-alpha	AMBIGUOUS slash	ONE {sid}:14-139	yes	LF + /[/*]/ read as division then block comment hides D header; v24+ wrong ONE
+R3K10c	canned	AMBIGUOUS slash	ONE 42:14-66	yes	canned pp-moved.log (cw-r3-prompt REVIEW-r1)
+R3L1	v22.23.5	ONE {sid}:27-89	ONE {sid}:27-89	no	division after expression ): same as r3
+R3L1	v24.22.3	ONE {sid}:27-89	ONE {sid}:27-89	no	division after expression ): same as r3
+R3L1	v26.3.1	ONE {sid}:27-89	ONE {sid}:27-89	no	division after expression ): same as r3
+R3L1	v26.8.2	ONE {sid}:27-89	ONE {sid}:27-89	no	division after expression ): same as r3
+R3L1	v27-alpha	ONE {sid}:27-89	ONE {sid}:27-89	no	division after expression ): same as r3
+R3L2	v22.23.5	ONE {sid}:41-98	ONE {sid}:41-98	no	regex after (: same
+R3L2	v24.22.3	ONE {sid}:41-98	ONE {sid}:41-98	no	regex after (: same
+R3L2	v26.3.1	ONE {sid}:41-98	ONE {sid}:41-98	no	regex after (: same
+R3L2	v26.8.2	ONE {sid}:41-98	ONE {sid}:41-98	no	regex after (: same
+R3L2	v27-alpha	ONE {sid}:41-98	ONE {sid}:41-98	no	regex after (: same
+R3L3	v22.23.5	ONE {sid}:48-108	ONE {sid}:48-108	no	regex after ,: same
+R3L3	v24.22.3	ONE {sid}:48-108	ONE {sid}:48-108	no	regex after ,: same
+R3L3	v26.3.1	ONE {sid}:48-108	ONE {sid}:48-108	no	regex after ,: same
+R3L3	v26.8.2	ONE {sid}:48-108	ONE {sid}:48-108	no	regex after ,: same
+R3L3	v27-alpha	ONE {sid}:48-108	ONE {sid}:48-108	no	regex after ,: same
+R3L4	v22.23.5	ONE {sid}:7-92	ONE {sid}:7-92	no	regex after =: same
+R3L4	v24.22.3	ONE {sid}:7-92	ONE {sid}:7-92	no	regex after =: same
+R3L4	v26.3.1	ONE {sid}:7-92	ONE {sid}:7-92	no	regex after =: same
+R3L4	v26.8.2	ONE {sid}:7-92	ONE {sid}:7-92	no	regex after =: same
+R3L4	v27-alpha	ONE {sid}:7-92	ONE {sid}:7-92	no	regex after =: same
+R3L5	v22.23.5	ONE {sid}:7-110	ONE {sid}:7-110	no	regex after return: same
+R3L5	v24.22.3	ONE {sid}:7-110	ONE {sid}:7-110	no	regex after return: same
+R3L5	v26.3.1	ONE {sid}:7-110	ONE {sid}:7-110	no	regex after return: same
+R3L5	v26.8.2	ONE {sid}:7-110	ONE {sid}:7-110	no	regex after return: same
+R3L5	v27-alpha	ONE {sid}:7-110	ONE {sid}:7-110	no	regex after return: same
+R3L6	v22.23.5	ONE {sid}:7-247	ONE {sid}:7-247	no	comments only: same
+R3L6	v24.22.3	ONE {sid}:7-247	ONE {sid}:7-247	no	comments only: same
+R3L6	v26.3.1	ONE {sid}:7-247	ONE {sid}:7-247	no	comments only: same
+R3L6	v26.8.2	ONE {sid}:7-247	ONE {sid}:7-247	no	comments only: same
+R3L6	v27-alpha	ONE {sid}:7-247	ONE {sid}:7-247	no	comments only: same
+R3L7	v22.23.5	ONE {sid}:7-63	ONE {sid}:7-63	no	regex field initializer: same
+R3L7	v24.22.3	ONE {sid}:7-63	ONE {sid}:7-63	no	regex field initializer: same
+R3L7	v26.3.1	ONE {sid}:7-63	ONE {sid}:7-63	no	regex field initializer: same
+R3L7	v26.8.2	ONE {sid}:7-63	ONE {sid}:7-63	no	regex field initializer: same
+R3L7	v27-alpha	ONE {sid}:7-63	ONE {sid}:7-63	no	regex field initializer: same
+R3N1	v22.23.5	ONE {sid}:20-81	ONE {sid}:20-81	match	division then // comment: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N1	v24.22.3	ONE {sid}:20-81	ONE {sid}:20-81	match	division then // comment: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N1	v26.3.1	ONE {sid}:20-81	ONE {sid}:20-81	match	division then // comment: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N1	v26.8.2	ONE {sid}:20-81	ONE {sid}:20-81	match	division then // comment: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N1	v27-alpha	ONE {sid}:20-81	ONE {sid}:20-81	match	division then // comment: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N2	v22.23.5	ONE {sid}:41-109	ONE {sid}:41-109	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N2	v24.22.3	ONE {sid}:41-109	ONE {sid}:41-109	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N2	v26.3.1	ONE {sid}:41-109	ONE {sid}:41-109	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N2	v26.8.2	ONE {sid}:41-109	ONE {sid}:41-109	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N2	v27-alpha	ONE {sid}:41-109	ONE {sid}:41-109	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N3	v22.23.5	ONE {sid}:55-125	ONE {sid}:55-125	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N3	v24.22.3	ONE {sid}:55-125	ONE {sid}:55-125	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N3	v26.3.1	ONE {sid}:55-125	ONE {sid}:55-125	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N3	v26.8.2	ONE {sid}:55-125	ONE {sid}:55-125	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N3	v27-alpha	ONE {sid}:55-125	ONE {sid}:55-125	match	division: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N4	v22.23.5	ONE {sid}:41-100	ONE {sid}:41-100	match	regex after (: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N4	v24.22.3	ONE {sid}:41-100	ONE {sid}:41-100	match	regex after (: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N4	v26.3.1	ONE {sid}:41-100	ONE {sid}:41-100	match	regex after (: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N4	v26.8.2	ONE {sid}:41-100	ONE {sid}:41-100	match	regex after (: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N4	v27-alpha	ONE {sid}:41-100	ONE {sid}:41-100	match	regex after (: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N5	v22.23.5	ONE {sid}:7-68	ONE {sid}:7-68	match	regex after =: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N5	v24.22.3	ONE {sid}:7-68	ONE {sid}:7-68	match	regex after =: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N5	v26.3.1	ONE {sid}:7-68	ONE {sid}:7-68	match	regex after =: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N5	v26.8.2	ONE {sid}:7-68	ONE {sid}:7-68	match	regex after =: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3N5	v27-alpha	ONE {sid}:7-68	ONE {sid}:7-68	match	regex after =: 83274a68 ONE (r3 NEWREF) [r3b: r3 pin now the source ONE, so 83274a68 matches]
+R3T2	v22.23.5	AMBIGUOUS allowlist	ONE {sid}:7-83	scope	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T2	v24.22.3	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T2	v26.3.1	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T2	v26.8.2	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T2	v27-alpha	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4a	v22.23.5	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4a	v24.22.3	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4a	v26.3.1	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4a	v26.8.2	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4a	v27-alpha	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4b	v22.23.5	AMBIGUOUS allowlist	ONE {sid}:7-90	scope	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4b	v24.22.3	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4b	v26.3.1	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4b	v26.8.2	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))
+R3T4b	v27-alpha	AMBIGUOUS allowlist	AMBIGUOUS allowlist	match	teeth: must-MATCH in the Law-6 run (orchestrator ruling F-A2-2 (a))

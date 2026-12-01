@@ -1,0 +1,174 @@
+# REASONS.tsv -- cw-r3 closed reason-class table (Q-CW-REASONPIN (a); cw-r3 SPEC section 4, step A.2).
+# Written 2026-11-30 by cw-r3 coder A1 (claude-opus-5-5). Line numbers cite the frozen 83274a68 prototype
+# (.handoff/cw-r2-review/frozen/cw-r2-83274a68/class-window/class-window.prototype.sh). Rows S1-S15 and P1-P4
+# are the r3 TOK_ERR texts fixed byte-exact by the cw-r3 orchestrator brief; 83274a68 cannot print them, and
+# their set_line is r3 (the r3 prototype prints them through the same :866 check).
+#
+# FORMAT. Lines starting with # are comments. The first other line is the column header. Every other line is
+# one row of exactly 8 TAB-separated columns:
+#   decision    AMBIGUOUS (identity mode) or NOT_CLASS_FIELDS (fields mode)
+#   rank        check order inside its decision (1 = checked first); rows printed by one check share a rank
+#   class       the reason class (closed list below)
+#   check_line  83274a68 line that prints the decision line
+#   set_line    83274a68 line(s) that set the text (comma-separated), or r3
+#   id          stable row id: R01-R71 (83274a68 texts), S1-S15, P1-P4 (brief texts), F1 (cw-r3c, Q-CW-PREREAD2 (a)), F2 (cw-r3d, Q-CW-PREREAD3 (a))
+#   pattern     fixed text the reason starts with; never empty; may end in a space (column 8 follows it)
+#   tail        fixed = the reason is exactly the pattern; var = a variable tail follows (informational only)
+#
+# MATCHING RULE (deterministic; the Phase C matchers implement exactly this):
+#  1. Split the prototype's stdout decision line at its FIRST space: DECISION = the text before it,
+#     REASON = all text after it (bytes, LC_ALL=C). Only DECISION AMBIGUOUS / NOT_CLASS_FIELDS is classed.
+#  2. In each pattern replace {T} by the case's target argument, byte-exact as passed to the prototype
+#     (cases*.tsv target_esc / the probe's target argument; 83274a68 echoes it raw). Only R08 holds {T}.
+#  3. CANDIDATES = the rows whose decision equals DECISION and whose pattern is a PREFIX of REASON
+#     (plain byte comparison: no regex, no glob, no case folding; tail is never used for matching).
+#  4. No candidate -> UNMAPPED: a matrix error (status MISMATCH), never a match. Otherwise the candidate with
+#     the LONGEST pattern wins. Two distinct patterns of equal length cannot both prefix one REASON, so the
+#     winner is always exactly one row.
+#  5. Its class is the reason class. An expectation `AMBIGUOUS <class>` / `NOT_CLASS_FIELDS <class>` matches
+#     iff rc is 1, the decision token is equal and the class is equal.
+# Prefix-nested pattern pairs (same decision), checked when this file was written:
+#   R37 `class body parse failed: malformed generator method` prefixes R38 `... method body` (both body).
+#   R08 `target {T} compiled across ` extends R11 `target locations span ` only for a target string that
+#   starts with `locations span `; the longest rule then picks R08 for an :831 reason (the printing check),
+#   and an :853 reason never matches R08 (a digit follows `span `, not `compiled`).
+# No other pattern prefixes another, so step 4 never has to choose between two classes on any target that
+# holds no space. No row is a bare `js tokenizer failed: `.
+#
+# CHECK ORDER (a source-derived pin is the class of the FIRST check the case fails, Q-CW-REASONPIN (a)).
+# Identity (IDENTITY_AWK END block, :828-:939): rank order = line order, refined so:
+#   rank 1  (:829) prints LOG_ERR = the first text set while reading the log, in LOG LINE order
+#           (:750 :756 :771 :798 :808 :817); every such text is class log.
+#   rank 10 (:866) prints TOK_ERR = the first error the tokenizer meets in SOURCE order (:331-:513; in r3
+#           also the slash and paren-stack checks, S1-S15 / P1-P4).
+#   ranks 11-12 (:883, :888) run per `class <T>` header in token order inside the :871-:896 loop, so a bad
+#           header refuses before the :897 count.
+#   rank 14 (:900) prints the first BODY_ERR in class-body element order (:577-:723).
+#   ranks 15-17 (:922, :927, :930) run per compiled LOCATION, in order of that location's first matching JS
+#           code-creation row in the log (:778-:783). For one location: shapes 1-3 accept (:907-:917), then
+#           :920-:923 (duplicate instance group), :925-:928 (duplicate static group), :930 (allowlist).
+#           The first location that fails decides the class.
+# Fields (FIELDS_AWK END block, :130-:149): rank 1 (:132) prints LOG_ERR, first in log line order; rank 2
+#   (:136); rank 3 (:140) prints bad_why of the FIRST ReplaceDescriptors write on the target chain that fails
+#   (log order), naming that write's first failing condition in the order :112, :114, :116, :118; rank 4 (:147).
+# Not reasons (no row; the matchers' missing / empty / rc guards): exit-2 CLI / IO diagnostics on stderr
+#   (die, :45), empty output, any decision line whose rc is not 1.
+#
+# CLASSES (closed list, 22 = 15 identity + 7 fields): name -- meaning [rows]
+#   log             identity log row malformed or conflicting (LOG_ERR) [R01-R06]
+#   no-location     no JS code-creation names the target [R07]
+#   script-count    target compiled in more than one script url [R08]
+#   csi             a location's code-source-info span missing or conflicting [R09-R10]
+#   sid             locations span several script ids, or their script-source row is missing / mismatched [R11-R13]
+#   unescape        script-source csv unescape failed [R14-R19]
+#   tokenizer       js tokenizer refused the source (cw-r2 TOK_ERR texts + r3 paren stack + r3c / r3d regex flag) [R20-R32, P1-P4, F1-F2]
+#   slash           r3 `/` fast path or agreement check refused (Q-CW-SLASH / SLASH2 / SLASH3 / SLASHCLOSE /
+#                   SLASHBRACKET (a)) [S1-S15]
+#   header          `class <T>` header without a body open, or body never closed [R33-R34]
+#   class-count     not exactly one `class <T>` declaration in the token stream [R35]
+#   body            class-body element parse failed (BODY_ERR) [R36-R56]
+#   duplicate       a second V24_INIT span for one field group [R57-R58]
+#   allowlist       a location outside the 4 positive shapes (Q-CW-V24INIT (a)) [R59]
+#   ctor-count      not exactly 1 constructor location [R60]
+#   init-mix        more than 1 V22_INIT span, or V22_INIT mixed with V24_INIT [R61-R62]
+#   fields-log      fields log row malformed (LOG_ERR) [R63-R65]
+#   fields-no-icc   no init class constructor map for the target [R66]
+#   fields-key      ReplaceDescriptors key is not a bare symbol(hash <H>) [R67]
+#   fields-to-map   to-map lacks <Symbol: (class_fields_symbol)> [R68]
+#   fields-from-icc from-map is not an init class constructor map [R69]
+#   fields-from-cfs from-map already carries the symbol or lacks map-details [R70]
+#   fields-no-write no ReplaceDescriptors write on the target chain [R71]
+#
+decision	rank	class	check_line	set_line	id	pattern	tail
+AMBIGUOUS	1	log	829	750	R01	malformed script-source at line 	var
+AMBIGUOUS	1	log	829	756	R02	conflicting script-source rows for sid 	var
+AMBIGUOUS	1	log	829	771	R03	malformed JS code-creation at line 	var
+AMBIGUOUS	1	log	829	798	R04	malformed code-move at line 	var
+AMBIGUOUS	1	log	829	808	R05	malformed code-source-info at line 	var
+AMBIGUOUS	1	log	829	817	R06	conflicting code-source-info rows for 	var
+AMBIGUOUS	2	no-location	830	830	R07	no compiled location for target 	var
+AMBIGUOUS	3	script-count	831	831	R08	target {T} compiled across 	var
+AMBIGUOUS	4	csi	845	845	R09	conflicting code-source-info spans for location 	var
+AMBIGUOUS	5	csi	849	849	R10	missing code-source-info span for location 	var
+AMBIGUOUS	6	sid	853	853	R11	target locations span 	var
+AMBIGUOUS	7	sid	854	854	R12	missing script-source for script id 	var
+AMBIGUOUS	8	sid	855	855	R13	script-source url mismatch for sid 	var
+AMBIGUOUS	9	unescape	865	266	R14	script-source unescape failed: dangling backslash at end of script-source	fixed
+AMBIGUOUS	9	unescape	865	275	R15	script-source unescape failed: truncated \x escape	fixed
+AMBIGUOUS	9	unescape	865	277	R16	script-source unescape failed: invalid \x hex escape	fixed
+AMBIGUOUS	9	unescape	865	281	R17	script-source unescape failed: truncated \u escape	fixed
+AMBIGUOUS	9	unescape	865	283	R18	script-source unescape failed: invalid \u hex escape	fixed
+AMBIGUOUS	9	unescape	865	287	R19	script-source unescape failed: unknown csv escape \	var
+AMBIGUOUS	10	tokenizer	866	331	R20	js tokenizer failed: unclosed escape in template literal	fixed
+AMBIGUOUS	10	tokenizer	866	347	R21	js tokenizer failed: unclosed template literal	fixed
+AMBIGUOUS	10	tokenizer	866	374	R22	js tokenizer failed: unsupported Unicode space separator 	var
+AMBIGUOUS	10	tokenizer	866	392	R23	js tokenizer failed: unclosed block comment	fixed
+AMBIGUOUS	10	tokenizer	866	398,404	R24	js tokenizer failed: HTML-like comment outside .cjs	fixed
+AMBIGUOUS	10	tokenizer	866	417	R25	js tokenizer failed: unclosed escape in string	fixed
+AMBIGUOUS	10	tokenizer	866	420	R26	js tokenizer failed: unterminated string literal	fixed
+AMBIGUOUS	10	tokenizer	866	423	R27	js tokenizer failed: unclosed string literal	fixed
+AMBIGUOUS	10	tokenizer	866	441	R28	js tokenizer failed: unclosed escape in regex	fixed
+AMBIGUOUS	10	tokenizer	866	444	R29	js tokenizer failed: unterminated regex literal	fixed
+AMBIGUOUS	10	tokenizer	866	450	R30	js tokenizer failed: unclosed regex literal	fixed
+AMBIGUOUS	10	tokenizer	866	487	R31	js tokenizer failed: unmatched closing brace }	fixed
+AMBIGUOUS	10	tokenizer	866	513	R32	js tokenizer failed: unclosed brace at EOF	fixed
+AMBIGUOUS	10	tokenizer	866	r3	P1	js tokenizer failed: unmatched closing paren )	fixed
+AMBIGUOUS	10	tokenizer	866	r3	P2	js tokenizer failed: closer ) does not match the open frame	fixed
+AMBIGUOUS	10	tokenizer	866	r3	P3	js tokenizer failed: closer } does not match the open frame	fixed
+AMBIGUOUS	10	tokenizer	866	r3	P4	js tokenizer failed: unclosed paren at EOF	fixed
+AMBIGUOUS	10	tokenizer	866	r3c	F1	js tokenizer failed: non-ASCII regex flag 	var
+AMBIGUOUS	10	tokenizer	866	r3d	F2	js tokenizer failed: digit-first regex flag 	var
+AMBIGUOUS	10	slash	866	r3	S1	js tokenizer failed: slash: LineTerminator between a division token and /	fixed
+AMBIGUOUS	10	slash	866	r3	S2	js tokenizer failed: slash: after }	fixed
+AMBIGUOUS	10	slash	866	r3	S3	js tokenizer failed: slash: after statement-head )	fixed
+AMBIGUOUS	10	slash	866	r3	S4	js tokenizer failed: slash: after ++	fixed
+AMBIGUOUS	10	slash	866	r3	S5	js tokenizer failed: slash: after --	fixed
+AMBIGUOUS	10	slash	866	r3	S6	js tokenizer failed: slash: after of	fixed
+AMBIGUOUS	10	slash	866	r3	S7	js tokenizer failed: slash: after .cjs await	fixed
+AMBIGUOUS	10	slash	866	r3	S8	js tokenizer failed: slash: after .cjs yield	fixed
+AMBIGUOUS	10	slash	866	r3	S9	js tokenizer failed: slash: in the DIV reading: 	var
+AMBIGUOUS	10	slash	866	r3	S10	js tokenizer failed: slash: in the RE reading: 	var
+AMBIGUOUS	10	slash	866	r3	S11	js tokenizer failed: slash: no resync on the line	fixed
+AMBIGUOUS	10	slash	866	r3	S12	js tokenizer failed: slash: nested / in a window	fixed
+AMBIGUOUS	10	slash	866	r3	S13	js tokenizer failed: slash: scan error in the DIV reading: 	var
+AMBIGUOUS	10	slash	866	r3	S14	js tokenizer failed: slash: scan error in the RE reading: 	var
+AMBIGUOUS	10	slash	866	r3	S15	js tokenizer failed: slash: structure differs: K	var
+AMBIGUOUS	11	header	883	883	R33	malformed class header for 	var
+AMBIGUOUS	12	header	888	888	R34	unclosed class body for 	var
+AMBIGUOUS	13	class-count	897	897	R35	found 	var
+AMBIGUOUS	14	body	900	591	R36	class body parse failed: unclosed static block	fixed
+AMBIGUOUS	14	body	900	602	R37	class body parse failed: malformed generator method	fixed
+AMBIGUOUS	14	body	900	604	R38	class body parse failed: malformed generator method body	fixed
+AMBIGUOUS	14	body	900	606	R39	class body parse failed: unclosed generator method body	fixed
+AMBIGUOUS	14	body	900	615	R40	class body parse failed: malformed async generator method	fixed
+AMBIGUOUS	14	body	900	617	R41	class body parse failed: malformed async generator body	fixed
+AMBIGUOUS	14	body	900	619	R42	class body parse failed: unclosed async generator body	fixed
+AMBIGUOUS	14	body	900	626	R43	class body parse failed: malformed async method body	fixed
+AMBIGUOUS	14	body	900	628	R44	class body parse failed: unclosed async method body	fixed
+AMBIGUOUS	14	body	900	641	R45	class body parse failed: malformed accessor body	fixed
+AMBIGUOUS	14	body	900	643	R46	class body parse failed: unclosed accessor body	fixed
+AMBIGUOUS	14	body	900	652	R47	class body parse failed: unexpected class element token 	var
+AMBIGUOUS	14	body	900	658	R48	class body parse failed: malformed method body	fixed
+AMBIGUOUS	14	body	900	660	R49	class body parse failed: unclosed method body	fixed
+AMBIGUOUS	14	body	900	662	R50	class body parse failed: duplicate explicit constructor	fixed
+AMBIGUOUS	14	body	900	674	R51	class body parse failed: missing field initializer	fixed
+AMBIGUOUS	14	body	900	690	R52	class body parse failed: empty field initializer	fixed
+AMBIGUOUS	14	body	900	698	R53	class body parse failed: unmatched ) in field initializer	fixed
+AMBIGUOUS	14	body	900	700	R54	class body parse failed: unmatched ] in field initializer	fixed
+AMBIGUOUS	14	body	900	704	R55	class body parse failed: unclosed paren/bracket in field initializer	fixed
+AMBIGUOUS	14	body	900	720	R56	class body parse failed: unexpected token after field name 	var
+AMBIGUOUS	15	duplicate	922	922	R57	duplicate V24_INIT span for instance field group (	var
+AMBIGUOUS	16	duplicate	927	927	R58	duplicate V24_INIT span for static element group (	var
+AMBIGUOUS	17	allowlist	930	930	R59	location 	var
+AMBIGUOUS	18	ctor-count	934	934	R60	want exactly 1 constructor location, got 	var
+AMBIGUOUS	19	init-mix	935	935	R61	too many V22_INIT spans (	var
+AMBIGUOUS	20	init-mix	936	936	R62	mixed V22_INIT and V24_INIT spans	fixed
+NOT_CLASS_FIELDS	1	fields-log	132	61	R63	malformed map-create at line 	var
+NOT_CLASS_FIELDS	1	fields-log	132	79	R64	malformed map-move at line 	var
+NOT_CLASS_FIELDS	1	fields-log	132	95	R65	malformed map line at line 	var
+NOT_CLASS_FIELDS	2	fields-no-icc	136	136	R66	no init class constructor for target 	var
+NOT_CLASS_FIELDS	3	fields-key	140	113	R67	key is not bare symbol(hash <H>): 	var
+NOT_CLASS_FIELDS	3	fields-to-map	140	115	R68	to-map lacks <Symbol: (class_fields_symbol)> in map-details	fixed
+NOT_CLASS_FIELDS	3	fields-from-icc	140	117	R69	from-map is not an init class constructor map	fixed
+NOT_CLASS_FIELDS	3	fields-from-cfs	140	119	R70	from-map already carries class_fields_symbol or lacks map-details	fixed
+NOT_CLASS_FIELDS	4	fields-no-write	147	147	R71	no ReplaceDescriptors write on target class constructor map chain	fixed

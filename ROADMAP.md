@@ -262,6 +262,11 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.3.1 class-window (was "1.2.1": class identity for T-1 / T-2 from V8 source spans; intake
      .handoff/research/post-1.0/class-window/INTAKE-1.2.1.md): research drop + recheck before any planner; after
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).
+     Research drop research/class-window/ (prototype 9648ef9e): R3 CLOSED within its stated limit (RECHECK-cw-r3e;
+     LEDGER #170); the planner waits on .handoff/PROPOSAL-class-window.md and its Q-CW-* rulings.
+     Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
+     re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
+     trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
      Research capture (Q-REL-CI (a)): one workflow_dispatch-only GitHub workflow runs the research drops'
      self-tests + probes on ubuntu-latest, node 22 / 24 / 26; `npm test` does not change. Written in b124:
      `.github/workflows/research-capture.yml` (code-size-diff + import-audit, plus bytecode-context by Q-L12-CI

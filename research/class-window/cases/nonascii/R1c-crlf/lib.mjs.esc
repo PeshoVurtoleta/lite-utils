@@ -1,0 +1,5 @@
+const a = 1;\x0d
+export class C {\x0d
+  x = 1;\x0d
+  constructor(v) { this.y = (v + a) | 0; }\x0d
+}\x0d

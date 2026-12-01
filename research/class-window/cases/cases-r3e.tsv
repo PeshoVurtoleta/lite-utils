@@ -1,0 +1,5 @@
+id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
+NA04-lsps-ls-cjs	nonascii/NA04-lsps-ls-cjs	r3-lsps	identity	C	drv.cjs	lib.cjs	ONE {sid}:0-36	U+2028 then --> in .cjs: HTML close comment hides }} {{; a5904f6f ONE {sid}:0-30 on v24+ (WRONG), allowlist refusal on v22
+NA05-lsps-ps-cjs	nonascii/NA05-lsps-ps-cjs	r3-lsps	identity	C	drv.cjs	lib.cjs	ONE {sid}:0-36	as NA04 with U+2029
+NA06-lsps-ls-js	nonascii/NA06-lsps-ls-js	r3-lsps	identity	C	drv.js	lib.js	AMBIGUOUS tokenizer	CommonJS .js (package.json type commonjs): HTML-like comment outside .cjs refused (R24), as the LF twin
+NA07-lsps-ps-js	nonascii/NA07-lsps-ps-js	r3-lsps	identity	C	drv.js	lib.js	AMBIGUOUS tokenizer	as NA06 with U+2029

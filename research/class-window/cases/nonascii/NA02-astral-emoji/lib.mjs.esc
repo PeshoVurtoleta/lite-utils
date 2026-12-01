@@ -1,0 +1,5 @@
+const e = "\xf0\x9f\x98\x80\xf0\x9f\x9a\x80";
+export class C {
+  x = 1;
+  constructor(v) { this.y = (v + e.length) | 0; }
+}
