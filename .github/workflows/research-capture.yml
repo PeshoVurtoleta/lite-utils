@@ -47,8 +47,8 @@
 #   ia-self-test-mawk   ^self-test: <n> check(s) ok$  (+ mawk identity)
 #   ia-probes           ^OVERALL PASS$
 #   ia-probes-mawk      ^OVERALL PASS$  (+ mawk identity)
-#   cw-self-test        ^class-window self-test: 181 ok$
-#   cw-self-test-mawk   ^class-window self-test: 181 ok$  (+ mawk identity)
+#   cw-self-test        ^class-window self-test: 215 ok$
+#   cw-self-test-mawk   ^class-window self-test: 215 ok$  (+ mawk identity)
 #   cw-probes           ^class-window probes (v<matrix node>.x.y): N assertion(s) ok$
 #   cw-probes-mawk      ^class-window probes (v<matrix node>.x.y): N assertion(s) ok$  (+ mawk identity)
 #   bc-probes-awk  ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$
@@ -61,9 +61,9 @@
 # on PATH` prints `ABSENT <run>` and does not fail the leg; bc-probes-awk absent is a FAIL. Exit 3 is one of
 # bc.sh's OWN exits (before the exec: 2 = bad argument, 3 = ABSENT, 4 = no private tree); after the exec the
 # status is run-probes.sh's (any status), so the ABSENT branch also needs the exact ABSENT last line.
-# The cw counts are pinned too (cw-131 G1-0, prototype 9648ef9e, darwin-arm64 BSD awk): self-test 181 rows; probes
-# N = 39 on node 22 (row R3T2 holds on Node >= 24 only, so below 24 it prints a REPORTED line and is not counted)
-# and N = 40 on node 24 / 26. A matrix node with no pinned N is a FAIL ("no count pinned"), never a pass on any N.
+# The cw counts are pinned too (cw-131 G1-0; re-pinned cw-r3f, prototype 35402176): self-test 215 rows; probes
+# N = 48 on node 22 (row R3T2 holds on Node >= 24 only, so below 24 it prints a REPORTED line and is not counted)
+# and N = 49 on node 24 / 26. A matrix node with no pinned N is a FAIL ("no count pinned"), never a pass on any N.
 # cw TMPDIR (FAIL CLOSED; the four cw lanes only): the lane passes only if ALSO exactly one cap.sh TMPDIR
 # $RUNNER_TEMP/rc-<name>.XXXXXX/tmp exists for it and holds 0 entries after the run (the prototype and run-probes.sh
 # remove their own mktemp dirs; a leftover entry is a leak, a missing or second dir is unverified).
@@ -328,19 +328,19 @@ jobs:
           esac
           # the cw-probes count is pinned per matrix node (header); a node with no pin leaves cwn empty -> FAIL
           case "$LEG_NODE" in
-            22) cwn=39 ;;
-            24|26) cwn=40 ;;
+            22) cwn=48 ;;
+            24|26) cwn=49 ;;
             *) cwn='' ;;
           esac
           bad=0
           for r in $runs; do
             absent=''; idre=''; tmpchk=''
             case "$r" in
-              cw-self-test) re='^class-window self-test: 181 ok$'; tmpchk=1 ;;
-              cw-self-test-mawk) re='^class-window self-test: 181 ok$'; idre='^awk identity: mawk '; tmpchk=1 ;;
+              cw-self-test) re='^class-window self-test: 215 ok$'; tmpchk=1 ;;
+              cw-self-test-mawk) re='^class-window self-test: 215 ok$'; idre='^awk identity: mawk '; tmpchk=1 ;;
               cw-probes|cw-probes-mawk)
                 if [ -z "$cwn" ]; then
-                  echo "FAIL $r: no count pinned for matrix node [$LEG_NODE] (pinned: 22 -> 39, 24 / 26 -> 40)"; bad=1; continue
+                  echo "FAIL $r: no count pinned for matrix node [$LEG_NODE] (pinned: 22 -> 48, 24 / 26 -> 49)"; bad=1; continue
                 fi
                 re="^class-window probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): ${cwn} assertion\(s\) ok\$"; tmpchk=1
                 if [ "$r" = cw-probes-mawk ]; then idre='^awk identity: mawk '; fi ;;
