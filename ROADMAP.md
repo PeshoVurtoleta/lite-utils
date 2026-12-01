@@ -433,6 +433,25 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   variable shifts every index). UNVERIFIED here: the `NoCell` opcode family was seen on v26.8.2 only (LiteSignal's
   report); where a node lacks it the column reads "-" / NO-VERDICT, never 0. A minor: a research burst first; after
   1.4.0 in the Release plan unless the maintainer reorders.
+- L13 grammar fuzzing + metamorphic oracles (research lead, maintainer "Add it to the ROADMAP" 2026-12-01, from the
+  LiteAbGate research reading list: Zeller et al. "The Fuzzing Book" (Grammars, Mutation Analysis); Hughes "How to
+  Specify It!"; McKeeman "Differential Testing for Software"; cargo-mutants DESIGN.md; Petrovic et al. "Practical
+  Mutation Testing at Scale"). Test-side only: no new runtime or dev dependency (no fast-check / Stryker / Jazzer:
+  they target JS, the tools are bash + awk), `node:test` with a hand-written seeded PRNG. Three rungs, in order:
+  1. class-window grammar fuzz: a test-only generator of near-valid ESM around `class` headers (regex vs division
+     contexts, operand-taking keywords before `/`, LS / PS, templates); V8's own logged class span is the
+     differential oracle; every case reads the right span or refuses, never a wrong one (0 WRONG, as C.2).
+  2. metamorphic laws for shape-diff / code-size-diff: identity (A vs A -> SAME), A / B swap symmetry, and
+     "corruption never helps" (CRLF, a stray or duplicated `v8-version` row, a truncated row, an injected line never
+     turns NO-VERDICT into SAME).
+  3. V8 trace-row fuzz: field mutation / duplication / U+2028 / number perturbation of `map-create`,
+     `code-source-info`, `script-source` rows; property: no SAME on a corrupted log (fail closed).
+  Side items: record the cargo-mutants outcome taxonomy (caught / missed / timeout / unviable) in mutant runners
+  (a "timeout" class would have named the capSync orphan-awk hang); an offline awk operator-swap generator in a
+  scratch copy to find survivors to hand-author (research tooling, never shipped).
+  Tiers: fixed seeds in `npm test` are DETERMINISTIC (a flake there is a bug); fresh seeds run only in research.
+  After 1.3.1 ships; never folded into a 1.3.1 burst (memory last-round-no-scope-creep). A research burst first
+  (intake + ladder + kill rules); never copy V8 / test262 / Fuzzilli code.
 
 ## 4. Known drift to fix
 
