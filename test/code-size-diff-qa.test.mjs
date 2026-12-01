@@ -19,9 +19,10 @@
 //       old AND new code under BSD / GNU awk: a regression pin, NOT the law-6 gate (W1 is the gate; the M-mawk twin is the
 //       mawk emulation: the fixed statement edited to the unguarded append, which prints the leading comma mawk printed).
 //   W1  csd-131a law-6 static gate (no spawn): no shipped script (root *.sh, src/, lib/) nor research/code-size-diff/**/*.sh
-//       has a per-line awk statement that assigns `a[..] = ... (k in a) ...` / `length(a)` (mawk creates the left-hand side
-//       first). Twin: the f4bb16b files give exactly the 3 old sites. KNOWN BLIND SPOT: a statement continued over several
-//       lines (the scan is per line).
+//       nor (cw-131) research/class-window/**/*.sh has a per-line awk statement that assigns `a[..] = ... (k in a) ...` /
+//       `length(a)` (mawk creates the left-hand side first). Twins: the f4bb16b files give exactly the 3 old sites; the
+//       cw-131 planted rows append one finding in memory to a class-window file per depth. KNOWN BLIND SPOT: a statement
+//       continued over several lines (the scan is per line).
 // Spawns only via capSync (spawn-cap.mjs; S5 census). /bin/bash, never PATH bash. Private dirs under one mkdtemp top
 // `csdq-`, removed in after(). Overrides for revert checks: CSDQ_ROOT (the root under test), CSDQ_MOCKS
 // (a mocks/run.mjs copy), CSDQ_OLD (a file used as the O8 old twin instead of the git pin).
@@ -370,17 +371,40 @@ const hasW1Pin = skip ? 'POSIX hosts only'
     : run('git', ['-C', PKG, 'cat-file', '-e', `${W1_OLD_PIN}^{commit}`], {}, 'csdq git cat-file f4bb16b', 30000).status === 0
         ? true : `no git history with ${W1_OLD_PIN}: not checked, never passed`;
 
-test('W1 live (csd-131a law 6): 0 findings over every shipped script (root, src, lib) and research/code-size-diff/**/*.sh; the scan set is non-empty (>= 7 root, >= 7 src, lib non-empty, the 3 fixed files + probes/run-probes.sh in it)', () => {
+function w1Set() {   // the W1 scan set: root, src, lib (non-recursive), research/code-size-diff/** and research/class-window/** (cw-131)
     const root = shFiles(''), src = shFiles('src'), lib = shFiles('lib'), res = shDeep('research/code-size-diff');
+    const cw = shDeep('research/class-window');
+    return { root, src, lib, res, cw, all: [...root, ...src, ...lib, ...res, ...cw] };
+}
+function w1Findings(all, target, text) {   // the W1 scan over `all`: `file:line` per finding; `target` reads `text` instead of disk
+    const found = [];
+    for (const f of all) for (const n of w1Scan(f === target ? text : readFileSync(join(PKG, f), 'latin1'))) found.push(`${f}:${n}`);
+    return found;
+}
+// one class-window file per depth (top, probes/, cases/<case>/): the W1 planted rows plant into each
+const W1_CW_DEPTH = ['research/class-window/class-window.prototype.sh', 'research/class-window/probes/run-probes.sh',
+    'research/class-window/cases/nonascii/decode.sh'];
+
+test('W1 live (csd-131a law 6; cw-131): 0 findings over every shipped script (root, src, lib), research/code-size-diff/**/*.sh and research/class-window/**/*.sh; the scan set is non-empty (>= 7 root, >= 7 src, lib non-empty, >= 6 class-window, the 3 fixed files + research/code-size-diff/probes/run-probes.sh + the 3 class-window depth files in it; every class-window depth has a planted row)', () => {
+    const { root, src, lib, cw, all } = w1Set();
     assert.ok(root.length >= 7, `root *.sh: ${root.length}`);
     assert.ok(src.length >= 7, `src/*.sh: ${src.length}`);
     assert.ok(lib.length >= 1, 'lib/*.sh is empty');
-    const all = [...root, ...src, ...lib, ...res];
-    for (const f of [...W1_OLD_FILES, 'research/code-size-diff/probes/run-probes.sh']) assert.ok(all.includes(f), `${f} is not in the scan set`);
-    const found = [];
-    for (const f of all) for (const n of w1Scan(readFileSync(join(PKG, f), 'latin1'))) found.push(`${f}:${n}`);
-    assert.deepEqual(found, []);
+    assert.ok(cw.length >= 6, `research/class-window/**/*.sh: ${cw.length}`);
+    assert.deepEqual(new Set(cw.map((f) => f.split('/').length)), new Set(W1_CW_DEPTH.map((f) => f.split('/').length)), 'a class-window depth has no planted row');
+    for (const f of [...W1_OLD_FILES, 'research/code-size-diff/probes/run-probes.sh', ...W1_CW_DEPTH]) assert.ok(all.includes(f), `${f} is not in the scan set`);
+    assert.deepEqual(w1Findings(all), []);
 });
+
+for (const target of W1_CW_DEPTH) {
+    test(`W1 planted (cw-131 law 6): \`a[n] = length(a)\` appended in memory to ${target} gives exactly [${target}:<planted line>] over the whole W1 scan set (0 spawns, 0 temp files)`, () => {
+        const disk = readFileSync(join(PKG, target), 'latin1');   // the expected line comes from disk, the finding only from the scan set
+        const base = disk.endsWith('\n') ? disk : disk + '\n';
+        const line = base.split('\n').length;
+        const planted = base + 'a[n] = length(a)\n';
+        assert.deepEqual(w1Findings(w1Set().all, target, planted), [`${target}:${line}`]);
+    });
+}
 
 test(`W1 history twin (csd-131a): the ${W1_OLD_PIN} copies of the 3 fixed files give exactly the 3 old sites -- the gate is red on the old code (skips without ${W1_OLD_PIN} history, FAILS under CI=true)`, { skip: skip || histSkip(hasW1Pin) }, () => {
     histGate(hasW1Pin);

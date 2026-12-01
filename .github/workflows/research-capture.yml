@@ -14,10 +14,15 @@
 #                     link, so the awk lane repeats the mawk or gawk lane (its identity line names which). Run from
 #                     a git-archive private copy of HEAD per R-5 (.handoff/PROPOSAL-bytecode-context.md). R5 real
 #                     code is NOT run here: it needs sibling-repo history
-#   - class-window    joins once cw-r2 moves its drop to a tracked research/class-window/ (today under .handoff/)
+#   - class-window    cw-131 G1 (FILLER 157, PROPOSAL-class-window 7.4: one green capture before the engine lands):
+#                     research/class-window/class-window.prototype.sh --self-test (canned rows, 0 node spawns) and
+#                     research/class-window/probes/run-probes.sh (live --log-maps cases under the matrix node, plus
+#                     canned cases; only tracked cases/). run-matrix.sh, run-mutants.sh and run-realcode-matrix.sh
+#                     are NOT run here: they need saved .handoff logs or sibling-repo history
 # mawk lanes (rulings Q-B124-MAWK, Q-POST130-MAWKSCOPE (a), Q-POST130-MAWKGATE (a); precedent shape-probe.yml /
-# Q-B104-MAWK): the four drop runners csd-self-test, csd-probes, ia-self-test, ia-probes each run a second time as
-# <name>-mawk, with mawk first on PATH for that runner only. ubuntu-latest's PATH awk is GNU Awk, so mawk runs only via
+# Q-B104-MAWK): the six drop runners csd-self-test, csd-probes, ia-self-test, ia-probes, cw-self-test, cw-probes each
+# run a second time as <name>-mawk, with mawk first on PATH for that runner only (the class-window scripts read
+# ${AWK:-awk}, and cap.sh unsets AWK, so they run the PATH awk). ubuntu-latest's PATH awk is GNU Awk, so mawk runs only via
 # a shim: the step "install mawk if absent" records "mawk already present: <path>" (b105: /usr/bin/mawk 1.3.4
 # 20260129, preinstalled) or runs `sudo apt-get update -q && sudo apt-get install -y mawk`, then links
 # $RUNNER_TEMP/mawk-shim/awk -> $(command -v mawk) (the step fails if there is no mawk) and writes the record, the
@@ -26,7 +31,7 @@
 # line names the awk the runner actually sees. Nothing else gets a mawk twin: no shipped-root lane, no ia-attacks
 # twin; the bc lanes are unchanged (they pass --awk BIN, no shim).
 # Legs: ubuntu-latest x node 22 / 24 / 26 (setup-node resolves the latest of each major; the log records which).
-# Every runner gets: NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE / NODE_REDIRECT_WARNINGS / CDPATH unset,
+# Every runner gets: NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE / NODE_REDIRECT_WARNINGS / CDPATH / AWK unset,
 # NODE = the absolute path of the setup-node `node`, stdin </dev/null, cwd and TMPDIR in a private mktemp dir under
 # $RUNNER_TEMP. Each log starts with a provenance block (date, uname -a, load, /bin/bash and PATH bash, awk path +
 # identity, grep, coreutils flavor of ls / cmp / seq / tail / sort / mktemp / sha256sum / shasum, node path + version +
@@ -42,6 +47,10 @@
 #   ia-self-test-mawk   ^self-test: <n> check(s) ok$  (+ mawk identity)
 #   ia-probes           ^OVERALL PASS$
 #   ia-probes-mawk      ^OVERALL PASS$  (+ mawk identity)
+#   cw-self-test        ^class-window self-test: 181 ok$
+#   cw-self-test-mawk   ^class-window self-test: 181 ok$  (+ mawk identity)
+#   cw-probes           ^class-window probes (v<matrix node>.x.y): N assertion(s) ok$
+#   cw-probes-mawk      ^class-window probes (v<matrix node>.x.y): N assertion(s) ok$  (+ mawk identity)
 #   bc-probes-awk  ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$
 #   bc-probes-mawk ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$  (or ABSENT, below)
 #   bc-probes-gawk ^PROBE RUN SUMMARY \(all\): pass=30 fail=0$  (or ABSENT, below)
@@ -52,10 +61,16 @@
 # on PATH` prints `ABSENT <run>` and does not fail the leg; bc-probes-awk absent is a FAIL. Exit 3 is one of
 # bc.sh's OWN exits (before the exec: 2 = bad argument, 3 = ABSENT, 4 = no private tree); after the exec the
 # status is run-probes.sh's (any status), so the ABSENT branch also needs the exact ABSENT last line.
-# mawk identity (FAIL CLOSED; the four -mawk lanes only): the lane passes only if ALSO the FIRST `^awk identity: ` line
+# The cw counts are pinned too (cw-131 G1-0, prototype 9648ef9e, darwin-arm64 BSD awk): self-test 181 rows; probes
+# N = 39 on node 22 (row R3T2 holds on Node >= 24 only, so below 24 it prints a REPORTED line and is not counted)
+# and N = 40 on node 24 / 26. A matrix node with no pinned N is a FAIL ("no count pinned"), never a pass on any N.
+# cw TMPDIR (FAIL CLOSED; the four cw lanes only): the lane passes only if ALSO exactly one cap.sh TMPDIR
+# $RUNNER_TEMP/rc-<name>.XXXXXX/tmp exists for it and holds 0 entries after the run (the prototype and run-probes.sh
+# remove their own mktemp dirs; a leftover entry is a leak, a missing or second dir is unverified).
+# mawk identity (FAIL CLOSED; the six -mawk lanes only): the lane passes only if ALSO the FIRST `^awk identity: ` line
 # of its log's provenance block (before `== begin output`) matches `^awk identity: mawk `; a missing shim or a failed
 # install would otherwise run GNU awk and pass. A missing identity line is a FAIL; the PASS / FAIL line prints the
-# identity. These four have no ABSENT branch.
+# identity. These six have no ABSENT branch.
 # ia-attacks is REPORTED only (never fails the leg; continue-on-error, so not even its timeout does): its frozen
 # ATTACK-EXPECT.tsv holds the HONEST verdicts of the ia-1.4.0 reviewer attacks, several of which the v1 prototype is
 # known to MISS (U2 REJECTED (DESIGN)); the row the capture is for is `ROW nulkey ...` in ia-attacks.rows.log
@@ -65,7 +80,7 @@
 # mawk install step use !cancelled() (a cancelled run stops them); upload and verdict use always().
 # Artifact per leg: research-capture-ubuntu-latest-node-<node> (retention 30 days), uploaded even when a step failed.
 # Dispatch (the file must be on the default branch first; input drop = all | code-size-diff | import-audit |
-# bytecode-context):
+# bytecode-context | class-window):
 #   gh workflow run research-capture.yml --ref main
 #   gh run list --workflow research-capture.yml --limit 1     # note the run id
 #   gh run watch <run-id>
@@ -88,6 +103,7 @@ on:
           - code-size-diff
           - import-audit
           - bytecode-context
+          - class-window
         default: all
 
 permissions:
@@ -102,9 +118,9 @@ jobs:
     name: capture (ubuntu-latest, node ${{ matrix.node }})
     runs-on: ubuntu-latest
     # nominal: each runner is minutes locally (b124 macOS dry run); every runner step has its own 20 min cap and the
-    # mawk install step a 10 min cap: 12 runner steps x 20 min + 10 min = 250 min < 270 (hosted max 360), so even if
+    # mawk install step a 10 min cap: 16 runner steps x 20 min + 10 min = 330 min < 350 (hosted max 360), so even if
     # every runner hangs the upload + verdict steps still run inside this job cap (20 min left, as before)
-    timeout-minutes: 270
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -149,7 +165,7 @@ jobs:
           done
           echo "== node: $(command -v node || echo absent)"
           node -p 'process.version + " v8=" + process.versions.v8 + " " + process.platform + "-" + process.arch' </dev/null 2>&1 || true
-          for v in NODE NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS CDPATH OLDPWD TMPDIR; do
+          for v in NODE NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS CDPATH OLDPWD TMPDIR AWK; do
             if [ -n "${!v+x}" ]; then echo "env $v: set"; else echo "env $v: unset"; fi
           done
           EOS
@@ -161,7 +177,7 @@ jobs:
           echo "started (no exit recorded: the step was killed or timed out)" > "$rcf"
           work="$(mktemp -d "$RUNNER_TEMP/rc-$name.XXXXXX")"
           mkdir "$work/tmp"
-          unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS CDPATH
+          unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS CDPATH AWK
           NODE="$(command -v node)"; export NODE
           TMPDIR="$work/tmp"; export TMPDIR
           { bash "$RUNNER_TEMP/prov.sh"; echo "== command: $*"; echo "== cwd: $work"; echo "== begin output"; } > "$log" 2>&1
@@ -206,8 +222,8 @@ jobs:
           EOS
       - name: record provenance (before the env strip)
         run: bash "$RUNNER_TEMP/prov.sh" 2>&1 | tee "$OUT/provenance.txt"
-      - name: install mawk if absent + mawk shim (code-size-diff / import-audit mawk lanes)
-        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff' || inputs.drop == 'import-audit') }}
+      - name: install mawk if absent + mawk shim (code-size-diff / import-audit / class-window mawk lanes)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'code-size-diff' || inputs.drop == 'import-audit' || inputs.drop == 'class-window') }}
         timeout-minutes: 10
         run: |
           if command -v mawk >/dev/null 2>&1; then
@@ -271,6 +287,22 @@ jobs:
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'bytecode-context') }}
         timeout-minutes: 20
         run: exec bash "$RUNNER_TEMP/cap.sh" bc-probes-gawk /bin/bash "$RUNNER_TEMP/bc.sh" gawk
+      - name: class-window --self-test
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'class-window') }}
+        timeout-minutes: 20
+        run: exec bash "$RUNNER_TEMP/cap.sh" cw-self-test /bin/bash "$GITHUB_WORKSPACE/research/class-window/class-window.prototype.sh" --self-test
+      - name: class-window run-probes
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'class-window') }}
+        timeout-minutes: 20
+        run: exec bash "$RUNNER_TEMP/cap.sh" cw-probes /bin/bash "$GITHUB_WORKSPACE/research/class-window/probes/run-probes.sh"
+      - name: class-window --self-test (mawk first on PATH)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'class-window') }}
+        timeout-minutes: 20
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" cw-self-test-mawk /bin/bash "$GITHUB_WORKSPACE/research/class-window/class-window.prototype.sh" --self-test
+      - name: class-window run-probes (mawk first on PATH)
+        if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'class-window') }}
+        timeout-minutes: 20
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" cw-probes-mawk /bin/bash "$GITHUB_WORKSPACE/research/class-window/probes/run-probes.sh"
       - name: upload
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (= tag v7)
@@ -287,16 +319,31 @@ jobs:
         run: |
           case "$DROP" in
             all) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk
-              bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
+              bc-probes-awk bc-probes-mawk bc-probes-gawk cw-self-test cw-probes cw-self-test-mawk cw-probes-mawk" ;;
             code-size-diff) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk" ;;
             import-audit) runs="ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk" ;;
             bytecode-context) runs="bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
+            class-window) runs="cw-self-test cw-probes cw-self-test-mawk cw-probes-mawk" ;;
             *) echo "FAIL: unknown drop input [$DROP]"; exit 1 ;;
+          esac
+          # the cw-probes count is pinned per matrix node (header); a node with no pin leaves cwn empty -> FAIL
+          case "$LEG_NODE" in
+            22) cwn=39 ;;
+            24|26) cwn=40 ;;
+            *) cwn='' ;;
           esac
           bad=0
           for r in $runs; do
-            absent=''; idre=''
+            absent=''; idre=''; tmpchk=''
             case "$r" in
+              cw-self-test) re='^class-window self-test: 181 ok$'; tmpchk=1 ;;
+              cw-self-test-mawk) re='^class-window self-test: 181 ok$'; idre='^awk identity: mawk '; tmpchk=1 ;;
+              cw-probes|cw-probes-mawk)
+                if [ -z "$cwn" ]; then
+                  echo "FAIL $r: no count pinned for matrix node [$LEG_NODE] (pinned: 22 -> 39, 24 / 26 -> 40)"; bad=1; continue
+                fi
+                re="^class-window probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): ${cwn} assertion\(s\) ok\$"; tmpchk=1
+                if [ "$r" = cw-probes-mawk ]; then idre='^awk identity: mawk '; fi ;;
               csd-self-test|ia-self-test) re='^self-test: [0-9]+ check\(s\) ok$' ;;
               csd-self-test-mawk|ia-self-test-mawk) re='^self-test: [0-9]+ check\(s\) ok$'; idre='^awk identity: mawk ' ;;
               csd-probes) re="^code-size-diff probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): [0-9]+ assertion\(s\) ok\$" ;;
@@ -316,13 +363,28 @@ jobs:
               id="$(sed '/^== begin output$/q' "$OUT/$r.log" 2>/dev/null | grep -m 1 '^awk identity: ' || true)"
               [ -n "$id" ] || id='missing'
             fi
+            left=''
+            if [ -n "$tmpchk" ]; then
+              # cap.sh's private TMPDIR for this lane ($RUNNER_TEMP/rc-<name>.XXXXXX/tmp): exactly one, 0 entries
+              tmpn=0; tmpd=''
+              for d in "$RUNNER_TEMP/rc-$r."*/tmp; do
+                if [ -d "$d" ]; then tmpn=$((tmpn + 1)); tmpd="$d"; fi
+              done
+              if [ "$tmpn" -eq 1 ]; then
+                left="$(ls -A -- "$tmpd" 2>/dev/null | wc -l | tr -d ' ')" || left='unreadable'
+                [ -n "$left" ] || left='unreadable'
+              else
+                left="no unique cap.sh TMPDIR ($tmpn found)"
+              fi
+            fi
             if [ "$rc" = "0" ] && printf '%s\n' "$last" | grep -Eq "$re" \
-              && { [ -z "$idre" ] || printf '%s\n' "$id" | grep -Eq "$idre"; }; then
-              echo "PASS $r: exit 0, last line: $last${idre:+, $id}"
+              && { [ -z "$idre" ] || printf '%s\n' "$id" | grep -Eq "$idre"; } \
+              && { [ -z "$tmpchk" ] || [ "$left" = "0" ]; }; then
+              echo "PASS $r: exit 0, last line: $last${idre:+, $id}${tmpchk:+, TMPDIR entries: 0}"
             elif [ -n "$absent" ] && [ "$rc" = "3" ] && printf '%s\n' "$last" | grep -Eq "$absent"; then
               echo "ABSENT $r (the image has no such awk; not a failure)"
             else
-              echo "FAIL $r: exit=[$rc], last line: [$last] (want $re)${idre:+, identity: [$id] (want $idre)}"; bad=1
+              echo "FAIL $r: exit=[$rc], last line: [$last] (want $re)${idre:+, identity: [$id] (want $idre)}${tmpchk:+, TMPDIR entries: [$left] (want 0)}"; bad=1
             fi
           done
           case "$DROP" in
