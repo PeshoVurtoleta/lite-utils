@@ -1,0 +1,41 @@
+id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
+N001-min-v26	r3f/N001-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. member access first (T1 merge; 9648ef9e v26 ONE 13-115 / v22 allowlist)
+N008-min-v26	r3f/N008-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. member access first (T1+T4; 9648ef9e ONE 29-103)
+N011-min-v26	r3f/N011-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3: backslash at 4 (T2 merge; 9648ef9e v26 ONE 29-137 / v22 allowlist)
+N015-min-v26	r3f/N015-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS header	FIX-4: class C then } (T3+T4, pure ASCII; 9648ef9e ONE 27-103)
+N016-min-v26	r3f/N016-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. member access first (T1+T3+T4; 9648ef9e ONE 30-106)
+N017-min-v26	r3f/N017-min-v26	r3-r3f-canned	identity	as	canned.log	-	AMBIGUOUS header	FIX-4: import{class as _} (target as, pure ASCII; 9648ef9e ONE 7-122)
+N020-min-v26	r3f/N020-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T4; 9648ef9e ONE 8-57)
+N021-min-v26	r3f/N021-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. at 6 before the backslash at 45 (9648ef9e ONE 10-80)
+N024-min-v26	r3f/N024-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 merge; 9648ef9e ONE 7-46); MT-idesc killer
+N026-min-v26	r3f/N026-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 SPAN*; 9648ef9e ONE 7-79)
+N051-min-v26	r3f/N051-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T4; 9648ef9e ONE 57-136)
+N052-min-v26	r3f/N052-min-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T5; 9648ef9e ONE 0-63)
+F230-v26	r3f/F230-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 SPAN*; 9648ef9e ONE 0-51); D-1 MT-heritage decision row under FIX-3 off
+F233-v26	r3f/F233-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T4; 9648ef9e ONE 32-99)
+F235-v26	r3f/F235-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T4+T2; 9648ef9e ONE 10-55)
+F256-v26	r3f/F256-v26	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 MERGE; 9648ef9e ONE 7-56); D-1 MT-idesc / MT-heritage decision row
+F280-v26	r3f/F280-v26	r3-r3f-canned	identity	C	canned.log	F280.mjs	ONE {sid}:7-63	Q-CW-FOREIGN (a) stay-ACCEPT: eval class C is out of scope (D-2)
+F281-v26	r3f/F281-v26	r3-r3f-canned	identity	C	canned.log	F281.mjs	ONE {sid}:7-63	Q-CW-FOREIGN (a) stay-ACCEPT: data: class C is out of scope (D-2)
+N001-min-v22	r3f/N001-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. member access first (T1 merge; 9648ef9e v26 ONE 13-115 / v22 allowlist)
+N008-min-v22	r3f/N008-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. member access first (T1+T4; 9648ef9e ONE 29-103)
+N011-min-v22	r3f/N011-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3: backslash at 4 (T2 merge; 9648ef9e v26 ONE 29-137 / v22 allowlist)
+N015-min-v22	r3f/N015-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS header	FIX-4: class C then } (T3+T4, pure ASCII; 9648ef9e ONE 27-103)
+N016-min-v22	r3f/N016-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. member access first (T1+T3+T4; 9648ef9e ONE 30-106)
+N017-min-v22	r3f/N017-min-v22	r3-r3f-canned	identity	as	canned.log	-	AMBIGUOUS header	FIX-4: import{class as _} (target as, pure ASCII; 9648ef9e ONE 7-122)
+N020-min-v22	r3f/N020-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T4; 9648ef9e ONE 8-57)
+N021-min-v22	r3f/N021-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS tokenizer	FIX-1: 1.. at 6 before the backslash at 45 (9648ef9e ONE 10-80)
+N024-min-v22	r3f/N024-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 merge; 9648ef9e ONE 7-46); MT-idesc killer
+N026-min-v22	r3f/N026-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 SPAN*; 9648ef9e ONE 7-79)
+N051-min-v22	r3f/N051-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T4; 9648ef9e ONE 57-136)
+N052-min-v22	r3f/N052-min-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T5; 9648ef9e ONE 0-63)
+F230-v22	r3f/F230-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 SPAN*; 9648ef9e ONE 0-51); D-1 MT-heritage decision row under FIX-3 off
+F233-v22	r3f/F233-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T2+T4; 9648ef9e ONE 32-99)
+F235-v22	r3f/F235-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T4+T2; 9648ef9e ONE 10-55)
+F256-v22	r3f/F256-v22	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS escape	FIX-3 (T5+T2 MERGE; 9648ef9e ONE 7-56); D-1 MT-idesc / MT-heritage decision row
+F280-v22	r3f/F280-v22	r3-r3f-canned	identity	C	canned.log	F280.mjs	ONE {sid}:7-63	Q-CW-FOREIGN (a) stay-ACCEPT: eval class C is out of scope (D-2)
+F281-v22	r3f/F281-v22	r3-r3f-canned	identity	C	canned.log	F281.mjs	ONE {sid}:7-63	Q-CW-FOREIGN (a) stay-ACCEPT: data: class C is out of scope (D-2)
+F280-v26-forge	r3f/F280-v26-forge	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS csi	D-2 synthetic forge must-refuse (foreign rows renamed to the lib url)
+F280-v22-forge	r3f/F280-v22-forge	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS csi	D-2 synthetic forge must-refuse
+F281-v26-forge	r3f/F281-v26-forge	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS csi	D-2 synthetic forge must-refuse
+F281-v22-forge	r3f/F281-v22-forge	r3-r3f-canned	identity	C	canned.log	-	AMBIGUOUS sid	D-2 synthetic forge must-refuse

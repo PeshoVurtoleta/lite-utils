@@ -1,0 +1,15 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F281.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nconst m2 = await import("data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }");\nexport const __truth = m2.C;\n
+code-creation,JS,9,529583,0x3e81a9889db0,8,C file:///w/F281.mjs:1:16,0x1cdf2581bf58,~
+code-source-info,0x3e81a9889db0,88,15,64,C0O23C7O64,,
+code-creation,JS,9,532542,0x3e81a988bbe0,8,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:16,0x1cdf2581e4a8,~
+script-source,89,data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } },export class C { z = 2; constructor(v) { this.y = v | 1; } }
+code-source-info,0x3e81a988bbe0,89,15,60,C0O21C7O60,,
+code-creation,JS,9,532917,0x3e81a988bc60,25,C file:///w/F281.mjs:3:14,0x1cdf2581bf00,~
+code-source-info,0x3e81a988bc60,88,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,9,533042,0x3e81a988bd00,25,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:36,0x1cdf2581e450,~
+code-source-info,0x3e81a988bd00,89,35,58,C0O35C14O41C16O52C19O48C24O57,,
+code-creation,JS,12,534417,0x10fb09600,424,C file:///w/F281.mjs:3:14,0x1cdf2581bf00,*
+code-source-info,0x10fb09600,88,39,62,C0O39C52O23I0C108O56C124O52C196O39,F0O39,S0x1cdf2581bf58
+code-creation,JS,12,534583,0x10fb097e0,432,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:36,0x1cdf2581e450,*
+code-source-info,0x10fb097e0,89,35,58,C0O35C52O21I0C108O52C128O48C200O35,F0O35,S0x1cdf2581e4a8

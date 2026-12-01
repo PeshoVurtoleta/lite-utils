@@ -1,0 +1,8 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N001-min.mjs,let q;export class C{m(){1.. extends/1}/*/ */}\nq=1.. extends/1;{class C{/*/ */;static s=1;m(){1.. extends/1}/*/ */}}\n
+code-creation,JS,10,389482,0x349907bdc498,8,C file:///w/N001-min.mjs:2:33,0x18f8b2d9b540,~
+code-source-info,0x349907bdc498,83,79,89,C0O88C7O89,,
+code-creation,JS,10,390295,0x349907bdd318,2,C file:///w/N001-min.mjs:1:14,0x18f8b2d9b420,~
+code-source-info,0x349907bdd318,83,13,13,C1O13,,
+code-creation,JS,12,390386,0x119802720,220,C file:///w/N001-min.mjs:1:14,0x18f8b2d9b420,+'
+code-source-info,0x119802720,83,13,13,C16O13C16O13C32O13C36O13C56O13,,

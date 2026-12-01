@@ -1,0 +1,10 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N017-min.mjs,import{class as _}from"./dep.mjs";export let __truth;const o={...class as{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,10,419178,0x9d8442dc400,12,as file:///w/N017-min.mjs:1:75,0x35cca81db790,~
+code-source-info,0x9d8442dc400,83,74,94,C0O88C11O94,,
+code-creation,JS,10,419187,0x9d8442dc480,8,as file:///w/N017-min.mjs:1:95,0x35cca81db748,~
+code-source-info,0x9d8442dc480,83,94,97,C0O96C7O97,,
+code-creation,JS,10,420568,0x9d8442dd3f0,22,as file:///w/N017-min.mjs:1:110,0x35cca81db700,~
+code-source-info,0x9d8442dd3f0,83,109,122,C0O109C14O113C16O119C21O121,,
+code-creation,JS,12,420735,0x119e82720,412,as file:///w/N017-min.mjs:1:110,0x35cca81db700,+'
+code-source-info,0x119e82720,83,109,122,C16O109C16O109C16O109C32O109C36O96I0C60O96I0C64O96I0C88O119C92O119C96O119C120O121C140O121,F0O109,S0x35cca81db748

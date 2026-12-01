@@ -179,8 +179,12 @@ function init_tables(   i, h, kw, ne, zs, hk, kc) {
   split("= ( , => == != <= >= < > + - * % & | ^ ! ~ ? :", ro, " ")
   for (i in ro) RE_OPS[ro[i]] = 1
 
-  # Tokens that cannot end a field initializer expression before ASI newline
-  split("+ - * / % & | ^ = == != <= >= < > ? : , . => ! ~ ( [ { typeof void delete new await yield in instanceof return throw case of", ne, " ")
+  # Tokens that cannot end a field initializer expression before ASI newline (cw-r3f FIX-2: `...` is one token now;
+  # it is listed so the ASI check reads it as 9648ef9e read its last `.`)
+  split("+ - * / % & | ^ = == != <= >= < > ? : , . ... => ! ~ ( [ { typeof void delete new await yield in instanceof return throw case of", ne, " ")
+  # cw-r3f FIX-5 (Q-CW-HERITAGE (a)): ID tokens the target heritage allowlist refuses
+  split("class function new async await yield", hn, " ")
+  for (i in hn) HER_NO[hn[i]] = 1
   for (i in ne) NO_EXPR_END[ne[i]] = 1
 
   # Unicode Zs space separators beyond ASCII / U+00A0 / U+FEFF (Nit 2: refused in code via TOK_ERR)
@@ -320,8 +324,9 @@ function is_id_part(c) {
 function push_tok(kind, txt, s, e, dp,   mem, fa) {
   mem = 0; fa = 0
   if (kind == "ID") {
-    # Row 2 member-name flag: an IdentifierName right after a . or ?. (a . of a ... is not one)
-    mem = (LT_K == "PUNC" && LT_T == "." && !(LT_S > 0 && U[LT_S - 1] == ".")) ? 1 : 0
+    # Row 2 member-name flag: an IdentifierName right after a . or ?. (cw-r3f FIX-2: `...` is ONE PUNC token, so the
+    # flag is the token test alone, with no character look-behind)
+    mem = (LT_K == "PUNC" && LT_T == ".") ? 1 : 0
     # for await ( record: the ID await directly after the ID for
     fa = (txt == "await" && LT_K == "ID" && LT_T == "for" && !LT_MEM) ? 1 : 0
   }
@@ -440,6 +445,69 @@ function re_scan(pos, lim,   in_cc, closed) {
 function line_end(p,   i) {
   for (i = p + 1; i < ULEN; i++) if (is_nl(U[i])) return i
   return ULEN
+}
+
+# cw-r3f FIX-1 (Q-CW-NUMDOT (a)): an exact ES2025 NumericLiteral from pos (a digit, or a . before a digit).
+# Decimal with `_` separators (only between two digits), a . fraction (digits optional after an integer part), an
+# exponent with an optional sign, a BigInt n after an integer part; 0x / 0o / 0b (+ separators, + n); legacy octal
+# and 08 / 09 (no separators, no n; 08 / 09 may take a fraction / exponent) only in .cjs. Returns the end, or -1
+# with TOK_ERR when an IdentifierStart, a digit or a backslash follows the literal (V8 rejects those too).
+function is_dig(c) { return (length(c) == 1 && c ~ /^[0-9]$/) }
+function rdx_dig(c, k) {
+  if (length(c) != 1) return 0
+  if (k == "d") return (c ~ /^[0-9]$/)
+  if (k == "x") return (c ~ /^[0-9A-Fa-f]$/)
+  if (k == "o") return (c ~ /^[0-7]$/)
+  return (c == "0" || c == "1")
+}
+function sep_digits(p, k) {
+  while (p < ULEN) {
+    if (rdx_dig(U[p], k)) { p++; continue }
+    if (U[p] == "_" && p > 0 && rdx_dig(U[p - 1], k) && p + 1 < ULEN && rdx_dig(U[p + 1], k)) { p++; continue }
+    break
+  }
+  return p
+}
+function exp_part(p,   q) {
+  if (p < ULEN && (U[p] == "e" || U[p] == "E")) {
+    q = p + 1
+    if (q < ULEN && (U[q] == "+" || U[q] == "-")) q++
+    if (q < ULEN && is_dig(U[q])) return sep_digits(q, "d")
+  }
+  return p
+}
+function frac_exp(p) {
+  if (p < ULEN && U[p] == ".") { p++; if (p < ULEN && is_dig(U[p])) p = sep_digits(p, "d") }
+  return exp_part(p)
+}
+function num_end(p) {
+  if (p < ULEN && (is_id_start(U[p]) || is_dig(U[p]) || U[p] == "\\")) {
+    TOK_ERR = "identifier or digit directly after a number"; return -1
+  }
+  return p
+}
+function num_scan(pos,   c, k, p, oct) {
+  c = U[pos]
+  if (c == ".") return num_end(exp_part(sep_digits(pos + 1, "d")))
+  if (c == "0" && pos + 1 < ULEN) {
+    k = U[pos + 1]
+    if (k == "x" || k == "X") k = "x"; else if (k == "o" || k == "O") k = "o"; else if (k == "b" || k == "B") k = "b"
+    if ((k == "x" || k == "o" || k == "b") && pos + 2 < ULEN && rdx_dig(U[pos + 2], k)) {
+      p = sep_digits(pos + 2, k)
+      if (p < ULEN && U[p] == "n") p++
+      return num_end(p)
+    }
+    if (is_dig(U[pos + 1])) {
+      if (!SCR_CJS) return num_end(pos + 1)
+      p = pos + 1; oct = 1
+      while (p < ULEN && is_dig(U[p])) { if (U[p] == "8" || U[p] == "9") oct = 0; p++ }
+      if (oct) return num_end(p)
+      return num_end(frac_exp(p))
+    }
+    p = pos + 1
+  } else p = sep_digits(pos, "d")
+  if (p < ULEN && U[p] == "n") return num_end(p + 1)
+  return num_end(frac_exp(p))
 }
 
 # The / FAST PATH (Q-CW-SLASH / SLASH2 / SLASH3 (a)), rows in order; the first row that matches decides.
@@ -719,6 +787,11 @@ function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
       }
     }
 
+    # cw-r3f FIX-3 (Q-CW-IDESC (a)): a backslash in code refuses. Strings, templates, regex literals and comments
+    # consume their own backslashes in their scanners, so one that reaches this point is in code (an identifier
+    # escape, or a stray one). Inside an agreement reading it is a scan error (S13 / S14).
+    if (c == "\\") { TOK_ERR = "escape sequence in code"; return 0 }
+
     # Identifiers & private identifiers (#name)
     if (c == "#" && pos + 1 < ULEN && is_id_start(U[pos + 1])) {
       st = pos; txt = "#"; pos++
@@ -733,10 +806,12 @@ function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
       continue
     }
 
-    # Numbers
+    # Numbers (cw-r3f FIX-1, Q-CW-NUMDOT (a)): an exact ES2025 NumericLiteral (num_scan); an IdentifierStart, digit
+    # or backslash right after it refuses
     if (c ~ /^[0-9]$/ || (c == "." && pos + 1 < ULEN && U[pos + 1] ~ /^[0-9]$/)) {
-      st = pos; pos++
-      while (pos < ULEN && U[pos] ~ /^[0-9A-Za-z_.]/) pos++
+      st = pos
+      pos = num_scan(pos)
+      if (pos < 0) return 0
       push_tok("NUM", "0", st, pos, DEPTH)
       continue
     }
@@ -783,6 +858,14 @@ function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
       LT_SH = sh
       pos++; continue
     }
+
+    # cw-r3f FIX-2 (Q-CW-NUMDOT / HEADER (a)): `...` is ONE PUNC token (a spread or rest, never a member dot)
+    if (c == "." && pos + 2 < ULEN && U[pos + 1] == "." && U[pos + 2] == ".") {
+      push_tok("PUNC", "...", pos, pos + 3, DEPTH)
+      pos += 3; continue
+    }
+    # cw-r3f FIX-1 (Q-CW-NUMDOT (a)): a PUNC . right after a NUM token (whitespace / comments between included) refuses
+    if (c == "." && LT_K == "NUM") { TOK_ERR = "member access on a numeric literal"; return 0 }
 
     # Two-char punctuators relevant to JS grammar
     if (pos + 1 < ULEN) {
@@ -1107,6 +1190,55 @@ $1 == "code-source-info" {
   next
 }
 
+# The body { of a class header, scanned from token j0 at header depth d. chk 0 = the 9648ef9e scan (the first { at
+# paren / bracket balance 0 and depth d). chk 1 = cw-r3f FIX-5 (Q-CW-HERITAGE (a)), the heritage allowlist: at
+# balance 0 only an ID other than class / function / new / async / await / yield, a PUNC `.`, `?` + `.`, or a ( / [
+# that opens a balanced group with free contents; the { must not be the first heritage token (an empty heritage
+# is an object literal, never the body). Returns the { token, -1 at EOF, or -2 with HER_TOK = the refused token.
+# Groups are free, but the header loop still visits every token, so a same-name class inside one is counted
+# (VERIFY-fable D-5).
+function body_open(j0, d, chk,   j, pd, bd, tt, k) {
+  pd = 0; bd = 0
+  for (j = j0; j <= NTOK; j++) {
+    tt = TK_T[j]; k = TK_K[j]
+    if (k == "PUNC" && tt == "{" && pd == 0 && bd == 0 && TK_D[j] == d) {
+      if (chk && j == j0) { HER_TOK = tt; return -2 }
+      return j
+    }
+    if (tt == "(") pd++
+    else if (tt == ")") pd--
+    else if (tt == "[") bd++
+    else if (tt == "]") bd--
+    else if (chk && pd == 0 && bd == 0) {
+      if (k == "ID" && !(tt in HER_NO)) continue
+      if (k == "PUNC" && tt == ".") continue
+      if (k == "PUNC" && tt == "?" && j + 1 <= NTOK && TK_K[j + 1] == "PUNC" && TK_T[j + 1] == ".") { j++; continue }
+      HER_TOK = tt; return -2
+    }
+    if (chk && (pd < 0 || bd < 0)) { HER_TOK = tt; return -2 }
+  }
+  return -1
+}
+
+# cw-r3f FIX-6 (Q-CW-TRIPWIRE (a)): a raw-text merge tripwire, independent of the tokenizer. Inside the unescaped
+# units [a, b], the word `class` (no IdentifierPart unit before or after it), optional whitespace, then a
+# backslash, or <TARGET_NORM> with no IdentifierPart unit after it. Returns the offset of that `class`, or -1.
+function tripwire(a, b,   k, q, acc) {
+  for (k = a; k + 4 <= b; k++) {
+    if (U[k] != "c" || U[k + 1] != "l" || U[k + 2] != "a" || U[k + 3] != "s" || U[k + 4] != "s") continue
+    if (k > 0 && is_id_part(U[k - 1])) continue
+    q = k + 5
+    if (q <= b && is_id_part(U[q])) continue
+    while (q <= b && is_ws(U[q])) q++
+    if (q > b) continue
+    if (U[q] == "\\") return k
+    acc = ""
+    while (q <= b && length(acc) < length(TARGET_NORM)) acc = acc U[q++]
+    if (acc == TARGET_NORM && (q > b || !is_id_part(U[q]))) return k
+  }
+  return -1
+}
+
 function fail_ambig(why) {
   printf "AMBIGUOUS %s\n", why
   exit 1
@@ -1158,15 +1290,13 @@ END {
   for (t = 1; t <= NTOK; t++) {
     if (TK_K[t] == "ID" && TK_T[t] == "class" && (t == 1 || TK_T[t - 1] != ".")) {
       if (t + 1 <= NTOK && TK_K[t + 1] == "ID" && TK_T[t + 1] == TARGET_NORM) {
-        pd = 0; bd = 0; open_t = -1
-        for (j = t + 2; j <= NTOK; j++) {
-          tt = TK_T[j]
-          if (tt == "(") pd++
-          else if (tt == ")") pd--
-          else if (tt == "[") bd++
-          else if (tt == "]") bd--
-          else if (tt == "{" && pd == 0 && bd == 0 && TK_D[j] == TK_D[t]) { open_t = j; break }
-        }
+        # cw-r3f FIX-4 (Q-CW-HEADER (a)): the pair must be a declaration header, `{` or ID `extends` next, else refuse.
+        # FIX-5 (Q-CW-HERITAGE (a), VERIFY-fable D-3): only the TARGET header runs the heritage allowlist.
+        j = t + 2; open_t = -1
+        if (j <= NTOK && TK_K[j] == "PUNC" && TK_T[j] == "{") open_t = j
+        else if (j <= NTOK && TK_K[j] == "ID" && TK_T[j] == "extends") open_t = body_open(t + 3, TK_D[t], 1)
+        else fail_ambig("class " target " is not followed by { or extends")
+        if (open_t == -2) fail_ambig("unsupported class heritage " HER_TOK)
         if (open_t < 0) fail_ambig("malformed class header for " target)
         close_t = -1
         for (j = open_t + 1; j <= NTOK; j++) {
@@ -1221,6 +1351,10 @@ END {
   if (n_ctor != 1) fail_ambig("want exactly 1 constructor location, got " n_ctor)
   if (n_v22 > 1) fail_ambig("too many V22_INIT spans (" n_v22 " > 1)")
   if (n_v22 > 0 && (n_inst > 0 || n_stat > 0)) fail_ambig("mixed V22_INIT and V24_INIT spans")
+  # cw-r3f FIX-6 (Q-CW-TRIPWIRE (a)): after every allowlist / count check accepts, the raw-text tripwire over
+  # [cls_kw + 1, cls_b1] (a hidden same-name class boundary inside the accepted span refuses)
+  tw = tripwire(cls_kw + 1, cls_b1)
+  if (tw >= 0) fail_ambig("merge tripwire: raw text class at " tw " inside class " target " span " cls_kw ".." cls_b1)
   printf "ONE %s:%d-%d\n", the_sid, cls_kw, cls_b1
   exit 0
 }
@@ -1804,8 +1938,8 @@ map,ReplaceDescriptors,105,0x100,0x101,0x2000,1,1,CopyAddDescriptor,symbol(hash 
   probe_case "disagree K5 refuse" 1 "${PS}structure differs: K5 at 26" '( in/ b) extends/ )/ c'
   # 97. disagree K6 refuse
   probe_case "disagree K6 refuse" 1 "${PS}structure differs: K6 at 28" 'x = in/ b;/ c;'
-  # 98. disagree K7 refuse
-  probe_case "disagree K7 refuse" 1 "${PS}structure differs: K7 at 29" 'x = in/ b\\/* c */ d;'
+  # 98. disagree K7 refuse (cw-r3f: the code backslash now refuses first in the DIV reading, S13; K7 = row 213)
+  probe_case "disagree K7 refuse" 1 "${PS}scan error in the DIV reading: escape sequence in code" 'x = in/ b\\/* c */ d;'
   # 99. disagree K8 refuse
   probe_case "disagree K8 refuse" 1 "${PS}structure differs: K8 at 28" 'x = in/ b"c"/ d;'
   # 100. disagree K9 refuse
@@ -1830,8 +1964,9 @@ code-source-info,0x2000,31,12,27,C0O12'
   probe_case "agree step d: scan error in RE" 1 "${PS}scan error in the RE reading: HTML-like comment outside .cjs" 'x = in/ b\x27/<!--\x27;'
   # 107. STATE: frame stack (and last token) differ at an otherwise equal token: ( with vs without an if record
   probe_case "agree STATE: frame-stack difference refused" 1 "${PS}no resync on the line" 'x in/ b/if(c\n);'
-  # 108. STATE: bracket balance differs at an otherwise equal token
-  probe_case "agree STATE: bracket-balance difference refused" 1 "${PS}no resync on the line" 'x = in/ b\\[/ d;'
+  # 108. STATE: bracket balance differs at an otherwise equal token (cw-r3f: the code backslash now refuses first,
+  # S13; the BAL check = row 214)
+  probe_case "agree STATE: bracket-balance difference refused" 1 "${PS}scan error in the DIV reading: escape sequence in code" 'x = in/ b\\[/ d;'
   # 109. STATE: member-name flag differs at return (DIV a2 . return vs RE flag a, NUM 2.; r3b: an ID after a non-member ID now settles division, so the differing flag sits on a REGEX_KW ID)
   # r3d: Q-CW-PREREAD3 (a) refuses the digit-first flags `2a` at step a, before the agreement check; MA-st-mem is EQUIV (run-mutants.sh)
   probe_case "agree STATE: member-flag source refused at step a (digit-first)" 1 "${PT}digit-first regex flag 2" 'x in/ o.b/2a. return /x/;'
@@ -2046,6 +2181,158 @@ code-source-info,0x2000,30,10,15,C0O10'
   else
     fails=$((fails + 1)); printf 'FAIL %s: got rc=%s [%s] want rc=2 []\n' "$glbl" "$grc" "$gout"
   fi
+
+  # --- cw-r3f rows (182..212): FIX-1..FIX-6 (VERIFY-neon s9 + VERIFY-fable s8 D-1..D-5; rulings Q-CW-NUMDOT, IDESC,
+  # HEADER, HERITAGE, TRIPWIRE, HERITAGE-TPL (a)). Rows 200-212 use their own canned logs (offsets in the source line).
+  local PN="${PT}member access on a numeric literal" PD="${PT}identifier or digit directly after a number"
+  local PE="${PT}escape sequence in code" PH="AMBIGUOUS unsupported class heritage "
+  # 182. FIX-1: the exponent sign belongs to the literal (1e+0), then .5 is a NUM: no PUNC dot after a NUM
+  probe_case "numdot: 1e+0.5 is two literals, no member dot" 0 "$P1" 'x = 1e+0.5;'
+  # 183-187. FIX-1: a PUNC . right after a NUM token refuses (T1; F057 / F163 shapes)
+  probe_case "numdot: 1..toString refused" 1 "$PN" 'x = 1..toString();'
+  probe_case "numdot: 5.0.toFixed refused" 1 "$PN" 'x = 5.0.toFixed(2);'
+  probe_case "numdot: 1 .toString refused (token rule, whitespace between)" 1 "$PN" 'x = 1 .toString();'
+  probe_case "numdot: .5.x refused" 1 "$PN" 'x = .5.x;'
+  probe_case "numdot: 1n.x refused" 1 "$PN" 'x = 1n.x;'
+  # 188. FIX-1: exact ES2025 NumericLiteral forms are accepted
+  probe_case "numdot: exact literal forms accepted" 0 "$P1" 'x = 0x1F_2n + 1_000 + .5e-3 + 0b1_0n + 0o7_7 + 1E5 + 0.5 + 1. + 0n + 2e+1_0;'
+  # 189-191. FIX-1: an IdentifierStart or digit right after a literal refuses
+  probe_case "numdot: identifier after a number refused" 1 "$PD" 'x = 1in a;'
+  probe_case "numdot: 1__0 refused (separator not between digits)" 1 "$PD" 'x = 1__0;'
+  probe_case "numdot: legacy octal 017 outside .cjs refused" 1 "$PD" 'x = 017;'
+  # 192. FIX-1: legacy octal / 08 / 09 in .cjs
+  probe_case "numdot: .cjs legacy 017 + 08.5 + 09 accepted" 0 "$P1" 'x = 017 + 08.5 + 09;' "file:///w/p.cjs"
+  # 193. FIX-1: a backslash right after a literal refuses (the literal check meets it before FIX-3)
+  probe_case "numdot: backslash after a number refused" 1 "$PD" 'x = 1\\u0030;'
+  # 194. FIX-2: ... is one token, so ...class C is a declaration (N039 shape; 9648ef9e: found 0); MT-dots killer
+  check_case "dots: [...class C {}] is a declaration" "C" "identity" 0 "ONE 30:8-25" \
+'script-source,30,file:///w/s.mjs,x = [...class C { x = 1; }];
+code-creation,JS,10,100,0x1000,30,C file:///w/s.mjs:1:9,0x9001,~
+code-source-info,0x1000,30,8,8,C0O8
+code-creation,JS,10,110,0x2000,40,C file:///w/s.mjs:1:19,0x9002,~
+code-source-info,0x2000,30,18,23,C0O18'
+  # 195. FIX-2: a spread class C is a second declaration (N085 shape; 9648ef9e ONE 30:0-17)
+  probe_case "dots: {...class C} is a 2nd class C" 1 "AMBIGUOUS found 2 class declarations named C (want 1)" 'x = { ...class C { y = 2; } };'
+  # 196-197. FIX-3: a backslash in code refuses (main stream); 197 = 9648ef9e ONE 30:0-17 (MT-idesc killer)
+  probe_case "escape: identifier escape in code refused" 1 "$PE" 'x = a\\u0062;'
+  probe_case "escape: escaped class name refused" 1 "$PE" 'x = class \\u0043 { y = 2; };'
+  # 198. FIX-3 scope (VERIFY-fable s8 must-stay): backslashes inside a string / regex / template stay legal
+  probe_case "escape: backslash in string / regex / template accepted" 0 "$P1" 'x = "\\u0043" + /\\u0043/i.source + `\\u0043`;'
+  # 199. FIX-3 inside an agreement reading: a scan error (S13, class slash)
+  probe_case "escape: backslash inside the DIV reading refused (S13)" 1 "${PS}scan error in the DIV reading: escape sequence in code" 'x = in/ b /i \\u0061;'
+  # 200. FIX-4 (VERIFY-neon s9): a field named class, LF, then C is not a declaration (9648ef9e: found 2, the fake
+  # pair binds to the constructor body {; erratum to the frozen comment, C4/selftest-rows-on-9648ef9e-awk.log)
+  check_case "header: class H { class LF C } before a real class C refused" "C" "identity" 1 \
+    "AMBIGUOUS class C is not followed by { or extends" \
+'script-source,30,file:///w/h.mjs,class H { class\nC }\nclass C { x = 1; constructor() {} }
+code-creation,JS,10,100,0x1000,30,C file:///w/h.mjs:3:29,0x9001,~
+code-source-info,0x1000,30,48,53,C0O48
+code-creation,JS,10,110,0x2000,40,C file:///w/h.mjs:3:11,0x9002,~
+code-source-info,0x2000,30,30,35,C0O30'
+  # 201. FIX-4 (VERIFY-neon s9): import {class as _} with a class named as (target as)
+  check_case "header: import {class as _} before a class as refused" "as" "identity" 1 \
+    "AMBIGUOUS class as is not followed by { or extends" \
+'script-source,30,file:///w/i.mjs,import {class as _} from "./d.mjs";\nclass as { x = 1; constructor() {} }
+code-creation,JS,10,100,0x1000,30,as file:///w/i.mjs:2:30,0x9001,~
+code-source-info,0x1000,30,65,70,C0O65
+code-creation,JS,10,110,0x2000,40,as file:///w/i.mjs:2:12,0x9002,~
+code-source-info,0x2000,30,47,52,C0O47'
+  # 202. FIX-4 DECISION row (SYNTHETIC locations, no live V8 shape found): with FIX-4 off the fake pair binds to the
+  # next same-depth { (an anonymous class) and reads ONE 30:10-65; MT-header killer
+  check_case "header: fake class LF C bound to a later anonymous class body refused" "C" "identity" 1 \
+    "AMBIGUOUS class C is not followed by { or extends" \
+'script-source,30,file:///w/g.mjs,class H { class\nC }\nlet D = { a: class { x = 1; constructor() {} } };
+code-creation,JS,10,100,0x1000,30,C file:///w/g.mjs:3:40,0x9001,~
+code-source-info,0x1000,30,59,64,C0O59
+code-creation,JS,10,110,0x2000,40,C file:///w/g.mjs:3:22,0x9002,~
+code-source-info,0x2000,30,41,46,C0O41'
+  # 203. FIX-5 (VERIFY-neon s9): a class in the target's heritage refuses (T5; 9648ef9e: allowlist)
+  check_case "heritage: extends class D {...} refused" "C" "identity" 1 "${PH}class" \
+'script-source,30,file:///w/e.mjs,class C extends class D { static s = 1 } { x = 1; constructor() { super(); } }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:62,0x9001,~
+code-source-info,0x1000,30,61,76,C0O61
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:44,0x9002,~
+code-source-info,0x2000,30,43,48,C0O43'
+  # 204. FIX-5: a parenthesized class expression is a free group (neon N082 stays ONE)
+  check_case "heritage: extends (class {}) accepted" "C" "identity" 0 "ONE 30:0-36" \
+'script-source,30,file:///w/e.mjs,class C extends (class {}) { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:30,0x9002,~
+code-source-info,0x2000,30,29,34,C0O29'
+  # 205. FIX-5: IDs, . , ?. and balanced ( ) / [ ] groups are allowed
+  check_case "heritage: extends mixin(Base).x?.y[k] accepted" "C" "identity" 0 "ONE 30:0-45" \
+'script-source,30,file:///w/e.mjs,class C extends mixin(Base).x?.y[k] { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:39,0x9002,~
+code-source-info,0x2000,30,38,43,C0O38'
+  # 206. FIX-5 / Q-CW-HERITAGE-TPL (a): a tagged template in the heritage refuses (F016 shape, a ruled cost)
+  check_case "heritage: extends pick\`a\` refused (tagged template)" "C" "identity" 1 "${PH}\`" \
+'script-source,30,file:///w/e.mjs,class C extends pick`a` { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:27,0x9002,~
+code-source-info,0x2000,30,26,31,C0O26'
+  # 207. FIX-5: an empty heritage (an object literal) refuses: the first { is never the body
+  check_case "heritage: extends {} {...} refused" "C" "identity" 1 "${PH}{" \
+'script-source,30,file:///w/e.mjs,class C extends {} { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:22,0x9002,~
+code-source-info,0x2000,30,21,26,C0O21'
+  # 208. D-5: a free ( ) group never hides a same-name class from ncls
+  check_case "heritage: extends (class C {...}).b counts 2 classes" "C" "identity" 1 \
+    "AMBIGUOUS found 2 class declarations named C (want 1)" \
+'script-source,30,file:///w/e.mjs,export class C extends (class C { static b = Object }).b {}
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:8,0x9001,~
+code-source-info,0x1000,30,7,7,C0O7
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:33,0x9002,~
+code-source-info,0x2000,30,32,52,C0O32'
+  # 209. FIX-5: new in the heritage refuses (a ruled cost; MT-heritage DECISION row)
+  check_case "heritage: extends new B() refused" "C" "identity" 1 "${PH}new" \
+'script-source,30,file:///w/e.mjs,class C extends new B() { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:27,0x9002,~
+code-source-info,0x2000,30,26,31,C0O26'
+  # 210. FIX-6: raw text class C inside the accepted span refuses (a string; the ruled cost); MT-tripwire killer
+  check_case "tripwire: class C text in a field string refused" "C" "identity" 1 \
+    "AMBIGUOUS merge tripwire: raw text class at 22 inside class C span 0..32" \
+'script-source,30,file:///w/t.mjs,class C { x = 1; s = "class C"; }
+code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,30,C0O10'
+  # 211. FIX-6: raw text class + backslash (in a comment) refuses
+  check_case "tripwire: class + backslash in a comment refused" "C" "identity" 1 \
+    "AMBIGUOUS merge tripwire: raw text class at 20 inside class C span 0..36" \
+'script-source,30,file:///w/t.mjs,class C { x = 1; /* class \\u0043 */ }
+code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  # 212. FIX-6 word bounds: subclass C / classy C / class Cx do not trip
+  check_case "tripwire: word-bounded near misses accepted" "C" "identity" 0 "ONE 30:0-53" \
+'script-source,30,file:///w/t.mjs,class C { x = 1; s = "subclass C classy C class Cx"; }
+code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,51,C0O10'
+  # 213-214. cw-r3f amendment 1: rows 98 / 108 put a backslash in code inside the DIV reading, which FIX-3 now refuses
+  # first (S13, same class); these backslash-free twins reach K7 and the bracket-balance STATE check again
+  # 213. disagree K7 refuse: the DIV reading opens /* inside what the RE reading holds as a regex class
+  probe_case "disagree K7 refuse (r3f: no backslash)" 1 "${PS}structure differs: K7 at 29" 'x = in/ b[/* c */]/ d;'
+  # 214. STATE: bracket balance differs at an otherwise equal token (DIV holds [ [ ], RE a regex class)
+  probe_case "agree STATE: bracket-balance difference refused (r3f: no backslash)" 1 "${PS}no resync on the line" 'x = in/ b[[]/ d;'
+  # 215. FIX-5 HER_NO `function` (cw-r3f review R1): a function expression in the target heritage refuses; with the
+  # arm off its body is taken as the class body (SYNTHETIC locations, as row 202); MT-her-fn killer
+  check_case "heritage: extends function () {...} refused" "C" "identity" 1 "${PH}function" \
+'script-source,30,file:///w/e.mjs,class C extends function () { x = 1; } {}
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:31,0x9002,~
+code-source-info,0x2000,30,30,35,C0O30'
 
   echo ""
   if [[ $fails -eq 0 ]]; then

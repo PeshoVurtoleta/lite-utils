@@ -1,0 +1,6 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N026-min.mjs,export class C extends new class \\u0043{static s=1;constructor(){return Object}}{}\n
+code-creation,JS,9,511958,0x37b104089cb0,8,C file:///w/N026-min.mjs:1:40,0x3abbf4b1bd80,~
+code-source-info,0x37b104089cb0,88,39,80,C0O49C7O80,,
+code-creation,JS,9,512542,0x37b104089eb0,4,C file:///w/N026-min.mjs:1:63,0x3abbf4b1bd28,~
+code-source-info,0x37b104089eb0,88,62,79,C0O65C3O78,,

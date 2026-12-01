@@ -1,0 +1,8 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N020-min.mjs,class H{class\nC=class \\u0043{x=1;constructor(v){this.y=v}}}export const __truth=new H().C\n
+code-creation,JS,10,407812,0x12c22b61c4e0,8,C file:///w/N020-min.mjs:2:16,0x3f70846db6e0,~
+code-source-info,0x12c22b61c4e0,83,29,32,C0O31C7O32,,
+code-creation,JS,10,409000,0x12c22b61d400,22,C file:///w/N020-min.mjs:2:31,0x3f70846db698,~
+code-source-info,0x12c22b61d400,83,44,57,C0O44C14O48C16O54C21O56,,
+code-creation,JS,12,409167,0x117d42720,412,C file:///w/N020-min.mjs:2:31,0x3f70846db698,+'
+code-source-info,0x117d42720,83,44,57,C16O44C16O44C16O44C32O44C36O31I0C60O31I0C64O31I0C88O54C92O54C96O54C120O56C140O56,F0O44,S0x3f70846db6e0

@@ -1,0 +1,10 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N016-min.mjs,export let __truth;let C;{1.. class\nC}const o={...class C{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,9,525375,0x160b96289d18,12,C file:///w/N016-min.mjs:2:22,0x2c79adb198c8,~
+code-source-info,0x160b96289d18,88,57,107,C0O72C11O107,,
+code-creation,JS,9,525375,0x160b96289d98,8,C file:///w/N016-min.mjs:2:22,0x2c79adb19888,~
+code-source-info,0x160b96289d98,88,57,107,C0O80C7O107,,
+code-creation,JS,9,526000,0x160b96289fa0,22,C file:///w/N016-min.mjs:2:58,0x2c79adb19830,~
+code-source-info,0x160b96289fa0,88,93,106,C0O93C14O97C16O103C21O105,,
+code-creation,JS,12,527041,0x10ba48e00,416,C file:///w/N016-min.mjs:2:58,0x2c79adb19830,*
+code-source-info,0x10ba48e00,88,93,106,C0O93C52O80I0C108O103C144O80I0C188O93,F0O93,S0x2c79adb19888

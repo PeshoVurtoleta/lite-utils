@@ -1,0 +1,8 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F235.mjs,class X { class\nC = class \\u0043 { x; constructor() {} } }\nexport const __truth = new X().C;\n
+code-creation,JS,9,539542,0x355cb7249dc8,7,C file:///w/F235.mjs:2:18,0xeb46e5d9ab0,~
+code-source-info,0x355cb7249dc8,88,33,56,C1O35C6O56,,
+code-creation,JS,9,540458,0x355cb724a048,16,C file:///w/F235.mjs:2:34,0xeb46e5d9a58,~
+code-source-info,0x355cb724a048,88,49,54,C0O49C15O53,,
+code-creation,JS,12,541458,0x10bd88e00,316,C file:///w/F235.mjs:2:34,0xeb46e5d9a58,*
+code-source-info,0x10bd88e00,88,49,54,C0O49C52O35I0C108O49,F0O49,S0xeb46e5d9ab0

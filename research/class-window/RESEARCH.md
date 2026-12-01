@@ -652,8 +652,11 @@ binary operator and needs a complete left operand directly before it; ASI (12.10
 offending token only after a LineTerminator, before `}`, at the end of a do-while `)`, or at EOF -- row 1 refuses
 every LineTerminator case, a regex literal is never `}`, and the do-while `)` carries the `while` record (row 3), so
 in every settle below no `;` can be inserted before the `/`; grammar terminals cannot be spelled with Unicode
-escapes (5.1.5), so an escaped keyword is an IdentifierName (or a reserved-word SyntaxError), never the keyword (the
-tokenizer splits `return`-style text into PUNC `\` + ID, so it never sees the keyword either).
+escapes (5.1.5), so an escaped keyword is an IdentifierName (or a reserved-word SyntaxError), never the keyword ~~(the
+tokenizer splits `return`-style text into PUNC `\` + ID, so it never sees the keyword either)~~. cw-r3f: the struck
+premise is FALSE -- the ID after the split can be exactly a keyword text (a braced escape before `extends` lexes to
+the ID `extends` with no member flag; VERIFY-neon T2, 22 merges with T1). Since cw-r3f a backslash in code refuses
+(FIX-3, Q-CW-IDESC (a), 12.13), so the tokenizer never meets an escaped word at all.
 
 **r3 exact settles (Q-CW-SLASH2 (a)).**
 - `#n` -> DIV: a PrivateIdentifier ends a MemberExpression (`this.#n`), or is a class element name (then `(`, `=`,
@@ -662,9 +665,12 @@ tokenizer splits `return`-style text into PUNC `\` + ID, so it never sees the ke
   SyntaxError. Accept rows 65, 69 (`this.#n / (a) / 2`); mutant MS-r2-priv (row 69).
 - Member name (an IdentifierName right after `.` or `?.`) -> DIV: it completes a MemberExpression / OptionalChain,
   and a keyword there is only a name (`o.return / 1`, `o.of / 2`, `o.if(a) / 2`; no paren-keyword record: the
-  head-keyword test needs `!LT_MEM`, :753). A `.` that is part of `...` is not a member dot
-  (push_tok checks the character before it, :321-322): in `[...typeof /x/]` the `/` follows `typeof` and goes to the
-  agreement check. `?.` is lexed `?` `.`, so the `.` sets the flag; `a?.5:b` lexes `.5` as NUM, no member dot.
+  head-keyword test needs `!LT_MEM`, :753). ~~A `.` that is part of `...` is not a member dot
+  (push_tok checks the character before it, :321-322)~~ (cw-r3f: the look-behind also rejected the member `.` of
+  `1..x`, VERIFY-neon T1). Since cw-r3f `...` is ONE PUNC token and the member flag is the token test "the previous
+  token is PUNC `.`" (FIX-2, 12.13); a PUNC `.` right after a NUM refuses (FIX-1). In `[...typeof /x/]` the `/`
+  follows `typeof` and goes to the agreement check. `?.` is lexed `?` `.`, so the `.` sets the flag; `a?.5:b`
+  lexes `.5` as NUM, no member dot.
   Accept rows 66, 67, 70; near-miss rows 71-72; mutants MS-r2-member (row 70), MS-r2-dots (row 72).
 - `extends` -> RE: ClassHeritage is `extends LeftHandSideExpression`; a `/` as division has no left operand:
   SyntaxError. (A member `.extends` is settled DIV first; an escaped `extends` is no keyword.) Accept rows 68, 73;
@@ -690,9 +696,12 @@ PrimaryExpression right after an expression with no operator and no possible ASI
   (`typeof`), 131 (ESM `await`), 132 (`yield` in a generator) reach the agreement check and refuse; 60 / 116 (`of`,
   row 3); 74 / 75 (row 1). Mutants MS-r2d-id (row 120), MS-r2d-kw (rows 130-132), MS-r2d-of (proven EQUIVALENT,
   KILL-TABLE E1: `of` is in REGEX_KW, so dropping the `LT_T != "of"` conjunct changes no input; F-C3-1).
-- **D2** NUM: a NumericLiteral is complete; an IdentifierStart or digit may not follow it directly, and the
-  tokenizer's greedy `[0-9A-Za-z_.]` NUM scan (:717-724) ends only at a character that is no part of it. Accept 121,
-  near-miss 133 (LF -> row 1); mutant MS-r2d-num (row 121).
+- **D2** NUM: a NumericLiteral is complete; an IdentifierStart or digit may not follow it directly~~, and the
+  tokenizer's greedy `[0-9A-Za-z_.]` NUM scan (:717-724) ends only at a character that is no part of it~~ (cw-r3f:
+  FALSE -- the greedy scan swallowed the member `.` of `1..x`, `1.0.x`, `.5.x`, `1n.x`, `1e0.x` and the `0.` of
+  `1e+0.x`, VERIFY-neon T1). Since cw-r3f the NUM token is an exact ES2025 NumericLiteral; an IdentifierStart, digit
+  or backslash right after it refuses, and so does a PUNC `.` right after a NUM (FIX-1, Q-CW-NUMDOT (a), 12.13).
+  Accept 121, near-miss 133 (LF -> row 1); mutant MS-r2d-num (row 121).
 - **D3** STR: a StringLiteral is complete (a directive-prologue string with no `;` and no LineTerminator is no
   exception). Accept 122, near-miss 134; MS-r2d-str (row 122).
 - **D4** template tail (token kind `TPL`: the closing backquote of a NoSubstitutionTemplate or a TemplateTail; the
@@ -1200,9 +1209,18 @@ The CI last-line pattern changes from cw-r2's `26 assertion(s) ok` to the per-no
   the N3 re-capture, 50/50); MT11 killed by DECISION on d0eafe00 too (`v26_L16`, `v26_R1a`; `E3B/C3/KILL-TABLE.md`).
 - **R2 (non-ASCII): CLOSED.** NA01-NA03 15/15 full-line MATCH on d0eafe00 (12.7.1); raw shas are
   `CASES-SHA-r3.txt` rows; `decode.sh` N2 fix rebuilds identical trees (`E3/B/LOG-N2-decode.txt`).
-- **R3 (`V24_INIT` soundness / tokenizer agreement): CLOSED on 9648ef9e WITHIN THE STATED R3 LIMIT below, for the code
+- **R3 (`V24_INIT` soundness / tokenizer agreement): RE-OPENED by the outside-model attacks (VERIFY-neon s8: 22
+  merges / 69 cells give a fail-open wrong ONE on 9648ef9e; three premises of this closure were false: exact member
+  flags, escaped names never keywords, every `class <T>` pair a declaration), then CLOSED AGAIN on 8428dfb1 WITHIN
+  THE STATED R3 LIMIT below (cw-r3f, 12.13: re-attack 0 WRONG over 1356 cells; the builder's status, for the separate
+  review).** The 9648ef9e status was: ~~CLOSED on 9648ef9e WITHIN THE STATED R3 LIMIT below, for the code
   (RECHECK-cw-r3e section 4, the separate review; the limit text took R2-B1 / R2-B2 in r3e-fix, re-review
-  .handoff/cw-proposal/REVIEW-docfix.md APPROVED).** O-1 RESOLVED (Q-CW-LSPS (a), 12.12); conditions 1-4 re-met on
+  .handoff/cw-proposal/REVIEW-docfix.md APPROVED).~~ Since cw-r3f the R3 LIMIT also holds: a backslash in code,
+  a numeric literal followed by `.` / an identifier / a digit, a `class <T>` pair not followed by `{` / `extends`, a
+  target heritage outside the FIX-5 allowlist and a raw-text `class <T>` inside the accepted span all REFUSE (12.13).
+  The FIX-6 tripwire matches `class` + whitespace + the name only: a comment gap (`class/**/C`) does not trip it
+  (RECHECK-cw-r3f R1 N2). A class-element `class C extends ...` text is a stated limit (Q-CW-HDREXT (a), 12.13).
+  O-1 RESOLVED (Q-CW-LSPS (a), 12.12); conditions 1-4 re-met on
   9648ef9e (12.12). R3 LIMIT (12.6 scope): ARGUED -- the `/` decision (rows 1-3, settles D1-D7 / R1-R10 with D1 / D7
   resting on the REGEX_KW / HEAD_KW enumerations, risk R8 (12.9); agreement check K1-K10 + STATE + same-result bins,
   12.5-12.6) and the LineTerminator set LF / CR / U+2028 / U+2029 for bol and `-->`, row 1, ASI (`has_nl_between`) and
@@ -1359,3 +1377,91 @@ New, for the tokenizer (all inside MAP_AWK, which runs `:109`-`:341`; helper fun
   prediction) 124 DECISION / 0 CLASS-only / 2 EQUIVALENT / 1 STEPF 0 changes, 0 survivors; AGREE-ONLY 69 / 69, self-test
   29 FAILED (152 ok) = r3d's 28 + row 180); D v26.8.2 `40 assertion(s) ok`, v22.23.5 `39 assertion(s) ok` + R3T2
   REPORTED (`E3E/D/`). C.4: no carried case moves; the only Law-6 table that can move is the NA04-NA07 one above.
+
+### 12.13 cw-r3f (2026-12-01): fix round after the outside-model attacks (VERIFY-neon s9 FIX-1..6, VERIFY-fable s8)
+`E3F` = `.handoff/evidence/class-window/r3/r3f/`. Builder claude-opus-5-5. Prototype 9648ef9e -> b24f6578 (self-test
+run 1, not saved) -> 85538108 (C.2 / C.3 build) -> 8428dfb1 (row-200 comment erratum only; `E3F/protos/`) ->
+35402176 (cw-r3f-fix: self-test row 215 only; `E3F/r3f-fix/protos/`). Base = HEAD 14502d0's committed drop, frozen
+to `E3F/frozen-base/` (deviation 1, approved by the main session). Expectations frozen first: `E3F/CASES-SHA-r3f.txt`
+(16:46:55Z; amendment 1 at 16:49:06Z = rows 213-214, before their first run, and the row 98 / 108 re-pins, made
+after self-test run 1 FAILED them at 16:48:22Z), the re-attack predictions `E3F/PREDICT-reattack-r3f.tsv` (60
+former-WRONG cases, rules R1-R8); amendment 2 at 18:11:33Z (cw-r3f-fix) = row 215, before its first run.
+Rulings built: Q-CW-NUMDOT (a), Q-CW-IDESC (a), Q-CW-HEADER (a), Q-CW-HERITAGE (a), Q-CW-TRIPWIRE (a), Q-CW-FOREIGN
+(a), Q-CW-HERITAGE-TPL (a); ruled during the round: Q-CW-N03TRIP (a) and Q-CW-DIVREAD (a) (costs below).
+- **FIX-1 (T1)**: NUM is an exact ES2025 NumericLiteral (num_scan: separators, legacy octal / 08 / 09 only in .cjs,
+  bigint, exponent); an IdentifierStart / digit / backslash right after it refuses (`identifier or digit directly
+  after a number`, REASONS N2), and a PUNC `.` after a NUM refuses (`member access on a numeric literal`, N1).
+- **FIX-2 (T3)**: `...` is ONE PUNC token; the member flag is the token test "previous token is PUNC `.`".
+- **FIX-3 (T2)**: a backslash in code refuses (`escape sequence in code`, class `escape`, rank 10), in the main
+  stream and in both agreement readings (a scan error there, S13 / S14).
+- **FIX-4 (T4)**: the target's `class <T>` pair must be followed by `{` or ID `extends`, else `class <T> is not
+  followed by { or extends` (class `header`, H1).
+- **FIX-5 (T5)**: target-header heritage allowlist (body_open chk 1): at balance 0 only an ID outside `class function
+  new async await yield`, PUNC `.`, `?.`, and free `( ... )` / `[ ... ]` groups; an empty heritage or anything else
+  refuses `unsupported class heritage <tok>` (H2). Scope: the target header only (VERIFY-fable D-3).
+- **FIX-6 (tripwire)**: after every allowlist / count check accepts, a raw-text scan of [kw + 1, body end] for a
+  word-bounded `class` + optional whitespace + (`\` or the target name not followed by an id part) refuses
+  `merge tripwire: ...` (class `tripwire`, rank 21).
+- **Rows**: self-test 181 -> 214 -> 215 (`215 ok` on 35402176, `E3F/r3f-fix/logs/LOG-selftest-r3f-fix-head.txt`;
+  `214 ok` on 8428dfb1, `E3F/logs/LOG-selftest-r3f-run2.txt`): 182-212 fix rows, 213-214 (amendment 1: K7 and
+  no-resync twins of rows 98 / 108, whose code backslash now refuses first in the DIV reading, same class), 215
+  (amendment 2, cw-r3f-fix, RECHECK-cw-r3f R1-B1: `class C extends function () { x = 1; } {}` refuses `unsupported
+  class heritage function`; SYNTHETIC locations, as row 202; the MT-her-fn killer: 1 FAILED, row 215 -> `ONE
+  30:0-37`, `E3F/r3f-fix/logs/LOG-selftest-MT-her-fn.txt`). New canned corpus `cases/cases-r3f.tsv` (40 rows: the
+  12 neon min cases x v26 / v22, F230 F233 F235 F256, F280 / F281 stay-ONE 7-63, 4 forge must-refuse rows).
+  REASONS.tsv aeb9c18b -> 0cafa608 (N1 N2 E1 H1 H2 W1). run-probes.sh section 7: 9 R3F rows. run-mutants.sh
+  b239ef77 -> c99c8529 (11 MT rows, MT-dots, the r3f spec loop) -> 691851bd (cw-r3f-fix: + MT-her-fn, named row 215;
+  no hard-coded self-test row count, the control's N is read).
+- **C.2** (PROTO 85538108, BASE 9648ef9e, saved logs, `E3F/logs/run-c2-r3f1.log`): r1-65 321 / 321, u2a 35 / 35,
+  r2-new 71 / 71, realcode 18 / 18, r3 157 / 157 (2 REPORTED), n3 50 / 50, r3e-lsps 20 / 20, r3f 40 / 40 MATCH;
+  u3 25 MATCH + 5 MOVED (N03, the tripwire) -> 30 / 30 after the Q-CW-N03TRIP (a) re-pin. 0 WRONG / NEWREF / MISMATCH
+  / UNMAPPED anywhere; freeze re-verify 0 not-ok.
+- **C.3** (FULL re-run on 35402176, `E3F/r3f-fix/C3/KILL-TABLE-r3f-fix.md`, 18:12:16Z-18:43:02Z): 140 mutants =
+  134 KILLED-DECISION, 3 KILLED-CLASS (MT9-class-kw and MS-r3d-digit, layered under FIX-4 / FIX-1; MT-her-empty), 2
+  EQUIVALENT (MS-r2d-guard, MA-st-mem), 1 STEPF 0 changes, 0 survivors; AGREE-ONLY 69 / 69; stacked self-test 29
+  FAILED (186 ok). MT-her-fn (cw-r3f-fix) KILLED-DECISION on row 215; every other verdict equals the 8428dfb1-era run
+  (`E3F/C3/KILL-TABLE-r3f.md` on 85538108: 139 = 133 / 3 / 2 / 1, stacked 29 FAILED (185 ok)).
+  Stacked sets (`E3F/C3/run-stack.sh`): with FIX-1 + FIX-3 off, N001-min / N011-min v26 still refuse by the
+  tripwire; N024-min refuses by the heritage allowlist (by the tripwire once FIX-5 is off too); F256 / F230 read ONE
+  only with FIX-3 + FIX-5 + FIX-6 off (D-1); ALL off reproduces every 9648ef9e WRONG span.
+- **C.4 Law-6**: 9648ef9e on cases-r3f: 30 WRONG ONE + 2 MISMATCH (N001 / N011 v22 allowlist) + 8 MATCH (stay rows),
+  rc 1; the r3f self-test rows spliced onto 9648ef9e's IDENTITY_AWK: 25 FAILED = 23 new fix rows + the 2 re-pinned
+  carried rows 98 / 108.
+- **C.5 re-attack** (harness = cw-attack run-batch.sh with PROTO / PROTO_SHA / WORK changed, d6085e8d; 339 cases x 4
+  nodes; `E3F/reattack/REATTACK-SUMMARY-r3f.md`): **0 WRONG over 1356 cells**; OK_ONE 702, REFUSED 606, TRUTH_FOREIGN
+  8 (F280 / F281, ONE 7-63), ONE_1LOC 12 and ERROR 28 unchanged. Every former WRONG -> its predicted class (escape
+  112, tokenizer 73, header 28 cells). FIX-2 newly accepts F019 / F020 / N039 with the truth span; against frozen
+  rule R2 (JUDGE-r3f.txt VIOLATIONS 12; accepted by ruling Q-CW-R2NEWOK (a), maintainer 2026-12-01T18:07Z, below),
+  also with the truth span: N034 / N064 (exponent field names, FIX-1) and N084 (`[...class C {}]`, FIX-2).
+- **Counted fail-closed costs** (OK_ONE -> refusal, 4 nodes each): FIX-3 F018 F082 F169 F170 F238 F241 (escape);
+  FIX-1 F057 F163 (tokenizer N1); FIX-5 F016 (H2, Q-CW-HERITAGE-TPL (a)); FIX-6 u3 N03 (multi-line template field,
+  `AMBIGUOUS tripwire`, Q-CW-N03TRIP (a)); FIX-1 / FIX-3 in the DIV reading F130 F205 F261 (slash: a regex literal at
+  an ambiguous `/` whose body holds `\` or a digit followed by an identifier character; Q-CW-DIVREAD (a)), and the
+  reason text of F127 F202 F214 F260 moves to `scan error in the DIV reading: escape sequence in code` (still
+  refused). Real code: 0 cells moved (C.2 realcode 18 / 18).
+- **FOREIGN scope note (Q-CW-FOREIGN (a))**: cw_ident counts only `/` and `file:///` scripts, the same scope as every
+  shape-diff attribution path since 1.2.0. Functions compiled in eval, data: or other non-path scripts are not part
+  of any target: a same-name class there is ignored (F280 / F281 read the file class, ONE 7-63, which is its true
+  span); a log that forges such a location into the target refuses (the 4 forge rows).
+- **D** (`E3F/D/`, quiet lock, host QUIET load1 1.57, fresh cp -R copy in a private mktemp dir, env-stripped,
+  2026-12-01T17:40:58Z-17:41:55Z): v26.8.2 `49 assertion(s) ok`, v22.23.5 `48 assertion(s) ok` + 1 REPORTED (the
+  Node >= 24 row, as r3e); the 9 R3F rows pass on both.
+- **R3**: re-opened by VERIFY-neon s8, closed again on 8428dfb1 within the R3 LIMIT (12.9), for the separate review.
+- **Rulings after the separate review** (RECHECK-cw-r3f s9; maintainer, AskUserQuestion, one sitting,
+  2026-12-01T18:07Z; recorded by cw-r3f-fix):
+  - Q-CW-R2NEWOK (a) "Accept as FIX-1 / FIX-2 gains": N034 / N064 (exponent field names, FIX-1) and N084
+    (`[...class C {}]`, FIX-2) are R2 misses accepted by ruling. 9648ef9e refused them; r3f reads OK_ONE with the
+    truth span on all 4 nodes (12 cells, the 12 `VIOLATION ... R2 refusal-lost` rows of JUDGE-r3f.txt). The forms
+    are legal ES, and N084 is the ruled N039 form. Frozen rule R2 stands as frozen; these 12 cells are its only
+    accepted exceptions.
+  - Q-CW-HDREXT (a) "Stated limit": STATED LIMIT (FIX-4 residual). A class-element text `class C extends ...` (a
+    `class <T>` pair inside a class body whose next class element is named `extends`) passes FIX-4 + FIX-5 when a
+    log gives it SYNTHETIC locations. V8 logs no code named C for such text (RECHECK-cw-r3f s3, live on v22.23.5,
+    v26.8.2, v26.3.1, v27.0.0-alpha.0.1.0), so no real log reaches a window, and there is no cost. A3 / A19 are
+    pinned as REPORTED rows (they gate nothing): canned logs rebuilt from REVIEW-R1's sources and locations,
+    `E3F/r3f-fix/hdrext/` (REPORTED-hdrext.txt), outputs equal to REVIEW-R1's.
+
+    | row | source (LF = a line feed) | locations | 35402176 = 8428dfb1 = 9648ef9e |
+    |---|---|---|---|
+    | A3 | `class H { class` LF `C` LF `extends` LF `static { x = 1; } }` | 10..10, 35..40 | `ONE 30:10-42` |
+    | A19 | `class H { class` LF `C` LF `extends() { x = 1; } }` | 10..10, 30..35 | `ONE 30:10-37` |

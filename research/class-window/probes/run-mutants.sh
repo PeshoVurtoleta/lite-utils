@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase C.3 (cw-r3b, r3c / r3d / r3e rows added): pure bash 3.2 + POSIX awk exact single-match mutant kill suite (zero python, zero node).
+# Phase C.3 (cw-r3b, r3c / r3d / r3e / r3f rows added): pure bash 3.2 + POSIX awk exact single-match mutant kill suite (zero python, zero node).
 # Every mutant edits a private copy via count-checked exact literal replacement (matches == 1 or abort, exit 2).
 # The unmodified revert control runs FIRST and must pass the self-test and every counted spec.
 # EVERY spec runs for EVERY mutant (no first-killer return); each changed self-test row / case cell is classed
@@ -320,6 +320,25 @@ while IFS=$'\t' read -r id rel cat mode tgt entry srcf want notes; do
   fi
 done < "$R3_TSV"
 [[ "$r3_rows" -gt 0 ]] || { printf 'FATAL: 0 rows in %s\n' "$R3_TSV" >&2; exit 3; }
+# cw-r3f: the 40 canned rows of cases-r3f.tsv (neon / Fable canned regression logs; plain .log, read directly), all
+# counted; ONE {sid} expectations take the sid from the log's script-source row ending in /<src_file>.
+R3F_TSV="$CASES_DIR/cases-r3f.tsv"
+[[ -s "$R3F_TSV" ]] || { printf 'FATAL: missing or empty cases-r3f.tsv: %s\n' "$R3F_TSV" >&2; exit 3; }
+r3f_rows=0
+while IFS=$'\t' read -r id rel cat mode tgt entry srcf want notes; do
+  [[ "$id" == "id" || "$id" == \#* || -z "$id" ]] && continue
+  r3f_rows=$((r3f_rows + 1))
+  [[ "$entry" == "canned.log" && -f "$CASES_DIR/$rel/canned.log" ]] || { printf 'FATAL: r3f row %s is not a canned log\n' "$id" >&2; exit 3; }
+  if [[ "$want" == *"{sid}"* ]]; then
+    sid=$(CW_SF="$srcf" "$AWK_BIN" -F, 'BEGIN { sf = "/" ENVIRON["CW_SF"]; sl = length(sf); n = 0 }
+      $1 == "script-source" && NF == 4 { u = $3; if (length(u) >= sl && substr(u, length(u) - sl + 1) == sf && !(($2) in s)) { s[$2] = 1; n++; v = $2 } }
+      END { if (n == 1) print v; else print "ERR" }' "$CASES_DIR/$rel/canned.log")
+    [[ "$sid" =~ ^[0-9]+$ ]] || { printf 'FATAL: sid for r3f row %s: %s\n' "$id" "$sid" >&2; exit 3; }
+    want="${want//\{sid\}/$sid}"
+  fi
+  addspec "r3f/$id" "$CASES_DIR/$rel/canned.log" "$tgt" "$mode" "$([[ "$want" == "ONE "* ]] && echo 0 || echo 1)" "$want" 1
+done < "$R3F_TSV"
+[[ "$r3f_rows" -eq 40 ]] || { printf 'FATAL: cases-r3f.tsv rows %s != 40\n' "$r3f_rows" >&2; exit 3; }
 NS=${#SPECS[@]}
 
 # run_one <script> <log> <tgt> <mode> -> G_RC, G_OUT
@@ -660,6 +679,12 @@ test_mutant() {
   #   R32 :604, R31 :752  layered: no row prints them; both fall to P4 (same decision + class)
   #   RS_POS :501  EQUIVALENT: pos == LE after every reading step, so the position check never differs at RESYNC
   #   R28 :415  EQUIVALENT to the :424 `!closed` arm (both refuse an unclosed literal at the LINE bound)
+  # cw-r3f FIX-2 reverted (MT-dots): `...` lexed as three . tokens again AND the 9648ef9e look-behind back
+  test_mutant "MT-dots" "dots" MUT "194,195" "FIX-2 reverted: ... as three . tokens + the member look-behind back" \
+    '    if (c == "." && pos + 2 < ULEN && U[pos + 1] == "." && U[pos + 2] == ".") {' \
+    '    if (0 && c == "." && pos + 2 < ULEN) {' \
+    '    mem = (LT_K == "PUNC" && LT_T == ".") ? 1 : 0' \
+    '    mem = (LT_K == "PUNC" && LT_T == "." && !(LT_S > 0 && U[LT_S - 1] == ".")) ? 1 : 0'
   while IFS=$'\t' read -r m_id m_area m_kind m_named m_old m_new m_what; do
     [[ -z "$m_id" || "$m_id" == \#* ]] && continue
     if [[ "$m_kind" == "CTRL" ]]; then
@@ -674,7 +699,7 @@ MS-r1-ws	slash-r1	MUT	75	(NL_WS || NL_CM)	(0 || NL_CM)	row 1: LineTerminator in 
 MS-r1-cm	slash-r1	MUT	76	(NL_WS || NL_CM)	(NL_WS || 0)	row 1: LineTerminator inside /* */ not counted
 MS-r2-priv	slash-r2	MUT	69	  if (LT_K == "PRIV") return "DIV"	  if (0) return "DIV"	row 2: #n division settle dropped
 MS-r2-member	slash-r2	MUT	70	  if (LT_K == "ID" && LT_MEM) return "DIV"	  if (0) return "DIV"	row 2: member-name division settle dropped
-MS-r2-dots	slash-r2	MUT	72	!(LT_S > 0 && U[LT_S - 1] == ".")	1	row 2: a . of ... counted as a member dot
+MS-r2-dots	slash-r2	MUT	72	mem = (LT_K == "PUNC" && LT_T == ".") ? 1 : 0	mem = (LT_K == "PUNC" && (LT_T == "." || LT_T == "...")) ? 1 : 0	row 2: a ... counted as a member dot (r3f re-pin: the look-behind it edited is gone, FIX-2)
 MS-r2-extends	slash-r2	MUT	73	  if (LT_K == "ID" && LT_T == "extends") return "RE"	  if (0) return "RE"	row 2: extends regex settle dropped
 MS-r3-brace	slash-r3	MUT	46	if (LT_K == "PUNC" && LT_T == "}") return	if (0) return	row 3 token }
 MS-r3-head	slash-r3	MUT	51	if (LT_K == "PUNC" && LT_T == ")" && LT_SH) return	if (0) return	row 3 token statement-head )
@@ -757,6 +782,18 @@ MS-r3c-stepa2	re-flags	MUT	170	        if (e == -2) return 0	        if (0) retu
 MS-r3d-digit	re-flags	MUT	172,175	  if (pos < lim && U[pos] ~ /^[0-9]$/) {	  if (0) {	Q-CW-PREREAD3 (a): a digit-first flag taken as a flag (F-R3C-1)
 MT-r29	tokenizer	MUT	174	    if (is_nl(U[pos])) { TOK_ERR = "unterminated regex literal"; return -1 }	    if (0) { TOK_ERR = "unterminated regex literal"; return -1 }	R29 refusal dropped
 MT-lsps	lsps	MUT	176,177,178,179,180	\\ufeff" || c == "\\u2028" || c == "\\u2029") }	\\ufeff") }	Q-CW-LSPS (a) reverted: U+2028 / U+2029 dropped from is_ws (PUNC tokens again, no bol / NL_WS)
+MT-numdot	numdot	MUT	183,r3f/N001-min-v26	      pos = num_scan(pos)	      pos++; while (pos < ULEN && U[pos] ~ /^[0-9A-Za-z_.]/) pos++	FIX-1 reverted: the greedy 9648ef9e NUM scan back
+MT-numdot2	numdot	MUT	183,184,185,186,187	    if (c == "." && LT_K == "NUM") {	    if (0) {	FIX-1: the member-dot-after-NUM refusal dropped
+MT-numend	numdot	MUT	189,190,191,193	  if (p < ULEN && (is_id_start(U[p]) || is_dig(U[p]) || U[p] == "\\")) {	  if (0) {	FIX-1: the IdentifierStart / digit / backslash after-literal refusal dropped
+MT-idesc	escape	MUT	196,197,r3f/N024-min-v26,r3f/F256-v26	    if (c == "\\") { TOK_ERR = "escape sequence in code"; return 0 }	    if (0) { TOK_ERR = "escape sequence in code"; return 0 }	FIX-3: the code-backslash refusal dropped
+MT-header	header	MUT	202,200,201,r3f/N015-min-v26,r3f/N017-min-v26	        else fail_ambig("class " target " is not followed by { or extends")	        else open_t = body_open(t + 2, TK_D[t], 0)	FIX-4 reverted: a non-declaration pair scans for the next same-depth { (9648ef9e)
+MT-heritage	heritage	MUT	206,209,203,207	open_t = body_open(t + 3, TK_D[t], 1)	open_t = body_open(t + 3, TK_D[t], 0)	FIX-5 reverted: the heritage allowlist off (first { at balance 0 = body, 9648ef9e)
+MT-her-empty	heritage	MUT	207	      if (chk && j == j0) { HER_TOK = tt; return -2 }	      if (0) { HER_TOK = tt; return -2 }	FIX-5: an empty heritage (first { right after extends) taken as the body
+MT-her-opt	heritage	MUT	205	      if (k == "PUNC" && tt == "?" && j + 1 <= NTOK	      if (0 && k == "PUNC" && tt == "?" && j + 1 <= NTOK	FIX-5: the ?. allowance dropped (over-refusal)
+MT-tripwire	tripwire	MUT	210,211	  if (tw >= 0) fail_ambig(	  if (0) fail_ambig(	FIX-6: the tripwire refusal dropped
+MT-tw-bound	tripwire	MUT	212	    if (k > 0 && is_id_part(U[k - 1])) continue	    if (0) continue	FIX-6: the word start bound dropped (subclass C trips)
+MT-tw-bs	tripwire	MUT	211	    if (U[q] == "\\") return k	    if (0) return k	FIX-6: the class + backslash arm dropped
+MT-her-fn	heritage	MUT	215	split("class function new async await yield", hn, " ")	split("class new async await yield", hn, " ")	FIX-5: function dropped from the heritage refusal list (body = the function body)
 MUTANT_TSV_EOF
   [[ -n "$CTRL_OLD" && -n "$GUARD_OLD" ]] || { printf 'FATAL: CTRL-AGREE-ONLY or MS-r2d-guard anchor missing\n' >&2; exit 3; }
 

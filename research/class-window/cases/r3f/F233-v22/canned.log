@@ -1,0 +1,8 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F233.mjs,let aclass = 1\x2C C\x2C t;\nt = \\u{61}class\nC = class \\u0043 { x = 1; constructor(v) { this.y = v | 0; } }\nexport const __truth = C;\n
+code-creation,JS,9,535292,0x3befe8189d00,8,C file:///w/F233.mjs:3:18,0x2149840d98c0,~
+code-source-info,0x3befe8189d00,88,55,100,C0O61C7O100,,
+code-creation,JS,9,535834,0x3befe8189f08,25,C file:///w/F233.mjs:3:38,0x2149840d9868,~
+code-source-info,0x3befe8189f08,88,75,98,C0O75C14O81C16O92C19O88C24O97,,
+code-creation,JS,12,536917,0x110188e00,424,C file:///w/F233.mjs:3:38,0x2149840d9868,*
+code-source-info,0x110188e00,88,75,98,C0O75C52O61I0C108O92C124O88C196O75,F0O75,S0x2149840d98c0

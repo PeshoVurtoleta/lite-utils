@@ -1,0 +1,8 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F256.mjs,export class C extends class \\u0043 { static b = Object }.b {}\n
+code-creation,JS,9,529625,0x3491a2649d18,9,C file:///w/F256.mjs:1:37,0x3bcbce199828,~
+code-source-info,0x3491a2649d18,88,36,57,C0O49C8O57,,
+code-creation,JS,9,530458,0x3491a2649f08,31,C file:///w/F256.mjs:1:8,0x3bcbce199868,~
+code-source-info,0x3491a2649f08,88,7,7,C3O7C24O7C30O7,,
+code-creation,JS,12,531458,0x10ddc8e00,244,C file:///w/F256.mjs:1:8,0x3bcbce199868,*
+code-source-info,0x10ddc8e00,88,7,7,C0O7,,

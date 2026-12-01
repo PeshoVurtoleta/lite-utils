@@ -1,0 +1,8 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N052-min.mjs,class C\\u0031 extends class \\u0043{x=1;constructor(v){this.y=v}}{}export const __truth=Object.getPrototypeOf(C\\u0031)\n
+code-creation,JS,9,561208,0x2a82e0809d30,8,C file:///w/N052-min.mjs:1:35,0x388a28719830,~
+code-source-info,0x2a82e0809d30,88,34,64,C0O37C7O64,,
+code-creation,JS,9,562000,0x2a82e0809f38,22,C file:///w/N052-min.mjs:1:51,0x388a287197d8,~
+code-source-info,0x2a82e0809f38,88,50,63,C0O50C14O54C16O60C21O62,,
+code-creation,JS,12,563208,0x10b9c8e00,416,C file:///w/N052-min.mjs:1:51,0x388a287197d8,*
+code-source-info,0x10b9c8e00,88,50,63,C0O50C52O37I0C108O60C144O37I0C188O50,F0O50,S0x388a28719830

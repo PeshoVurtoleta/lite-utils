@@ -1,0 +1,8 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N011-min.mjs,let \\u{61}extends=1\x2Cq;export class C{m(){\\u{61}extends/1}/*/ */}\nq=\\u{61}extends/1;{class C{/*/ */;static s=1;m(){\\u{61}extends/1}/*/ */}}\n
+code-creation,JS,10,393919,0x92f1f1dc498,8,C file:///w/N011-min.mjs:2:35,0x35d0d8edb580,~
+code-source-info,0x92f1f1dc498,83,99,109,C0O108C7O109,,
+code-creation,JS,10,394771,0x92f1f1dd318,2,C file:///w/N011-min.mjs:1:30,0x35d0d8edb460,~
+code-source-info,0x92f1f1dd318,83,29,29,C1O29,,
+code-creation,JS,12,394857,0x115702720,220,C file:///w/N011-min.mjs:1:30,0x35d0d8edb460,+'
+code-source-info,0x115702720,83,29,29,C16O29C16O29C32O29C36O29C56O29,,

@@ -273,6 +273,17 @@ run_canned_case "R3S1c-of-canned"          "r3/R3S1c"  "C" "identity" "AMBIGUOUS
 run_canned_case "R3S3c-lineterm-canned"    "r3/R3S3c"  "C" "identity" "AMBIGUOUS slash"
 run_canned_case "R3K10c-plusplus-canned"   "r3/R3K10c" "C" "identity" "AMBIGUOUS slash"
 
+echo "=== 7. cw-r3f tokenizer fixes (canned neon / Fable regression logs; Law-6: each refusal MUST fail on 9648ef9e) ==="
+run_canned_case "R3F-N001-min-numdot"      "r3f/N001-min-v26" "C"  "identity" "AMBIGUOUS tokenizer"
+run_canned_case "R3F-N011-min-escape"      "r3f/N011-min-v26" "C"  "identity" "AMBIGUOUS escape"
+run_canned_case "R3F-N024-min-escape"      "r3f/N024-min-v26" "C"  "identity" "AMBIGUOUS escape"
+run_canned_case "R3F-N015-min-header"      "r3f/N015-min-v26" "C"  "identity" "AMBIGUOUS header"
+run_canned_case "R3F-N017-min-header-as"   "r3f/N017-min-v26" "as" "identity" "AMBIGUOUS header"
+run_canned_case "R3F-F256-escape"          "r3f/F256-v26"     "C"  "identity" "AMBIGUOUS escape"
+run_canned_case "R3F-F230-escape"          "r3f/F230-v22"     "C"  "identity" "AMBIGUOUS escape"
+run_canned_case "R3F-F280-foreign-stays"   "r3f/F280-v26"     "C"  "identity" "ONE 83:7-63"
+run_canned_case "R3F-F281-forge-refused"   "r3f/F281-v22-forge" "C" "identity" "AMBIGUOUS sid"
+
 echo ""
 if [[ $REPS -gt 0 ]]; then echo "REPORTED: $REPS row(s) not counted on $VER (Node >= 24 expectation)"; fi
 if [[ $FAILS -eq 0 && $OKS -gt 0 ]]; then

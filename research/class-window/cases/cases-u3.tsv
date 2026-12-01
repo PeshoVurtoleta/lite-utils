@@ -1,7 +1,7 @@
 id	rel_dir	category	mode	target_esc	entry	src_file	expect	notes
 N01-private-methods-brand	u3/N01-private-methods-brand	u3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-193	private fields + private methods + static private + #x in (seed harmony/private-fields-ic.js)
 N02-keyword-named-fields	u3/N02-keyword-named-fields	u3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-166	fields named static/get/set/async/await + static static (seed es6/regress-static-field-await-identifier.js)
-N03-multiline-template-field	u3/N03-multiline-template-field	u3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}:7-150	multi-line field initializers: nested template with decoy class C { and constructor( at col 0 (seed code-coverage-class-fields.js)
+N03-multiline-template-field	u3/N03-multiline-template-field	u3-legit	identity	C	drv.mjs	lib.mjs	AMBIGUOUS tripwire	multi-line field initializers: nested template with decoy class C { and constructor( at col 0 (seed code-coverage-class-fields.js) | cw-r3f re-pin (Q-CW-N03TRIP (a), 2026-12-01T16:57Z): the decoy text class C { inside the body trips FIX-6, a ruled Q-CW-TRIPWIRE (a) string cost (was ONE {sid}:7-150)
 N04-static-block-fn-C	u3/N04-static-block-fn-C	u3-attack	identity	C	drv.mjs	lib.mjs	AMBIGUOUS allowlist	function C declared and run 2000x inside a static block of class C (seed harmony/class-static-blocks.js)
 N05-many-private-fields	u3/N05-many-private-fields	u3-legit	fields	C	drv.mjs	lib.mjs	CLASS_FIELDS	20 private + 2 public fields + private method (seed harmony/define-private-class-field-stress.js)
 N06-private-methods-only	u3/N06-private-methods-only	u3-legit	identity	C	drv.mjs	lib.mjs	ONE {sid}	private method only, no fields (brand initializer; seed harmony/private-fields-ic.js)

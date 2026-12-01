@@ -1,0 +1,15 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F280.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nexport const __truth = (0\x2C eval)("(class C { z = 2; constructor(v) { this.y = v | 1; } })");\n
+code-creation,JS,10,421433,0x36303f89c440,8,C file:///w/F280.mjs:2:3,0x1d144d41b780,~
+code-source-info,0x36303f89c440,83,19,24,C0O23C7O24,,
+code-creation,JS,10,422200,0x36303f89d3a8,8,C file:///w/F280.mjs:1:12,0x1d144d41c9e8,~
+script-source,84,file:///w/F280.mjs,(class C { z = 2; constructor(v) { this.y = v | 1; } })
+code-source-info,0x36303f89d3a8,84,11,16,C0O15C7O16,,
+code-creation,JS,10,422366,0x36303f89d428,25,C file:///w/F280.mjs:3:14,0x1d144d41b738,~
+code-source-info,0x36303f89d428,83,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,10,422465,0x36303f89d4c8,25,C file:///w/F280.mjs:1:30,0x1d144d41c9a0,~
+code-source-info,0x36303f89d4c8,84,29,52,C0O29C14O35C16O46C19O42C24O51,,
+code-creation,JS,12,422653,0x1150c2720,420,C file:///w/F280.mjs:3:14,0x1d144d41b738,+'
+code-source-info,0x1150c2720,83,39,62,C16O39C16O39C16O39C32O39C36O23I0C60O23I0C64O23I0C88O56C100O52C104O52C128O61C148O61,F0O39,S0x1d144d41b780
+code-creation,JS,12,422704,0x1150c2900,432,C file:///w/F280.mjs:1:30,0x1d144d41c9a0,+'
+code-source-info,0x1150c2900,84,29,52,C16O29C16O29C16O29C32O29C36O15I0C60O15I0C64O15I0C88O46C96O46C100O42C104O42C108O42C132O51C152O51,F0O29,S0x1d144d41c9e8

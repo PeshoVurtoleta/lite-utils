@@ -1,0 +1,8 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F230.mjs,class C extends class \\u0043 { x; constructor() {} } {}\nexport const __truth = Object.getPrototypeOf(C);\n
+code-creation,JS,10,411954,0x155ff39dc448,7,C file:///w/F230.mjs:1:32,0x39b69f81b518,~
+code-source-info,0x155ff39dc448,83,31,32,C1O31C6O32,,
+code-creation,JS,10,412850,0x155ff39dd2e0,16,C file:///w/F230.mjs:1:46,0x39b69f81b4d0,~
+code-source-info,0x155ff39dd2e0,83,45,50,C0O45C15O49,,
+code-creation,JS,12,413013,0x119c02720,344,C file:///w/F230.mjs:1:46,0x39b69f81b4d0,+'
+code-source-info,0x119c02720,83,45,50,C16O45C16O45C32O45C36O31I0C60O31I0C64O31I0C88O49C104O49,F0O45,S0x39b69f81b518

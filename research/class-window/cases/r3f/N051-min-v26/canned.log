@@ -1,0 +1,8 @@
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N051-min.mjs,export let __truth;let \\u{61}class\x2C\\u{61}extends\x2CC;\\u{61}class\nC;(\\u{61}extends/1);__truth=class C/* )*///\n{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,10,405279,0x3f127d4dc408,8,C file:///w/N051-min.mjs:3:2,0x164b9d99b470,~
+code-source-info,0x3f127d4dc408,83,108,111,C0O110C7O111,,
+code-creation,JS,10,406005,0x3f127d4dd2a8,22,C file:///w/N051-min.mjs:3:17,0x164b9d99b428,~
+code-source-info,0x3f127d4dd2a8,83,123,136,C0O123C14O127C16O133C21O135,,
+code-creation,JS,12,406161,0x122e42720,412,C file:///w/N051-min.mjs:3:17,0x164b9d99b428,+'
+code-source-info,0x122e42720,83,123,136,C16O123C16O123C16O123C32O123C36O110I0C60O110I0C64O110I0C88O133C92O133C96O133C120O135C140O135,F0O123,S0x164b9d99b470

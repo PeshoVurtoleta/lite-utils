@@ -1,0 +1,8 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N008-min.mjs,export let __truth;let C;1.. class\nC;1.. extends/1;__truth=class C/* *///\n{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,9,493541,0x38645f189d18,8,C file:///w/N008-min.mjs:3:1,0x3b8b3c2197f8,~
+code-source-info,0x38645f189d18,88,74,104,C0O77C7O104,,
+code-creation,JS,9,494125,0x38645f189f20,22,C file:///w/N008-min.mjs:3:17,0x3b8b3c2197a0,~
+code-source-info,0x38645f189f20,88,90,103,C0O90C14O94C16O100C21O102,,
+code-creation,JS,12,495166,0x10de88e00,416,C file:///w/N008-min.mjs:3:17,0x3b8b3c2197a0,*
+code-source-info,0x10de88e00,88,90,103,C0O90C52O77I0C108O100C144O77I0C188O90,F0O90,S0x3b8b3c2197f8

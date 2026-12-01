@@ -11,7 +11,8 @@
 #   class       the reason class (closed list below)
 #   check_line  83274a68 line that prints the decision line
 #   set_line    83274a68 line(s) that set the text (comma-separated), or r3
-#   id          stable row id: R01-R71 (83274a68 texts), S1-S15, P1-P4 (brief texts), F1 (cw-r3c, Q-CW-PREREAD2 (a)), F2 (cw-r3d, Q-CW-PREREAD3 (a))
+#   id          stable row id: R01-R71 (83274a68 texts), S1-S15, P1-P4 (brief texts), F1 (cw-r3c, Q-CW-PREREAD2 (a)), F2 (cw-r3d, Q-CW-PREREAD3 (a)),
+#               R72 (14502d0), N1-N2 E1 H1-H2 W1 (cw-r3f)
 #   pattern     fixed text the reason starts with; never empty; may end in a space (column 8 follows it)
 #   tail        fixed = the reason is exactly the pattern; var = a variable tail follows (informational only)
 #
@@ -54,17 +55,27 @@
 # Not reasons (no row; the matchers' missing / empty / rc guards): exit-2 CLI / IO diagnostics on stderr
 #   (die, :45), empty output, any decision line whose rc is not 1.
 #
-# CLASSES (closed list, 22 = 15 identity + 7 fields): name -- meaning [rows]
-#   log             identity log row malformed or conflicting (LOG_ERR) [R01-R06]
+# cw-r3f (Q-CW-NUMDOT / IDESC / HEADER / HERITAGE / TRIPWIRE (a)): rows N1-N2 (tokenizer), E1 (escape), H1-H2 (header,
+# rank 11: per `class <T>` header in token order), W1 (tripwire, rank 21: after every allowlist / count check, just
+# before ONE). An escape met INSIDE an agreement reading prints S13 / S14 (class slash), as every reading scan error.
+# Line columns read r3f (the r3f prototype prints them; 83274a68 cannot). H1 holds {T}; no new pattern prefixes
+# another. R72 `unaudited` is the engine-only row added at 14502d0 (the prototype never prints it).
+#
+# CLASSES (closed list, 25 = 18 identity + 7 fields): name -- meaning [rows]
+#   unaudited       engine only: class-window not audited for this V8 (14502d0) [R72]
+#   escape          a backslash in code, outside every string / template / regex / comment (cw-r3f FIX-3) [E1]
+#   tripwire        raw text `class` + <T> or `class` + backslash inside the accepted class span (cw-r3f FIX-6) [W1]
+#   log            identity log row malformed or conflicting (LOG_ERR) [R01-R06]
 #   no-location     no JS code-creation names the target [R07]
 #   script-count    target compiled in more than one script url [R08]
 #   csi             a location's code-source-info span missing or conflicting [R09-R10]
 #   sid             locations span several script ids, or their script-source row is missing / mismatched [R11-R13]
 #   unescape        script-source csv unescape failed [R14-R19]
-#   tokenizer       js tokenizer refused the source (cw-r2 TOK_ERR texts + r3 paren stack + r3c / r3d regex flag) [R20-R32, P1-P4, F1-F2]
+#   tokenizer       js tokenizer refused the source (cw-r2 TOK_ERR texts + r3 paren stack + r3c / r3d regex flag + r3f numeric literal) [R20-R32, P1-P4, F1-F2, N1-N2]
 #   slash           r3 `/` fast path or agreement check refused (Q-CW-SLASH / SLASH2 / SLASH3 / SLASHCLOSE /
 #                   SLASHBRACKET (a)) [S1-S15]
-#   header          `class <T>` header without a body open, or body never closed [R33-R34]
+#   header          `class <T>` header without a body open, or body never closed; r3f: the pair is not a
+#                   declaration (FIX-4), or a target heritage token outside the allowlist (FIX-5) [R33-R34, H1-H2]
 #   class-count     not exactly one `class <T>` declaration in the token stream [R35]
 #   body            class-body element parse failed (BODY_ERR) [R36-R56]
 #   duplicate       a second V24_INIT span for one field group [R57-R58]
@@ -119,6 +130,9 @@ AMBIGUOUS	10	tokenizer	866	r3	P3	js tokenizer failed: closer } does not match th
 AMBIGUOUS	10	tokenizer	866	r3	P4	js tokenizer failed: unclosed paren at EOF	fixed
 AMBIGUOUS	10	tokenizer	866	r3c	F1	js tokenizer failed: non-ASCII regex flag 	var
 AMBIGUOUS	10	tokenizer	866	r3d	F2	js tokenizer failed: digit-first regex flag 	var
+AMBIGUOUS	10	tokenizer	866	r3f	N1	js tokenizer failed: member access on a numeric literal	fixed
+AMBIGUOUS	10	tokenizer	866	r3f	N2	js tokenizer failed: identifier or digit directly after a number	fixed
+AMBIGUOUS	10	escape	866	r3f	E1	js tokenizer failed: escape sequence in code	fixed
 AMBIGUOUS	10	slash	866	r3	S1	js tokenizer failed: slash: LineTerminator between a division token and /	fixed
 AMBIGUOUS	10	slash	866	r3	S2	js tokenizer failed: slash: after }	fixed
 AMBIGUOUS	10	slash	866	r3	S3	js tokenizer failed: slash: after statement-head )	fixed
@@ -136,6 +150,8 @@ AMBIGUOUS	10	slash	866	r3	S14	js tokenizer failed: slash: scan error in the RE r
 AMBIGUOUS	10	slash	866	r3	S15	js tokenizer failed: slash: structure differs: K	var
 AMBIGUOUS	11	header	883	883	R33	malformed class header for 	var
 AMBIGUOUS	12	header	888	888	R34	unclosed class body for 	var
+AMBIGUOUS	11	header	r3f	r3f	H1	class {T} is not followed by { or extends	fixed
+AMBIGUOUS	11	header	r3f	r3f	H2	unsupported class heritage 	var
 AMBIGUOUS	13	class-count	897	897	R35	found 	var
 AMBIGUOUS	14	body	900	591	R36	class body parse failed: unclosed static block	fixed
 AMBIGUOUS	14	body	900	602	R37	class body parse failed: malformed generator method	fixed
@@ -164,6 +180,7 @@ AMBIGUOUS	17	allowlist	930	930	R59	location 	var
 AMBIGUOUS	18	ctor-count	934	934	R60	want exactly 1 constructor location, got 	var
 AMBIGUOUS	19	init-mix	935	935	R61	too many V22_INIT spans (	var
 AMBIGUOUS	20	init-mix	936	936	R62	mixed V22_INIT and V24_INIT spans	fixed
+AMBIGUOUS	21	tripwire	r3f	r3f	W1	merge tripwire: 	var
 NOT_CLASS_FIELDS	1	fields-log	132	61	R63	malformed map-create at line 	var
 NOT_CLASS_FIELDS	1	fields-log	132	79	R64	malformed map-move at line 	var
 NOT_CLASS_FIELDS	1	fields-log	132	95	R65	malformed map line at line 	var

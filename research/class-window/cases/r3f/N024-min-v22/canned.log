@@ -1,0 +1,6 @@
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N024-min.mjs,export class C extends class \\u0043{static s=1}{};Object.setPrototypeOf(C\x2CObject)\n
+code-creation,JS,9,515292,0x29038c109d30,8,C file:///w/N024-min.mjs:1:36,0x5777cd19800,~
+code-source-info,0x29038c109d30,88,35,47,C0O45C7O47,,
+code-creation,JS,9,516000,0x29038c109f18,31,C file:///w/N024-min.mjs:1:8,0x5777cd19840,~
+code-source-info,0x29038c109f18,88,7,7,C3O7C24O7C30O7,,
