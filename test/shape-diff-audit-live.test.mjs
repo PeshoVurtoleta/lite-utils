@@ -213,7 +213,7 @@ test(`A2 M2b pair 2 (defineProperty enumerable:false, before 1 | after 0): rc 1 
 
 test(`A2 M3 swap (hot defined in two modules): rc 2, ambiguous target function 'hot' defined at >1 location in run 1 (A31: the swap A/A is NO-VERDICT) (node ${process.version})`, { skip: SKIP_A2 }, () => {
     const r = tool(ROOT, ['--fn', 'hot', drv('ambig-before.mjs'), drv('ambig-after.mjs')], '--fn hot M3 swap');
-    check(r, 'M3 swap', { rc: 2, verdict: 'NO-VERDICT', has: ["ambiguous target function 'hot' defined at >1 location in run 1"] });
+    check(r, 'M3 swap', { rc: 2, verdict: 'NO-VERDICT', has: ["ambiguous target function 'hot' defined at >1 location in run 1", '(class-window: script-count: '] });
 });
 
 test(`A2 M4 tier pair (t-b vs t-a): rc 2, tier-up differs, once the after side reaches an optimized frame (node ${process.version})`, { skip: SKIP_A2 }, (t) => {
