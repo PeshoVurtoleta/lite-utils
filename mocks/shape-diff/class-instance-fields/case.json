@@ -1,9 +1,9 @@
 {
   "tool": "shape-diff.sh",
   "mode": "diff",
-  "class": "targeting --fn <Class> with instance fields reads NO-VERDICT (1.2.0 #146 T-1 / R10)",
-  "kind": "limit",
-  "claim": "shape-diff README (#146 T-1): --fn <Class> on a class with instance or static fields reads NO-VERDICT ambiguous target function",
+  "class": "targeting --fn <Class> with instance fields reads SAME on identical bytes (1.3.1 T-1, class-window)",
+  "kind": "same",
+  "claim": "shape-diff 1.3.1 T-1: --fn <Class> on a class with instance or static fields, identical before/after, reads SAME (no ambiguous target function)",
   "files": {
     "before": "program.mjs",
     "after": "program.mjs"
@@ -17,21 +17,21 @@
     "{after}"
   ],
   "expect": {
-    "verdict": "NO-VERDICT",
+    "verdict": "SAME",
     "text": [
       [
         "Box:",
-        "NO-VERDICT",
-        "ambiguous target function"
+        "SAME"
       ]
     ],
     "forbid": [
-      "SAME --",
       "DIFF --",
       "driver exited",
       "null control",
       "no execution evidence",
-      "unreadable shape trace"
+      "unreadable shape trace",
+      "ambiguous",
+      "class-window:"
     ]
   }
 }

@@ -22,7 +22,8 @@
       [
         "mk:",
         "NO-VERDICT",
-        "ambiguous target function"
+        "ambiguous target function",
+        "(class-window: class-count:"
       ]
     ],
     "forbid": [

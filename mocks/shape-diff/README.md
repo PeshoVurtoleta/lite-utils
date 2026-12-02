@@ -1,4 +1,4 @@
-# `mocks/shape-diff/` -- shape-diff.sh (33 cases)
+# `mocks/shape-diff/` -- shape-diff.sh (34 cases)
 
 V8 hidden-class, elements-kind, and field-representation instability diff.
 
@@ -11,9 +11,10 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool shape-diff
 | `aa-pathlen` | `aa` | A/A same bytes in short vs long directory (SD-S2) | shape-diff ROADMAP: identical driver in short vs long path reads SAME with non-zero site evidence | `SAME` |
 | `added-class-with-fields` | `limit` | added non-target class with fields reads NO-VERDICT (1.2.0 #146 T-2 / R10) | shape-diff README (#146 T-2): an added non-target class with fields adds a CopyAddDescriptor MAP_REPLACE line -> NO-VERDICT | `NO-VERDICT` |
 | `added-fieldless-class` | `same` | added non-target field-less class stays SAME (1.2.0 C-21 / R10) | shape-diff README (#146 / C-21): an added non-target field-less class reads SAME via the MapCreate single-hit rule | `SAME` |
-| `ambiguous-two-files` | `guard` | same-named target function across two modules (11.A A8 / SD-neon-3 / M3) | shape-diff README (M3): a --fn name defined at >1 location (same-named fn at another path) -> NO-VERDICT ambiguous | `NO-VERDICT` |
+| `ambiguous-two-files` | `guard` | same-named target function across two modules (11.A A8 / SD-neon-3 / M3) | shape-diff README (M3): a --fn name defined at >1 location (same-named fn at another path) -> NO-VERDICT ambiguous (class-window: script-count) | `NO-VERDICT` |
 | `cjs-special-path` | `same` | CommonJS driver under a dash-named directory (11.A A8 / SD-neon-6 / C-B1 M9) | shape-diff README (C-B1): a driver under a directory named "-" resolves as ./-/... and runs normally -> SAME | `SAME` |
-| `class-instance-fields` | `limit` | targeting --fn <Class> with instance fields reads NO-VERDICT (1.2.0 #146 T-1 / R10) | shape-diff README (#146 T-1): --fn <Class> on a class with instance or static fields reads NO-VERDICT ambiguous target function | `NO-VERDICT` |
+| `class-in-fn-vs-top` | `change` | class defined per call vs module top level (SD-R1 / b113 X2cls) | shape-diff -h (C-21): >= 2 MapCreate hits at one site count as MAP_REPLACE -> DIFF | `DIFF` |
+| `class-instance-fields` | `same` | targeting --fn <Class> with instance fields reads SAME on identical bytes (1.3.1 T-1, class-window) | shape-diff 1.3.1 T-1: --fn <Class> on a class with instance or static fields, identical before/after, reads SAME (no ambiguous target function) | `SAME` |
 | `comment-only` | `same` | comment-only edit shifts line numbers (SD-S1) | shape-diff -h: identical attributed shape-instability multiset despite shifted source lines -> SAME | `SAME` |
 | `const-to-mutable` | `change` | field const -> mutable generalization within Smi representation | shape-diff -h: pure const -> mutable field generalization (GEN) within Smi differs -> DIFF | `DIFF` |
 | `data-to-accessor` | `change` | data property reconfigured to accessor via Object.defineProperty | shape-diff -h: reconfiguring a data property to an accessor via Object.defineProperty normalizes the map in target (MAP_NORMALIZE AccessorsOverwritingNonAccessors) -> DIFF | `DIFF` |
@@ -24,7 +25,7 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool shape-diff
 | `field-add-default` | `same` | normal monomorphic field add ignored in default mode (SD-C7 default) | shape-diff README: normal monomorphic Transition / InitialMap counts are REPORTED by default -> SAME | `SAME` |
 | `field-add-transitions` | `change` | normal monomorphic field add gated by --include-transitions (SD-C7 flag) | shape-diff -h: --include-transitions diffs normal monomorphic Transition/InitialMap sites (MAP_TRANSITION) -> DIFF | `DIFF` |
 | `file-renamed` | `same` | identical driver under different filename (SD-S3) | shape-diff src/shape-diff.sh: owner tags strip paths so byte-identical renamed drivers read SAME | `SAME` |
-| `guard-ambiguous-same-file` | `guard` | same-named target function defined twice in one file (SD-G2) | shape-diff README (M3): target --fn name defined at >1 location in a run -> NO-VERDICT ambiguous target function | `NO-VERDICT` |
+| `guard-ambiguous-same-file` | `guard` | same-named target function defined twice in one file (SD-G2) | shape-diff README (M3): target --fn name defined at >1 location in a run -> NO-VERDICT ambiguous target function (class-window: class-count) | `NO-VERDICT` |
 | `guard-never-called` | `guard` | target function never called (SD-G1) | shape-diff -h: missing execution evidence for target function -> NO-VERDICT | `NO-VERDICT` |
 | `guard-nondeterministic` | `guard` | null control catches run-to-run instability (SD-G3) | shape-diff -h: run 1 vs runs 2..N of the same side must match, else null-control NO-VERDICT | `NO-VERDICT` |
 | `guard-worker` | `guard` | Worker thread creates second isolate map log (SD-G4) | shape-diff src/shape-diff.sh: a Worker writes a second isolate map log -> NO-VERDICT another isolate or process logged | `NO-VERDICT` |

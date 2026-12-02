@@ -50,7 +50,8 @@
       [
         "hot:",
         "NO-VERDICT",
-        "ambiguous target function"
+        "ambiguous target function",
+        "(class-window: script-count:"
       ]
     ],
     "forbid": [

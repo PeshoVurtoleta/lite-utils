@@ -86,7 +86,7 @@ done
 
 ## Tool catalogs
 
-- [shape-diff](shape-diff/README.md) (33 cases)
+- [shape-diff](shape-diff/README.md) (34 cases)
 - [bytecode-budget](bytecode-budget/README.md) (19 cases)
 - [inlining-budget-diff](inlining-budget-diff/README.md) (16 cases)
 - [deopt-diff](deopt-diff/README.md) (20 cases)
