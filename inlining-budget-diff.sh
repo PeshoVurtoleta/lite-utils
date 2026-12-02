@@ -192,7 +192,8 @@ export LC_ALL=C   # byte-wise sort / awk: stable multisets, emoji stripped as by
 # awk programs (POSIX awk: mawk, gawk, BSD awk)
 # ---------------------------------------------------------------------------------------------
 
-# raw trace -> dec (unit TAB normalized decision line) + bud (budget events, raw numbers)
+# raw trace -> dec (unit TAB normalized decision line) + bud (budget events, raw numbers); exit 3 when a Maglev INLINE /
+# SKIP line does not fit the name column
 # shellcheck disable=SC2016
 NORMALIZE_AWK='
 function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
@@ -292,13 +293,26 @@ tier == "turbo" {
 }
 tier == "maglev" {
   eager = (index(l, "\342\232\241") > 0)          # U+26A1: eager INLINE on newer V8
-  sub(/^[^A-Za-z=]+/, "", l); gsub(/[ \t]+/, " ", l); l = trim(l)
+  sub(/^[^A-Za-z=]+/, "", l)
+  # newer V8 INLINE / SKIP, read by column BEFORE the space collapse (Q-FV1-ANON, Q-FV1-LONGNAME): cols 1-7 the
+  # kind, 8-37 the callee name left-aligned in a 30-col field (all blank = an anonymous callee, as sfi() reads it), col
+  # 38 a space or the end. Any other framing (a longer name, driver text starting INLINE / SKIP) sets bad; END exits 3
+  # (no early exit: see GLUE_AWK)
+  if (l ~ /^(INLINE|SKIP)[ \t]/) {
+    k = substr(l, 1, 7)
+    if ((k != "INLINE " && k != "SKIP   ") || length(l) < 37 || (length(l) > 37 && substr(l, 38, 1) != " ")) {
+      bad = 1; next
+    }
+    cal = trim(substr(l, 8, 30)); gsub(/[ \t]+/, " ", cal); if (cal == "") cal = "(anon)"
+    l = k cal " " substr(l, 39)
+  }
+  gsub(/[ \t]+/, " ", l); l = trim(l)
   split(l, f, " ")
   if (l ~ /^greedy inlining /) greedy = 1
   else if (l ~ /^== Inlining /) { ev("I\t" unit "\t" sfi(l) "\t" greedy); greedy = 0 }
   else if (l ~ /^cannot inline /) { greedy = 0; ev("X\t" unit "\t" sfi(l) "\t" reason_of(l)) }
-  else if (l ~ /^INLINE /) { ev("I\t" unit "\t" f[2] "\t" eager); if (eager) l = "INLINE(eager)" substr(l, 7) }
-  else if (l ~ /^SKIP /) ev("X\t" unit "\t" f[2] "\t" substr(l, length(f[2]) + 7))
+  else if (l ~ /^INLINE /) { ev("I\t" unit "\t" cal "\t" eager); if (eager) l = "INLINE(eager)" substr(l, 7) }
+  else if (l ~ /^SKIP /) ev("X\t" unit "\t" cal "\t" substr(l, length(cal) + 7))
   else if (l ~ /^[Gg]enerated [0-9]+ nodes\. (small|regular)_budget \+= [0-9]+ ~~> [0-9]+/)
     ev("B\t" unit "\t" (l ~ /small_budget/ ? "small" : "regular") "\t" f[6] "\t" f[8])
   else if (l ~ /^(Small|Main) budget exhausted/) ev("E\t" unit "\t" f[1])
@@ -306,6 +320,7 @@ tier == "maglev" {
   if (n ~ /^(== Inlining|greedy inlining|cannot inline|SKIP |INLINE|Small budget exhausted|Main budget exhausted)/) emit(n)
   next
 }
+END { if (bad) exit 3 }
 '
 
 # dec file -> 0 if the run carries evidence about fn (exact name; read never matches read.set)
@@ -745,17 +760,10 @@ EOF
     '  cannot inline 0x45 {0x3f <SharedFunctionInfo markDownstream>}: call frequency (0.624484) < minimum threshold (0.95)' \
     '  greedy inlining 0x45 {0x3f <SharedFunctionInfo batch>}: small function, skipping max-depth' \
     '== Inlining 0x3f3c6b9ae4b1 <SharedFunctionInfo batch>' \
-    "${ESC}[90m[ML:7] ${ESC}[0m${ESC}[91m${XM} SKIP   ${ESC}[0m${ESC}[36mm0                            ${ESC}[0m big function" \
-    "${ESC}[92m${CK} INLINE ${ESC}[0m${ESC}[36mpullComputed                  ${ESC}[0m " \
-    "          Generated 41 nodes. regular_budget += 64 ~~> 64${ESC}[0m" \
-    "${ESC}[93m${MG} TRY    ${ESC}[0m${ESC}[36mm0                            ${ESC}[0m Score:   1.25, Node: n42" \
     >"$d/m1"
   awk -v tier=maglev -v tag=1 -v dec="$d/m1.dec" -v bud="$d/m1.bud" "$NORMALIZE_AWK" "$d/m1"
   check "maglev: size collapsed, max-size kept" "$(sed -n 1p "$d/m1.dec" | cut -f2)" \
     "cannot inline 0x {0x <SharedFunctionInfo read.set>}: big function, size (S) >= max-size (100)"
-  check "maglev: newer-V8 colour / prefix / emoji stripped; TRY dropped" "$(cut -f2 "$d/m1.dec" | grep -E '^(SKIP|INLINE|TRY)' | tr '\n' '|')" \
-    "SKIP m0 big function|INLINE pullComputed|"
-  check "maglev: newer-V8 regular_budget event" "$(grep '^B' "$d/m1.bud" | cut -f3-)" "$(printf 'regular\t64\t64')"
   multiset <"$d/m1.dec" >"$d/m1.ms"
   check "multiset keeps call-site multiplicity (sort -u would merge the two read.set lines)" \
     "$(grep -c 'read.set' "$d/m1.ms")|$(grep 'read.set' "$d/m1.ms" | awk '{print $1}')" "1|2"
@@ -764,7 +772,66 @@ EOF
   check "multiset diff reports 2 -> 1" "$(awk "$MSDIFF_AWK" "$d/one.ms" "$d/two.ms" | cut -c1-21)" "  before=2 after=1  ["
   check "guard: read does not match read.set" "$(awk -v fn=read "$GUARD_AWK" "$d/m1.dec" && echo hit || echo miss)" miss
   check "guard: read.set matches" "$(awk -v fn=read.set "$GUARD_AWK" "$d/m1.dec" && echo hit || echo miss)" hit
-  check "guard: newer-V8 name field (m0)" "$(awk -v fn=m0 "$GUARD_AWK" "$d/m1.dec" && echo hit || echo miss)" hit
+  # newer V8: real node 27.0.0-alpha.0 (V8 15.6.75.50) lines, byte for byte, from the fixtures in
+  # test/fixtures/inlining-budget-diff/fv1/: probe_anon.v27a.ne.txt :20 :23 :24 :27 :41 :44 :52, probe-v2.v27a.ne.txt
+  # :25 :28 :30-32 :38, longname.v27a.ne.txt :31. Eager (U+26A1) / non-eager (U+2705) INLINE, SKIP, PUSH (U+2795), TRY,
+  # the blank name field of an anonymous callee (Q-FV1-ANON), a 40-char name overrunning the 30-col field
+  # (Q-FV1-LONGNAME)
+  local ZP=$'\xe2\x9a\xa1' PL=$'\xe2\x9e\x95' SY=', mode: ConcurrencyMode::kSynchronous]' TT='[completed compiling 0x'
+  local TOP='<JSFunction top (sfi = 0x284268890109)>' OSR='<JSFunction (sfi = 0x28426888ff89)>'
+  local PH='<JSFunction ibdProbeHost (sfi = 0x36f4a69cffe1)>' NB="                              ${ESC}[0m"
+  local A5="${ESC}[90m[ML:55973] ${ESC}[0m" A6="${ESC}[90m[ML:26536] ${ESC}[0m" A4="${ESC}[90m[ML:40370] ${ESC}[0m"
+  local IE="${ESC}[92m${ZP} INLINE ${ESC}[0m${ESC}[96m" IN="${ESC}[92m${CK} INLINE ${ESC}[0m${ESC}[96m"
+  local SMF=" Small function, skipping max-depth${ESC}[0m" PC="ibdProbeCallee                ${ESC}[0m"
+  printf '%s\n' "[compiling method 0x3972fda31831 $TOP (target MAGLEV)$SY" "$A5$IE$NB$SMF" \
+    "$A5${ESC}[91m${XM} SKIP   ${ESC}[0m${ESC}[96m$NB big function, size (331) >= max-size (100)${ESC}[0m" \
+    "${TT}3972fda31831 $TOP (target MAGLEV) - took 0.000, 0.136, 0.010 ms]" \
+    "[compiling method 0x284268890af9 $OSR (target MAGLEV) OSR$SY" \
+    "$A6${IE}top                           ${ESC}[0m$SMF" \
+    "${TT}284268890af9 $OSR (target MAGLEV) OSR - took 0.000, 0.292, 0.007 ms]" \
+    "[compiling method 0x11a6f4b716c1 $PH (target MAGLEV)$SY" \
+    "$A4${ESC}[93m${PL} PUSH   ${ESC}[0m${ESC}[96m$PC Score:   0.01, Node: n18${ESC}[0m" \
+    "$A4${ESC}[93m${MG} TRY    ${ESC}[0m${ESC}[96m$PC Score:   0.01, Node: n18${ESC}[0m" "$A4$IN$PC ${ESC}[0m" \
+    "$A4          Generated 16 nodes. regular_budget += 84 ~~> 84${ESC}[0m" \
+    "${TT}11a6f4b716c1 $PH (target MAGLEV) - took 0.000, 0.917, 0.016 ms]" >"$d/v27"
+  awk -v tier=maglev -v tag=1 -v dec="$d/v27.dec" -v bud="$d/v27.bud" "$NORMALIZE_AWK" "$d/v27" && rc2=0 || rc2=$?
+  check "maglev V8 15.6 (real bytes): colour / [ML:n] / emoji stripped, PUSH and TRY dropped: 4 dec lines, rc 0" \
+    "$rc2|$(wc -l <"$d/v27.dec" | tr -d ' ')|$(grep -cE 'PUSH|TRY' "$d/v27.dec" || true)" "0|4|0"
+  check "maglev V8 15.6: an eager INLINE (U+26A1) reads INLINE(eager) + the callee from the name column" \
+    "$(sed -n 3p "$d/v27.dec")" "$(printf '(anon)@ML-OSR\tINLINE(eager) top Small function, skipping max-depth')"
+  check "maglev V8 15.6: an anonymous callee (blank name column) is (anon), not the reason's 1st word (Q-FV1-ANON)" \
+    "$(sed -n 1p "$d/v27.dec")" "$(printf 'top@ML\tINLINE(eager) (anon) Small function, skipping max-depth')"
+  check "maglev V8 15.6: SKIP of an anonymous callee is (anon) + the reason, size collapsed" \
+    "$(sed -n 2p "$d/v27.dec")" "$(printf 'top@ML\tSKIP (anon) big function, size (S) >= max-size (100)')"
+  check "maglev V8 15.6: a non-eager INLINE (U+2705, --maglev-non-eager-inlining) with an empty reason" \
+    "$(sed -n 4p "$d/v27.dec")" "$(printf 'ibdProbeHost@ML\tINLINE ibdProbeCallee')"
+  check "maglev V8 15.6: I / X events name the callee from the column (anon -> (anon)), eager flag kept" \
+    "$(grep -E '^[IX]' "$d/v27.bud" | tr '\t\n' '>|')" "I>top@ML>(anon)>1|X>top@ML>(anon)>big function, size (331) \
+>= max-size (100)|I>(anon)@ML-OSR>top>1|I>ibdProbeHost@ML>ibdProbeCallee>0|"
+  check "maglev V8 15.6: regular_budget event of its unit" "$(grep '^B' "$d/v27.bud" | cut -f2-)" \
+    "$(printf 'ibdProbeHost@ML\tregular\t84\t84')"
+  local g v27g="" v27s=""
+  for g in ibdProbeCallee top Small; do
+    awk -v fn="$g" "$GUARD_AWK" "$d/v27.dec" && v27g="${v27g}hit|" || v27g="${v27g}miss|"
+  done
+  for g in Small top; do
+    v27s="$v27s$(awk -v fns="$g" -v only=0 "$SCOPE_AWK" pass=1 "$d/v27.dec" pass=2 "$d/v27.dec" | wc -l | tr -d ' ')|"
+  done
+  check "guard V8 15.6: a named callee is evidence; Small (the 1st word of an anon line's reason) is not" "$v27g" \
+    "hit|hit|miss|"
+  check "scope V8 15.6: fns=Small (default scope) selects 0 lines, fns=top its 2 units (3 lines)" "$v27s" "0|3|"
+  printf '%s\n' "$(sed -n 8p "$d/v27")" \
+    "${A4/40370/23730}${IN}ibdLongCalleeNameFortyCharsColumnCheck01${ESC}[0m ${ESC}[0m" \
+    "$(sed -n 13p "$d/v27")" >"$d/v27l"
+  printf '%s\n' "$(sed -n 8p "$d/v27")" 'INLINE ok' "$(sed -n 13p "$d/v27")" >"$d/v27u"
+  awk -v tier=maglev -v tag=1 -v dec="$d/v27l.dec" -v bud="$d/v27l.bud" "$NORMALIZE_AWK" "$d/v27l" && rc2=0 || rc2=$?
+  check "maglev V8 15.6: a 40-char callee overruns the 30-col field (col 38 not a space) -> exit 3 (Q-FV1-LONGNAME)" \
+    "$rc2" 3
+  awk -v tier=maglev -v tag=1 -v dec="$d/v27u.dec" -v bud="$d/v27u.bud" "$NORMALIZE_AWK" "$d/v27u" && rc2=0 || rc2=$?
+  printf '%s\n' "$(sed -n 8p "$d/v27")" "$(printf 'SKIP  %-31s big function' m0)" "$(sed -n 13p "$d/v27")" >"$d/v27k"
+  awk -v tier=maglev -v tag=1 -v dec="$d/v27k.dec" -v bud="$d/v27k.bud" "$NORMALIZE_AWK" "$d/v27k" && rc3=0 || rc3=$?
+  check "maglev: unframed INLINE (driver text) or a 6-col kind field (SKIP + 2 spaces) -> exit 3, never a decision" \
+    "$rc2|$rc3" "3|3"
   check "guard: compile unit of fn counts as evidence" "$(awk -v fn=step "$GUARD_AWK" "$d/m1.dec" && echo hit || echo miss)" hit
   check "--only-fn scope: lines naming fn or compiled in fn" \
     "$(awk -v fn=batch -v only=1 "$SCOPE_AWK" "$d/m1.dec" | wc -l | tr -d ' ')" 2
@@ -991,6 +1058,10 @@ EOF
   printf '%s\n' "$MLC" "$MLI" "$MLI" "$MLE" "${HTC/), mode:/) OSR, mode:}" "$HQI" "${HTE/) - took/) OSR - took}" >"$fk/tf2.trace"
   check "Turbolev (fake node): maglev decision lines in TurboFan-tier units (@TF before, @TF-OSR after) are NO-VERDICT and counted, never a DIFF" \
     "$(fkr tfa maglev m0 tf1.trace tf2.trace)|$(grep -cxF '=== maglev: NO-VERDICT -- 6 decision line(s) in TurboFan-tier (@TF) units (Turbolev?)' "$d/fkr-tfa.out" || true)" "2|VERDICT NO-VERDICT||1"
+  cp "$d/v27l" "$fk/ln.trace"
+  check "maglev (fake node): a V8 15.6 callee name over 30 chars (col 38 not a space) is a named die, exit 2" \
+    "$(fkr ln maglev ibdProbeHost ln.trace ln.trace)|$(grep -c '^inlining-budget-diff: cannot normalize ' \
+    "$d/fkr-ln.out")" "2|VERDICT NO-VERDICT||1"
   printf '%s\n' "$MLC" '> generated 13 nodes. regular_budget += 54 ~~> 54' "$MLE" >"$d/lg"
   awk -v tier=maglev -v tag=1 -v dec="$d/lg.dec" -v bud="$d/lg.bud" "$NORMALIZE_AWK" "$d/lg"
   check "maglev: V8 14.6's lowercase '> generated N nodes. regular_budget' line is a budget event of its unit" "$(grep '^B' "$d/lg.bud" | cut -f2-)" "$(printf 'm0@ML\tregular\t54\t54')"
@@ -1433,7 +1504,10 @@ run_trace() { # tier side k driver
     [[ "$glue" != concurrent ]] || die "background compile (--no-concurrent-recompilation overridden by a V8 flag implication): a [compiling method .. ConcurrencyMode::kConcurrent] line in $raw (a compile off the main thread makes the inlining trace a race)"
     [[ "$glue" == clean ]] || die "driver output glued to a V8 compile line ($raw): end driver writes with a newline"
   fi
-  tr '\000' '?' <"$raw" | awk -v tier="$1" -v tag="$TAG" -v dec="$OUT/dec/$1.$2.$3.tsv" -v bud="$OUT/bud/$1.$2.$3.tsv" "$NORMALIZE_AWK"
+  tr '\000' '?' <"$raw" |
+    awk -v tier="$1" -v tag="$TAG" -v dec="$OUT/dec/$1.$2.$3.tsv" -v bud="$OUT/bud/$1.$2.$3.tsv" "$NORMALIZE_AWK" ||
+    die "cannot normalize $raw: a Maglev INLINE / SKIP line outside V8's name column (kind in cols 1-7, the callee in" \
+      "8-37, a space at 38: a callee name over 30 chars, or driver output that starts INLINE / SKIP), or a failed read"
   touch "$OUT/dec/$1.$2.$3.tsv" "$OUT/bud/$1.$2.$3.tsv"
 }
 

@@ -105,8 +105,8 @@ const FIX = {
     G4b: { before: unitOf('m0', '0x1', [NAMES_M0, HELPER]), after: unitOf('m0', '0x1', [NAMES_M0, HELPER, NAMES_M0]), conc: true },
     G6: { fn: 'm0,m1', before: [...M0(), ...unitOf('m1', '0x2', [HELPER])], after: [...M0(), ...unitOf('m1', '0x2', [HELPER, ...NOISE])] },
     G6c: { fn: 'm0,m1', conc: true, before: unitOf('m0', '0x1', [NAMES_M0, NAMES_M1]), after: unitOf('m0', '0x1', [NAMES_M0, NAMES_M1, NAMES_M1]) },
-    G7: { before: [...M0(), ...unitOf('caller', '0x7', ['INLINE m0 size (12)'])], after: [...M0(), ...unitOf('caller', '0x7', ['INLINE m0 size (12)', ...NOISE])] },
-    G7s: { before: [...M0(), ...unitOf('caller', '0x7', ['SKIP m0 (too big)'])], after: [...M0(), ...unitOf('caller', '0x7', ['SKIP m0 (too big)', ...NOISE])] },
+    G7: { before: [...M0(), ...unitOf('caller', '0x7', ['INLINE ' + 'm0'.padEnd(30) + ' size (12)'])], after: [...M0(), ...unitOf('caller', '0x7', ['INLINE ' + 'm0'.padEnd(30) + ' size (12)', ...NOISE])] },
+    G7s: { before: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)'])], after: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)', ...NOISE])] },
 };
 
 function runFix(build, key) {

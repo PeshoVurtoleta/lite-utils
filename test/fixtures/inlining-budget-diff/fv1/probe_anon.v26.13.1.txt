@@ -1,0 +1,39 @@
+[marking 0x06fa1638a1c9 <JSFunction isPosixPathSeparator (sfi = 0xdf81cdf7a9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x06fa1638a1c9 <JSFunction isPosixPathSeparator (sfi = 0xdf81cdf7a9)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x06fa1638a1c9 <JSFunction isPosixPathSeparator (sfi = 0xdf81cdf7a9)> (target MAGLEV) - took 0.001, 0.106, 0.001 ms]
+[marking 0x06fa1638a2f1 <JSFunction normalizeString (sfi = 0xdf81cdf9d1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x06fa1638a2f1 <JSFunction normalizeString (sfi = 0xdf81cdf9d1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x772ed56eb0 {0x00df81cdf7a9 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+== Inlining 0x00df81cdf7a9 <SharedFunctionInfo isPosixPathSeparator>
+  greedy inlining 0x772ed56eb0 {0x00df81cdf7a9 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+== Inlining 0x00df81cdf7a9 <SharedFunctionInfo isPosixPathSeparator>
+[completed compiling 0x06fa1638a2f1 <JSFunction normalizeString (sfi = 0xdf81cdf9d1)> (target MAGLEV) - took 0.000, 0.356, 0.000 ms]
+[marking 0x225cf5575dd1 <JSFunction (sfi = 0x3693579a9731)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x225cf5575e21 <JSFunction (sfi = 0x3693579a9811)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x225cf5575969 <JSFunction top (sfi = 0x3693579a8ad1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x225cf5575969 <JSFunction top (sfi = 0x3693579a8ad1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x772ec7dfa0 {0x3693579a9731 <SharedFunctionInfo>}: small function, skipping max-depth
+== Inlining 0x3693579a9731 <SharedFunctionInfo>
+  cannot inline 0x772ec7fd60 {0x3693579a9811 <SharedFunctionInfo>}: big function, size (331) >= max-size (100)
+[completed compiling 0x225cf5575969 <JSFunction top (sfi = 0x3693579a8ad1)> (target MAGLEV) - took 0.000, 0.096, 0.000 ms]
+[compiling method 0x225cf5575e21 <JSFunction (sfi = 0x3693579a9811)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x225cf5575e21 <JSFunction (sfi = 0x3693579a9811)> (target MAGLEV) - took 0.000, 0.046, 0.000 ms]
+[marking 0x3693579a9501 <JSFunction (sfi = 0x3693579a8951)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x225cf5575e21 <JSFunction (sfi = 0x3693579a9811)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x225cf5575e21 <JSFunction (sfi = 0x3693579a9811)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x225cf5575e21 <JSFunction (sfi = 0x3693579a9811)> (target TURBOFAN_JS) - took 0.009, 0.469, 0.003 ms]
+[marking 0x225cf5575969 <JSFunction top (sfi = 0x3693579a8ad1)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x225cf5575969 <JSFunction top (sfi = 0x3693579a8ad1)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x225cf5575969 <JSFunction top (sfi = 0x3693579a8ad1)> (target TURBOFAN_JS) - took 0.001, 0.228, 0.002 ms]
+[compiling method 0x3693579a9501 <JSFunction (sfi = 0x3693579a8951)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x772ec81ad8 {0x3693579a8ad1 <SharedFunctionInfo top>}: small function, skipping max-depth
+== Inlining 0x3693579a8ad1 <SharedFunctionInfo top>
+  greedy inlining 0x772ed6b840 {0x3693579a9731 <SharedFunctionInfo>}: small function, skipping max-depth
+== Inlining 0x3693579a9731 <SharedFunctionInfo>
+  cannot inline 0x772ed6f820 {0x3693579a9811 <SharedFunctionInfo>}: big function, size (331) >= max-size (100)
+  greedy inlining 0x772ec81ad8 {0x3693579a8ad1 <SharedFunctionInfo top>}: small function, skipping max-depth
+== Inlining 0x3693579a8ad1 <SharedFunctionInfo top>
+  greedy inlining 0x772ed6b840 {0x3693579a9731 <SharedFunctionInfo>}: small function, skipping max-depth
+== Inlining 0x3693579a9731 <SharedFunctionInfo>
+  cannot inline 0x772ed6f820 {0x3693579a9811 <SharedFunctionInfo>}: big function, size (331) >= max-size (100)
+[completed compiling 0x3693579a9501 <JSFunction (sfi = 0x3693579a8951)> (target MAGLEV) OSR - took 0.000, 0.270, 0.001 ms]

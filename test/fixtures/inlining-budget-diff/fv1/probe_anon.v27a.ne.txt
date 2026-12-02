@@ -1,0 +1,52 @@
+[marking 0x056c7ada5091 <JSFunction isPosixPathSeparator (sfi = 0x6b6bcde17a1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x056c7ada5091 <JSFunction isPosixPathSeparator (sfi = 0x6b6bcde17a1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method isPosixPathSeparator using Maglev
+---------------------------------------------------
+Finished compiling method isPosixPathSeparator using Maglev
+[completed compiling 0x056c7ada5091 <JSFunction isPosixPathSeparator (sfi = 0x6b6bcde17a1)> (target MAGLEV) - took 0.000, 0.126, 0.012 ms]
+[marking 0x056c7ada51b9 <JSFunction normalizeString (sfi = 0x6b6bcde19c9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x056c7ada51b9 <JSFunction normalizeString (sfi = 0x6b6bcde19c9)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method normalizeString using Maglev
+[90m[ML:57431] [0m[92m⚡ INLINE [0m[96misPosixPathSeparator          [0m Small function, skipping max-depth[0m
+[90m[ML:57431] [0m[92m⚡ INLINE [0m[96misPosixPathSeparator          [0m Small function, skipping max-depth[0m
+---------------------------------------------------
+Finished compiling method normalizeString using Maglev
+[completed compiling 0x056c7ada51b9 <JSFunction normalizeString (sfi = 0x6b6bcde19c9)> (target MAGLEV) - took 0.000, 0.386, 0.012 ms]
+[marking 0x3972fda31fa1 <JSFunction (sfi = 0x284268890d41)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x3972fda31ff1 <JSFunction (sfi = 0x284268890e21)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x3972fda31831 <JSFunction top (sfi = 0x284268890109)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3972fda31831 <JSFunction top (sfi = 0x284268890109)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method top using Maglev
+[90m[ML:55973] [0m[92m⚡ INLINE [0m[96m                              [0m Small function, skipping max-depth[0m
+[90m[ML:55973] [0m[91m❌ SKIP   [0m[96m                              [0m big function, size (331) >= max-size (100)[0m
+---------------------------------------------------
+Finished compiling method top using Maglev
+[completed compiling 0x3972fda31831 <JSFunction top (sfi = 0x284268890109)> (target MAGLEV) - took 0.000, 0.136, 0.010 ms]
+[compiling method 0x3972fda31ff1 <JSFunction (sfi = 0x284268890e21)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method  using Maglev
+---------------------------------------------------
+Finished compiling method  using Maglev
+[completed compiling 0x3972fda31ff1 <JSFunction (sfi = 0x284268890e21)> (target MAGLEV) - took 0.000, 0.045, 0.008 ms]
+[marking 0x284268890af9 <JSFunction (sfi = 0x28426888ff89)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x3972fda31ff1 <JSFunction (sfi = 0x284268890e21)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3972fda31ff1 <JSFunction (sfi = 0x284268890e21)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x3972fda31ff1 <JSFunction (sfi = 0x284268890e21)> (target TURBOFAN_JS) - took 0.012, 0.469, 0.003 ms]
+[marking 0x3972fda31831 <JSFunction top (sfi = 0x284268890109)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3972fda31831 <JSFunction top (sfi = 0x284268890109)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x3972fda31831 <JSFunction top (sfi = 0x284268890109)> (target TURBOFAN_JS) - took 0.001, 0.237, 0.001 ms]
+[compiling method 0x284268890af9 <JSFunction (sfi = 0x28426888ff89)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method  using Maglev
+[90m[ML:26536] [0m[92m⚡ INLINE [0m[96mtop                           [0m Small function, skipping max-depth[0m
+[90m[ML:26536] [0m[92m⚡ INLINE [0m[96m                              [0m Small function, skipping max-depth[0m
+[90m[ML:26536] [0m[91m❌ SKIP   [0m[96m                              [0m big function, size (331) >= max-size (100)[0m
+[90m[ML:26536] [0m[92m⚡ INLINE [0m[96mtop                           [0m Small function, skipping max-depth[0m
+[90m[ML:26536] [0m[92m⚡ INLINE [0m[96m                              [0m Small function, skipping max-depth[0m
+[90m[ML:26536] [0m[91m❌ SKIP   [0m[96m                              [0m big function, size (331) >= max-size (100)[0m
+---------------------------------------------------
+Finished compiling method  using Maglev
+[completed compiling 0x284268890af9 <JSFunction (sfi = 0x28426888ff89)> (target MAGLEV) OSR - took 0.000, 0.292, 0.007 ms]

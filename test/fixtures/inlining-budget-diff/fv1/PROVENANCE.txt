@@ -1,0 +1,90 @@
+fv1/ -- raw node output for the LiteUtils 1.3.2 F-V1 fix (fv1-132 TASK 0). DATA: byte-exact node stdout+stderr
+(ANSI escapes and the V8 15.6 emoji glyphs kept as captured); only this file is ASCII text written by hand.
+
+Captured: 2026-12-02T08:37:57Z - 08:38:06Z (UTC), one quiet-lock batch "lite-utils fv1-132 B0 cuts" (lock rc 0, host
+QUIET at entry: load1 1.19, baseline 1.34, 12 cores; load1 1.19 at start, 1.24 at end; the only node >= 1 % CPU was
+the quiet-lock wrapper itself, 6 %).
+Host: macOS arm64 (Darwin 27.2.0). Script: .handoff/fv1-132/evidence/cuts.sh (sha256 95733de7...), log
+.handoff/fv1-132/evidence/cuts.log, every rep's raw / dec / bud under .handoff/fv1-132/evidence/cuts-out/.
+Every node ran under `env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=$HOME TMPDIR=<private mktemp dir>`, cwd = the
+driver's dir, stdin /dev/null, stdout and stderr to one file (as run_trace does).
+
+Node labels (file name = <what>.<label>[.ne].txt):
+  v22.23.5   .handoff/nodes/v22.23.5 darwin-arm64          V8 12.4.254.21-node.57
+  v24.22.3   .handoff/nodes/v24.22.3 darwin-arm64          V8 13.6.233.17-node.63
+  v26.8.2    /opt/homebrew/bin/node (Cellar node 26.8.2)   V8 14.6.202.34-node.28
+  v26.13.1   .handoff/nodes/v26.13.1 darwin-arm64          V8 14.6.202.34-node.40
+  v27a       .handoff/nodes/v27.0.0-alpha.0.1.0 darwin-arm64  V8 15.6.75.50-node.11
+  .ne        the same binary with V8_EXTRA = --maglev-non-eager-inlining (v26.8.2 and v27a only)
+
+argv (run_trace's, CONCURRENT=0, no V8_EXTRA unless .ne):
+  maglev: env -u NODE_OPTIONS <node> [--maglev-non-eager-inlining] --trace-opt --trace-maglev-inlining
+          --no-concurrent-recompilation <driver basename>
+  turbo:  env -u NODE_OPTIONS <node> --trace-opt --trace-turbo-inlining --no-concurrent-recompilation <driver basename>
+
+<what> -> driver (.handoff/fv1-132/probe/ and pair/, sha256 in their SHAS.txt):
+  probe            probe/ibd-probe.mjs (rep 1 of 5; maglev argv)
+  pair-before      pair/before.mjs (med at 2 sites in host; maglev argv)
+  pair-after       pair/after.mjs  (med at 1 site in host; maglev argv)
+  pair-before-turbo / pair-after-turbo   the pair, turbo argv (v26.8.2 only)
+  probe_anon       pair/probe_anon.mjs = neon-fv1-verify frozen drivers/probe_anon.mjs (maglev argv)
+  longname         pair/longname.mjs, a 40-char callee ibdLongCalleeNameFortyCharsColumnCheck01 (v27a.ne only)
+
+--print-bytecode (every node, identical on all 5): ibdProbeCallee 84, ibdProbeHost 30; med 84, host 52 (before) /
+49 (after); ibdLongCalleeNameFortyCharsColumnCheck01 84, ibdLongHost 52.
+
+Probe class (frozen d7386f35 NORMALIZE_AWK tag 1 + PLAN SPEC PROBE_AWK rule), all 5 reps each:
+  v22.23.5 notier | v24.22.3 blind:0 | v26.8.2 ok:2 | v26.13.1 ok:2 | v27a blind:0 | v26.8.2.ne ok:2 | v27a.ne ok:2
+Pair (host@ML lines naming med, before / after): v26.x 2 / 1, v26.8.2.ne 2 / 1, v27a.ne 2 / 1, v24 0 / 0, v27a 0 / 0,
+v22 no Maglev unit.
+Long name (v27a.ne): the 40-char name prints in full, NOT truncated to the 30-col field, with no pad after it: col 38
+of the glyph-stripped INLINE line is the name's 31st char ('u'), not a space.
+
+sha256:
+05ba91e9e1abf521491c3c550ec2602175cad97a45ca4cb4d37a7325c15cc404  longname.v27a.ne.txt
+d0f119ceba625564989104dfdbdf3836670baf383a2b9e508f488396d2e4245a  pair-after-turbo.v26.8.2.txt
+f9195cec354040d66fa400a7b1e0ef7be265d14b7b32740bdd1dfba77efe5b5f  pair-after.v22.23.5.txt
+4353f61b4e9e689d2cb8bcb38c78c471f89b5fb7bce9a6297365591254c3dda8  pair-after.v24.22.3.txt
+71e5e432a0926a87f6375ddf822d8fa289f32b22ff8deee2281bbce7639e7a81  pair-after.v26.13.1.txt
+fcb468c442d1fbb55a06efe150dd055d803937145109010908680cc9943c15c1  pair-after.v26.8.2.ne.txt
+03d849daaf42a840cfd830bd75efda2fae87304f646c9aec00d7ac9ba93f656e  pair-after.v26.8.2.txt
+81988612f8cd9add86acd267eef8a024d94f9c2b000241be73c745cb8141607b  pair-after.v27a.ne.txt
+bde4c80022b01ba2f12968fff033bf63f12b74520d2ffa731684c23b295a8ed5  pair-after.v27a.txt
+6827a58118b559f826f97e69fcc916a913e4acdcb7a17efed7dbcf8851b512bb  pair-before-turbo.v26.8.2.txt
+d648559cf83e0e64491bc4c71f67eadf7801dea181fe43e40af1bb0a503bf4a3  pair-before.v22.23.5.txt
+020b398a6eb0aa051b7b0f8bf7a46f2131e119ba392188b8c73d65b1c76f37ff  pair-before.v24.22.3.txt
+5b422645c9aaa0efccc376b5b344bad1d7f7ea337baf0b64d1d772349019647e  pair-before.v26.13.1.txt
+cf86d9561afac6cff110fd06e22b8f5b90b47fe44a6e211d953096204948823f  pair-before.v26.8.2.ne.txt
+bf3d026ce0d27f5453056c7f2c4ef43383b122aab8605dabbef2bd73a6b1f31c  pair-before.v26.8.2.txt
+4ade24af3b5459733ff11cb65bb66d5758948df29806647aa233bfdd169a305f  pair-before.v27a.ne.txt
+226f042b08338beeb94125749ae5f2628bfdf6d399566e5cc0a1a0cc79a63caa  pair-before.v27a.txt
+b585001015d8d3c2ee93202cf9342a01c615543ea8fea954823cf452abb0a51c  probe.v22.23.5.txt
+10f978ab60e59069399104138c67d1388a63b6d6a8e639cfbd324e2156ac2a65  probe.v24.22.3.txt
+ab8cd63b05c986750f0f90b4392140f02bcf0f29190520073bec78e95226c809  probe.v26.13.1.txt
+43f27e034b01202529dc682097dfdb4a82a8fc2d95592224601bc522682287a0  probe.v26.8.2.ne.txt
+ad057ea3e8ca9057c9e3e181bd044e84bb7a93fa41cfdfc81b01e77f0440b86f  probe.v26.8.2.txt
+df0442ab8c58b9223dc518d551c3837f69768c0772cf75effd0b2351397a840b  probe.v27a.ne.txt
+d1e8aa3a79cb7956fa684ddbcbee8ec1395c3c6a86d2f0dc2689d3f1ef39f4f3  probe.v27a.txt
+44ba829d166cf66885322df1aa46be3e406056994679cf3ead4f712b96053632  probe_anon.v22.23.5.txt
+b6cfcfb55832a10653b955c694dda7e3c0f8d9f02cb92f803f116297ddf65170  probe_anon.v24.22.3.txt
+471c4dbb24bacc2ccff9de56b54be6ec725f386059b48b3397619ad5c1436146  probe_anon.v26.13.1.txt
+98fdd4243b9e552eb80c82364be5de792e154b9192cc09a8139a1d9153f7edad  probe_anon.v26.8.2.ne.txt
+48ff1568209021c72ca9a4f4c2f43318fc90a54d90c5228d1b3e6ece4b3d551b  probe_anon.v26.8.2.txt
+37e4f2370f85537652c25a694ebd958596cac440a07cf85e1554a303c36ec049  probe_anon.v27a.ne.txt
+a07637538bcd70258b93900dc7a99012430665dac663bcab17c247cb80a27ce6  probe_anon.v27a.txt
+
+probe-v2 (PLAN A3): probe/ibd-probe-v2.mjs (sha256 35e13963...), host padded like pair/before.mjs (host 52 B, callee
+84 B on all 5 nodes), staged as ibd-probe.mjs, same argv / env rules as above. Captured 2026-12-02T08:45:51Z -
+08:45:54Z, quiet-lock batch "lite-utils fv1-132 B0 cuts-2" (lock rc 0; host PRELIMINARY: load1 3.82 vs baseline 1.34;
+only node >= 1 % CPU = the lock wrapper, 11 %). Script .handoff/fv1-132/evidence/cuts-2.sh, log cuts-2.log, reps in
+evidence/cuts-2-out/. File = rep 1 of 5. Class, all 5 reps: v22.23.5 notier | v24.22.3 blind:0 | v26.8.2 ok:2 |
+v26.13.1 ok:2 | v27a blind:0 | v26.8.2.ne ok:2 | v27a.ne ok:2.
+
+sha256 (probe-v2):
+3aab4581cce793438207a7f1dfa02039468192c7bab0d956ff4fdf8fd5d7a177  probe-v2.v22.23.5.txt
+5435a177347de6895ac2c7096e27b95e190e725c14bc78b9f96bfe98083cf2eb  probe-v2.v24.22.3.txt
+74036f49fe30ecd5f07e66a21cafc371b41d8144577f59ad3305089fb0c480f0  probe-v2.v26.13.1.txt
+10f080b0654924abd077c50d5365b1421f4609ca4fc9b75d4c9a40a915dec90c  probe-v2.v26.8.2.ne.txt
+14cea265bf1a10b7e29cbb660f4d3f168d46bf5c9897ed69082c3945b62e3cbb  probe-v2.v26.8.2.txt
+420651da6cd65cf7474c6bb30d76c3fa6bb7c4d7d925de8731611c60c8e9ff66  probe-v2.v27a.ne.txt
+f89337fded38906c1b2ba31611c1a90cda9f2aeba0ecb2905b73f62019193e3d  probe-v2.v27a.txt

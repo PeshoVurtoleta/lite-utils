@@ -1,0 +1,19 @@
+[marking 0x22423b20c2a9 <JSFunction isPosixPathSeparator (sfi = 0x1c666e9553f1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x22423b20c2a9 <JSFunction isPosixPathSeparator (sfi = 0x1c666e9553f1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x22423b20c2a9 <JSFunction isPosixPathSeparator (sfi = 0x1c666e9553f1)> (target MAGLEV) - took 0.000, 0.125, 0.000 ms]
+[marking 0x22423b20c3d1 <JSFunction normalizeString (sfi = 0x1c666e955631)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x22423b20c3d1 <JSFunction normalizeString (sfi = 0x1c666e955631)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x78831bca90 {0x1c666e9553f1 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+  greedy inlining 0x78831bca90 {0x1c666e9553f1 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+[completed compiling 0x22423b20c3d1 <JSFunction normalizeString (sfi = 0x1c666e955631)> (target MAGLEV) - took 0.000, 0.292, 0.000 ms]
+[marking 0x2e7d679b3679 <JSFunction med (sfi = 0x3eaa600b5fa1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x2e7d679b36b9 <JSFunction host (sfi = 0x3eaa600b5fe9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x2e7d679b36b9 <JSFunction host (sfi = 0x3eaa600b5fe9)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x2e7d679b36b9 <JSFunction host (sfi = 0x3eaa600b5fe9)> (target MAGLEV) - took 0.000, 0.042, 0.000 ms]
+[marking 0x3eaa600b69c1 <JSFunction (sfi = 0x3eaa600b5ec1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x2e7d679b36b9 <JSFunction host (sfi = 0x3eaa600b5fe9)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x2e7d679b36b9 <JSFunction host (sfi = 0x3eaa600b5fe9)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x2e7d679b36b9 <JSFunction host (sfi = 0x3eaa600b5fe9)> (target TURBOFAN_JS) - took 0.000, 0.459, 0.000 ms]
+[compiling method 0x3eaa600b69c1 <JSFunction (sfi = 0x3eaa600b5ec1)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x3eaa600b69c1 <JSFunction (sfi = 0x3eaa600b5ec1)> (target MAGLEV) OSR - took 0.000, 0.083, 0.000 ms]
+-1512160252

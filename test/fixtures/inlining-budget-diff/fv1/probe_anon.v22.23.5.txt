@@ -1,0 +1,8 @@
+[marking 0x2b0e09e76039 <JSFunction (sfi = 0x12c71f2ee529)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x2b0e09e76089 <JSFunction (sfi = 0x12c71f2ee611)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x2b0e09e75ed9 <JSFunction top (sfi = 0x12c71f2ead49)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x2b0e09e75ed9 <JSFunction top (sfi = 0x12c71f2ead49)> (target TURBOFAN), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x2b0e09e75ed9 <JSFunction top (sfi = 0x12c71f2ead49)> (target TURBOFAN) - took 0.000, 0.500, 0.000 ms]
+[marking 0x12c71f2ee301 <JSFunction (sfi = 0x12c71f2eabb1)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x12c71f2ee301 <JSFunction (sfi = 0x12c71f2eabb1)> (target TURBOFAN) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x12c71f2ee301 <JSFunction (sfi = 0x12c71f2eabb1)> (target TURBOFAN) OSR - took 0.000, 0.584, 0.041 ms]

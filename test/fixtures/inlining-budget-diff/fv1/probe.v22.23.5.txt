@@ -1,0 +1,10 @@
+[marking 0x09a5fb6b5ce1 <JSFunction ibdProbeCallee (sfi = 0x349d03a6abb9)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x09a5fb6b5ce1 <JSFunction ibdProbeCallee (sfi = 0x349d03a6abb9)> (target TURBOFAN), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x09a5fb6b5ce1 <JSFunction ibdProbeCallee (sfi = 0x349d03a6abb9)> (target TURBOFAN) - took 0.000, 0.417, 0.000 ms]
+[marking 0x09a5fb6b5d21 <JSFunction ibdProbeHost (sfi = 0x349d03a6ac11)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x09a5fb6b5d21 <JSFunction ibdProbeHost (sfi = 0x349d03a6ac11)> (target TURBOFAN), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x09a5fb6b5d21 <JSFunction ibdProbeHost (sfi = 0x349d03a6ac11)> (target TURBOFAN) - took 0.000, 0.208, 0.000 ms]
+[marking 0x349d03a6e1c9 <JSFunction (sfi = 0x349d03a6aae1)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x349d03a6e1c9 <JSFunction (sfi = 0x349d03a6aae1)> (target TURBOFAN) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x349d03a6e1c9 <JSFunction (sfi = 0x349d03a6aae1)> (target TURBOFAN) OSR - took 0.000, 0.459, 0.000 ms]
+1461661626

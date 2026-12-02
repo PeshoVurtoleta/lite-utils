@@ -1,0 +1,32 @@
+[marking 0x3a053fa8c2a9 <JSFunction isPosixPathSeparator (sfi = 0x39366f6153f1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3a053fa8c2a9 <JSFunction isPosixPathSeparator (sfi = 0x39366f6153f1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x3a053fa8c2a9 <JSFunction isPosixPathSeparator (sfi = 0x39366f6153f1)> (target MAGLEV) - took 0.000, 0.084, 0.000 ms]
+[marking 0x3a053fa8c3d1 <JSFunction normalizeString (sfi = 0x39366f615631)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3a053fa8c3d1 <JSFunction normalizeString (sfi = 0x39366f615631)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x7525180a90 {0x39366f6153f1 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+  greedy inlining 0x7525180a90 {0x39366f6153f1 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+[completed compiling 0x3a053fa8c3d1 <JSFunction normalizeString (sfi = 0x39366f615631)> (target MAGLEV) - took 0.000, 0.334, 0.000 ms]
+[marking 0x0b2c26673981 <JSFunction (sfi = 0xa6b09776d41)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x0b2c266739d1 <JSFunction (sfi = 0xa6b09776e19)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x0b2c26673881 <JSFunction top (sfi = 0xa6b09776139)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0b2c26673881 <JSFunction top (sfi = 0xa6b09776139)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x7525198980 {0x0a6b09776d41 <SharedFunctionInfo>}: small function, skipping max-depth
+  cannot inline 0x752519a740 {0x0a6b09776e19 <SharedFunctionInfo>}: big function, size (331) >= max-size (100)
+[completed compiling 0x0b2c26673881 <JSFunction top (sfi = 0xa6b09776139)> (target MAGLEV) - took 0.000, 0.083, 0.000 ms]
+[compiling method 0x0b2c266739d1 <JSFunction (sfi = 0xa6b09776e19)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x0b2c266739d1 <JSFunction (sfi = 0xa6b09776e19)> (target MAGLEV) - took 0.000, 0.042, 0.000 ms]
+[marking 0x0a6b09776b19 <JSFunction (sfi = 0xa6b09775fb9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x0b2c266739d1 <JSFunction (sfi = 0xa6b09776e19)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0b2c266739d1 <JSFunction (sfi = 0xa6b09776e19)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x0b2c266739d1 <JSFunction (sfi = 0xa6b09776e19)> (target TURBOFAN_JS) - took 0.000, 0.458, 0.000 ms]
+[marking 0x0b2c26673881 <JSFunction top (sfi = 0xa6b09776139)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0b2c26673881 <JSFunction top (sfi = 0xa6b09776139)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x0b2c26673881 <JSFunction top (sfi = 0xa6b09776139)> (target TURBOFAN_JS) - took 0.000, 0.250, 0.000 ms]
+[compiling method 0x0a6b09776b19 <JSFunction (sfi = 0xa6b09775fb9)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x752519c2e0 {0x0a6b09776139 <SharedFunctionInfo top>}: small function, skipping max-depth
+  greedy inlining 0x752519fbd0 {0x0a6b09776d41 <SharedFunctionInfo>}: small function, skipping max-depth
+  cannot inline 0x75251a3078 {0x0a6b09776e19 <SharedFunctionInfo>}: big function, size (331) >= max-size (100)
+  greedy inlining 0x752519c2e0 {0x0a6b09776139 <SharedFunctionInfo top>}: small function, skipping max-depth
+  greedy inlining 0x752519fbd0 {0x0a6b09776d41 <SharedFunctionInfo>}: small function, skipping max-depth
+  cannot inline 0x75251a3078 {0x0a6b09776e19 <SharedFunctionInfo>}: big function, size (331) >= max-size (100)
+[completed compiling 0x0a6b09776b19 <JSFunction (sfi = 0xa6b09775fb9)> (target MAGLEV) OSR - took 0.000, 0.250, 0.000 ms]

@@ -1,0 +1,8 @@
+[marking 0x031957635cb9 <JSFunction med (sfi = 0x157688aab91)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x031957635cf9 <JSFunction host (sfi = 0x157688aabe9)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x031957635cf9 <JSFunction host (sfi = 0x157688aabe9)> (target TURBOFAN), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x031957635cf9 <JSFunction host (sfi = 0x157688aabe9)> (target TURBOFAN) - took 0.000, 0.458, 0.000 ms]
+[marking 0x0157688ae1a1 <JSFunction (sfi = 0x157688aaab9)> for optimization to TURBOFAN, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0157688ae1a1 <JSFunction (sfi = 0x157688aaab9)> (target TURBOFAN) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x0157688ae1a1 <JSFunction (sfi = 0x157688aaab9)> (target TURBOFAN) OSR - took 0.000, 0.458, 0.042 ms]
+-1512160252

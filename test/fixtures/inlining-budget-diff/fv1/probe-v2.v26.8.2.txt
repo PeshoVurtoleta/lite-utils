@@ -1,0 +1,25 @@
+[marking 0x0921eb684711 <JSFunction isPosixPathSeparator (sfi = 0x3832034dd759)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0921eb684711 <JSFunction isPosixPathSeparator (sfi = 0x3832034dd759)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x0921eb684711 <JSFunction isPosixPathSeparator (sfi = 0x3832034dd759)> (target MAGLEV) - took 0.003, 0.088, 0.002 ms]
+[marking 0x0921eb684839 <JSFunction normalizeString (sfi = 0x3832034dd981)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0921eb684839 <JSFunction normalizeString (sfi = 0x3832034dd981)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+  greedy inlining 0x7838e1aeb0 {0x3832034dd759 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+== Inlining 0x3832034dd759 <SharedFunctionInfo isPosixPathSeparator>
+  greedy inlining 0x7838e1aeb0 {0x3832034dd759 <SharedFunctionInfo isPosixPathSeparator>}: small function, skipping max-depth
+== Inlining 0x3832034dd759 <SharedFunctionInfo isPosixPathSeparator>
+[completed compiling 0x0921eb684839 <JSFunction normalizeString (sfi = 0x3832034dd981)> (target MAGLEV) - took 0.000, 0.914, 0.001 ms]
+[marking 0x13bf119b5299 <JSFunction ibdProbeCallee (sfi = 0x1d7da211c4b1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x13bf119b5299 <JSFunction ibdProbeCallee (sfi = 0x1d7da211c4b1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x13bf119b5299 <JSFunction ibdProbeCallee (sfi = 0x1d7da211c4b1)> (target MAGLEV) - took 0.000, 0.421, 0.000 ms]
+[marking 0x13bf119b52d9 <JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x13bf119b52d9 <JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+== Inlining 0x1d7da211c4b1 <SharedFunctionInfo ibdProbeCallee>
+== Inlining 0x1d7da211c4b1 <SharedFunctionInfo ibdProbeCallee>
+[completed compiling 0x13bf119b52d9 <JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)> (target MAGLEV) - took 0.000, 0.369, 0.000 ms]
+[marking 0x1d7da211cf21 <JSFunction (sfi = 0x1d7da211c3d1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x13bf119b52d9 <JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x13bf119b52d9 <JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x13bf119b52d9 <JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)> (target TURBOFAN_JS) - took 0.191, 4.069, 0.003 ms]
+[compiling method 0x1d7da211cf21 <JSFunction (sfi = 0x1d7da211c3d1)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x1d7da211cf21 <JSFunction (sfi = 0x1d7da211c3d1)> (target MAGLEV) OSR - took 0.000, 0.518, 0.000 ms]
+-644581444

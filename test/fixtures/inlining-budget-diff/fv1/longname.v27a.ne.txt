@@ -1,0 +1,49 @@
+[marking 0x255c4fda5091 <JSFunction isPosixPathSeparator (sfi = 0xff61e8617a1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x255c4fda5091 <JSFunction isPosixPathSeparator (sfi = 0xff61e8617a1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method isPosixPathSeparator using Maglev
+---------------------------------------------------
+Finished compiling method isPosixPathSeparator using Maglev
+[completed compiling 0x255c4fda5091 <JSFunction isPosixPathSeparator (sfi = 0xff61e8617a1)> (target MAGLEV) - took 0.000, 0.127, 0.012 ms]
+[marking 0x255c4fda51b9 <JSFunction normalizeString (sfi = 0xff61e8619c9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x255c4fda51b9 <JSFunction normalizeString (sfi = 0xff61e8619c9)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method normalizeString using Maglev
+[90m[ML:26199] [0m[92m⚡ INLINE [0m[96misPosixPathSeparator          [0m Small function, skipping max-depth[0m
+[90m[ML:26199] [0m[92m⚡ INLINE [0m[96misPosixPathSeparator          [0m Small function, skipping max-depth[0m
+---------------------------------------------------
+Finished compiling method normalizeString using Maglev
+[completed compiling 0x255c4fda51b9 <JSFunction normalizeString (sfi = 0xff61e8619c9)> (target MAGLEV) - took 0.000, 0.506, 0.012 ms]
+[marking 0x3b85a84716d1 <JSFunction ibdLongCalleeNameFortyCharsColumnCheck01 (sfi = 0x34961a3cffb1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3b85a84716d1 <JSFunction ibdLongCalleeNameFortyCharsColumnCheck01 (sfi = 0x34961a3cffb1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method ibdLongCalleeNameFortyCharsColumnCheck01 using Maglev
+---------------------------------------------------
+Finished compiling method ibdLongCalleeNameFortyCharsColumnCheck01 using Maglev
+[completed compiling 0x3b85a84716d1 <JSFunction ibdLongCalleeNameFortyCharsColumnCheck01 (sfi = 0x34961a3cffb1)> (target MAGLEV) - took 0.000, 0.094, 0.012 ms]
+[marking 0x3b85a8471711 <JSFunction ibdLongHost (sfi = 0x34961a3cfff9)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3b85a8471711 <JSFunction ibdLongHost (sfi = 0x34961a3cfff9)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method ibdLongHost using Maglev
+[90m[ML:23730] [0m[93m➕ PUSH   [0m[96mibdLongCalleeNameFortyCharsColumnCheck01[0m Score:   0.01, Node: n18[0m
+[90m[ML:23730] [0m[93m➕ PUSH   [0m[96mibdLongCalleeNameFortyCharsColumnCheck01[0m Score:   0.01, Node: n21[0m
+[90m[ML:23730] [0m[93m🔍 TRY    [0m[96mibdLongCalleeNameFortyCharsColumnCheck01[0m Score:   0.01, Node: n18[0m
+[90m[ML:23730] [0m[92m✅ INLINE [0m[96mibdLongCalleeNameFortyCharsColumnCheck01[0m [0m
+[90m[ML:23730] [0m          Generated 16 nodes. regular_budget += 84 ~~> 84[0m
+[90m[ML:23730] [0m[93m🔍 TRY    [0m[96mibdLongCalleeNameFortyCharsColumnCheck01[0m Score:   0.01, Node: n21[0m
+[90m[ML:23730] [0m[92m✅ INLINE [0m[96mibdLongCalleeNameFortyCharsColumnCheck01[0m [0m
+[90m[ML:23730] [0m          Generated 18 nodes. regular_budget += 84 ~~> 168[0m
+---------------------------------------------------
+Finished compiling method ibdLongHost using Maglev
+[completed compiling 0x3b85a8471711 <JSFunction ibdLongHost (sfi = 0x34961a3cfff9)> (target MAGLEV) - took 0.000, 0.365, 0.011 ms]
+[marking 0x34961a3d09e1 <JSFunction (sfi = 0x34961a3cfed1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x3b85a8471711 <JSFunction ibdLongHost (sfi = 0x34961a3cfff9)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x3b85a8471711 <JSFunction ibdLongHost (sfi = 0x34961a3cfff9)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x3b85a8471711 <JSFunction ibdLongHost (sfi = 0x34961a3cfff9)> (target TURBOFAN_JS) - took 0.010, 0.473, 0.003 ms]
+[compiling method 0x34961a3d09e1 <JSFunction (sfi = 0x34961a3cfed1)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+---------------------------------------------------
+Begin compiling method  using Maglev
+---------------------------------------------------
+Finished compiling method  using Maglev
+[completed compiling 0x34961a3d09e1 <JSFunction (sfi = 0x34961a3cfed1)> (target MAGLEV) OSR - took 0.000, 0.086, 0.007 ms]
+-644581444
