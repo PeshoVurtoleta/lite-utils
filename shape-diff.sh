@@ -433,8 +433,12 @@ function init_tables(   i, h, kw, ne, zs, hk, kc) {
   split("= ( , => == != <= >= < > + - * % & | ^ ! ~ ? :", ro, " ")
   for (i in ro) RE_OPS[ro[i]] = 1
 
-  # Tokens that cannot end a field initializer expression before ASI newline
-  split("+ - * / % & | ^ = == != <= >= < > ? : , . => ! ~ ( [ { typeof void delete new await yield in instanceof return throw case of", ne, " ")
+  # Tokens that cannot end a field initializer expression before ASI newline (cw-r3f FIX-2: `...` is one token now;
+  # it is listed so the ASI check reads it as 9648ef9e read its last `.`)
+  split("+ - * / % & | ^ = == != <= >= < > ? : , . ... => ! ~ ( [ { typeof void delete new await yield in instanceof return throw case of", ne, " ")
+  # cw-r3f FIX-5 (Q-CW-HERITAGE (a)): ID tokens the target heritage allowlist refuses
+  split("class function new async await yield", hn, " ")
+  for (i in hn) HER_NO[hn[i]] = 1
   for (i in ne) NO_EXPR_END[ne[i]] = 1
 
   # Unicode Zs space separators beyond ASCII / U+00A0 / U+FEFF (Nit 2: refused in code via TOK_ERR)
@@ -574,8 +578,9 @@ function is_id_part(c) {
 function push_tok(kind, txt, s, e, dp,   mem, fa) {
   mem = 0; fa = 0
   if (kind == "ID") {
-    # Row 2 member-name flag: an IdentifierName right after a . or ?. (a . of a ... is not one)
-    mem = (LT_K == "PUNC" && LT_T == "." && !(LT_S > 0 && U[LT_S - 1] == ".")) ? 1 : 0
+    # Row 2 member-name flag: an IdentifierName right after a . or ?. (cw-r3f FIX-2: `...` is ONE PUNC token, so the
+    # flag is the token test alone, with no character look-behind)
+    mem = (LT_K == "PUNC" && LT_T == ".") ? 1 : 0
     # for await ( record: the ID await directly after the ID for
     fa = (txt == "await" && LT_K == "ID" && LT_T == "for" && !LT_MEM) ? 1 : 0
   }
@@ -694,6 +699,69 @@ function re_scan(pos, lim,   in_cc, closed) {
 function line_end(p,   i) {
   for (i = p + 1; i < ULEN; i++) if (is_nl(U[i])) return i
   return ULEN
+}
+
+# cw-r3f FIX-1 (Q-CW-NUMDOT (a)): an exact ES2025 NumericLiteral from pos (a digit, or a . before a digit).
+# Decimal with `_` separators (only between two digits), a . fraction (digits optional after an integer part), an
+# exponent with an optional sign, a BigInt n after an integer part; 0x / 0o / 0b (+ separators, + n); legacy octal
+# and 08 / 09 (no separators, no n; 08 / 09 may take a fraction / exponent) only in .cjs. Returns the end, or -1
+# with TOK_ERR when an IdentifierStart, a digit or a backslash follows the literal (V8 rejects those too).
+function is_dig(c) { return (length(c) == 1 && c ~ /^[0-9]$/) }
+function rdx_dig(c, k) {
+  if (length(c) != 1) return 0
+  if (k == "d") return (c ~ /^[0-9]$/)
+  if (k == "x") return (c ~ /^[0-9A-Fa-f]$/)
+  if (k == "o") return (c ~ /^[0-7]$/)
+  return (c == "0" || c == "1")
+}
+function sep_digits(p, k) {
+  while (p < ULEN) {
+    if (rdx_dig(U[p], k)) { p++; continue }
+    if (U[p] == "_" && p > 0 && rdx_dig(U[p - 1], k) && p + 1 < ULEN && rdx_dig(U[p + 1], k)) { p++; continue }
+    break
+  }
+  return p
+}
+function exp_part(p,   q) {
+  if (p < ULEN && (U[p] == "e" || U[p] == "E")) {
+    q = p + 1
+    if (q < ULEN && (U[q] == "+" || U[q] == "-")) q++
+    if (q < ULEN && is_dig(U[q])) return sep_digits(q, "d")
+  }
+  return p
+}
+function frac_exp(p) {
+  if (p < ULEN && U[p] == ".") { p++; if (p < ULEN && is_dig(U[p])) p = sep_digits(p, "d") }
+  return exp_part(p)
+}
+function num_end(p) {
+  if (p < ULEN && (is_id_start(U[p]) || is_dig(U[p]) || U[p] == "\\")) {
+    TOK_ERR = "identifier or digit directly after a number"; return -1
+  }
+  return p
+}
+function num_scan(pos,   c, k, p, oct) {
+  c = U[pos]
+  if (c == ".") return num_end(exp_part(sep_digits(pos + 1, "d")))
+  if (c == "0" && pos + 1 < ULEN) {
+    k = U[pos + 1]
+    if (k == "x" || k == "X") k = "x"; else if (k == "o" || k == "O") k = "o"; else if (k == "b" || k == "B") k = "b"
+    if ((k == "x" || k == "o" || k == "b") && pos + 2 < ULEN && rdx_dig(U[pos + 2], k)) {
+      p = sep_digits(pos + 2, k)
+      if (p < ULEN && U[p] == "n") p++
+      return num_end(p)
+    }
+    if (is_dig(U[pos + 1])) {
+      if (!SCR_CJS) return num_end(pos + 1)
+      p = pos + 1; oct = 1
+      while (p < ULEN && is_dig(U[p])) { if (U[p] == "8" || U[p] == "9") oct = 0; p++ }
+      if (oct) return num_end(p)
+      return num_end(frac_exp(p))
+    }
+    p = pos + 1
+  } else p = sep_digits(pos, "d")
+  if (p < ULEN && U[p] == "n") return num_end(p + 1)
+  return num_end(frac_exp(p))
 }
 
 # The / FAST PATH (Q-CW-SLASH / SLASH2 / SLASH3 (a)), rows in order; the first row that matches decides.
@@ -973,6 +1041,11 @@ function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
       }
     }
 
+    # cw-r3f FIX-3 (Q-CW-IDESC (a)): a backslash in code refuses. Strings, templates, regex literals and comments
+    # consume their own backslashes in their scanners, so one that reaches this point is in code (an identifier
+    # escape, or a stray one). Inside an agreement reading it is a scan error (S13 / S14).
+    if (c == "\\") { TOK_ERR = "escape sequence in code"; return 0 }
+
     # Identifiers & private identifiers (#name)
     if (c == "#" && pos + 1 < ULEN && is_id_start(U[pos + 1])) {
       st = pos; txt = "#"; pos++
@@ -987,10 +1060,12 @@ function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
       continue
     }
 
-    # Numbers
+    # Numbers (cw-r3f FIX-1, Q-CW-NUMDOT (a)): an exact ES2025 NumericLiteral (num_scan); an IdentifierStart, digit
+    # or backslash right after it refuses
     if (c ~ /^[0-9]$/ || (c == "." && pos + 1 < ULEN && U[pos + 1] ~ /^[0-9]$/)) {
-      st = pos; pos++
-      while (pos < ULEN && U[pos] ~ /^[0-9A-Za-z_.]/) pos++
+      st = pos
+      pos = num_scan(pos)
+      if (pos < 0) return 0
       push_tok("NUM", "0", st, pos, DEPTH)
       continue
     }
@@ -1037,6 +1112,14 @@ function lex(step,   pos, bol, c, nx, st, txt, q, rt, hd, sh, e) {
       LT_SH = sh
       pos++; continue
     }
+
+    # cw-r3f FIX-2 (Q-CW-NUMDOT / HEADER (a)): `...` is ONE PUNC token (a spread or rest, never a member dot)
+    if (c == "." && pos + 2 < ULEN && U[pos + 1] == "." && U[pos + 2] == ".") {
+      push_tok("PUNC", "...", pos, pos + 3, DEPTH)
+      pos += 3; continue
+    }
+    # cw-r3f FIX-1 (Q-CW-NUMDOT (a)): a PUNC . right after a NUM token (whitespace / comments between included) refuses
+    if (c == "." && LT_K == "NUM") { TOK_ERR = "member access on a numeric literal"; return 0 }
 
     # Two-char punctuators relevant to JS grammar
     if (pos + 1 < ULEN) {
@@ -1277,12 +1360,63 @@ function match_target_cc(name_loc,   pfx, pl, norm_nl, rest) {
 }
 
 # 1.3.1 class-window T-1 (class identity), cold path: END runs it only for a target with LN[f] >= 2 locations.
-# The block above is prototype 9648ef9e :157-:1023 verbatim (2 single quotes spelled \047: MAP_AWK is single-quoted).
-# cw_ident ports the prototype END :1115-:1226: "" = ONE (no A record), else the A record reason
+# The block above is prototype 35402176 :157-:1106 verbatim (3 single quotes on 2 lines spelled \047: MAP_AWK is
+# single-quoted). body_open + tripwire below are prototype 35402176 :1193-:1240 verbatim. cw_ident ports the
+# prototype END :1247-:1360: "" = ONE (no A record), else the A record reason
 # `class-window: <class>: <text>` (classes: research/class-window/cases/REASONS.tsv), or the unaudited-V8 reason.
 # The V8 gate runs first; prototype LOG_ERR rows are X records (failx) here; the tokenizer runs once per script id.
+
+# The body { of a class header, scanned from token j0 at header depth d. chk 0 = the 9648ef9e scan (the first { at
+# paren / bracket balance 0 and depth d). chk 1 = cw-r3f FIX-5 (Q-CW-HERITAGE (a)), the heritage allowlist: at
+# balance 0 only an ID other than class / function / new / async / await / yield, a PUNC `.`, `?` + `.`, or a ( / [
+# that opens a balanced group with free contents; the { must not be the first heritage token (an empty heritage
+# is an object literal, never the body). Returns the { token, -1 at EOF, or -2 with HER_TOK = the refused token.
+# Groups are free, but the header loop still visits every token, so a same-name class inside one is counted
+# (VERIFY-fable D-5).
+function body_open(j0, d, chk,   j, pd, bd, tt, k) {
+  pd = 0; bd = 0
+  for (j = j0; j <= NTOK; j++) {
+    tt = TK_T[j]; k = TK_K[j]
+    if (k == "PUNC" && tt == "{" && pd == 0 && bd == 0 && TK_D[j] == d) {
+      if (chk && j == j0) { HER_TOK = tt; return -2 }
+      return j
+    }
+    if (tt == "(") pd++
+    else if (tt == ")") pd--
+    else if (tt == "[") bd++
+    else if (tt == "]") bd--
+    else if (chk && pd == 0 && bd == 0) {
+      if (k == "ID" && !(tt in HER_NO)) continue
+      if (k == "PUNC" && tt == ".") continue
+      if (k == "PUNC" && tt == "?" && j + 1 <= NTOK && TK_K[j + 1] == "PUNC" && TK_T[j + 1] == ".") { j++; continue }
+      HER_TOK = tt; return -2
+    }
+    if (chk && (pd < 0 || bd < 0)) { HER_TOK = tt; return -2 }
+  }
+  return -1
+}
+
+# cw-r3f FIX-6 (Q-CW-TRIPWIRE (a)): a raw-text merge tripwire, independent of the tokenizer. Inside the unescaped
+# units [a, b], the word `class` (no IdentifierPart unit before or after it), optional whitespace, then a
+# backslash, or <TARGET_NORM> with no IdentifierPart unit after it. Returns the offset of that `class`, or -1.
+function tripwire(a, b,   k, q, acc) {
+  for (k = a; k + 4 <= b; k++) {
+    if (U[k] != "c" || U[k + 1] != "l" || U[k + 2] != "a" || U[k + 3] != "s" || U[k + 4] != "s") continue
+    if (k > 0 && is_id_part(U[k - 1])) continue
+    q = k + 5
+    if (q <= b && is_id_part(U[q])) continue
+    while (q <= b && is_ws(U[q])) q++
+    if (q > b) continue
+    if (U[q] == "\\") return k
+    acc = ""
+    while (q <= b && length(acc) < length(TARGET_NORM)) acc = acc U[q++]
+    if (acc == TARGET_NORM && (q > b || !is_id_part(U[q]))) return k
+  }
+  return -1
+}
+
 function cw_why(c, x) { gsub(/[^ -~]/, "?", x); return "class-window: " c ": " x }
-function cw_ident(f,   n_locs, li, k, sid, s, e, scr, n_scrs, the_scr, seen_scr, lnorm, l_has_csi, l_sid, l_s, l_e, n_sids, the_sid, seen_sid, ncls, cls_kw, cls_b0, cls_b1, t, j, tt, pd, bd, open_t, close_t, n_ctor, n_v22, n_inst, n_stat) {
+function cw_ident(f,   n_locs, li, k, sid, s, e, scr, n_scrs, the_scr, seen_scr, lnorm, l_has_csi, l_sid, l_s, l_e, n_sids, the_sid, seen_sid, ncls, cls_kw, cls_b0, cls_b1, t, j, open_t, close_t, n_ctor, n_v22, n_inst, n_stat, tw) {
   if (!(V8K in V8AUD)) return "class-window: unaudited: class-window not audited for V8 " V8K
   n_locs = LN[f]
   TARGET_NORM = norm_esc_str(f)
@@ -1320,7 +1454,7 @@ function cw_ident(f,   n_locs, li, k, sid, s, e, scr, n_scrs, the_scr, seen_scr,
     CW_TSID = the_sid ""
     SCR_CJS = (ss_url[the_sid] ~ /\.cjs$/) ? 1 : 0
     if (!unescape_units(ss_raw[the_sid])) CW_TERR = cw_why("unescape", UNESC_ERR)
-    else if (!tokenize()) CW_TERR = (substr(TOK_ERR, 1, 7) == "slash: ") ? cw_why("slash", substr(TOK_ERR, 8)) : cw_why("tokenizer", TOK_ERR)
+    else if (!tokenize()) CW_TERR = (substr(TOK_ERR, 1, 7) == "slash: ") ? cw_why("slash", substr(TOK_ERR, 8)) : ((TOK_ERR == "escape sequence in code") ? cw_why("escape", TOK_ERR) : cw_why("tokenizer", TOK_ERR))
     else CW_TERR = ""
   }
   if (CW_TERR != "") return CW_TERR
@@ -1331,15 +1465,13 @@ function cw_ident(f,   n_locs, li, k, sid, s, e, scr, n_scrs, the_scr, seen_scr,
   for (t = 1; t <= NTOK; t++) {
     if (TK_K[t] == "ID" && TK_T[t] == "class" && (t == 1 || TK_T[t - 1] != ".")) {
       if (t + 1 <= NTOK && TK_K[t + 1] == "ID" && TK_T[t + 1] == TARGET_NORM) {
-        pd = 0; bd = 0; open_t = -1
-        for (j = t + 2; j <= NTOK; j++) {
-          tt = TK_T[j]
-          if (tt == "(") pd++
-          else if (tt == ")") pd--
-          else if (tt == "[") bd++
-          else if (tt == "]") bd--
-          else if (tt == "{" && pd == 0 && bd == 0 && TK_D[j] == TK_D[t]) { open_t = j; break }
-        }
+        # cw-r3f FIX-4 (Q-CW-HEADER (a)): the pair must be a declaration header, `{` or ID `extends` next, else refuse.
+        # FIX-5 (Q-CW-HERITAGE (a), VERIFY-fable D-3): only the TARGET header runs the heritage allowlist.
+        j = t + 2; open_t = -1
+        if (j <= NTOK && TK_K[j] == "PUNC" && TK_T[j] == "{") open_t = j
+        else if (j <= NTOK && TK_K[j] == "ID" && TK_T[j] == "extends") open_t = body_open(t + 3, TK_D[t], 1)
+        else return cw_why("header", "class " f " is not followed by { or extends")
+        if (open_t == -2) return cw_why("header", "unsupported class heritage " HER_TOK)
         if (open_t < 0) return cw_why("header", "malformed class header for " f)
         close_t = -1
         for (j = open_t + 1; j <= NTOK; j++) {
@@ -1394,6 +1526,10 @@ function cw_ident(f,   n_locs, li, k, sid, s, e, scr, n_scrs, the_scr, seen_scr,
   if (n_ctor != 1) return cw_why("ctor-count", "want exactly 1 constructor location, got " n_ctor)
   if (n_v22 > 1) return cw_why("init-mix", "too many V22_INIT spans (" n_v22 " > 1)")
   if (n_v22 > 0 && (n_inst > 0 || n_stat > 0)) return cw_why("init-mix", "mixed V22_INIT and V24_INIT spans")
+  # cw-r3f FIX-6 (Q-CW-TRIPWIRE (a)): after every allowlist / count check accepts, the raw-text tripwire over
+  # [cls_kw + 1, cls_b1] (a hidden same-name class boundary inside the accepted span refuses)
+  tw = tripwire(cls_kw + 1, cls_b1)
+  if (tw >= 0) return cw_why("tripwire", "merge tripwire: raw text class at " tw " inside class " f " span " cls_kw ".." cls_b1)
   return ""
 }
 BEGIN {
@@ -1567,7 +1703,7 @@ $1 == "map" {
   MCNT[sk]++
   next
 }
-# 1.3.1 class-window (T-1) input rows (prototype 9648ef9e :1034-:1049, :1092-:1108), after the map rule so a map line
+# 1.3.1 class-window (T-1) input rows (prototype 35402176 :1117-:1132, :1175-:1191), after the map rule so a map line
 # pays no extra test. V8K (maj.min) comes ONLY from a v8-version row at log line 1 (Q-CW131-T2LINE1 (a)); any other
 # placement or a non-numeric part -> "?" (cw_ident refuses it as not audited)
 $1 == "v8-version" { V8K = (NR == 1 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/) ? ($2 "." $3) : "?"; next }
@@ -3072,7 +3208,7 @@ code-source-info,0x2000,22,15,27,C0O15'
   cwp 'CW95 disagree K4 refuse' 'K C;A C|class-window: slash: structure differs: K4 at 28;' 'x = in/ b( extends/ (c/ d )'
   cwp 'CW96 disagree K5 refuse' 'K C;A C|class-window: slash: structure differs: K5 at 26;' '( in/ b) extends/ )/ c'
   cwp 'CW97 disagree K6 refuse' 'K C;A C|class-window: slash: structure differs: K6 at 28;' 'x = in/ b;/ c;'
-  cwp 'CW98 disagree K7 refuse' 'K C;A C|class-window: slash: structure differs: K7 at 29;' 'x = in/ b\\/* c */ d;'
+  cwp 'CW98 disagree K7 refuse' 'K C;A C|class-window: slash: scan error in the DIV reading: escape sequence in code;' 'x = in/ b\\/* c */ d;'
   cwp 'CW99 disagree K8 refuse' 'K C;A C|class-window: slash: structure differs: K8 at 28;' 'x = in/ b"c"/ d;'
   cwp 'CW100 disagree K9 refuse' 'K C;A C|class-window: slash: structure differs: K9 at 28;' 'x = in/ b`c`/ d;'
   cwc 'CW101 disagree K10 refuse ([in/2]=[[1]/ 3]; in a class body)' 'C' 'K C;A C|class-window: slash: structure differs: K10 at 17;' \
@@ -3087,7 +3223,7 @@ code-source-info,0x2000,31,12,27,C0O12'
   cwp 'CW105 agree step d: scan error in DIV' 'K C;A C|class-window: slash: scan error in the DIV reading: HTML-like comment outside .cjs;' 'x = in/<!--/;'
   cwp 'CW106 agree step d: scan error in RE' 'K C;A C|class-window: slash: scan error in the RE reading: HTML-like comment outside .cjs;' 'x = in/ b\x27/<!--\x27;'
   cwp 'CW107 agree STATE: frame-stack difference refused' 'K C;A C|class-window: slash: no resync on the line;' 'x in/ b/if(c\n);'
-  cwp 'CW108 agree STATE: bracket-balance difference refused' 'K C;A C|class-window: slash: no resync on the line;' 'x = in/ b\\[/ d;'
+  cwp 'CW108 agree STATE: bracket-balance difference refused' 'K C;A C|class-window: slash: scan error in the DIV reading: escape sequence in code;' 'x = in/ b\\[/ d;'
   cwp 'CW109 agree STATE: member-flag source refused at step a (digit-first)' 'K C;A C|class-window: tokenizer: digit-first regex flag 2;' 'x in/ o.b/2a. return /x/;'
   cwp 'CW110 agree STATE: popped-) record difference refused' 'K C;A C|class-window: slash: in the DIV reading: after statement-head );' 'x in/ o.b/if(c) /x/i;'
   cwp 'CW111 agree STATE: for-await difference refused' 'K C;A C|class-window: slash: in the DIV reading: after statement-head );' 'x in/ o.b/for await(c) /x/i;'
