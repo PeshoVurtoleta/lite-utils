@@ -477,6 +477,7 @@ Q-CW-T2-PRIVBRAND (a), Q-CW-SLOT (a), Q-CW2-NONASCII (a).
   non-ASCII shas; 12.8).
 
 ### 12.2 Reason classes (Q-CW-REASONPIN (a); closed list, `cases/REASONS.tsv` `0be020c0` -> `9fbea496` -> `6dafe15b`)
+Forward pointer: the list shipped in 1.3.1 is `cases/REASONS.tsv` `0cafa608` (cw-r3f fix round, line 1413 of this file).
 REASONS.tsv holds 90 rows: R01-R71 (every reason 83274a68 can print, in check order, with the 83274a68 line that
 prints it), P1-P4 (`tokenizer`, the r3 paren stack) and S1-S15 (`slash`). cw-r3c adds row F1 (`tokenizer`,
 `js tokenizer failed: non-ASCII regex flag `, var; 91 rows, `9fbea496`); inside a reading the same text is wrapped by

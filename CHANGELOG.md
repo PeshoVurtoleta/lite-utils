@@ -7,12 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- shape-diff: every `ambiguous target function` line (a plain function's too, e.g. two same-name `mk`) now ends with
+  a suffix, `(class-window: <reason class>: <reason text>)`; the reason classes are the ones the suffix prints (escape,
+  tokenizer, header, tripwire among them). On a V8 the class-window was not audited for (it is audited for 12.4, 13.6,
+  14.6, 15.6 only) the ambiguous line ends with `(class-window: unaudited: class-window not audited for V8 <x.y>)`.
+  The CLI and the exit codes are unchanged. The related limit (a NON-target class with fields reads `NO-VERDICT`)
+  stays a known limit. REPORTED
+  (one local run, K=7 ABBA, Darwin arm64, BSD awk, 2026-12-02, `.handoff/cw-131/qa/LATENCY-run1.log`, local, untracked):
+  the log-reading awk stage alone (not a whole run) took about 1.6x - 2x as long on the two class targets measured and
+  the same time (1.000x) on one target with a single location.
 - README badges: the bundlephobia bundle-size badge is replaced by npm unpacked size (bundlephobia refuses to build
   a CLI-only package, so the old badge could only show an error); added a node badge (read from `engines.node`) and
   a dependencies-0 badge.
 
 ### Fixed
 
+- shape-diff `--fn <Class>` on a class with instance or static fields (private fields and `static {}` included) no
+  longer always reads `NO-VERDICT` `ambiguous target function`: V8 logs each field initializer under the class name at
+  the field line, and a class whose other locations are only its own field initializers now reads as one target,
+  decided from the V8 source spans in the log. It fails closed (the ambiguous line stays, with a class-window suffix)
+  on any shape it cannot prove, and on a V8 outside the audited majors (see Changed).
 - code-size-diff's REPORTED lists (report mode `REPORTED all tiers:` and diff mode `REPORTED before:` /
   `REPORTED after:`) no longer start with a comma under mawk, the default awk on Debian and Ubuntu (1.3.0 printed
   e.g. `ignition=,39B  turbo=,240B`): the statement `list[t] = (t in list) ? ... : sz` tested `(t in list)` while

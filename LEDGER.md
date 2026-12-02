@@ -254,6 +254,15 @@ map / shape event", so a clean array / arithmetic function reads NO-VERDICT unle
 not a guess; none of the three is re-opened without a new mechanism. Tier: design (no gate). Evidence (local,
 untracked): `.handoff/b103/SPEC-1.2.0.md` sections 2 / 7 / 9.
 
+**#171 class-window T-2 (the forged location) is declined for 1.3.1, and F-CW1 is falsified (Q-CW131-T2FORGE (a)).**
+The T-2 limit (a NON-target class with fields reads NO-VERDICT) stays a known limit in README / llms.txt; the work moves
+to research cw-r4. F-CW1, the claim that the conjunction is unforgeable from JS (RESEARCH :86-:87, Rung 1 :46), was
+FALSIFIED by REVIEW-G2-B5 blocker 1: a getter named `<Symbol: (class_fields_symbol)>` passes a whole-line substring
+test over V8-printed details, and the prototype 9648ef9e :73 shares it. Law candidate: a substring test over text V8
+prints from user-chosen names (function names, keys) is never a proof of origin. Evidence (local, untracked):
+`.handoff/cw-131/PLAN.md` (A-9, C-12), `.handoff/NEXT.md` FILLER 263;
+`.handoff/cw-131/REVIEW-G2-B5.md`. Unit cw-131.
+
 ---
 
 ## B. Defects found and fixed
@@ -1539,6 +1548,17 @@ untracked): `.handoff/b107/BRIEF-GX-B2.md`, `.handoff/b107/RULINGS-b107.md`.
 
 **#165 csd-130c sweep (unreleased; the gap landed in b15ef19, fixed in b88606f): a new root joins many hard-coded per-root test rosters, and no plan task named four of them.** Adding code-size-diff as the seventh root, a Haiku sweep for lists that name shape-diff but not code-size-diff found pack.test (planned) and four that no G3 task named: out-input-refuse, nonpath-cr-refuse, audit-x6 and final-trap. Writing PLAN A14-1 (the out-input-refuse rows; the rows themselves are unit G3-B3) then found an ENGINE gap: the new root never reset OUT_NAMES, so an inherited env value joined rep_refuse unquoted (`*` globbed the cwd), where ic-diff and shape-diff reset it (Q-B107-SDOUTNAMES (a)); it was fixed in the next engine batch (PLAN A14-6). Rule: before planning a new root, sweep every test roster and census that lists roots, and plan a task per gap; a roster gap can hide an engine gap, so read what each roster checks. Evidence (local, untracked): `.handoff/csd-130/SWEEP-rosters-csd130c.md`, `.handoff/csd-130/PLAN.md` A14; A14-6 landed in b88606f.
 
+**#172 class-window cw-r3f (2026-12-01): a tokenizer-premise closure is re-attacked by an outside model first.**
+cw-r3f (2026-12-01): two outside-model attacks on the class-window prototype (neon 101 cases, Fable 238; 6 root
+families T1-T5 + FOREIGN; 27 merges / 89 cells (neon 22 / 69, Fable 5 / 20) of fail-open wrong ONE on 9648ef9e,
+plus 31 span-only cases (neon 24, Fable 7)) falsified three premises of the R3 closure (exact member flags, escaped
+names never keywords, every `class <T>` pair a declaration). Fix round FIX-1..6 (exact NumericLiteral, `...`
+token, escape refusal, header / heritage checks, raw-text tripwire): re-attack 0 WRONG over 1356 cells; 140
+mutants, 0 survivors; costs counted (12 attack cases + u3 N03, 0 real-code cells). Law: a closure argued from
+tokenizer premises is re-attacked by an outside model before it ships.
+Evidence (local, untracked): `.handoff/class-window-selfrun-r3/HANDBACK.md` :1039-:1045; `.handoff/cw-131/FACTS-r3f.md`.
+Unit cw-131.
+
 ---
 
 ## F. Open / known limits
@@ -2105,6 +2125,7 @@ fields reads NO-VERDICT (each field declaration adds a 1-hit top-level CopyAddDe
 as non-target instability); a field-less class reads SAME (C-21 MapCreate single-hit rule). T-1 / T-2: see #153 and
 Q-B119-T1 (a); no fix version is promised.
 Erratum (b120, M14): the default-tier A/B in (5) ran against the research prototype, not the shipped root.
+Amended 1.3.1: (14) fixed within the stated limit (#170, #172); (15) stands.
 
 **#147 shape-diff LEAD D-F: an attribute-only reconfigure may be filtered as a no-op (UNVERIFIED, b103).** A `(+N maps)`
 generalization line whose from / to representations are identical is filtered as a no-op by the shape reader; a
@@ -2153,3 +2174,15 @@ green the suite. Evidence (local, untracked): `.handoff/evidence/realproj-1.2.0/
 **#169 csd-130q qa: the first document-only Limits sentence was a universal that boundary drivers broke.** The sentence "a driver that compiles WebAssembly reads NO-VERDICT" was contradicted on boundary shapes: a never-called WebAssembly.Module and a `--no-liftoff` run read a correct OK (REPORTED: qa csd-130q on v22 / v24 / v26), and a `fetch()` driver reads NO-VERDICT with no Wasm in its text (undici's llhttp is Wasm). Ruled Q-CSD130Q-WASMDOC (a); `-h` now reads "a driver that runs WebAssembly can read NO-VERDICT (a .ts driver, or one that calls fetch(), runs Wasm too)". Rule: a Limits sentence is probed on boundary shapes before it ships, and a fail-closed limit is worded "can read NO-VERDICT" unless every shape was measured. Evidence (local, untracked): `.handoff/csd-130q/REPORT-qa.md`. Units csd-130p / csd-130q.
 
 **#170 class-window research (1.3.1; cw-r2 -> cw-r3e, 2026-11-27 - 2026-12-01): a tokenizer that settles `/` from the previous token alone let valid ESM hide a `class C {` header, and the fix had to be a property (both readings agree), not a route list.** The cw-r2 prototype (83274a68) read each `/` as division or regex from the previous significant token; RECHECK-cw-r2 showed that a `/` V8 reads the other way hides `class C {` and moves element groups onto another class (a wrong `ONE`: live on 4 nodes in round 1, on canned logs on 83274a68). Each refused route (Q-CW-SLASH, Q-CW-SLASH2 `of`, Q-CW-SLASH3 ASI) was followed by a new route in the next prompt review, so a per-route table was a denylist (law 4). Q-CW-SLASHCLOSE (a) "Both readings agree" keeps the table as a fast path and lexes every other `/` both ways to the resync point (bounded to its line), refusing when the structure tokens differ; R3 closes on that property, so a new route must break agreement, not dodge a list. Rulings ladder (RECHECK-cw-r2 section 5, RECHECK-cw-r3 section 9; 2026-11-30 / 2026-12-01): SLASH (a), REASONPIN (a), SLASH2 (a), SLASH3 (a), SLASHCLOSE (a), SLASHBRACKET (a) (a computed key ends at its first `]`: K10), PREREAD (a), RCNEWREF (a), FB1 (b), PREREAD2 (a), PREREAD3 (a), LSPS (a) (U+2028 / U+2029 in code are LineTerminators: a5904f6f read a live wrong `ONE` on v24+ through `<LS>-->`), D1LIST (a), ORACLEFREEZE (a), LSSTR (a). Every later review found the next hole in the closure ARGUMENT, not in a measured cell: the agreement argument must place every parser read (structure events, STATE, same-result bins), or a literal builder cannot close it. Status: R3 CLOSED on 9648ef9e WITHIN THE STATED R3 LIMIT, for the code (RECHECK-cw-r3e section 4; limit text re-reviewed in .handoff/cw-proposal/REVIEW-docfix.md). Known fail-closed limits: a raw U+2028 / U+2029 inside a string literal refuses (Q-CW-LSSTR (a)); D1 / D7 rest on the REGEX_KW / HEAD_KW enumerations, re-audited every V8 major (ROADMAP, Q-CW-D1LIST (a)). Evidence (REPORTED, untimed, darwin-arm64, BSD awk): self-test 181 ok; C.2 682 saved cells (real code 18 / 18) with 0 NEWREF / WRONG / MOVED / MISMATCH / UNMAPPED; live LS / PS rows 20 / 20 on 5 nodes; C.3 127 mutants, 0 survivors. Linux gawk / mawk / uutils UNVERIFIED; latency on 9648ef9e UNMEASURED. Files: `research/class-window/` (the drop: RESEARCH.md section 12 is binding); local, untracked: `.handoff/research/post-1.0/class-window/RECHECK-cw-r2.md`, `RECHECK-cw-r3.md`, `RECHECK-cw-r3e.md`, `.handoff/evidence/class-window/r3/`, `.handoff/PROPOSAL-class-window.md`.
+Shipped 1.3.1 (T-1 only; prototype 35402176): R3 re-closed on 8428dfb1 / 35402176 after the cw-r3f fix round (#172);
+REASONS 0cafa608, 99 rows, 25 classes. T-2 is declined for 1.3.1 (#171). ENGREPLAY (REPORTED; awk only, 0 node
+invocations; Darwin arm64, BSD awk; host QUIET; 2026-12-02; local, untracked: `.handoff/cw-131/qa/ENGREPLAY-run1.log`
+55fb0d2d): on the APPROVED root 31d6ac87, 1368 rows = 1340 MATCH (OK_ONE 702, REFUSED 606, TRUTH_FOREIGN 8, ONE_1LOC 12,
+CONTROL 12) + 28 NOPROTO; DIFFER / UNMAPPED / NOLOG 0; comparator controls 4 / 4; on the control root 4c598750, DIFFER
+488 (285 decision + 203 text). Latency (REPORTED, one local run, K=7 ABBA, untracked:
+`.handoff/cw-131/qa/LATENCY-run1.log` 1961bfbf; `quiet-lock run --strict` rc 0, host QUIET, load1 1.34 vs baseline 1.34,
+2026-12-02T06:12Z, Darwin arm64, BSD awk 20200816, bash 3.2.57, node v26.8.2; the MAP_AWK log-reading stage alone, old
+bddbaa9 root vs new c028237 root; logs 12-16 MB): v22.23.5 LiteSignal `--fn ReactiveNode` (not ambiguous on either
+build; output byte-identical) median 0.2532 s -> 0.2533 s (1.000x); v26.8.2 LiteYggdrasil `--fn SumSequence` (old
+ambiguous, new one target) 0.2091 s -> 0.4153 s (1.986x); v26.8.2 LiteFastBit32 `--fn FastBit1024` (same) 0.2062 s ->
+0.3345 s (1.622x). Full numbers: `.handoff/cw-131/evidence/g4r-ql-HANDBACK.md`.

@@ -297,7 +297,11 @@ the function `mk` (name the functions to compare with `--fn`).
   compaction) are followed, not refused: a map keeps its elements kind at its new address, a malformed one is
   `NO-VERDICT` `map-move does not parse`, and `--stress-compaction` runs are readable (C-30, Q-B113-F2). A `--fn` name
   defined at more than one location in a run (a same-named function at another path) reads `NO-VERDICT` `ambiguous
-  target function '<fn>' defined at >1 location in run 1` (M3). Optimized-frame hits fold into the first interpreted
+  target function '<fn>' defined at >1 location in run 1` (M3), except a class whose other locations are its own
+  field initializers: that class reads as one target (the class-window; audited V8 12.4, 13.6, 14.6, 15.6 only, any
+  other V8 reads `NO-VERDICT` `class-window not audited for V8 <x.y>`; group-boundary checks run on V8 13.6+
+  (node 24+) only, on 12.4 the class body is one span). Every ambiguous line (a plain function's too) ends with
+  `(class-window: <reason class>: <reason text>)`. Optimized-frame hits fold into the first interpreted
   site of the same function / kind / detail (C-23). A `DIFF` report also prints a differing unattributed delta
   (REPORTED; the verdict stays `DIFF`).
 - **Transitions.** Normal monomorphic Transition / InitialMap counts are REPORTED by default; `--include-transitions`
@@ -705,9 +709,28 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   with no warm-up evidence ends `NO-VERDICT`; and the traced tier is not node's default (see the section).
 - `shape-diff` real-code limits (LEDGER #146, #153; a pass over LiteSignal, LiteArena, LiteFastBit32, LiteLogLogN and
   LiteYggdrasil on node v26.8.2 and v26.3.1, REPORTED; all fail closed or are named here):
-  - `--fn <Class>` on a class with instance or static fields (private fields and `static {}` included) reads
-    `NO-VERDICT` `ambiguous target function`: V8 logs each field initializer under the class name at the field line. A
-    class expression escapes (its initializer is unnamed). Target the methods, not the class.
+  - `--fn <Class>` on a class with instance or static fields (private fields and `static {}` included):
+    fixed in 1.3.1 within the stated limit (the class-window, see Classes; V8 logs each field initializer under the
+    class name at the field line, and a
+    class whose other locations are only its own field initializers now reads as one target). Still
+    `NO-VERDICT` `ambiguous target function` (with the `(class-window: <reason class>: <reason text>)` suffix when the
+    window refused): a class that is also defined elsewhere (a second same-name definition at another path), and any
+    V8 outside 12.4, 13.6, 14.6, 15.6 (`class-window not audited for V8 <x.y>`). A class expression escapes (its
+    initializer is unnamed). Target the methods when a refusal prints.
+  - The class-window fails closed on a `/` whose regex and division readings disagree, raw U+2028 / U+2029 in a
+    string, Zs spaces in code, and grammar newer than ES2025. It also refuses by the class the suffix prints:
+    `escape` (a backslash in code; one inside a reading of an ambiguous `/` is class `slash`), `tokenizer` (a numeric
+    literal followed by `.`, an identifier or a digit, e.g. member access on a numeric literal), `header` (a
+    `class <T>` that is not a declaration header, or a target heritage outside the allowlist, a tagged template
+    included) and `tripwire` (raw `class <T>` text inside the accepted class span, e.g. in a multi-line template
+    field). Each of these is a counted fail-closed cost: valid code in these shapes reads ambiguous instead of one
+    target. The tripwire matches `class`, whitespace and the name only, so a comment gap (`class/**/C`) does not trip
+    it (the tokenizer checks still apply).
+  - A class-element text `class C extends ...` passes the header checks only with synthetic locations (REPORTED rows):
+    V8 logs no code named C for such text on the four nodes probed, so no real log reaches a window.
+  - Functions compiled in eval, `data:` or other non-path scripts are not part of any target (the same scope as every
+    shape-diff attribution path since 1.2.0): a same-name class there is ignored, and a log that forges such a
+    location into the target refuses.
   - An added or removed NON-target class with fields reads `NO-VERDICT`: each field declaration adds a 1-hit top-level
     `CopyAddDescriptor` `MAP_REPLACE` line per run, counted as non-target instability. A field-less class reads `SAME`
     (the MapCreate single-hit rule).

@@ -262,16 +262,24 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.3.1 class-window (was "1.2.1": class identity for T-1 / T-2 from V8 source spans; intake
      .handoff/research/post-1.0/class-window/INTAKE-1.2.1.md): research drop + recheck before any planner; after
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).
-     Research drop research/class-window/ (prototype 9648ef9e): R3 CLOSED within its stated limit (RECHECK-cw-r3e;
-     LEDGER #170); the planner waits on .handoff/PROPOSAL-class-window.md and its Q-CW-* rulings.
+     Status (cw-131): T-1 only. The 1.3.1 engine ports prototype 35402176 (R3 re-closed after the cw-r3f fix round,
+     LEDGER #172; the shipped paragraph is in README / llms.txt / CHANGELOG [Unreleased]). T-2 (the forged
+     location, a NON-target class with fields) is declined for 1.3.1 (LEDGER #171) and goes to research cw-r4.
+     Research drop research/class-window/ (RESEARCH.md section 12 is binding; LEDGER #170).
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
+     Enforced by the audited-V8 list: V8AUD in shape-diff.sh (read by `cw_ident`,
+     shape-diff.sh:1431); a V8 major not in it reads NO-VERDICT "class-window not audited for V8 <x.y>". To add a
+     major: (1) re-audit REGEX_KW / HEAD_KW against the grammar of that V8 and its ECMAScript edition; (2) capture the
+     span cells and run the class-window self-test on a node of that major; (3) add the major to V8AUD in src with a
+     self-test row that fails without it.
      Research capture (Q-REL-CI (a)): one workflow_dispatch-only GitHub workflow runs the research drops'
      self-tests + probes on ubuntu-latest, node 22 / 24 / 26; `npm test` does not change. Written in b124:
      `.github/workflows/research-capture.yml` (code-size-diff + import-audit, plus bytecode-context by Q-L12-CI
-     (a); class-window joins once cw-r2 moves its drop to a tracked `research/class-window/`); the maintainer
-     triggered it on 2026-11-28 (run 46087278472) and 2026-11-29 (run 46214935427), both success.
+     (a); class-window is an input `drop` choice, with the tracked `research/class-window/` self-test and probes
+     (cw-131 G1; run 46762529671 on b788916, success)); the maintainer triggered it on 2026-11-28 (run 46087278472)
+     and 2026-11-29 (run 46214935427), both success.
      Release blockers added 2026-11-26 (maintainer: "Yes, add to roadmap"), from the real-project pass on
      LiteSignal (b112, evidence .handoff/b112/real-signal/HANDBACK.md), fixed before 1.2.0 ships:
      - F1 (wrong verdict): it reports instability when one side builds an object literal with a property count
