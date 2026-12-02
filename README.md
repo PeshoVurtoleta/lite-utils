@@ -24,7 +24,7 @@ answer in its own trace output, but reading two traces by eye does not scale and
 flags, reduces the trace to a normalized multiset, compares it between two builds, and ends with a `VERDICT` line and
 an exit code. Anything it cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-Install (version 1.3.0), three ways:
+Install (version 1.3.1), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -632,10 +632,10 @@ holds only for the build it was measured on.
 
 ## Testing
 
-`npm test` runs 4924 tests (node:test), 4906 pass / 0 fail / 18 skip in one local run (2026-11-30, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 1809 s, host QUIET at start (load1 2.14 vs baseline 1.34; load15 13.68 at end); the
-1.3.0 release gate, tree 56996fb + the 1.3.0 release-step files, before this line was filled; a measurement, not a
-guarantee).
+`npm test` runs 4991 tests (node:test), 4973 pass / 0 fail / 18 skip in one local run (2026-12-02, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 1864 s, host PRELIMINARY at start (load1 2.94 vs baseline 1.34; load15 13.37 at end);
+the 1.3.1 release gate, tree 9f78220 + the 1.3.1 release-step files, before this line was filled; a measurement, not
+a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 

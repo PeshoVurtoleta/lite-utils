@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-02
+
+Patch release: shape-diff `--fn <Class>` on a class with fields can now read as one target (class-window T-1), and
+code-size-diff's REPORTED lists no longer start with a comma under mawk. The CLI and the meaning of the exit codes are
+unchanged.
+
 ### Changed
 
 - shape-diff: every `ambiguous target function` line (a plain function's too, e.g. two same-name `mk`) now ends with
@@ -12,10 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tokenizer, header, tripwire among them). On a V8 the class-window was not audited for (it is audited for 12.4, 13.6,
   14.6, 15.6 only) the ambiguous line ends with `(class-window: unaudited: class-window not audited for V8 <x.y>)`.
   The CLI and the exit codes are unchanged. The related limit (a NON-target class with fields reads `NO-VERDICT`)
-  stays a known limit. REPORTED
-  (one local run, K=7 ABBA, Darwin arm64, BSD awk, 2026-12-02, `.handoff/cw-131/qa/LATENCY-run1.log`, local, untracked):
-  the log-reading awk stage alone (not a whole run) took about 1.6x - 2x as long on the two class targets measured and
-  the same time (1.000x) on one target with a single location.
+  stays a known limit.
+  REPORTED (one local run, K=7 ABBA, Darwin arm64, BSD awk, 2026-12-02, `.handoff/cw-131/qa/LATENCY-run1.log`, local,
+  untracked): the log-reading awk stage alone (not a whole run) took about 1.6x - 2x as long on the two class targets
+  measured and the same time (1.000x) on one target with a single location.
 - README badges: the bundlephobia bundle-size badge is replaced by npm unpacked size (bundlephobia refuses to build
   a CLI-only package, so the old badge could only show an error); added a node badge (read from `engines.node`) and
   a dependencies-0 badge.

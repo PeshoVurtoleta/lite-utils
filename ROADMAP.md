@@ -262,8 +262,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.3.1 class-window (was "1.2.1": class identity for T-1 / T-2 from V8 source spans; intake
      .handoff/research/post-1.0/class-window/INTAKE-1.2.1.md): research drop + recheck before any planner; after
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).
+     1.3.1 release step prepared 2026-12-02 (gate 4991 tests, 4973 pass, 0 fail, 18 skip; mocks corpus 158/158);
+     tag / push / publish by the maintainer.
      Status (cw-131): T-1 only. The 1.3.1 engine ports prototype 35402176 (R3 re-closed after the cw-r3f fix round,
-     LEDGER #172; the shipped paragraph is in README / llms.txt / CHANGELOG [Unreleased]). T-2 (the forged
+     LEDGER #172; the shipped paragraph is in README / llms.txt / CHANGELOG [1.3.1]). T-2 (the forged
      location, a NON-target class with fields) is declined for 1.3.1 (LEDGER #171) and goes to research cw-r4.
      Research drop research/class-window/ (RESEARCH.md section 12 is binding; LEDGER #170).
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
