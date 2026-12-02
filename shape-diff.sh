@@ -42,6 +42,17 @@
 # Classes: a ReplaceDescriptors map line is MAP_REPLACE for every reason, target and non-target, except
 #   a reason-MapCreate line whose (owner, source site) has exactly 1 hit in a run: it is not counted
 #   (the literal-map cache fill; execution evidence is kept); >= 2 hits count.
+# Class window: a class whose other locations are its own field initializers reads as one target.
+#   Audited V8 12.4, 13.6, 14.6, 15.6 only; any other V8 reads NO-VERDICT
+#   "class-window not audited for V8 <x.y>". Group-boundary checks run on V8 13.6+ (node 24+) only; on
+#   12.4 the class body is one span. A refusal keeps the ambiguous line and appends
+#   "(class-window: <reason class>: <reason text>)". It fails closed on: a `/` whose readings disagree,
+#   raw U+2028 / U+2029 in a string, Zs spaces in code, grammar newer than ES2025.
+#   It also refuses, by the class the suffix prints: escape (a backslash in code; one inside a reading
+#   of an ambiguous `/` is class slash); tokenizer (a numeric literal followed by `.`, an identifier or a
+#   digit); header (a `class <T>` that is not a declaration header, or a target heritage outside the
+#   allowlist, a tagged template included); tripwire (raw `class <T>` text inside the accepted class span).
+#   Scope: functions compiled in eval, data: or other non-path scripts are not part of any target.
 
 # Combines ALL THREE V8 shape streams in ONE run:
 #   1. --log-maps --logfile=<abs>/run.log  (keeping map-details ON: separates

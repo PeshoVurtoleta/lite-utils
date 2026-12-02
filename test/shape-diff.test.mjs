@@ -9,8 +9,9 @@
 // row-to-mutant facts of the b105 G-E / b106 G-E2 hand-backs and reviews -- never what the script printed (the ROW labels
 // 41-44 and 45-58 alone are copied by script from the built root's self-test output, as the G-E2 B2 / b113 E-B3 briefs order).
 // TIER: DETERMINISTIC. No real node: the self-test feeds canned text and its own fake node; the e2e rows run
-// test/fixtures/shape-diff/canned/fake-node.sh copied into a private temp dir. git: the A8 old twin only (`git show 9770f78:`,
-// a history pin: skipped when the commit is absent, a failure under CI=true).
+// test/fixtures/shape-diff/canned/fake-node.sh copied into a private temp dir. git: the A8 old twin (`git show 9770f78:`) and
+// the H-CW RED twin (`git show 9028524:`) only, history pins: skipped when the commit is absent, a failure under CI=true.
+// ORACLE (H-CW rows, cw-131 G2h-B1): .handoff/cw-131/PLAN-G2h-help.md PARAGRAPH + ASSERTIONS 3-4, ruling Q-CW-G2H-HGATE (a).
 //
 // Mutant table (60 = 35 + 11 E mutants (b113 E-B3) + 9 E-B5 mutants (b115 E-B3b) + 5 C mutants (b116 C-B2); the A8 M-OUTNAMES twin is outside it): each is ONE exact-once edit, except the multi-site engine hunks E-M8 / E-M3 (3 edits) and E-M2a / E-M7 / M-F2-EV (2), every edit exact-once (the census pins each count) (an anchor matching 0 or > 1 times fails the row) on a private copy
 // of the built root under os.tmpdir(); it must exit 1 with `self-test: <n> check(s) FAILED` and FAIL every named row
@@ -781,6 +782,96 @@ for (const val of ON_VALS) {
         assertOnRefused('M-OUTNAMES', e);
     });
 }
+
+// --- H-CW -h paragraph rows (cw-131 G2h-B1; oracle: .handoff/cw-131/PLAN-G2h-help.md PARAGRAPH + ASSERTIONS 3-4, ruling
+// Q-CW-G2H-HGATE (a)). The 11 PARAGRAPH lines are held here as literals (the plan's text, never read from the script or
+// the src file). `-h` runs in a private temp cwd with PATH = a logging node stub + /usr/bin:/bin: rc 2, 0 stderr bytes,
+// 0 node spawns, 0 TMPDIR entries, and every paragraph line exactly once, contiguous, in order, right after HCW_AFTER.
+// RED twin: the built root of 9028524 (sha256/8 4c598750, the pre-paragraph root; a reachable history pin like the A8 old
+// twin: skipped off CI when the commit is absent, a failure under CI=true). Control: the live text minus its `Scope:` line.
+const HCW_AFTER = '  (the literal-map cache fill; execution evidence is kept); >= 2 hits count.';
+const HCW_PARA = [
+    'Class window: a class whose other locations are its own field initializers reads as one target.',
+    '  Audited V8 12.4, 13.6, 14.6, 15.6 only; any other V8 reads NO-VERDICT',
+    '  "class-window not audited for V8 <x.y>". Group-boundary checks run on V8 13.6+ (node 24+) only; on',
+    '  12.4 the class body is one span. A refusal keeps the ambiguous line and appends',
+    '  "(class-window: <reason class>: <reason text>)". It fails closed on: a `/` whose readings disagree,',
+    '  raw U+2028 / U+2029 in a string, Zs spaces in code, grammar newer than ES2025.',
+    '  It also refuses, by the class the suffix prints: escape (a backslash in code; one inside a reading',
+    '  of an ambiguous `/` is class slash); tokenizer (a numeric literal followed by `.`, an identifier or a',
+    '  digit); header (a `class <T>` that is not a declaration header, or a target heritage outside the',
+    '  allowlist, a tagged template included); tripwire (raw `class <T>` text inside the accepted class span).',
+    '  Scope: functions compiled in eval, data: or other non-path scripts are not part of any target.',
+];
+const HCW_RED_SHA = '9028524'; const HCW_RED_SHA8 = '4c598750';
+// the ONE oracle: at most one problem per expected line (empty = the paragraph is there, once, in place)
+function hcwProblems(text) {
+    const L = text.split('\n');
+    const bad = [];
+    const at = L.indexOf(HCW_AFTER);
+    const na = L.filter((l) => l === HCW_AFTER).length;
+    if (na !== 1) bad.push(`anchor line appears ${na} times (want 1): ${HCW_AFTER}`);
+    HCW_PARA.forEach((want, i) => {
+        const n = L.filter((l) => l === want).length;
+        if (n === 0) bad.push(`missing line ${i + 1}: ${want}`);
+        else if (n > 1) bad.push(`line ${i + 1} appears ${n} times (want 1): ${want}`);
+        else if (na === 1 && L[at + 1 + i] !== want) bad.push(`line ${i + 1} out of place (want at anchor + ${i + 1}): ${want}`);
+    });
+    return bad;
+}
+function hcwHelp(path, what) {
+    const t = mkT('sdt-hcw-');
+    try {
+        for (const d of ['fk', 'cwd', 'tmp']) mkdirSync(join(t, d));
+        const stub = join(t, 'fk', 'node');
+        writeFileSync(stub, `#!/bin/bash\nprintf 'spawn %s\\n' "$*" >>'${t}/fk.log'\necho v21.0.0\n`);
+        chmodSync(stub, 0o755); writeFileSync(join(t, 'fk.log'), '');
+        const r = capSync(BASH, [path, '-h'], { cwd: join(t, 'cwd'), encoding: 'utf8', group: true,
+            env: { ...ENV, PATH: `${t}/fk:${BASE_PATH}`, TMPDIR: join(t, 'tmp') } }, E2E_CAP, what);
+        return { status: r.status, signal: r.signal, stdout: r.stdout, stderr: r.stderr, left: readdirSync(join(t, 'tmp')).length,
+            spawns: readFileSync(join(t, 'fk.log'), 'utf8').split('\n').filter((l) => l !== '').length };
+    } finally { rmSync(t, { recursive: true, force: true }); }
+}
+const hcwMsg = (e) => `rc=${e.status} signal=${e.signal} spawns=${e.spawns} left=${e.left}\n--- stdout\n${e.stdout}--- stderr\n${e.stderr}`;
+function hcwRan(name, e) {
+    assert.equal(e.status, 2, `${name}: -h rc\n${hcwMsg(e)}`);
+    assert.equal(e.stderr, '', `${name}: -h stderr bytes\n${hcwMsg(e)}`);
+    assert.equal(e.spawns, 0, `${name}: -h spawns no node\n${hcwMsg(e)}`);
+    assert.equal(e.left, 0, `${name}: TMPDIR entries left\n${hcwMsg(e)}`);
+}
+const haveHcwRed = skip ? false : (capSync('git', ['cat-file', '-e', `${HCW_RED_SHA}^{commit}`], { cwd: PKG, encoding: 'utf8', env: GIT_ENV },
+    30000, 'git cat-file').status === 0 ? true : `commit ${HCW_RED_SHA} not available (shallow clone?)`);
+const HCWREDSKIP = skip || (haveHcwRed === true || CI_STRICT ? false : haveHcwRed);
+let HCWLIVE = null;
+const hcwLive = () => (HCWLIVE ??= hcwHelp(SCRIPT, 'shape-diff -h'));
+test('H-CW -h paragraph: rc 2, 0 stderr bytes, 0 node spawns; the 11 Class window lines once, contiguous, right after the literal-map line', { skip }, () => {
+    const e = hcwLive();
+    hcwRan('live', e);
+    assert.deepEqual(hcwProblems(e.stdout), [], hcwMsg(e));
+});
+test('H-CW must-fail control: the live -h text minus its Scope: line -> exactly 1 problem (missing line 11)', { skip }, () => {
+    const e = hcwLive();
+    hcwRan('live', e);
+    const L = e.stdout.split('\n');
+    assert.equal(L.filter((l) => l === HCW_PARA[10]).length, 1, 'the live text holds the Scope: line once (the strip anchor)');
+    const p = hcwProblems(L.filter((l) => l !== HCW_PARA[10]).join('\n'));
+    assert.equal(p.length, 1, p.join('\n'));
+    assert.ok(p[0].startsWith('missing line 11: '), p[0]);
+});
+test(`H-CW RED (history): the built root of ${HCW_RED_SHA} (${HCW_RED_SHA8}) runs -h cleanly and fails the checker with >= 11 missing lines`, { skip: HCWREDSKIP }, () => {
+    const g = capSync('git', ['show', `${HCW_RED_SHA}:shape-diff.sh`], { cwd: PKG, encoding: 'buffer', env: GIT_ENV }, 30000, 'git show shape-diff.sh');
+    assert.equal(g.status, 0, `git show ${HCW_RED_SHA}:shape-diff.sh failed (CI=true: an unreachable pin is a failure)`);
+    assert.equal(createHash('sha256').update(g.stdout).digest('hex').slice(0, 8), HCW_RED_SHA8, `the RED twin is not ${HCW_RED_SHA8}`);
+    const d = mkT('sdt-hcwred-');
+    try {
+        const p = join(d, 'shape-diff.red.sh');
+        writeFileSync(p, g.stdout); chmodSync(p, 0o755);
+        const e = hcwHelp(p, `shape-diff -h (${HCW_RED_SHA})`);
+        hcwRan(HCW_RED_SHA, e);
+        const miss = hcwProblems(e.stdout).filter((s) => s.startsWith('missing line '));
+        assert.ok(miss.length >= 11, `${HCW_RED_SHA}: ${miss.length} missing-line problems (want >= 11)\n${hcwMsg(e)}`);
+    } finally { rmSync(d, { recursive: true, force: true }); }
+});
 
 // --- CLI rows (b116 C-B2; oracle: SPEC-1.2.0 C-25 / C-26 / C-27 (M9) and PLAN-FIX-C TASK 1 "Refusal order" / TASKS 2-3 / TASK 5 CL1-CL6, A1 / A2;
 // the expected texts are the spec's, not read back from the script). Every row runs the built root in a private mktemp cwd with
