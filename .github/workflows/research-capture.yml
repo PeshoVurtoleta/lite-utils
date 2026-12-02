@@ -6,7 +6,8 @@
 #                     research/code-size-diff/probes/run-probes.sh
 #   - import-audit    Q-IA-NODEFLOOR (a) / rung R7: research/import-audit/import-audit.prototype.sh --self-test and
 #                     research/import-audit/probes/run-probes.sh (it runs probes/check-premises.mjs itself, once per
-#                     case); plus probes/attacks/run-attacks.sh for the GNU grep NUL-key row (B4, attacks/nulkey.mjs)
+#                     case); plus probes/attacks/run-attacks.sh (gating, 17 rows; captures the GNU grep NUL-key row,
+#                     B4, attacks/nulkey.mjs)
 #   - bytecode-context Q-L12-CI (a): research/bytecode-context/probes/run-probes.sh --rung all (= R1 prototype
 #                     --self-test + R0 census + R2 / R3 / R4), once per awk: PATH awk, mawk, gawk where present
 #                     (passed as --awk BIN, no shim). R2.3 (the law-6 shipped bytecode-budget.sh lane, 2 of the 30
@@ -47,6 +48,8 @@
 #   ia-self-test-mawk   ^self-test: <n> check(s) ok$  (+ mawk identity)
 #   ia-probes           ^OVERALL PASS$
 #   ia-probes-mawk      ^OVERALL PASS$  (+ mawk identity)
+#   ia-attacks          ^TOTAL rows=17 pass=17 mismatch=0 todo=0 xpass=0$
+#   (node-22 leg, all five ia lanes: ^SKIP <lane>: Node >= 24 \(Q-IA-NODEFLOOR-R2 \(a\)\)$ instead; below)
 #   cw-self-test        ^class-window self-test: 215 ok$
 #   cw-self-test-mawk   ^class-window self-test: 215 ok$  (+ mawk identity)
 #   cw-probes           ^class-window probes (v<matrix node>.x.y): N assertion(s) ok$
@@ -71,10 +74,18 @@
 # of its log's provenance block (before `== begin output`) matches `^awk identity: mawk `; a missing shim or a failed
 # install would otherwise run GNU awk and pass. A missing identity line is a FAIL; the PASS / FAIL line prints the
 # identity. These six have no ABSENT branch.
-# ia-attacks is REPORTED only (never fails the leg; continue-on-error, so not even its timeout does): its frozen
-# ATTACK-EXPECT.tsv holds the HONEST verdicts of the ia-1.4.0 reviewer attacks, several of which the v1 prototype is
-# known to MISS (U2 REJECTED (DESIGN)); the row the capture is for is `ROW nulkey ...` in ia-attacks.rows.log
-# (BSD grep: NO-VERDICT; GNU grep >= 3.5: unverified).
+# ia-attacks GATES (ruling Q-IA-V22CI (a), 2026-12-01T07:09Z; main-session edit after the v2 drop 0d66b3c): no
+# continue-on-error; run-attacks.sh appends its TOTAL line to ia-attacks.rows.log and prints it as its last stdout
+# line, so the cap.sh log ends on it (a RUNNER-FAIL on stderr ends it instead and fails the lane). The darwin pin:
+# 17 / 17 on 4 nodes (v24.22.3 / v26.3.1 / v26.8.2 / v27.0.0-alpha) at prototype 797aa224; v22.23.5 reads 0 / 17
+# (mismatch=17, every row exit 2: Node 22 refused) (.handoff/evidence/import-audit/fix2/F2-D1-attacks-v*.log, gitignored).
+# The row the Linux capture is for, `ROW nulkey ...` (GNU grep >= 3.5: unverified until this capture), is also
+# echoed as REPORTED after the verdict loop.
+# node 22 (Q-IA-V22CI (a) "Skip 22 by name" + Q-IA-NODEFLOOR-R2 (a): import-audit needs Node >= 24 and its Linux legs
+# are 24 and 26): on the leg whose matrix node is 22, ia.sh runs cap.sh with the single command
+# `echo "SKIP <lane>: Node >= 24 (Q-IA-NODEFLOOR-R2 (a))"` instead of the runner, for all five ia lanes; the verdict
+# then requires exit 0 and exactly that last line (no mawk identity check: the runner runs no awk). A real runner
+# output on the 22 leg, or a SKIP line on the 24 / 26 legs, fails the lane. ia.sh with no LEG_NODE writes no .rc: FAIL.
 # A step killed by its timeout leaves `started ...` in its .rc file, which the verdict reads as a failure: each
 # runner step `exec`s cap.sh, so the runner signal reaches the process that writes the .rc file. Runner steps and the
 # mawk install step use !cancelled() (a cancelled run stops them); upload and verdict use always().
@@ -187,6 +198,17 @@ jobs:
           cat "$log"
           echo "exit code: $rc"
           EOS
+          cat > "$RUNNER_TEMP/ia.sh" <<'EOS'
+          # usage: ia.sh <lane> <cmd> [args...] -> cap.sh <lane> <cmd> [args...]; on the node-22 leg (LEG_NODE = 22,
+          # the matrix name; Q-IA-V22CI (a)) cap.sh <lane> prints the SKIP line instead of running <cmd>
+          set -u
+          lane="$1"; shift
+          leg="${LEG_NODE:?ia.sh: LEG_NODE unset}"
+          if [ "$leg" = 22 ]; then
+            exec bash "$RUNNER_TEMP/cap.sh" "$lane" echo "SKIP $lane: Node >= 24 (Q-IA-NODEFLOOR-R2 (a))"
+          fi
+          exec bash "$RUNNER_TEMP/cap.sh" "$lane" "$@"
+          EOS
           cat > "$RUNNER_TEMP/bc.sh" <<'EOS'
           # usage: bc.sh awk|mawk|gawk -> run-probes.sh --rung all --awk <that awk> (run by cap.sh)
           # bc.sh's OWN exits (before the exec): 2 = bad argument, 3 = ABSENT (no such awk on PATH), 4 = no private
@@ -257,24 +279,33 @@ jobs:
       - name: import-audit --self-test
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
-        run: exec bash "$RUNNER_TEMP/cap.sh" ia-self-test /bin/bash "$GITHUB_WORKSPACE/research/import-audit/import-audit.prototype.sh" --self-test
+        env:
+          LEG_NODE: ${{ matrix.node }}
+        run: exec bash "$RUNNER_TEMP/ia.sh" ia-self-test /bin/bash "$GITHUB_WORKSPACE/research/import-audit/import-audit.prototype.sh" --self-test
       - name: import-audit run-probes
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
-        run: exec bash "$RUNNER_TEMP/cap.sh" ia-probes /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
+        env:
+          LEG_NODE: ${{ matrix.node }}
+        run: exec bash "$RUNNER_TEMP/ia.sh" ia-probes /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
       - name: import-audit --self-test (mawk first on PATH)
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
-        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" ia-self-test-mawk /bin/bash "$GITHUB_WORKSPACE/research/import-audit/import-audit.prototype.sh" --self-test
+        env:
+          LEG_NODE: ${{ matrix.node }}
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/ia.sh" ia-self-test-mawk /bin/bash "$GITHUB_WORKSPACE/research/import-audit/import-audit.prototype.sh" --self-test
       - name: import-audit run-probes (mawk first on PATH)
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
-        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/cap.sh" ia-probes-mawk /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
-      - name: import-audit run-attacks (REPORTED only, NUL-key row)
+        env:
+          LEG_NODE: ${{ matrix.node }}
+        run: PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash "$RUNNER_TEMP/ia.sh" ia-probes-mawk /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/run-probes.sh"
+      - name: import-audit run-attacks (gating, 17 rows; NUL-key row REPORTED)
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'import-audit') }}
         timeout-minutes: 20
-        continue-on-error: true
-        run: exec bash "$RUNNER_TEMP/cap.sh" ia-attacks /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/attacks/run-attacks.sh" "$(command -v node)" "$OUT/ia-attacks.rows.log"
+        env:
+          LEG_NODE: ${{ matrix.node }}
+        run: exec bash "$RUNNER_TEMP/ia.sh" ia-attacks /bin/bash "$GITHUB_WORKSPACE/research/import-audit/probes/attacks/run-attacks.sh" "$(command -v node)" "$OUT/ia-attacks.rows.log"
       - name: bytecode-context run-probes --rung all (PATH awk)
         if: ${{ !cancelled() && (inputs.drop == 'all' || inputs.drop == 'bytecode-context') }}
         timeout-minutes: 20
@@ -318,10 +349,10 @@ jobs:
           DROP: ${{ inputs.drop }}
         run: |
           case "$DROP" in
-            all) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk
+            all) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk ia-attacks
               bc-probes-awk bc-probes-mawk bc-probes-gawk cw-self-test cw-probes cw-self-test-mawk cw-probes-mawk" ;;
             code-size-diff) runs="csd-self-test csd-probes csd-self-test-mawk csd-probes-mawk" ;;
-            import-audit) runs="ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk" ;;
+            import-audit) runs="ia-self-test ia-probes ia-self-test-mawk ia-probes-mawk ia-attacks" ;;
             bytecode-context) runs="bc-probes-awk bc-probes-mawk bc-probes-gawk" ;;
             class-window) runs="cw-self-test cw-probes cw-self-test-mawk cw-probes-mawk" ;;
             *) echo "FAIL: unknown drop input [$DROP]"; exit 1 ;;
@@ -350,10 +381,15 @@ jobs:
               csd-probes-mawk) re="^code-size-diff probes \(v${LEG_NODE}\.[0-9]+\.[0-9]+\): [0-9]+ assertion\(s\) ok\$"; idre='^awk identity: mawk ' ;;
               ia-probes) re='^OVERALL PASS$' ;;
               ia-probes-mawk) re='^OVERALL PASS$'; idre='^awk identity: mawk ' ;;
+              ia-attacks) re='^TOTAL rows=17 pass=17 mismatch=0 todo=0 xpass=0$' ;;
               bc-probes-awk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$' ;;
               bc-probes-mawk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$'; absent='^ABSENT: no mawk on PATH$' ;;
               bc-probes-gawk) re='^PROBE RUN SUMMARY \(all\): pass=30 fail=0$'; absent='^ABSENT: no gawk on PATH$' ;;
               *) echo "FAIL $r: no summary line is defined for this runner"; bad=1; continue ;;
+            esac
+            # Q-IA-V22CI (a): on the node-22 leg (by matrix name) every ia lane must end on its own SKIP line instead
+            case "$r" in
+              ia-*) if [ "$LEG_NODE" = 22 ]; then re="^SKIP $r: Node >= 24 \\(Q-IA-NODEFLOOR-R2 \\(a\\)\\)\$"; idre=''; fi ;;
             esac
             rc="$(head -n 1 "$OUT/$r.rc" 2>/dev/null || echo missing)"
             last="$(tail -n 1 "$OUT/$r.log" 2>/dev/null || echo missing)"
@@ -389,8 +425,11 @@ jobs:
           done
           case "$DROP" in
             all|import-audit)
-              echo "REPORTED ia-attacks: exit=[$(head -n 1 "$OUT/ia-attacks.rc" 2>/dev/null || echo missing)], $(tail -n 1 "$OUT/ia-attacks.rows.log" 2>/dev/null || echo 'no rows log')"
-              grep '^ROW nulkey ' "$OUT/ia-attacks.rows.log" 2>/dev/null || echo "REPORTED ia-attacks: no nulkey row"
+              if [ "$LEG_NODE" = 22 ]; then
+                echo "REPORTED ia-attacks nulkey: not run on the node-22 leg (Q-IA-V22CI (a))"
+              else
+                grep '^ROW nulkey ' "$OUT/ia-attacks.rows.log" 2>/dev/null | sed 's/^/REPORTED ia-attacks nulkey: /' | grep . || echo "REPORTED ia-attacks nulkey: no nulkey row"
+              fi
               ;;
           esac
           exit "$bad"
