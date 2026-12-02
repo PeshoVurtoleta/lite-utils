@@ -8,8 +8,13 @@
 #   - built-in prototype own-property additions / changes / deletions (by Reflect.ownKeys + full
 #     property descriptors; catches replaced methods and symbol keys; A1, A2)
 #   - open libuv handles / active resources left after import (process.getActiveResourcesInfo multiset)
+#     plus live unref'd Timeouts MODULE made during import (async_hooks init hook; `H Timeout(unref)`)
+#   - process.env keys added / changed / deleted (KEY only, never a value), process listeners added / removed (by
+#     identity), Error constructor own descriptors, node:fs / node:url / node:async_hooks export descriptors
 #   - V8 protector cells invalidated between @@LITE-MARK start and end (--trace-protector-invalidation)
-#   - young GCs during the import (--trace-gc, 1 MB semi-spaces): STATISTICAL, REPORTED only (S-5)
+#   - young GCs during the import (--trace-gc, 1 MB semi-spaces): REPORTED only, never gated (S-5, Q-IA-GCTIER)
+# Requires Node >= 24 (Q-IA-NODEFLOOR-R2): any other major is refused right after the `--version` read (Node 22 ignores
+# createHook trackPromises:false, so its PromiseHook guard cannot hold).
 #
 # Architectural note on promotion to src/import-audit.sh:
 #   The [PROTOTYPE SHIM] sections below match LiteUtils's real lib/*.sh fragment boundaries
@@ -34,6 +39,7 @@ FINAL=""
 DIED=""
 SIG_PID=""
 SIG_PGID=""
+SIG_WPID=""
 DRV_RC=0
 TMP_DIR=""
 REPORT=""
@@ -43,10 +49,14 @@ trap 'rc=$?; if [[ -n "$TMP_DIR" && -d "$TMP_DIR" ]]; then rm -rf -- "$TMP_DIR";
 _sig() {
   [[ -z "$FINAL" ]] || return 0
   trap '' INT TERM HUP
+  if [[ -n "$SIG_WPID" ]]; then
+    kill -KILL -- -"$SIG_WPID" 2>/dev/null || true
+    kill -KILL "$SIG_WPID" 2>/dev/null || true
+  fi
   if [[ -n "$SIG_PGID" ]]; then
     kill -KILL -- -"$SIG_PGID" 2>/dev/null || true
   fi
-  local p k=" " l="$SIG_PID $(jobs -pr)"
+  local p k=" " l="$SIG_PID $SIG_WPID $(jobs -pr)"
   for p in $l; do
     [[ $k == *" $p "* ]] || { k="$k$p "; kill -KILL "$p" 2>/dev/null || true; }
   done
@@ -175,6 +185,11 @@ v8fl_check() {
 # =============================================================================================
 DRIVER_JS='import { writeSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { createHook } from "node:async_hooks";
+// Q-IA-SCOPE (a): the export objects of this driver own static imports (frozen builtin list); no new module loads.
+import _fsMod from "node:fs";
+import _urlMod from "node:url";
+import _ahMod from "node:async_hooks";
 
 // Capture primordials BEFORE import() so prototype tampering cannot blind or crash the audit
 const _uncurry = Function.prototype.bind.bind(Function.prototype.call);
@@ -182,6 +197,8 @@ const _ReflectOwnKeys = Reflect.ownKeys;
 const _getOwnPropDesc = Object.getOwnPropertyDescriptor;
 const _ObjectIs = Object.is;
 const _hasOwn = Object.hasOwn;
+const _isExtensible = Object.isExtensible;
+const _getPrototypeOf = Object.getPrototypeOf;
 const _Map = Map;
 const _mapSet = _uncurry(Map.prototype.set);
 const _mapGet = _uncurry(Map.prototype.get);
@@ -190,14 +207,71 @@ const _strReplace = _uncurry(String.prototype.replace);
 const _symToString = _uncurry(Symbol.prototype.toString);
 const _String = String;
 const _getActiveResourcesInfo = process.getActiveResourcesInfo;
-const _processExit = process.exit;
+const _writeSync = writeSync;
+const _reallyExit = process.reallyExit.bind(process);
+// FD1-OWN (Q-IA-TRUST, named rule): identify the tool-owned stdout stream by identity, never by a pre-import getter
+const _rawHandles = process._getActiveHandles;
+const _handles = typeof _rawHandles === "function" ? _uncurry(_rawHandles) : null;
+const _stdoutDesc = _getOwnPropDesc(process, "stdout");
+const _stdoutGet = _stdoutDesc && typeof _stdoutDesc.get === "function" ? _uncurry(_stdoutDesc.get) : null;
+// Q-IA-HANDLES (a): an async_hooks init hook, enabled only around import(), keeps the Timeout resources MODULE makes.
+// Everything it needs is captured here, before g0 and before import(): createHook (static import), the hook object
+// and its enable / disable, the Map it stores into, and Timeout.prototype.hasRef (from a probe timer made and cleared
+// right now, so it leaves no resource behind).
+// Q-IA-PROMISEHOOK (a): trackPromises: false, so enabling this hook installs no V8 promise hook and does not spend the
+// PromiseHook protector cell before the window. A node that ignores the option (v22.23.5, now refused before any audit by
+// Q-IA-NODEFLOOR-R2) prints `Invalidating protector cell PromiseHook` before `@@LITE-MARK start`: TRACE_AWK prints
+// `S PromiseHook` and the audit reads NO-VERDICT (PRESPENT), never CLEAN for a module that enables async_hooks at import.
+function _iaNoop() {}
+const _probeTimer = setTimeout(_iaNoop, 0);
+const _timeoutProto = _getPrototypeOf(_probeTimer);
+clearTimeout(_probeTimer);
+const _hasRefRaw = _timeoutProto !== null && typeof _timeoutProto === "object" ? _timeoutProto.hasRef : undefined;
+const _hasRef = typeof _hasRefRaw === "function" ? _uncurry(_hasRefRaw) : null;
+const _kept = new _Map();
+let _nKept = 0;
+const _hook = createHook({ init(_id, type, _tid, res) { if (type === "Timeout") { _mapSet(_kept, _nKept, res); _nKept++; } }, trackPromises: false });
+const _hookEnable = _uncurry(_hook.enable);
+const _hookDisable = _uncurry(_hook.disable);
 
-const PROTOS = [
-  ["Array", Array.prototype],
-  ["Object", Object.prototype],
-  ["Function", Function.prototype],
-  ["Promise", Promise.prototype],
-  ["Map", Map.prototype],
+// Q-IA-PROTOS (a): the 11 ruled hidden intrinsics, snapshotted FIRST (label = the ruled name; the object = its prototype
+// object). Reached here, before g0 and before import(), by captured _getPrototypeOf / _getOwnPropDesc chains on literals,
+// fresh iterators and the driver own functions: no module code has run yet. A missing or non-object one throws here ->
+// driver exit 1 -> NO-VERDICT. The descriptor-only walk of g0 follows the g0 fixed point below.
+function _iaHidden(name, o) {
+  if (o === null || typeof o !== "object") throw new TypeError("hidden intrinsic " + name + " is not an object");
+  return o;
+}
+const _arrIterProto = _iaHidden("%ArrayIterator%", _getPrototypeOf([][Symbol.iterator]()));
+const _agfProto = _iaHidden("%AsyncGeneratorFunction%", _getPrototypeOf(async function* () {}));
+const _agpDesc = _getOwnPropDesc(_agfProto, "prototype");
+const _agProto = _iaHidden("%AsyncGeneratorPrototype%", _agpDesc !== undefined && _hasOwn(_agpDesc, "value") ? _agpDesc.value : null);
+const HIDDEN = [
+  ["%TypedArray%", _iaHidden("%TypedArray%", _getPrototypeOf(_getPrototypeOf(new Uint8Array(0))))],
+  ["%IteratorPrototype%", _iaHidden("%IteratorPrototype%", _getPrototypeOf(_arrIterProto))],
+  ["%AsyncIteratorPrototype%", _iaHidden("%AsyncIteratorPrototype%", _getPrototypeOf(_agProto))],
+  ["%GeneratorFunction%", _iaHidden("%GeneratorFunction%", _getPrototypeOf(function* () {}))],
+  ["%AsyncGeneratorFunction%", _agfProto],
+  ["%AsyncFunction%", _iaHidden("%AsyncFunction%", _getPrototypeOf(async function () {}))],
+  ["%ArrayIterator%", _arrIterProto],
+  ["%MapIterator%", _iaHidden("%MapIterator%", _getPrototypeOf(new _Map().entries()))],
+  ["%SetIterator%", _iaHidden("%SetIterator%", _getPrototypeOf(new Set().values()))],
+  ["%StringIterator%", _iaHidden("%StringIterator%", _getPrototypeOf(""[Symbol.iterator]()))],
+  ["%RegExpStringIterator%", _iaHidden("%RegExpStringIterator%", _getPrototypeOf(/ia/g[Symbol.matchAll]("")))],
+];
+
+// Q-IA-SCOPE (a): zero-observer snapshots of process.env (own keys / values, compared here; a record carries the KEY
+// only, never a value), process listeners (process._events by identity, Q-IA-LSNITER (a): see lsnSnap), the Error constructor own
+// descriptors, and the export descriptors of the builtins this driver imports statically (frozen list node:fs, node:url,
+// node:async_hooks: loaded before g0 by construction). Descriptor reads only (snapDesc): no getter runs. Every method is
+// captured here, before g0 and before import(); a missing one throws here -> driver exit 1 -> NO-VERDICT.
+const _env = process.env;
+const _isArray = Array.isArray;
+const _ErrorCtor = Error;
+const BUILTINS = [
+  ["node:fs", _fsMod],
+  ["node:url", _urlMod],
+  ["node:async_hooks", _ahMod],
 ];
 
 function fmtKey(k) {
@@ -206,7 +280,13 @@ function fmtKey(k) {
   s = _strReplace(s, /\n/g, "\\n");
   s = _strReplace(s, /\r/g, "\\r");
   s = _strReplace(s, /\t/g, "\\t");
+  s = _strReplace(s, /\0/g, "\\0");
   return s;
+}
+
+function inList(list, x) {
+  for (let i = 0; i < list.length; i++) if (list[i] === x) return true;
+  return false;
 }
 
 function snapDesc(obj) {
@@ -216,7 +296,7 @@ function snapDesc(obj) {
     const k = keys[i];
     _mapSet(map, k, _getOwnPropDesc(obj, k));
   }
-  return { map, keys };
+  return { map, keys, ext: _isExtensible(obj), proto: _getPrototypeOf(obj) };
 }
 
 function descEq(a, b) {
@@ -229,19 +309,189 @@ function descEq(a, b) {
   return a.writable === b.writable && _ObjectIs(a.value, b.value);
 }
 
+// Q-IA-SCOPE (a) diff of two snapDesc snapshots; line(kind, key) formats one record (E / G ctor / M). Values are
+// compared here (descEq) and never formatted.
+function diffSnap(s0, s1, line) {
+  let s = "";
+  for (let i = 0; i < s1.keys.length; i++) {
+    const k = s1.keys[i];
+    if (!_mapHas(s0.map, k)) s += line("added", k);
+    else if (!descEq(_mapGet(s0.map, k), _mapGet(s1.map, k))) s += line("changed", k);
+  }
+  for (let i = 0; i < s0.keys.length; i++) {
+    const k = s0.keys[i];
+    if (!_mapHas(s1.map, k)) s += line("deleted", k);
+  }
+  return s;
+}
+function envLine(kind, k) { return "E " + kind + " " + fmtKey(k) + "\n"; }
+function ctorLine(kind, k) { return "G ctor Error." + fmtKey(k) + " [" + kind + "]\n"; }
+// Q-IA-LSNITER (a): process listeners read from the internal field process._events through captured primordials only
+// (own descriptors, Reflect.ownKeys, index loops): no EventEmitter method, no iterator, no spread, so a module that
+// replaces Array.prototype[Symbol.iterator] cannot blind it. The listeners of each event are copied into a null-prototype
+// object (index keys + length; no Array.prototype setter can run), because node mutates its arrays in place.
+// Drift (process._events not an own object, an entry neither a function nor an array, an array element not a function)
+// -> .drift -> one X line -> NO-VERDICT on the bash side, never CLEAN.
+function lsnSnap() {
+  const m = new _Map();
+  const d = _getOwnPropDesc(process, "_events");
+  const ev = d !== undefined && _hasOwn(d, "value") ? d.value : undefined;
+  if (ev === null || typeof ev !== "object") return { names: [], m, drift: "process._events is " + (ev === null ? "null" : typeof ev) };
+  const names = _ReflectOwnKeys(ev);
+  let drift = "";
+  for (let i = 0; i < names.length; i++) {
+    const k = names[i];
+    const ed = _getOwnPropDesc(ev, k);
+    const v = ed !== undefined && _hasOwn(ed, "value") ? ed.value : undefined;
+    const c = { __proto__: null, length: 0 };
+    if (typeof v === "function") { c[0] = v; c.length = 1; }
+    else if (_isArray(v)) {
+      const n = v.length;
+      for (let j = 0; j < n; j++) {
+        const fd = _getOwnPropDesc(v, j);
+        const f = fd !== undefined && _hasOwn(fd, "value") ? fd.value : undefined;
+        if (typeof f !== "function") { if (drift === "") drift = "process._events." + fmtKey(k) + "[" + j + "] is " + typeof f; continue; }
+        c[c.length] = f;
+        c.length++;
+      }
+    } else if (drift === "") drift = "process._events." + fmtKey(k) + " is " + typeof v;
+    _mapSet(m, k, c);
+  }
+  return { names, m, drift };
+}
+// One event: a listener of a1 with no unused identical (===) listener in a0 is [added]; an unmatched one of a0 is
+// [removed]. Match flags live in a Map (no array index writes).
+function lsnDiff(name, a0, a1) {
+  let s = "";
+  const n0 = a0 === undefined ? 0 : a0.length;
+  const n1 = a1 === undefined ? 0 : a1.length;
+  const used = new _Map();
+  for (let i = 0; i < n1; i++) {
+    let hit = false;
+    for (let j = 0; j < n0; j++) {
+      if (!_mapHas(used, j) && a0[j] === a1[i]) { _mapSet(used, j, true); hit = true; break; }
+    }
+    if (!hit) s += "L " + fmtKey(name) + " [added]\n";
+  }
+  for (let j = 0; j < n0; j++) if (!_mapHas(used, j)) s += "L " + fmtKey(name) + " [removed]\n";
+  return s;
+}
+
 // Baseline snapshots BEFORE import(): descriptors only (never invokes JS getters; A5).
 // Iterate to fixed point (<= 4 passes) because Node C++ SetLazyDataProperty (e.g. FormData ->
 // Symbol(undici.globalDispatcher.*)) materializes onto globalThis during the first descriptor walk.
+// Q-IA-STATICS-ACCESSOR (b), CASES rev 10 LZ1: a frozen allowlist of the node own lazy ACCESSOR globals whose statics are
+// read anyway. Before g0 (before the convergence loop), for each entry: its own globalThis descriptor must be an accessor
+// with a getter, else throw -> driver exit 1 -> NO-VERDICT (fail closed: the premise of the entry is gone); the getter
+// runs ONCE here through the captured Reflect.apply with globalThis as receiver (proved to load nothing MODULE could
+// observe: probes/lazy-global-proof.mjs); a result that is not an object or a function throws. The value joins the
+// statics list below under the global key as label, like a data global (identity dedup); g1 never runs the getter again.
+// Q-IA-STATICS-PROCESS (a), CASES rev 14 PX1: `process` joins under the same rule (this driver already read `process`
+// above, so the LZ1 call is never its first getter run; lazy-global-proof.mjs process shows the call adds no module).
+const _reflectApply = Reflect.apply;
+const LAZY_GLOBALS = ["Buffer", "process"];
+const LAZY_NAMES = [];
+const LAZY_OBJS = [];
+for (let li = 0; li < LAZY_GLOBALS.length; li++) {
+  const ln = LAZY_GLOBALS[li];
+  const ld = _getOwnPropDesc(globalThis, ln);
+  if (ld === undefined || !_hasOwn(ld, "get") || typeof ld.get !== "function") throw new TypeError("lazy global " + ln + " is not an own accessor with a getter");
+  const lv = _reflectApply(ld.get, globalThis, []);
+  if (lv === null || (typeof lv !== "object" && typeof lv !== "function")) throw new TypeError("lazy global " + ln + " getter returned no object");
+  LAZY_NAMES[LAZY_NAMES.length] = ln;
+  LAZY_OBJS[LAZY_OBJS.length] = lv;
+}
+function _lazyAt(k) {
+  for (let i = 0; i < LAZY_NAMES.length; i++) if (LAZY_NAMES[i] === k) return i;
+  return -1;
+}
+// Q-IA-STATICS-PROCESS-EXCL (a), CASES rev 14 PX2: a frozen named exclusion list for the process statics ONLY (the entry
+// whose object is, by identity, the value the `process` getter returned above): `_events` / `_eventsCount` (EventEmitter
+// bookkeeping; listener changes are the L records, `_events` drift is X -> NO-VERDICT) and `allowedNodeEnvironmentFlags`
+// (node replaces this accessor by a data property on a plain read: a false DIRTY). Their `G static process.<key>` lines are
+// not printed; they stay in the snapshot and the statics= count. Every other process member is reported.
+const PROCESS_STATIC_EXCLUDE = ["_events", "_eventsCount", "allowedNodeEnvironmentFlags"];
+const _procLazy = _lazyAt("process");
+const _procObj = _procLazy < 0 ? undefined : LAZY_OBJS[_procLazy];
+function _procExcluded(k) {
+  for (let i = 0; i < PROCESS_STATIC_EXCLUDE.length; i++) if (PROCESS_STATIC_EXCLUDE[i] === k) return true;
+  return false;
+}
+
 let g0 = snapDesc(globalThis);
 for (let pass = 0; pass < 4 && _ReflectOwnKeys(globalThis).length !== g0.keys.length; pass++) {
   g0 = snapDesc(globalThis);
 }
+if (_ReflectOwnKeys(globalThis).length !== g0.keys.length) _reallyExit(3);
+// Q-IA-PROTOS (a) walk, AFTER the g0 fixed point, over g0.keys / g0.map only (no new read of globalThis): a DATA global
+// whose value is a function, whose own "prototype" descriptor is DATA with a non-null object or function value
+// (Function.prototype is a function). Accessor globals and an accessor `prototype` are skipped: no getter ever runs.
+// Dedup by object identity, first label wins: the hidden 11 first, then the global keys in g0 order.
+const PROTO_NAMES = [];
+const PROTO_OBJS = [];
+const _seenProto = new _Map();
+function _addProto(n, o) {
+  if (_mapHas(_seenProto, o)) return;
+  _mapSet(_seenProto, o, true);
+  PROTO_NAMES[PROTO_NAMES.length] = n;
+  PROTO_OBJS[PROTO_OBJS.length] = o;
+}
+for (let hi = 0; hi < HIDDEN.length; hi++) _addProto(HIDDEN[hi][0], HIDDEN[hi][1]);
+for (let wi = 0; wi < g0.keys.length; wi++) {
+  const wk = g0.keys[wi];
+  const wd = _mapGet(g0.map, wk);
+  if (wd === undefined || !_hasOwn(wd, "value")) continue;
+  const wf = wd.value;
+  if (typeof wf !== "function") continue;
+  const wpd = _getOwnPropDesc(wf, "prototype");
+  if (wpd === undefined || !_hasOwn(wpd, "value")) continue;
+  const wp = wpd.value;
+  if (wp === null || (typeof wp !== "object" && typeof wp !== "function")) continue;
+  _addProto(fmtKey(wk), wp);
+}
 const p0 = [];
 let protoKeyTotal = 0;
-for (let i = 0; i < PROTOS.length; i++) {
-  const snap = snapDesc(PROTOS[i][1]);
+for (let i = 0; i < PROTO_OBJS.length; i++) {
+  const snap = snapDesc(PROTO_OBJS[i]);
   p0[i] = snap;
   protoKeyTotal += snap.keys.length;
+}
+// Q-IA-STATICS (a), CASES rev 7 ST1: AFTER the g0 fixed point and the PROTOS list, from g0.keys / g0.map only (no new
+// read of globalThis): every DATA global (and every LAZY_GLOBALS accessor, by the value its getter returned before g0)
+// whose value is a function or a non-null object gets snapDesc(value) (statics,
+// incl. the identity of a writable `prototype` slot; namespace-object members). Skipped by identity: globalThis itself,
+// every object already in the PROTOS list, and Error (its descriptors stay `G ctor`). Dedup by identity, first label
+// (g0 key order) wins. Own members only: the prototypes of constructors inside namespace objects are not descended.
+const STATIC_NAMES = [];
+const STATIC_OBJS = [];
+const _seenStatic = new _Map();
+_mapSet(_seenStatic, globalThis, true);
+_mapSet(_seenStatic, _ErrorCtor, true);
+for (let si = 0; si < g0.keys.length; si++) {
+  const sk = g0.keys[si];
+  const sd = _mapGet(g0.map, sk);
+  if (sd === undefined) continue;
+  let sv;
+  if (_hasOwn(sd, "value")) sv = sd.value;
+  else {
+    const lzi = _lazyAt(sk);
+    if (lzi < 0) continue;
+    sv = LAZY_OBJS[lzi];
+  }
+  const isFn = typeof sv === "function";
+  const isObj = sv !== null && typeof sv === "object";
+  if (!isFn && !isObj) continue;
+  if (_mapHas(_seenStatic, sv) || _mapHas(_seenProto, sv)) continue;
+  _mapSet(_seenStatic, sv, true);
+  STATIC_NAMES[STATIC_NAMES.length] = fmtKey(sk);
+  STATIC_OBJS[STATIC_OBJS.length] = sv;
+}
+const st0 = [];
+let staticKeyTotal = 0;
+for (let i = 0; i < STATIC_OBJS.length; i++) {
+  const snap = snapDesc(STATIC_OBJS[i]);
+  st0[i] = snap;
+  staticKeyTotal += snap.keys.length;
 }
 const r0Raw = _getActiveResourcesInfo();
 const r0Counts = new _Map();
@@ -249,22 +499,32 @@ for (let i = 0; i < r0Raw.length; i++) {
   const t = r0Raw[i];
   _mapSet(r0Counts, t, (_mapGet(r0Counts, t) || 0) + 1);
 }
+const h0 = _handles !== null ? _handles(process) : null;
+const e0 = snapDesc(_env);
+const l0 = lsnSnap();
+const c0 = snapDesc(_ErrorCtor);
+const m0 = [];
+for (let i = 0; i < BUILTINS.length; i++) m0[i] = snapDesc(BUILTINS[i][1]);
 
 const modUrl = process.env.IA_MODULE_PATH
   ? pathToFileURL(process.env.IA_MODULE_PATH).href
   : process.env.IA_MODULE_URL;
 
-let out = "B globals=" + g0.keys.length + " protos=" + protoKeyTotal + " resources=" + r0Raw.length + "\n";
+let out = "B globals=" + g0.keys.length + " protos=" + protoKeyTotal + " statics=" + staticKeyTotal + " resources=" + r0Raw.length + "\n";
 
-writeSync(1, "@@LITE-MARK start\n");
+// The hook toggles sit just outside the protector-trace markers: the tool-owned enable / disable never lands in the
+// window; only import() runs between them.
+_hookEnable(_hook);
+_writeSync(1, "@@LITE-MARK start\n");
 let ok = false;
 try {
   await import(modUrl);
   ok = true;
 } catch (e) {
-  writeSync(2, "import threw: " + (e && e.stack ? e.stack : _String(e)) + "\n");
+  _writeSync(2, "import threw: " + (e && e.stack ? e.stack : _String(e)) + "\n");
 }
-writeSync(1, "@@LITE-MARK end\n");
+_writeSync(1, "@@LITE-MARK end\n");
+_hookDisable(_hook);
 
 if (ok) {
   // Diff globalThis by Reflect.ownKeys + full property descriptors (A5)
@@ -282,12 +542,15 @@ if (ok) {
     const k = g0.keys[i];
     if (!_mapHas(g1.map, k)) out += "G deleted " + fmtKey(k) + "\n";
   }
+  if (g1.ext !== g0.ext) out += "G extensible\n";
+  if (!_ObjectIs(g1.proto, g0.proto)) out += "G prototype\n";
 
-  // Diff watched prototypes by Reflect.ownKeys + full property descriptors (A1 + A2)
-  for (let pi = 0; pi < PROTOS.length; pi++) {
-    const n = PROTOS[pi][0];
+  // Diff watched prototypes by Reflect.ownKeys + full property descriptors + object state (A1 + A2 + PROTSTATE);
+  // Q-IA-PROTOS (a): the list and its identities were captured at g0 (hidden 11 + walk), never re-walked here
+  for (let pi = 0; pi < PROTO_OBJS.length; pi++) {
+    const n = PROTO_NAMES[pi];
     const s0 = p0[pi];
-    const s1 = snapDesc(PROTOS[pi][1]);
+    const s1 = snapDesc(PROTO_OBJS[pi]);
     for (let i = 0; i < s1.keys.length; i++) {
       const k = s1.keys[i];
       const d1 = _mapGet(s1.map, k);
@@ -301,20 +564,73 @@ if (ok) {
       const k = s0.keys[i];
       if (!_mapHas(s1.map, k)) out += "G proto " + n + "." + fmtKey(k) + " [deleted]\n";
     }
+    if (s1.ext !== s0.ext) out += "G proto " + n + " [extensible]\n";
+    if (!_ObjectIs(s1.proto, s0.proto)) out += "G proto " + n + " [prototype]\n";
+  }
+
+  // Q-IA-STATICS (a): the statics list and its identities were captured at g0, never re-walked here
+  for (let si = 0; si < STATIC_OBJS.length; si++) {
+    const sn = STATIC_NAMES[si];
+    const sx = _procObj !== undefined && STATIC_OBJS[si] === _procObj;
+    out += diffSnap(st0[si], snapDesc(STATIC_OBJS[si]), (kind, k) => (sx && _procExcluded(k)) ? "" : "G static " + sn + "." + fmtKey(k) + " [" + kind + "]\n");
+  }
+
+  // Q-IA-SCOPE (a): env (KEY only), process listeners by identity, Error ctor, frozen builtin export list
+  out += diffSnap(e0, snapDesc(_env), envLine);
+  const l1 = lsnSnap();
+  if (l0.drift !== "" || l1.drift !== "") out += "X " + (l0.drift !== "" ? l0.drift : l1.drift) + "\n";
+  for (let i = 0; i < l1.names.length; i++) {
+    const n = l1.names[i];
+    out += lsnDiff(n, _mapGet(l0.m, n), _mapGet(l1.m, n));
+  }
+  for (let i = 0; i < l0.names.length; i++) {
+    const n = l0.names[i];
+    if (!_mapHas(l1.m, n)) out += lsnDiff(n, _mapGet(l0.m, n), undefined);
+  }
+  out += diffSnap(c0, snapDesc(_ErrorCtor), ctorLine);
+  for (let bi = 0; bi < BUILTINS.length; bi++) {
+    const bn = BUILTINS[bi][0];
+    const s1 = snapDesc(BUILTINS[bi][1]);
+    out += diffSnap(m0[bi], s1, (kind, k) => "M " + bn + "." + fmtKey(k) + " [" + kind + "]\n");
   }
 
   // Diff active handles / resources as a multiset
   const r1Raw = _getActiveResourcesInfo();
+  const h1 = _handles !== null ? _handles(process) : null;
+  // FD1-OWN: process.stdout is the tool-owned fd 1 pipe; if MODULE created it during the window and it is live at window
+  // end (in h1, not in h0), exactly one PipeWrap is tool-owned. The getter runs only now, after every snapshot.
+  let fd1Own = 0;
+  if (h0 !== null && h1 !== null && _stdoutGet !== null) {
+    let so;
+    try { so = _stdoutGet(process); } catch { so = undefined; }
+    if (so !== undefined && so !== null && inList(h1, so) && !inList(h0, so)) fd1Own = 1;
+  }
   for (let i = 0; i < r1Raw.length; i++) {
     const t = r1Raw[i];
     const c = _mapGet(r0Counts, t) || 0;
     if (c > 0) _mapSet(r0Counts, t, c - 1);
+    else if (t === "PipeWrap" && fd1Own === 1) fd1Own = 0;
     else out += "H " + fmtKey(t) + "\n";
   }
+  // Q-IA-HANDLES (a): each kept Timeout is checked here, synchronously at window end. A live ref-ed one is already in
+  // the getActiveResourcesInfo() multiset above (not counted twice); a live unref-ed one is not, so it is reported as
+  // `H Timeout(unref)`. _destroyed is an internal field: a value other than true / false, or a hasRef() result other
+  // than true / false, is field drift -> one X line -> NO-VERDICT on the bash side, never CLEAN.
+  let drift = "";
+  for (let i = 0; i < _nKept; i++) {
+    const res = _mapGet(_kept, i);
+    const dz = res._destroyed;
+    if (dz !== true && dz !== false) { if (drift === "") drift = "Timeout._destroyed is " + typeof dz; continue; }
+    if (dz === true) continue;
+    const hr = _hasRef !== null ? _hasRef(res) : undefined;
+    if (hr === false) out += "H Timeout(unref)\n";
+    else if (hr !== true && drift === "") drift = "Timeout.hasRef() is " + typeof hr;
+  }
+  if (drift !== "") out += "X " + drift + "\n";
   out += "R ok\n";
 }
-try { writeSync(3, out); } catch {}
-_processExit(0);
+try { _writeSync(3, out); } catch {}
+_reallyExit(0);
 '
 
 # =============================================================================================
@@ -324,6 +640,13 @@ _processExit(0);
 TRACE_AWK='
 BEGIN { st = 0; m = ""; y = 0 }
 { sub(/\r$/, "") }
+st == 0 && /Invalidating protector cell / {
+  c = $0
+  sub(/.*Invalidating protector cell /, "", c)
+  sub(/ .*/, "", c)
+  print "S " c
+  next
+}
 $0 == "@@LITE-MARK start" {
   if (st != 0) { if (m == "") m = "start twice" }
   else st = 1
@@ -334,8 +657,11 @@ $0 == "@@LITE-MARK end" {
   else st = 2
   next
 }
-st == 1 && /^Invalidating protector cell / {
-  print "P " $4
+st == 1 && /Invalidating protector cell / {
+  c = $0
+  sub(/.*Invalidating protector cell /, "", c)
+  sub(/ .*/, "", c)
+  print "P " c
   next
 }
 st == 1 && /^\[[0-9]+:0x[0-9a-fA-F]+\] +[0-9]+(\.[0-9]+)? ms: (Scavenge|Minor Mark-Sweep)/ {
@@ -349,35 +675,49 @@ END {
 }
 '
 
-# Parse & validate fd-3 output: requires `R ok` AND non-empty baseline `B globals>=10 protos>=50`
+# Parse & validate fd-3 output: requires `R ok` AND non-empty baseline `B globals>=60 protos>=450` (Q-IA-PROTOS (a)
+# floors, CASES rev 6 FLOOR RULE: G / P = multiples of 10 / 50 <= half the 5-node empty A/A minimum; P above the
+# hidden-11-only count, so a dead walk is NO-VERDICT; numbers from r2/U2-C6-b1-5node.log) AND `statics>=300`
+# (Q-IA-STATICS (a), CASES rev 7 ST2: the largest multiple of 50 <= half the 5-node empty A/A minimum; minimum 658 on
+# v22.23.5, the driver run directly; v24.22.3 687, v26.3.1 707, v26.8.2 700, v27.0.0-alpha.0.1.0 713; r2fix/FX-P-T4-batch.log)
 # shellcheck disable=SC2016
 FD3_CHECK_AWK='
-BEGIN { ok = 0; b_ok = 0; g = 0; p = 0; r = 0; bad = 0 }
+BEGIN { ok = 0; b_ok = 0; g = 0; p = 0; s = 0; r = 0; bad = 0; after_ok = 0; x = 0; xm = "" }
 { sub(/\r$/, "") }
 $0 == "R ok" { ok++; next }
-/^B globals=[0-9]+ protos=[0-9]+ resources=[0-9]+$/ {
+ok > 0 { after_ok++; next }
+/^X / { x++; if (xm == "") xm = substr($0, 3); next }
+/^B globals=[0-9]+ protos=[0-9]+ statics=[0-9]+ resources=[0-9]+$/ {
   b_ok++
   split($0, a, " ")
   sub(/^globals=/, "", a[2]); g = a[2] + 0
   sub(/^protos=/, "", a[3]); p = a[3] + 0
-  sub(/^resources=/, "", a[4]); r = a[4] + 0
+  sub(/^statics=/, "", a[4]); s = a[4] + 0
+  sub(/^resources=/, "", a[5]); r = a[5] + 0
   next
 }
-/^G (added|changed|deleted|proto) / { next }
+/^G (added|changed|deleted|proto|static) / { next }
+/^G (extensible|prototype)$/ { next }
+/^(E (added|changed|deleted) |L |M |G ctor )/ { next }
 /^H / { next }
 /^$/ { next }
 { bad++ }
 END {
   if (ok != 1) { print "ERR missing or duplicate R ok (" ok ")"; exit 0 }
-  if (b_ok != 1 || g < 10 || p < 50) { print "ERR empty or malformed baseline snapshot (b=" b_ok " g=" g " p=" p ")"; exit 0 }
+  if (after_ok > 0) { print "ERR trailing line after R ok (" after_ok " line(s))"; exit 0 }
+  if (x > 0) { print "ERR internal field drift: " xm; exit 0 }
+  if (b_ok != 1 || g < 60 || p < 450 || s < 300) { print "ERR empty or malformed baseline snapshot (b=" b_ok " g=" g " p=" p " s=" s ")"; exit 0 }
   if (bad > 0) { print "ERR unexpected fd-3 record (" bad " line(s))"; exit 0 }
-  print "OK globals=" g " protos=" p " resources=" r
+  print "OK globals=" g " protos=" p " statics=" s " resources=" r
 }
 '
 
 # =============================================================================================
 # SINGLE RUN EXECUTION WITH PROCESS-GROUP TIMEOUT (A6, LEDGER law 1, law 10)
 # =============================================================================================
+# Q-IA-PRESPENT (a), CASES rev 7 PS1 (generalises Q-IA-PROMISEHOOK (a)): TRACE_AWK prints `S <cell>` for every protector
+# cell invalidated before `@@LITE-MARK start`; that cell is blind for the run, so the canary and every run read
+# NO-VERDICT naming the FIRST S cell: `protector cell <cell> spent before the window in run <k>` / `... in the canary`.
 TRACE_FLAGS=(--trace-protector-invalidation --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation)
 PROBE_ENV=(env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u NODE)
 
@@ -386,37 +726,55 @@ RUN_TIMED_OUT=0
 run_one_audit() { # k raw_dir driver_js_path mod_abs
   local k="$1" raw="$2" drv="$3" mabs="$4"
   local tflag="$TMP_DIR/timeout.$k" rcwd="$TMP_DIR/cwd.$k" wpid=""
-  rm -f "$tflag"
+  local p1="$TMP_DIR/p1.$k" p3="$TMP_DIR/p3.$k" c1pid="" c3pid=""
+  rm -f "$tflag" "$p1" "$p3"
   mkdir -p "$rcwd"
-  RUN_RC=0; RUN_TIMED_OUT=0
+  mkfifo "$p1" "$p3"
+  RUN_RC=0; RUN_TIMED_OUT=0; RUN_DRAIN=""
+
+  # Drain fd 1 and fd 3 through OS pipes (Q-IA-TRUST: prevents in-place ftruncate/overwrite)
+  cat < "$p1" > "$raw/run.$k.out" &
+  c1pid=$!
+  cat < "$p3" > "$raw/run.$k.fd3" &
+  c3pid=$!
 
   # Start node in its own process group (`set -m`) inside private cwd so timeout kills the entire
-  # process group (never pkill!) and nothing node/V8 writes can land beside MODULE
+  # process group (never pkill!) and nothing node/V8 writes can land beside MODULE;
+  # stdin is always /dev/null (B2: caller stdin never alters the verdict).
   set -m
   (
     cd -- "$rcwd" && exec "${PROBE_ENV[@]}" IA_MODULE_PATH="$mabs" "$NODE_RES" \
       ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "${TRACE_FLAGS[@]}" "$drv"
-  ) >"$raw/run.$k.out" 2>"$raw/run.$k.err" 3>"$raw/run.$k.fd3" <&0 &
+  ) >"$p1" 2>"$raw/run.$k.err" 3>"$p3" </dev/null &
   SIG_PID=$!
   SIG_PGID=$SIG_PID
-  set +m
 
-  # Watchdog kills -$SIG_PGID if child does not exit within $TIMEOUT seconds
+  # Watchdog in its own process group so killing -$SIG_WPID terminates sleep cleanly (0 orphans).
+  # It also bounds the fd 1/3 drain (Q-IA-DRAIN): on expiry it kills the two drain cats this run started, by PID.
   (
     sleep "$TIMEOUT"
     printf '1\n' > "$tflag"
     kill -KILL -- -"$SIG_PGID" 2>/dev/null || true
+    kill -KILL "$c1pid" "$c3pid" 2>/dev/null || true
   ) >/dev/null 2>&1 &
   wpid=$!
+  SIG_WPID=$wpid
+  set +m
 
   wait "$SIG_PID" 2>/dev/null || RUN_RC=$?
+  [[ ! -f "$tflag" ]] || RUN_TIMED_OUT=1
+  kill -KILL -- -"$SIG_PGID" 2>/dev/null || true
+  # Bounded drain: a descendant outside node's process group (detached) may hold fd 1 or fd 3 open; the still-armed
+  # watchdog kills the cats at TIMEOUT s after spawn, so this wait never outlives --timeout.
+  local c1rc=0 c3rc=0
+  wait "$c1pid" 2>/dev/null || c1rc=$?
+  wait "$c3pid" 2>/dev/null || c3rc=$?
+  kill -KILL -- -"$wpid" 2>/dev/null || true
   kill -KILL "$wpid" 2>/dev/null || true
   wait "$wpid" 2>/dev/null || true
-  SIG_PID=""; SIG_PGID=""
-
-  if [[ -f "$tflag" ]]; then
-    RUN_TIMED_OUT=1
-  fi
+  rm -f "$p1" "$p3"
+  SIG_PID=""; SIG_PGID=""; SIG_WPID=""
+  [[ "$c1rc:$c3rc" == "0:0" ]] || RUN_DRAIN="drain cat exit $c1rc/$c3rc"
 }
 
 # =============================================================================================
@@ -430,13 +788,16 @@ self_test() {
   check() {
     if [[ "$2" == "$3" ]]; then oks=$((oks + 1)); echo "ok $1"
     else fails=$((fails + 1)); echo "FAIL $1: got [$2] want [$3]"
+      # F-M1 (CASES rev 12): a stub-run check's tool message follows as ONE indented continuation line (newlines as |)
+      if [[ -n "${msg:-}" ]]; then printf '  msg [%s]\n' "$(printf '%s' "$msg" | tr '\n' '|')"; fi
     fi
+    msg=""
   }
 
   local GC='[1:0x1]      10 ms: Scavenge 4.0 (5.0) -> 3.0 (5.0) MB, pooled: 0 MB, 0.5 / 0.0 ms  (average mu = 1.000, current mu = 1.000) allocation failure; '
   check "trace: protector and young GC inside window only" \
     "$(printf '%s\n' 'Invalidating protector cell Before' "$GC" '@@LITE-MARK start' 'Invalidating protector cell ArrayIteratorLookupChain' "$GC" "$GC" '@@LITE-MARK end' "$GC" | awk "$TRACE_AWK" | tr '\n' ';')" \
-    "P ArrayIteratorLookupChain;Y 2;"
+    "S Before;P ArrayIteratorLookupChain;Y 2;"
   check "trace: missing end marker -> M" \
     "$(printf '%s\n' '@@LITE-MARK start' "$GC" | awk "$TRACE_AWK" | tr '\n' ';')" \
     "M no @@LITE-MARK end;Y 1;"
@@ -446,19 +807,55 @@ self_test() {
   check "trace: start twice -> M" \
     "$(printf '%s\n' '@@LITE-MARK start' '@@LITE-MARK start' '@@LITE-MARK end' | awk "$TRACE_AWK" | tr '\n' ';')" \
     "M start twice;Y 0;"
+  check "trace: PromiseHook spent before start -> S, in window -> P (C4/PROMISEHOOK)" \
+    "$(printf '%s\n' 'Invalidating protector cell PromiseHook' '@@LITE-MARK start' 'Invalidating protector cell PromiseHook' '@@LITE-MARK end' | awk "$TRACE_AWK" | tr '\n' ';')" \
+    "S PromiseHook;P PromiseHook;Y 0;"
+  check "PS-selftest-glued-before: protector line glued behind a partial line before start -> S (PRESPENT)" \
+    "$(printf '%s\n' 'x Invalidating protector cell ArrayBufferDetaching' '@@LITE-MARK start' '@@LITE-MARK end' | awk "$TRACE_AWK" | tr '\n' ';')" \
+    "S ArrayBufferDetaching;Y 0;"
+  check "trace: protector line glued behind a partial stdout line -> still P" \
+    "$(printf '%s\n' '@@LITE-MARK start' '.Invalidating protector cell ArraySpeciesLookupChain' '@@LITE-MARK end' | awk "$TRACE_AWK" | tr '\n' ';')" \
+    "P ArraySpeciesLookupChain;Y 0;"
 
   check "fd3: valid baseline + findings + R ok -> OK" \
-    "$(printf '%s\n' 'B globals=60 protos=120 resources=2' 'G proto Array.map [changed]' 'G proto Array.Symbol(lite) [added]' 'G changed crypto' 'H Timeout' 'R ok' | awk "$FD3_CHECK_AWK")" \
-    "OK globals=60 protos=120 resources=2"
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'G proto Array.map [changed]' 'G proto Array.Symbol(lite) [added]' 'G proto Object [extensible]' 'G proto Array [prototype]' 'G extensible' 'G prototype' 'G changed crypto' 'H Timeout' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "OK globals=143 protos=1034 statics=2000 resources=2"
   check "fd3: empty baseline snapshot (globals=0) refused" \
-    "$(printf '%s\n' 'B globals=0 protos=0 resources=0' 'R ok' | awk "$FD3_CHECK_AWK")" \
-    "ERR empty or malformed baseline snapshot (b=1 g=0 p=0)"
+    "$(printf '%s\n' 'B globals=0 protos=0 statics=0 resources=0' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR empty or malformed baseline snapshot (b=1 g=0 p=0 s=0)"
   check "fd3: missing R ok refused" \
-    "$(printf '%s\n' 'B globals=60 protos=120 resources=2' | awk "$FD3_CHECK_AWK")" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' | awk "$FD3_CHECK_AWK")" \
     "ERR missing or duplicate R ok (0)"
+  check "fd3: duplicate R ok refused (B3/MB3)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'R ok' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR missing or duplicate R ok (2)"
+  check "fd3: trailing line after R ok refused (B1/TRUST)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'R ok' 'G added trailing' | awk "$FD3_CHECK_AWK")" \
+    "ERR trailing line after R ok (1 line(s))"
   check "fd3: forged / unknown fd-3 record refused" \
-    "$(printf '%s\n' 'B globals=60 protos=120 resources=2' 'WEIRD forged' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'WEIRD forged' 'R ok' | awk "$FD3_CHECK_AWK")" \
     "ERR unexpected fd-3 record (1 line(s))"
+  check "fd3: H Timeout(unref) record accepted (C4/HANDLES)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'H Timeout' 'H Timeout(unref)' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "OK globals=143 protos=1034 statics=2000 resources=2"
+  check "fd3: Timeout internal field drift refused (C4/HANDLES)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'H Timeout(unref)' 'X Timeout._destroyed is undefined' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR internal field drift: Timeout._destroyed is undefined"
+  check "fd3: C5 SCOPE records E / L / M / G ctor accepted (C5/SCOPE)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=2000 resources=2' 'E added __IA_K' 'L exit [added]' 'M node:fs.readFileSync [changed]' 'G ctor Error.stackTraceLimit [changed]' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "OK globals=143 protos=1034 statics=2000 resources=2"
+  check "fd3: dead walk (hidden 11 only) baseline refused (C6/PROTOS)" \
+    "$(printf '%s\n' 'B globals=143 protos=73 statics=2000 resources=0' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR empty or malformed baseline snapshot (b=1 g=143 p=73 s=2000)"
+  check "ST-selftest-floor: statics=0 baseline (globals / protos above floor) refused (Q-IA-STATICS)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=0 resources=2' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR empty or malformed baseline snapshot (b=1 g=143 p=1034 s=0)"
+  check "ST-selftest-floor-edge: statics=299 refused, statics=300 accepted (floor S = 300)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 statics=299 resources=2' 'R ok' | awk "$FD3_CHECK_AWK");$(printf '%s\n' 'B globals=143 protos=1034 statics=300 resources=2' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR empty or malformed baseline snapshot (b=1 g=143 p=1034 s=299);OK globals=143 protos=1034 statics=300 resources=2"
+  check "ST-selftest-oldB: a B line without statics= is malformed (refused)" \
+    "$(printf '%s\n' 'B globals=143 protos=1034 resources=2' 'R ok' | awk "$FD3_CHECK_AWK")" \
+    "ERR empty or malformed baseline snapshot (b=0 g=0 p=0 s=0)"
 
   # Verbatim lib/v8flags.sh v8fl_ok unit check (A3)
   V8FL_TAB=$'\nallow-natives-syntax bool\nmax-inlined-bytecode-size int\nlog-all bool\nprof bool\nsparkplug-filter string\n'
@@ -482,7 +879,7 @@ if [[ -n "${NODE_OPTIONS+x}${NODE_V8_COVERAGE+x}${NODE_COMPILE_CACHE+x}${NODE_RE
   printf 'ENV_LEAKED\n' >&2
   exit 7
 fi
-if [[ "${1:-}" == "--version" ]]; then printf 'v26.8.2\n'; exit 0; fi
+if [[ "${1:-}" == "--version" ]]; then printf '%s\n' "${IA_STUB_VER:-v26.8.2}"; exit 0; fi
 if [[ "${1:-}" == "--v8-options" ]]; then
   printf '  --allow-natives-syntax (allow natives)\n        type: bool  default: --no-allow-natives-syntax\n'
   printf '  --log-all (log all)\n        type: bool  default: --no-log-all\n'
@@ -493,6 +890,27 @@ if [[ -n "${NODE+x}" ]]; then
   printf 'ENV_LEAKED_NODE\n' >&2
   exit 7
 fi
+if [[ "${IA_STUB_CHECK_PIPES:-0}" == "1" ]]; then
+  if [[ ! -p /dev/fd/1 || ! -p /dev/fd/3 ]]; then
+    printf 'NOT_PIPES\n' >&2
+    exit 9
+  fi
+fi
+if [[ "${IA_MODULE_PATH:-}" == */canary.mjs ]]; then
+  if [[ "${IA_STUB_PH:-}" == "canary" ]]; then printf 'Invalidating protector cell PromiseHook\n'; fi
+  if [[ -n "${IA_STUB_CANARY_PRECELL:-}" ]]; then printf 'Invalidating protector cell %s\n' "$IA_STUB_CANARY_PRECELL"; fi
+  printf '@@LITE-MARK start\n'
+  if [[ "${IA_STUB_KILL_CANARY:-0}" != "1" ]]; then
+    printf 'Invalidating protector cell ArraySpeciesLookupChain\n'
+  fi
+  if [[ "${IA_STUB_CANARY_NOEND:-0}" != "1" ]]; then printf '@@LITE-MARK end\n'; fi
+  {
+    printf 'B globals=144 protos=1046 statics=2000 resources=0\n'
+    if [[ "${IA_STUB_CANARY_NUL:-0}" == "1" ]]; then printf 'G added ia\000nul\n'; fi
+    if [[ "${IA_STUB_CANARY_NOROK:-0}" != "1" ]]; then printf 'R ok\n'; fi
+  } >&3
+  exit 0
+fi
 if [[ "${IA_STUB_SLEEP:-0}" != "0" ]]; then
   sleep "${IA_STUB_SLEEP}"
   exit 0
@@ -501,15 +919,18 @@ idx=0
 if [[ -f "${IA_STUB_RUN:-}" ]]; then idx=$(cat "$IA_STUB_RUN"); fi
 idx=$((idx + 1))
 if [[ -n "${IA_STUB_RUN:-}" ]]; then printf '%s\n' "$idx" > "$IA_STUB_RUN"; fi
+if [[ "${IA_STUB_PH:-}" == "run" ]]; then printf 'Invalidating protector cell PromiseHook\n'; fi
+if [[ -n "${IA_STUB_PRECELL:-}" ]]; then printf 'Invalidating protector cell %s\n' "$IA_STUB_PRECELL"; fi
 printf '@@LITE-MARK start\n'
-printf '@@LITE-MARK end\n'
+if [[ "${IA_STUB_NOEND:-0}" != "1" ]]; then printf '@@LITE-MARK end\n'; fi
 {
   if [[ "${IA_STUB_BAD_BASE:-0}" == "1" ]]; then
-    printf 'B globals=0 protos=0 resources=0\n'
+    printf 'B globals=0 protos=0 statics=0 resources=0\n'
   else
-    printf 'B globals=62 protos=145 resources=2\n'
+    printf 'B globals=144 protos=1046 statics=2000 resources=2\n'
   fi
   if [[ -n "${IA_STUB_RECORD:-}" ]]; then printf '%s\n' "$IA_STUB_RECORD"; fi
+  if [[ "${IA_STUB_RAW_NUL:-0}" == "1" ]]; then printf 'G added ia\000nul\n'; fi
   if [[ "${IA_STUB_DRIFT_RUN:-0}" == "$idx" ]]; then printf 'G added __drift\n'; fi
   printf 'R ok\n'
 } >&3
@@ -533,6 +954,11 @@ STUBEOF
   msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G changed crypto" /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
   h=0; case "$msg" in *"G changed crypto x1"*"VERDICT DIRTY"*) h=1 ;; esac
   check "A5: replaced global accessor descriptor -> DIRTY (rc 1)" "$rc:$h" "1:1"
+
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G static Math.random [changed]" /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"G static Math.random [changed] x1"*"VERDICT DIRTY"*) h=1 ;; esac
+  check "ST-selftest-record: G static record accepted by the fd-3 check -> DIRTY (rc 1)" "$rc:$h" "1:1"
 
   # A3: --log-all and --prof refused BEFORE ANY SPAWN (0 spawns, law 3!)
   : >"$scnt"; rc=0; msg=$(IA_STUB_LOG="$scnt" /bin/bash "$SELF" --node "$stub" --v8-flags "--log-all" "$dummy" 2>&1) || rc=$?
@@ -578,6 +1004,103 @@ STUBEOF
   msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_DRIFT_RUN=3 /bin/bash "$SELF" --node "$stub" --runs 3 "$dummy" 2>&1) || rc=$?
   h=0; case "$msg" in *"null control: run 3 differs from run 1"*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "nullctl: run 3 drift caught -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
+
+  # B3/MB2: --runs 1 and --runs 21 refused (rc 2, 0 spawns, "--runs must be 2..20")
+  : >"$scnt"; rc=0; msg=$(IA_STUB_LOG="$scnt" /bin/bash "$SELF" --node "$stub" --runs 1 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"--runs must be 2..20"*) h=1 ;; esac
+  check "B3/MB2: --runs 1 refused (rc 2, 0 spawns)" "$rc:$(spawns):$h" "2:0:1"
+  : >"$scnt"; rc=0; msg=$(IA_STUB_LOG="$scnt" /bin/bash "$SELF" --node "$stub" --runs 21 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"--runs must be 2..20"*) h=1 ;; esac
+  check "B3/MB2: --runs 21 refused (rc 2, 0 spawns)" "$rc:$(spawns):$h" "2:0:1"
+
+  # B4: canned raw NUL byte in fd-3 refused BEFORE awk/grep -> NO-VERDICT (never CLEAN)
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RAW_NUL=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"raw NUL byte in fd-3"*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "B4: canned raw NUL byte in fd-3 refused -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
+
+  # C1/TRUST: fd 1 and fd 3 are OS pipes (not truncatable files)
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CHECK_PIPES=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
+  check "C1/TRUST: fd 1 and fd 3 are pipes (not regular files)" "$rc:$h" "0:1"
+
+  # C2/PLIVE: canary failure -> NO-VERDICT; canary protector never leaks into MODULE CLEAN verdict
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_KILL_CANARY=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"protector liveness canary failed"*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "C2/PLIVE: dead protector channel caught by canary -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
+  local leaked=0; case "$msg" in *"ArraySpeciesLookupChain"*) leaked=1 ;; esac
+  check "C2/PLIVE: canary P ArraySpeciesLookupChain never enters MODULE verdict" "$rc:$h:$leaked" "0:1:0"
+
+  # Q-IA-PROMISEHOOK (a): PromiseHook spent before the start marker (a node ignoring trackPromises:false) -> NO-VERDICT
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PH=canary /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector cell PromiseHook spent before the window in the canary"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  local mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  check "C4/PROMISEHOOK: PromiseHook spent before start in the canary -> NO-VERDICT (rc 2)" "$rc:$h:$mruns" "2:1:0"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PH=run /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector cell PromiseHook spent before the window in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "C4/PROMISEHOOK: PromiseHook spent before start in run 1 -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
+
+  # Q-IA-PRESPENT (a) (CASES rev 7 PS1): any protector cell spent before the window -> NO-VERDICT naming the cell
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PRECELL=IsConcatSpreadableLookupChain /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector cell IsConcatSpreadableLookupChain spent before the window in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "PS-selftest-run: a cell spent before start in run 1 -> NO-VERDICT naming it (rc 2)" "$rc:$h" "2:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_PRECELL=ArrayBufferDetaching /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector cell ArrayBufferDetaching spent before the window in the canary"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  check "PS-selftest-canary: a cell spent before start in the canary -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
+
+  # Blocker 7 (CASES rev 7 B7-*): every why / cwhy reason below is pinned by its exact OUT text, so emptying the
+  # assignment reads CLEAN and fails here
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_NOEND=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- markers: no @@LITE-MARK end in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "B7-run-markers: module run without the end marker -> NO-VERDICT naming it (rc 2)" "$rc:$h" "2:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NUL=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector liveness canary failed (raw NUL byte in canary fd-3)"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  check "B7-canary-nul: raw NUL in canary fd-3 -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NOROK=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector liveness canary failed (fd-3 check failed: missing or duplicate R ok (0))"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  check "B7-canary-fd3: canary fd-3 without R ok -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NOEND=1 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"  NO-VERDICT -- protector liveness canary failed (markers: no @@LITE-MARK end)"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
+  mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  check "B7-canary-markers: canary without the end marker -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
+
+  # Q-IA-NODEFLOOR-R2 (a) (CASES rev 7 NF1): the node major is refused right after the --version read (1 spawn)
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v22.23.5 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"$'\n'"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "NF-selftest-v22: Node 22 refused after --version -> NO-VERDICT (rc 2, 1 spawn)" "$rc:$(spawns):$h" "2:1:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v23.11.0 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"Node 23: Node >= 24 required (Q-IA-NODEFLOOR-R2)"$'\n'"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "NF-selftest-v23: Node 23 refused after --version -> NO-VERDICT (rc 2, 1 spawn)" "$rc:$(spawns):$h" "2:1:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v24.0.0 /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
+  check "NF-selftest-v24: Node 24.0.0 not refused (control) -> CLEAN (rc 0, 4 spawns)" "$rc:$(spawns):$h" "0:4:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=vX /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"cannot parse node version: vX"$'\n'"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "NF-selftest-garbage: unparsable --version refused -> NO-VERDICT (rc 2, 1 spawn)" "$rc:$(spawns):$h" "2:1:1"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v22.23.5 /bin/bash "$SELF" --node "$stub" --v8-flags "--allow-natives-syntax" --runs 2 "$dummy" 2>&1) || rc=$?
+  h=0; case "$msg" in *"Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"$'\n'"VERDICT NO-VERDICT"*) h=1 ;; esac
+  check "NF-selftest-v22-v8flags: Node 22 refused before the --v8-options read (rc 2, 1 spawn)" "$rc:$(spawns):$h" "2:1:1"
 
   # C1 (SD-neon-4): empty value refused (0 spawns) for EVERY value option (both '' and =)
   local opt a2_bad=0 eq_bad=0
@@ -675,7 +1198,8 @@ Usage:
   import-audit.prototype.sh -h | --help
 
 Options:
-  --node BIN       node binary (default: $NODE or node), resolved once to an absolute path
+  --node BIN       node binary (default: $NODE or node), resolved once to an absolute path; Node >= 24
+                   (any other major is refused exit 2 right after `node --version`, before any audit)
   --runs N         runs per audit, 2..20 (default: 2); run 1 vs runs 2..N is the null control
   --timeout SEC    per-run timeout in seconds, 1..300 (default: 15); kills process group -> NO-VERDICT
   --v8-flags STR   extra V8 tuning flags; traces run with --trace-protector-invalidation --trace-gc
@@ -693,17 +1217,79 @@ Options:
 Verdict (DETERMINISTIC):
   0 CLEAN          non-empty baseline snapshot; 0 globals added/changed/deleted (by descriptor),
                    0 watched prototype own-key mutations (by descriptor, incl. symbols), 0 handles left,
-                   0 V8 protector cells invalidated, identical across all runs
+                   0 V8 protector cells invalidated, 0 env / listener / Error ctor / builtin export records,
+                   0 global static changes: no G / H / E / L / M / P record at all, identical across all runs
   1 DIRTY          >= 1 deterministic finding (printed as `  <record> x<n>`), identical across runs
-  2 NO-VERDICT     refusal, driver throw/exit, timeout, missing/malformed markers or fd-3 baseline,
-                   or null-control drift across runs
+  2 NO-VERDICT     refusal, driver throw/exit, timeout, protector liveness canary failure,
+                   missing/malformed markers or fd-3 baseline, raw NUL in fd-3, null-control drift, or
+                   fd 1/3 held open by a descendant past --timeout (e.g. a detached child inheriting stdout),
+                   or Timeout internal field drift (_destroyed or hasRef() not a boolean on a kept Timeout),
+                   or process._events drift (not an object; an entry neither a function nor an array; an
+                   array element not a function), or "protector cell <cell> spent before the window in run <k>"
+                   (or "... in the canary"): any V8 protector cell invalidated before the start marker is
+                   blind for that run (e.g. PromiseHook on a node that ignores createHook trackPromises:false),
+                   or a node below 24 ("Node 22: trackPromises unsupported, the PromiseHook guard cannot hold";
+                   "Node <N>: Node >= 24 required"), refused right after `node --version`, before the canary
 
-Reported only (STATISTICAL, never changes verdict):
+Tool-owned handle rule FD1-OWN:
+  fd 1 is the tool's own pipe. When MODULE creates process.stdout during import (e.g. console.log) and that
+  stream is still open at window end, exactly one PipeWrap is the tool's and is not reported (decided by object
+  identity after the window; a pipe MODULE opens itself is always reported).
+
+Unref'd timers (Q-IA-HANDLES):
+  an async_hooks init hook, enabled only around import(), keeps every Timeout MODULE makes; at window end
+  a live (`_destroyed` false) one with hasRef() false is reported as `H Timeout(unref)`; a ref'd live one is
+  already in the getActiveResourcesInfo multiset as `H Timeout`; a cleared one is not reported.
+
+Scope snapshots (Q-IA-SCOPE), taken by descriptor before and after import (no getter runs, nothing loaded):
+  process.env own keys / values, compared inside the driver: `E added|changed|deleted <KEY>` (never a value);
+  process listeners, read from process._events by own descriptors + index loops (no EventEmitter method, no
+  iterator), compared by identity: `L <event> [added|removed]` (one per listener);
+  Error constructor own descriptors: `G ctor Error.<key> [added|changed|deleted]`;
+  export descriptors of node:fs, node:url, node:async_hooks only: `M <builtin>.<key> [added|changed|deleted]`.
+
+Watched prototypes (Q-IA-PROTOS), snapshotted by descriptor before and after import:
+  the 11 hidden intrinsics first, labelled by name: %TypedArray%, %IteratorPrototype%, %AsyncIteratorPrototype%,
+  %GeneratorFunction%, %AsyncGeneratorFunction%, %AsyncFunction%, %ArrayIterator%, %MapIterator%, %SetIterator%,
+  %StringIterator%, %RegExpStringIterator% (each: its prototype object, e.g. `G proto %ArrayIterator%.next [changed]`);
+  then the `.prototype` of every globalThis data property whose value is a function with an own data `prototype`
+  (labelled by the global key, e.g. `G proto Set.<key> [added]`), found by descriptors only after the baseline;
+  one record per object (the first label wins: %IteratorPrototype%, not Iterator). The baseline needs
+  globals >= 60 and protos >= 450 (a smaller count is an empty or dead snapshot: NO-VERDICT).
+
+Global statics (Q-IA-STATICS), snapshotted by descriptor before and after import:
+  the own properties of every globalThis data property whose value is a function or a non-null object
+  (constructor statics, e.g. Array.from = f, incl. a writable `prototype` slot of a data global; namespace-object members,
+  e.g. Math.random, JSON.parse, console.log), except globalThis itself, the watched
+  prototypes and Error (`G ctor`): `G static <global>.<key> [added|changed|deleted]`; one object per identity,
+  the first global key wins. Of the accessor globals only Buffer and process are read (Q-IA-STATICS-ACCESSOR,
+  Q-IA-STATICS-PROCESS): each getter runs once before the baseline and its value is snapshotted like a data global
+  (`G static Buffer.prototype [changed]`, `G static process.emitWarning [changed]`); if either is not an own accessor
+  with a getter, the driver exits 1 (NO-VERDICT). Three process members are excluded by name
+  (Q-IA-STATICS-PROCESS-EXCL): _events, _eventsCount (listener changes are the L records) and
+  allowedNodeEnvironmentFlags (node turns it into a data property on a plain read). The baseline needs
+  statics >= 300 (NO-VERDICT below it).
+
+REPORTED only (never changes the verdict; Q-IA-GCTIER):
   young GCs during import per run (Scavenge / Minor Mark-Sweep in 1 MB semi-spaces)
+
+Threat model:
+  accidental side effects only; a hostile in-process module can always forge its own audit.
 
 Not detected (known limits):
   a global added then restored during import; a handle closed before end; prototypes outside the
-  watched set; worker threads; post-window microtasks / timers scheduled after end.
+  watched set (an accessor global or one created during import, constructors inside namespace objects such
+  as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden objects not
+  in the 11, module-private classes); the inner constructors' prototypes of namespace objects (e.g.
+  Intl.Collator.prototype) are not descended; statics of any accessor global other than Buffer and process (only
+  their statics are read, through their getters; e.g. a member of navigator is not seen); a direct write by MODULE to
+  process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); statics of a global created during
+  import, members below the first level of a statics object (e.g. Intl.DateTimeFormat.supportedLocalesOf), and the extensible
+  flag or [[Prototype]] of a statics object; a reorder of existing process listeners (they are compared as a
+  multiset by identity); worker threads; post-window microtasks / timers scheduled after end; an unref'd Immediate or
+  any other unref'd non-Timeout resource; a timer made before import() and unref'd during it; an unhandled
+  rejection at import; process.exitCode set during import; a Worker left running; exports of any builtin other
+  than node:fs, node:url, node:async_hooks (node:module, node:path, node:events, ...).
 EOF
   DIED=1; exit 2
 }
@@ -830,6 +1416,13 @@ nl_refuse "MODULE (resolved)" "$MOD_ABS"
 # --- Spawns start here ---
 GOT_VER=$("${PROBE_ENV[@]}" "$NODE_RES" --version 2>/dev/null) || die "cannot probe $NODE_RES --version"
 [[ -n "$GOT_VER" ]] || die "cannot read version from $NODE_RES"
+# Q-IA-NODEFLOOR-R2 (a), CASES rev 7 NF1: the major is known only from this first spawn; a node below 24 is refused here,
+# before the --v8-options read, the canary and every audit (spawn count 1). Node 22 ignores createHook trackPromises:false.
+RE_VER='^v([0-9]{1,4})\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+[[ "$GOT_VER" =~ $RE_VER ]] || die "cannot parse node version: ${GOT_VER//[^ -~]/?}"
+NODE_MAJOR=$((10#${BASH_REMATCH[1]}))
+[[ $NODE_MAJOR -ne 22 ]] || die "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+[[ $NODE_MAJOR -ge 24 ]] || die "Node $NODE_MAJOR: Node >= 24 required (Q-IA-NODEFLOOR-R2)"
 
 # Verbatim lib/v8flags.sh runtime allowlist (LEDGER law 4, A3)
 if [[ ${#V8_EXTRA[@]} -gt 0 ]]; then
@@ -850,6 +1443,7 @@ else
 fi
 
 printf '%s' "$DRIVER_JS" > "$TMP_DIR/audit.mjs"
+printf 'Object.defineProperty(Array, Symbol.species, { configurable: true, get() { return Array; } });\n' > "$TMP_DIR/canary.mjs"
 SHA=$(sha8 "$MOD_ABS")
 
 say "import-audit (prototype)  node $GOT_VER  $NODE_RES  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
@@ -862,13 +1456,66 @@ VERDICT=CLEAN
 FIRST=""
 YL=""
 BASE_INFO=""
+
+# Q-IA-PLIVE (a): one canary spawn per audit (same node and flags) requiring P ArraySpeciesLookupChain
+CANARY_RAW="$TMP_DIR/canary_raw"
+mkdir -p "$CANARY_RAW"
+run_one_audit "canary" "$CANARY_RAW" "$TMP_DIR/audit.mjs" "$TMP_DIR/canary.mjs"
+cwhy=""
+if [[ $RUN_TIMED_OUT -eq 1 ]]; then
+  cwhy="timed out after ${TIMEOUT}s"
+elif [[ -n "$RUN_DRAIN" ]]; then
+  cwhy="fd 1/3 held open by a descendant ($RUN_DRAIN)"
+elif [[ $RUN_RC -ne 0 ]]; then
+  cwhy="driver exited $RUN_RC"
+fi
+if [[ -z "$cwhy" ]]; then
+  cn_raw=$(wc -c < "$CANARY_RAW/run.canary.fd3" | tr -d ' ')
+  cn_clean=$(tr -d '\000' < "$CANARY_RAW/run.canary.fd3" | wc -c | tr -d ' ')
+  [[ "$cn_raw" == "$cn_clean" ]] || cwhy="raw NUL byte in canary fd-3"
+fi
+if [[ -z "$cwhy" ]]; then
+  cfd3=$(awk "$FD3_CHECK_AWK" "$CANARY_RAW/run.canary.fd3" 2>/dev/null || echo "ERR unreadable fd-3")
+  case "$cfd3" in
+    OK\ *) ;;
+    *) cwhy="fd-3 check failed: ${cfd3#ERR }" ;;
+  esac
+fi
+tr '\000' '?' < "$CANARY_RAW/run.canary.out" | awk "$TRACE_AWK" > "$TMP_DIR/t.canary"
+cm=$(sed -n 's/^M //p' "$TMP_DIR/t.canary" | head -n 1)
+if [[ -z "$cwhy" && -n "$cm" ]]; then
+  cwhy="markers: $cm"
+fi
+cs=$(sed -n 's/^S //p' "$TMP_DIR/t.canary" | head -n 1)
+if [[ -z "$cwhy" && -n "$cs" ]]; then
+  say "  NO-VERDICT -- protector cell $cs spent before the window in the canary"
+  VERDICT=NO-VERDICT
+fi
+if [[ -z "$cwhy" && "$VERDICT" != "NO-VERDICT" ]] && ! grep -Fx 'P ArraySpeciesLookupChain' "$TMP_DIR/t.canary" >/dev/null 2>&1; then
+  cwhy="missing P ArraySpeciesLookupChain"
+fi
+if [[ -n "$cwhy" ]]; then
+  say "  NO-VERDICT -- protector liveness canary failed ($cwhy)"
+  VERDICT=NO-VERDICT
+fi
+
+if [[ "$VERDICT" != "NO-VERDICT" ]]; then
 for k in $(seq 1 "$RUNS"); do
   run_one_audit "$k" "$RAW" "$TMP_DIR/audit.mjs" "$MOD_ABS"
   why=""
   if [[ $RUN_TIMED_OUT -eq 1 ]]; then
     why="timed out after ${TIMEOUT}s in run $k"
+  elif [[ -n "$RUN_DRAIN" ]]; then
+    why="fd 1/3 held open by a descendant ($RUN_DRAIN) in run $k"
   elif [[ $RUN_RC -ne 0 ]]; then
     why="driver exited $RUN_RC in run $k"
+  fi
+  if [[ -z "$why" ]]; then
+    n_raw=$(wc -c < "$RAW/run.$k.fd3" | tr -d ' ')
+    n_clean=$(tr -d '\000' < "$RAW/run.$k.fd3" | wc -c | tr -d ' ')
+    if [[ "$n_raw" != "$n_clean" ]]; then
+      why="raw NUL byte in fd-3 in run $k"
+    fi
   fi
   if [[ -z "$why" ]]; then
     fd3_st=$(awk "$FD3_CHECK_AWK" "$RAW/run.$k.fd3" 2>/dev/null || echo "ERR unreadable fd-3")
@@ -880,16 +1527,20 @@ for k in $(seq 1 "$RUNS"); do
   tr '\000' '?' < "$RAW/run.$k.out" | awk "$TRACE_AWK" > "$TMP_DIR/t.$k"
   m=$(sed -n 's/^M //p' "$TMP_DIR/t.$k" | head -n 1)
   y=$(sed -n 's/^Y //p' "$TMP_DIR/t.$k" | head -n 1)
-  YL="${YL:+$YL,}${y:-0}"
+  YL="${YL:+$YL,}${y:-?}"
   if [[ -z "$why" && -n "$m" ]]; then
     why="markers: $m in run $k"
+  fi
+  sc=$(sed -n 's/^S //p' "$TMP_DIR/t.$k" | head -n 1)
+  if [[ -z "$why" && -n "$sc" ]]; then
+    why="protector cell $sc spent before the window in run $k"
   fi
   if [[ -n "$why" ]]; then
     say "  NO-VERDICT -- $why"
     VERDICT=NO-VERDICT
     break
   fi
-  { grep -E '^(G |H )' "$RAW/run.$k.fd3" || true; grep '^P ' "$TMP_DIR/t.$k" || true; } | multiset > "$TMP_DIR/ms.$k"
+  { grep -a -E '^(G |H |E |L |M )' "$RAW/run.$k.fd3" || [[ $? -eq 1 ]]; grep '^P ' "$TMP_DIR/t.$k" || [[ $? -eq 1 ]]; } | multiset > "$TMP_DIR/ms.$k"
   if [[ $k -eq 1 ]]; then
     FIRST="$TMP_DIR/ms.1"
   elif ! cmp -s "$FIRST" "$TMP_DIR/ms.$k"; then
@@ -898,10 +1549,11 @@ for k in $(seq 1 "$RUNS"); do
     break
   fi
 done
+fi
 
 if [[ "$VERDICT" != "NO-VERDICT" ]]; then
   say "  baseline snapshot: $BASE_INFO (REPORTED)"
-  say "  young GCs during import per run: $YL (REPORTED, statistical, not gated)"
+  say "  young GCs during import per run: $YL (REPORTED only, not gated)"
   if [[ -s "$FIRST" ]]; then
     VERDICT=DIRTY
     say "  DIRTY -- the import leaves behind (every run equal to run 1):"

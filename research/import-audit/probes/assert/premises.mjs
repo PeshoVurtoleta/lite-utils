@@ -25,7 +25,13 @@ if (!arg) {
   process.exit(2);
 }
 const base = arg.replace(/\.broken$/, "");
-const file = join(here, arg + ".mjs");
+// Q-IA-PREMCAP test-only cases (CASES rev 7 PC-cap-*): `__hang_child <module>` takes its module from argv[3] (it hangs
+// only in the --inner trace child); `__hang_self` hangs this script itself (20 s, bounded) before any import.
+const file = arg === "__hang_child" ? process.argv[3] : join(here, arg + ".mjs");
+if (!file) {
+  process.stderr.write("usage: node premises.mjs __hang_child <module>\n");
+  process.exit(2);
+}
 
 function fail(msg) {
   process.stderr.write("PREMISE: [" + arg + "] " + msg + "\n");
@@ -33,9 +39,28 @@ function fail(msg) {
 }
 function need(cond, msg) { if (!cond) fail(msg); }
 
+// Q-IA-PREMCAP (a): every trace child is capped at CHILD_CAP_S seconds (env IA_PREM_CHILD_CAP_S, a positive integer;
+// default 120 s, generous for the slowest CI leg). A cap that is not a positive integer is a usage error (fail closed).
+const capEnv = process.env.IA_PREM_CHILD_CAP_S;
+const CHILD_CAP_S = capEnv === undefined || capEnv === "" ? 120 : (/^[1-9][0-9]{0,5}$/.test(capEnv) ? Number(capEnv) : 0);
+if (!(CHILD_CAP_S > 0)) {
+  process.stderr.write("PREMISE: [" + arg + "] IA_PREM_CHILD_CAP_S is not a positive integer: " + capEnv + "\n");
+  process.exit(2);
+}
+if (arg === "__hang_self") {
+  await new Promise((r) => setTimeout(r, 20000));
+  fail("__hang_self outlived the runner watchdog");
+}
+
 function traceCell(cell) {
   const r = spawnSync(process.execPath, ["--trace-protector-invalidation", self, "--inner", file],
-    { encoding: "utf8", env: process.env });
+    { encoding: "utf8", env: process.env, timeout: CHILD_CAP_S * 1000, killSignal: "SIGKILL" });
+  // Q-IA-PREMCAP (a): the spawn error (a timeout is ETIMEDOUT), then a signal, BEFORE the exit status
+  if (r.error) {
+    fail(r.error.code === "ETIMEDOUT" ? "premise timed out after " + CHILD_CAP_S + "s (child cap)"
+      : "trace child spawn error: " + (r.error.code || r.error.message));
+  }
+  if (r.signal !== null) fail("trace child killed by " + r.signal);
   if (r.status !== 0) fail("trace child exited " + r.status + ": " + String(r.stderr).slice(0, 200));
   const out = String(r.stdout).replace(/\r/g, "");
   const a = out.indexOf("@@PREM start");
@@ -141,6 +166,11 @@ switch (base) {
     need(Object.getOwnPropertyDescriptor(Array.prototype, Symbol.isConcatSpreadable)?.value === false,
       "Array.prototype[Symbol.isConcatSpreadable] is not false");
     traceCell("IsConcatSpreadableLookupChain");
+    break;
+  case "__hang_child":
+    // Q-IA-PREMCAP test-only (CASES rev 7 PC-cap-inner): the child cap must fail this premise with its own reason
+    traceCell("IaNoSuchCell");
+    fail("__hang_child: the trace child returned (the child cap did not fire)");
     break;
   default:
     process.stderr.write("premises.mjs: unknown case " + arg + "\n");

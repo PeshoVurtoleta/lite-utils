@@ -1,0 +1,118 @@
+# import-audit mutant table (batch U2-A creates the format; later batches append rows). TAB separated:
+# id	target (relative to research/import-audit/)	old text	new text	killing row	kill-reason token (binding)
+# old / new escapes: \n = newline, \t = TAB, \\ = backslash (nothing else is special). An empty new text = delete.
+# killing row: a probes/run-probes.sh row id (run alone with --only), or selftest:<exact --self-test check label>.
+# Q-IA-MUTREASON (a) (CASES rev 11): a mutant is KILLED iff its killing row FAILS on the mutated private copy AND the
+# token (column 6, literal, no escapes) is a substring of that row's full reading (run-mutants.sh header: the FAIL line +
+# the READING line of a run-probes row, the FAIL got/want text of a self-test check); a FAIL without it = WRONG-REASON
+# (fails the run). The unmutated copy must PASS every killing row. Each token's source: CASES rev 11 (r2fix).
+# Every replacement is literal, single-match and count-checked (mutate.awk); a .sh target must pass bash -n, a .mjs
+# target node --check.
+MB2	import-audit.prototype.sh	"$RUNS" -ge 2	"$RUNS" -ge 1	selftest:B3/MB2: --runs 1 refused (rc 2, 0 spawns)	VERDICT CLEAN
+MB3	import-audit.prototype.sh	if (ok != 1)	if (ok < 1)	selftest:fd3: duplicate R ok refused (B3/MB3)	got [OK globals=143 protos=1034 statics=2000 resources=2]
+MB4_raw_nul	import-audit.prototype.sh	    if [[ "$n_raw" != "$n_clean" ]]; then	    if false; then	selftest:B4: canned raw NUL byte in fd-3 refused -> NO-VERDICT (rc 2)	VERDICT DIRTY
+MC1_after_rok	import-audit.prototype.sh	ok > 0 { after_ok++; next }\n		selftest:fd3: trailing line after R ok refused (B1/TRUST)	got [OK globals=143 protos=1034 statics=2000 resources=2]
+MC1_pipes	import-audit.prototype.sh	  mkfifo "$p1" "$p3"\n	  : >"$p1"; : >"$p3"\n	selftest:C1/TRUST: fd 1 and fd 3 are pipes (not regular files)	protector liveness canary failed (driver exited 9)
+MJ1	import-audit.prototype.sh	  if (a.enumerable !== b.enumerable || a.configurable !== b.configurable) return false;\n		B3-attr-global	VERDICT CLEAN
+MJ2_fn	import-audit.prototype.sh	  if (wp === null || (typeof wp !== "object" && typeof wp !== "function")) continue;	  if (wp === null || typeof wp !== "object") continue;	B3-fn-proto-add	VERDICT CLEAN
+MJ2_prom	import-audit.prototype.sh	  if (typeof wf !== "function") continue;	  if (typeof wf !== "object") continue;	B3-promise-finally	NO-VERDICT -- protector liveness canary failed (fd-3 check failed: empty or malformed baseline snapshot
+M_ws	import-audit.prototype.sh	try { _writeSync(3, out); } catch {}	try { writeSync(3, out); } catch {}	C1-binswap	records=[M node:fs.writeSync [changed] x1]
+M_exit	import-audit.prototype.sh	_reallyExit(0);	process.exit(0);	C1-exit-append	NO-VERDICT -- fd-3 check failed in run 1: trailing line after R ok
+M_fmt	import-audit.prototype.sh	  s = _strReplace(s, /\\0/g, "\\\\0");\n		B4-nulkey	NO-VERDICT -- raw NUL byte in fd-3 in run 1
+M_pext	import-audit.prototype.sh	    if (s1.ext !== s0.ext) out += "G proto " + n + " [extensible]\\n";\n		C3-prevent-ext-obj	VERDICT CLEAN
+M_pproto	import-audit.prototype.sh	    if (!_ObjectIs(s1.proto, s0.proto)) out += "G proto " + n + " [prototype]\\n";\n		C3-setproto-map	VERDICT CLEAN
+M_gext	import-audit.prototype.sh	  if (g1.ext !== g0.ext) out += "G extensible\\n";\n		C3-prevent-ext-glob	VERDICT CLEAN
+M_gproto	import-audit.prototype.sh	  if (!_ObjectIs(g1.proto, g0.proto)) out += "G prototype\\n";\n		C3-setproto-glob	VERDICT CLEAN
+M_trace	import-audit.prototype.sh	st == 1 && /Invalidating protector cell / {	st == 1 && /Invalidating protector cellX / {	empty	NO-VERDICT -- protector liveness canary failed (missing P ArraySpeciesLookupChain)
+M_canary	import-audit.prototype.sh	  cwhy="missing P ArraySpeciesLookupChain"	  :	C2-trace-awk-dead	VERDICT CLEAN
+M_g0	import-audit.prototype.sh	if (_ReflectOwnKeys(globalThis).length !== g0.keys.length) _reallyExit(3);\n		NB-g0-nonconverge	records=[G added __ia_grow4 x1]
+M_fd1own	import-audit.prototype.sh	    else if (t === "PipeWrap" && fd1Own === 1) fd1Own = 0;\n		C1-console-log	records=[H PipeWrap x1]
+M_fd1own_uncond	import-audit.prototype.sh	if (so !== undefined && so !== null && inList(h1, so) && !inList(h0, so)) fd1Own = 1;	fd1Own = 1;	C1-module-pipe	records=[H PipeWrap x2;H ProcessWrap x1]
+M_drain	import-audit.prototype.sh	    kill -KILL "$c1pid" "$c3pid" 2>/dev/null || true\n		C1-detached-inherit	VERDICT CLEAN
+M_refuse	probes/run-probes.sh	[[ -n "$NODE_BIN" ]] || { echo "run-probes.sh: pass --node BIN or set absolute NODE" >&2; exit 2; }	NODE_BIN=${NODE_BIN:-/opt/homebrew/bin/node}	NB-runner-no-node	rc=3 out=run-probes.sh: refuse-only probe passed node check
+# ---- batch U2-B (one-runner merge): run-probes.sh lane-4 branches + run-attacks.sh tag / exit-code branches ----
+M_mm_line	probes/run-probes.sh	    case ";$recs;" in *";$req;"*) ;; *) MM_WHY=	    case ";$recs;" in *"$req"*) ;; *) MM_WHY=	merged-line-exact-reject	merged matcher accepted x10 for a required x1 record!
+M_mm_clean	probes/run-probes.sh	  if [[ "$wv" == "CLEAN" && -n "$recs" ]]; then MM_WHY="CLEAN with records [$recs]"; return 1; fi\n		merged-clean-record-reject	merged matcher accepted CLEAN with a record!
+M_mprem	probes/run-probes.sh	  if ! merged_premise "$prem" "$file"; then ME_WHY="$MP_WHY"; return 0; fi\n		merged-premise-teeth	ok=1 why=
+M_pty_skip	probes/run-probes.sh	if [[ -n "$T_ERR" ]]; then ME_OK=0; ME_WHY="$T_ERR"; return 0; fi	if [[ -n "$T_ERR" ]]; then ME_OK=1; ME_WHY="$T_ERR"; return 0; fi	pty-unavailable-fails	rc=0 out=# import-audit probes/run-probes.sh
+M_pty_on	probes/run-probes.sh	    [[ "$T_OUT" == *IA_PTY_ON* ]] || T_ERR="PTY not in effect (no IA_PTY_ON marker; script=$SCRIPT_BIN)"\n		pty-not-in-effect-fails	rc=0 out=# import-audit probes/run-probes.sh
+M_broken	probes/run-probes.sh	  [[ $rc -eq 1 && "$out" == *"PREMISE: [$1]"* ]]\n	  true\n	premise-broken-control	the twin check accepted a POSITIVE module: rc=0
+M_atk_exit	probes/attacks/run-attacks.sh	[ "$mism" -eq 0 ] && [ "$xpass" -eq 0 ] && exit 0 || exit 1	exit 0	R-attacks-mismatch-exit	rc=0 want=1 rows_ending=1 last=[TOTAL rows=1 pass=0 mismatch=1 todo=0 xpass=0]
+M_atk_xpass_exit	probes/attacks/run-attacks.sh	[ "$mism" -eq 0 ] && [ "$xpass" -eq 0 ] && exit 0	[ "$mism" -eq 0 ] && exit 0	R-attacks-xpass	rc=0 want=1 rows_ending=1 last=[TOTAL rows=1 pass=0 mismatch=0 todo=0 xpass=1]
+M_atk_xpass	probes/attacks/run-attacks.sh	then xpass=$((xpass + 1)); echo "$R_LINE -> XPASS (todo row passed: finding)" >> "$LOG"	then pass=$((pass + 1)); echo "$R_LINE -> PASS" >> "$LOG"	R-attacks-xpass	rc=0 want=1 rows_ending=0 last=[TOTAL rows=1 pass=1 mismatch=0 todo=0 xpass=0]
+M_atk_todo	probes/attacks/run-attacks.sh	    todo:*)\n	    todo:NEVER*)\n	R-attacks-todo-red	rc=1 want=0 rows_ending=0 last=[TOTAL rows=1 pass=0 mismatch=1 todo=0 xpass=0]
+M_atk_tag	probes/attacks/run-attacks.sh	  case "${tg:--}" in -|limit|todo:?*) ;; *) die2 "bad tag [$tg] for $c" ;; esac\n		R-attacks-bad-tag	rc=0 rows=2 out=TOTAL rows=1 pass=1
+M_destroyed	import-audit.prototype.sh	    if (dz === true) continue;\n		C4-cleared-unref-timer	records=[H Timeout(unref) x1]
+M_hasref	import-audit.prototype.sh	if (hr === false) out += 	if (hr === false || hr === true) out += 	C4-open-timer	records=[H Timeout x1;H Timeout(unref) x1]
+M_hookwin	import-audit.prototype.sh	_hookEnable(_hook);\n		C4-unref-timer	VERDICT CLEAN
+M_hookoff	import-audit.prototype.sh	_hookEnable(_hook);\n	_hookEnable(_hook); _hookDisable(_hook);\n	C4-unref-timer	VERDICT CLEAN
+M_destroyed_type	import-audit.prototype.sh	    if (dz !== true && dz !== false) { if (drift === "") drift = "Timeout._destroyed is " + typeof dz; continue; }\n		C4-destroyed-drift	records=[H Timeout(unref) x1]
+M_hasref_type	import-audit.prototype.sh	    else if (hr !== true && drift === "") drift = "Timeout.hasRef() is " + typeof hr;\n		C4-hasref-drift	VERDICT CLEAN
+M_xline	import-audit.prototype.sh	  if (drift !== "") out += "X " + drift + 	  if (false) out += "X " + drift + 	C4-hasref-drift	VERDICT CLEAN
+M_drift_awk	import-audit.prototype.sh	  if (x > 0) { print "ERR internal field drift: " xm; exit 0 }\n		selftest:fd3: Timeout internal field drift refused (C4/HANDLES)	got [OK globals=143 protos=1034 statics=2000 resources=2]
+M_drift_awk2	import-audit.prototype.sh	  if (x > 0) { print "ERR internal field drift: " xm; exit 0 }\n		C4-destroyed-drift	got_rc=0 want=2/NO-VERDICT
+M_xrule	import-audit.prototype.sh	/^X / { x++; if (xm == "") xm = substr($0, 3); next }\n		selftest:fd3: Timeout internal field drift refused (C4/HANDLES)	got [ERR unexpected fd-3 record (1 line(s))]
+M_env_drop	import-audit.prototype.sh	  out += diffSnap(e0, snapDesc(_env), envLine);\n		C5-env-write	VERDICT CLEAN
+M_lsn_drop	import-audit.prototype.sh	    out += lsnDiff(n, _mapGet(l0.m, n), _mapGet(l1.m, n));\n		C5-exitcode-listener	VERDICT CLEAN
+M_ctor_drop	import-audit.prototype.sh	  out += diffSnap(c0, snapDesc(_ErrorCtor), ctorLine);\n		C5-error-ctor	VERDICT CLEAN
+M_mod_drop	import-audit.prototype.sh	    out += diffSnap(m0[bi], s1, 	    void diffSnap(m0[bi], s1, 	C5-fspatch	VERDICT CLEAN
+M_env_leak	import-audit.prototype.sh	function envLine(kind, k) { return "E "	function envLine(kind, k) { _writeSync(2, fmtKey(k) + "=" + _env[k] + " "); return "E "	C5-env-write	raw/run.1.err
+M_observer	import-audit.prototype.sh	    const s1 = snapDesc(BUILTINS[bi][1]);\n	    const s1 = snapDesc(BUILTINS[bi][1]);\n    for (let i = 0; i < s1.keys.length; i++) void BUILTINS[bi][1][s1.keys[i]];\n	C5-fs-trap-getter	NO-VERDICT -- driver exited 1 in run 1
+M_lsn_identity	import-audit.prototype.sh	if (!_mapHas(used, j) && a0[j] === a1[i]) {	if (!_mapHas(used, j)) {	C5-listener-swap	VERDICT CLEAN
+M_lsn_gone	import-audit.prototype.sh	    if (!_mapHas(l1.m, n)) out += lsnDiff(	    if (false) out += lsnDiff(	C5-listener-remove	VERDICT CLEAN
+M_diff_changed	import-audit.prototype.sh	    else if (!descEq(_mapGet(s0.map, k), _mapGet(s1.map, k))) s += line("changed", k);\n		C5-env-change	VERDICT CLEAN
+M_diff_deleted	import-audit.prototype.sh	    if (!_mapHas(s1.map, k)) s += line("deleted", k);	    if (false) s += line("deleted", k);	C5-env-delete	VERDICT CLEAN
+M_fd3_scope	import-audit.prototype.sh	/^(E (added|changed|deleted) |L |M |G ctor )/ { next }\n		selftest:fd3: C5 SCOPE records E / L / M / G ctor accepted (C5/SCOPE)	got [ERR unexpected fd-3 record (4 line(s))]
+M_grep_scope	import-audit.prototype.sh	grep -a -E '^(G |H |E |L |M )'	grep -a -E '^(G |H )'	C5-env-write	VERDICT CLEAN
+M_trackp	import-audit.prototype.sh	, trackPromises: false });	 });	C4-promise-hook	NO-VERDICT -- protector cell PromiseHook spent before the window in the canary
+M_phguard	import-audit.prototype.sh	  print "S " c	  c = c	selftest:trace: PromiseHook spent before start -> S, in window -> P (C4/PROMISEHOOK)	got [P PromiseHook;Y 0;]
+M_phguard_canary	import-audit.prototype.sh	if [[ -z "$cwhy" && -n "$cs" ]]; then	if false; then	selftest:C4/PROMISEHOOK: PromiseHook spent before start in the canary -> NO-VERDICT (rc 2)	VERDICT CLEAN
+M_phguard_run	import-audit.prototype.sh	  if [[ -z "$why" && -n "$sc" ]]; then	  if false; then	selftest:C4/PROMISEHOOK: PromiseHook spent before start in run 1 -> NO-VERDICT (rc 2)	VERDICT CLEAN
+M_lsn_iter	import-audit.prototype.sh	  const names = _ReflectOwnKeys(ev);	  const names = [...process.eventNames()];	C5-exitrw-listener	[removed] x
+M_events_type	import-audit.prototype.sh	  if (ev === null || typeof ev !== "object") return { names: [], m, drift: "process._events is " + (ev === null ? "null" : typeof ev) };\n		C5-events-type-drift	NO-VERDICT -- driver exited 1 in run 1
+M_events_drift	import-audit.prototype.sh	    } else if (drift === "") drift = "process._events." + fmtKey(k) + " is " + typeof v;	    }	C5-events-entry-drift	VERDICT CLEAN
+M_events_elem	import-audit.prototype.sh	if (typeof f !== "function") { if (drift === "") drift = "process._events." + fmtKey(k) + "[" + j + "] is " + typeof f; continue; }	if (typeof f !== "function") continue;	C5-events-elem-drift	records=[L __ia_drift [added] x1]
+# ---- batch U2-C6 (Q-IA-PROTOS (a), CASES rev 6): one mutant per new walk branch ----
+M_hidden_arr	import-audit.prototype.sh	  ["%ArrayIterator%", _arrIterProto],\n		C6-proto-hidden-iter	records=[P ArrayIteratorLookupChain x1]
+M_dedup	import-audit.prototype.sh	  if (_mapHas(_seenProto, o)) return;\n		C6-proto-dedup	G proto Iterator.__ia_iter_proto [added] x1
+M_walk_gget	import-audit.prototype.sh	  if (wd === undefined || !_hasOwn(wd, "value")) continue;\n  const wf = wd.value;	  const wf = globalThis[wk];	C6-walk-no-getter	NO-VERDICT -- protector liveness canary failed (driver exited 1)
+M_walk_pget	import-audit.prototype.sh	  const wpd = _getOwnPropDesc(wf, "prototype");\n  if (wpd === undefined || !_hasOwn(wpd, "value")) continue;\n  const wp = wpd.value;	  const wp = wf.prototype;	C6-walk-no-getter	NO-VERDICT -- protector liveness canary failed (driver exited 1)
+M_walk_g1obs	import-audit.prototype.sh	        out += "G proto " + n + "." + fmtKey(k) + " [added]	        void PROTO_OBJS[pi][k]; out += "G proto " + n + "." + fmtKey(k) + " [added]	C6-proto-trap-getter	NO-VERDICT -- driver exited 1 in run 1
+M_walk_off	import-audit.prototype.sh	for (let wi = 0; wi < g0.keys.length; wi++) {	for (let wi = 0; wi < 0; wi++) {	C6-proto-set-add	NO-VERDICT -- protector liveness canary failed (fd-3 check failed: empty or malformed baseline snapshot
+M_walk_floor	import-audit.prototype.sh	g < 60 || p < 450 || s < 300) {	g < 60 || s < 300) {	C6-dead-walk	VERDICT CLEAN
+# ---- batch FX-M (ia-r2-fix, CASES rev 11): Q-IA-RUNNERTEETH lane terms, the runner statics floor, Q-IA-PREMCAP caps ----
+M_rt_lane0	probes/run-probes.sh	$1 -gt 0 && 		lane-zero-reject[0]	final accounting accepted lane0=0!
+M_rt_lane1	probes/run-probes.sh	$2 -gt 0 && 		lane-zero-reject[1]	final accounting accepted lane1=0!
+M_rt_lane2	probes/run-probes.sh	$3 -gt 0 && 		lane-zero-reject[2]	final accounting accepted lane2=0!
+M_rt_lane3	probes/run-probes.sh	$4 -gt 0 && 		lane-zero-reject[3]	final accounting accepted lane3=0!
+M_rt_lane4	probes/run-probes.sh	$5 -gt 0 && 		lane-zero-reject[4]	final accounting accepted lane4=0!
+M_rt_fail	probes/run-probes.sh	 && $6 -eq 0 ]]	 ]]	lane-fail-reject	final accounting accepted FAIL=1!
+M_st_floor_rp	probes/run-probes.sh	 && "$s" -ge "$STATICS_FLOOR" ]] || return 1	 ]] || return 1	statics-floor-reject	verify_output accepted statics=0
+M_pc_inner_cp	probes/check-premises.mjs	{ encoding: "utf8", env: process.env, timeout: CHILD_CAP_S * 1000, killSignal: "SIGKILL" });	{ encoding: "utf8", env: process.env });	PC-cap-inner	cp rc=124 [premise timed out after 13s (runner watchdog)
+M_pc_inner_ap	probes/assert/premises.mjs	{ encoding: "utf8", env: process.env, timeout: CHILD_CAP_S * 1000, killSignal: "SIGKILL" });	{ encoding: "utf8", env: process.env });	PC-cap-inner	ap rc=124 [premise timed out after 13s (runner watchdog)
+M_pc_outer_rp	probes/run-probes.sh	    sleep "$cap"\n    printf '1\\n' > "$tflag"\n    kill -KILL -- -"$ppid" 2>/dev/null || true\n    kill -KILL "$cpid" 2>/dev/null || true\n	    :\n	PC-cap-outer	run-probes rc=1 [PREMISE FAIL [__hang_self]: __hang_self outlived the runner watchdog
+M_pc_outer_ra	probes/assert/run-assert.sh	    sleep "$PREM_CAP_S"\n    printf '1\\n' > "$tflag"\n    kill -KILL -- -"$ppid" 2>/dev/null\n	    :\n	PC-cap-outer	(runner watchdog)] run-assert rc=2 watchdog_lines=0
+# ---- batch FX-M phase 2 (ia-r2-fix, CASES rev 12): B1 glued, NF1, PS1, blocker 7, ST1-ST3, LZ1, FD1-OWN filter ----
+M_b1_glued	import-audit.prototype.sh	st == 1 && /Invalidating protector cell / {	st == 1 && /^Invalidating protector cell / {	selftest:trace: protector line glued behind a partial stdout line -> still P	got [Y 0;]
+M_nf_v22	import-audit.prototype.sh	[[ $NODE_MAJOR -ne 22 ]] || die	true || die	selftest:NF-selftest-v22: Node 22 refused after --version -> NO-VERDICT (rc 2, 1 spawn)	Node 22: Node >= 24 required (Q-IA-NODEFLOOR-R2)
+M_nf_floor	import-audit.prototype.sh	[[ $NODE_MAJOR -ge 24 ]] || die	[[ $NODE_MAJOR -ge 22 ]] || die	selftest:NF-selftest-v23: Node 23 refused after --version -> NO-VERDICT (rc 2, 1 spawn)	VERDICT CLEAN
+M_ps_awk	import-audit.prototype.sh	st == 0 && /Invalidating protector cell / {	st == 0 && /Invalidating protector cellX / {	selftest:trace: protector and young GC inside window only	got [P ArrayIteratorLookupChain;Y 2;]
+M_ps_run	import-audit.prototype.sh	    why="protector cell $sc spent before the window in run $k"	    why=""	selftest:PS-selftest-run: a cell spent before start in run 1 -> NO-VERDICT naming it (rc 2)	VERDICT CLEAN
+M_ps_canary	import-audit.prototype.sh	if [[ -z "$cwhy" && -n "$cs" ]]; then	if false; then	selftest:PS-selftest-canary: a cell spent before start in the canary -> NO-VERDICT naming it (rc 2, 0 module runs)	VERDICT CLEAN
+M_b7_run_markers	import-audit.prototype.sh	    why="markers: $m in run $k"	    why=""	selftest:B7-run-markers: module run without the end marker -> NO-VERDICT naming it (rc 2)	VERDICT CLEAN
+M_b7_canary_nul	import-audit.prototype.sh	cwhy="raw NUL byte in canary fd-3"	cwhy=""	selftest:B7-canary-nul: raw NUL in canary fd-3 -> NO-VERDICT naming it (rc 2, 0 module runs)	VERDICT CLEAN
+M_b7_canary_fd3	import-audit.prototype.sh	*) cwhy="fd-3 check failed: ${cfd3#ERR }" ;;	*) cwhy="" ;;	selftest:B7-canary-fd3: canary fd-3 without R ok -> NO-VERDICT naming it (rc 2, 0 module runs)	VERDICT CLEAN
+M_b7_canary_markers	import-audit.prototype.sh	  cwhy="markers: $cm"	  cwhy=""	selftest:B7-canary-markers: canary without the end marker -> NO-VERDICT naming it (rc 2, 0 module runs)	VERDICT CLEAN
+M_st_fn	import-audit.prototype.sh	  const isFn = typeof sv === "function";	  const isFn = false;	ST-added	empty or malformed baseline snapshot
+M_st_obj	import-audit.prototype.sh	  const isObj = sv !== null && typeof sv === "object";	  const isObj = false;	ST-math-random	VERDICT CLEAN
+M_st_self	import-audit.prototype.sh	_mapSet(_seenStatic, globalThis, true);\n		C5-exitrw-listener	.__evil2 [added] x1
+M_st_floor	import-audit.prototype.sh	 || s < 300) {	) {	ST-dead-statics	VERDICT CLEAN
+M_lz_buffer	import-audit.prototype.sh	const LAZY_GLOBALS = ["Buffer", "process"];	const LAZY_GLOBALS = ["process"];	ST-buffer-proto	VERDICT CLEAN
+M_lz_failclosed	import-audit.prototype.sh	typeof ld.get !== "function") throw new TypeError("lazy global " + ln + " is not an own accessor with a getter");	typeof ld.get !== "function") continue;	LZ-entry-gone	VERDICT CLEAN
+M_fd1own_all	import-audit.prototype.sh	else if (t === "PipeWrap" && fd1Own === 1) fd1Own = 0;	else if (t === "PipeWrap" && fd1Own === 1) {}	C1-console-log-pipe	records=[H ProcessWrap x1]
+# ---- unit ia-process (CASES rev 14, Q-IA-STATICS-PROCESS (a) + Q-IA-STATICS-PROCESS-EXCL (a)): PX1 entry, PX2 entries (law 4) ----
+M_lz_process	import-audit.prototype.sh	const LAZY_GLOBALS = ["Buffer", "process"];	const LAZY_GLOBALS = ["Buffer"];	ST-process-emitwarning	VERDICT CLEAN
+M_px_events	import-audit.prototype.sh	const PROCESS_STATIC_EXCLUDE = ["_events", "_eventsCount", "allowedNodeEnvironmentFlags"];	const PROCESS_STATIC_EXCLUDE = ["_eventsCount", "allowedNodeEnvironmentFlags"];	ST-process-events-copy	G static process._events [changed] x1
+M_px_eventscount	import-audit.prototype.sh	const PROCESS_STATIC_EXCLUDE = ["_events", "_eventsCount", "allowedNodeEnvironmentFlags"];	const PROCESS_STATIC_EXCLUDE = ["_events", "allowedNodeEnvironmentFlags"];	C5-listener-remove	G static process._eventsCount [changed] x1
+M_px_flags	import-audit.prototype.sh	const PROCESS_STATIC_EXCLUDE = ["_events", "_eventsCount", "allowedNodeEnvironmentFlags"];	const PROCESS_STATIC_EXCLUDE = ["_events", "_eventsCount"];	ST-lazy-read-AA	G static process.allowedNodeEnvironmentFlags [changed] x1
+M_px_guard	import-audit.prototype.sh	const sx = _procObj !== undefined && STATIC_OBJS[si] === _procObj;	const sx = true;	ST-excl-other	VERDICT CLEAN

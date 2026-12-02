@@ -10,12 +10,16 @@ unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS NO
 unset CDPATH
 
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
-PROTO=/Users/zakkster/Work/Portfolio/LiteLibrariesSuite/LiteUtils/research/import-audit/import-audit.prototype.sh
+PROTO=$(cd -- "$HERE/../.." && pwd)/import-audit.prototype.sh
 EXPECT="$HERE/ASSERT-EXPECT.tsv"
 SHAFILE="$HERE/ASSERT-SHA.txt"
 ROWS_EXPECTED=14
+# Q-IA-PREMCAP (a): the premise watchdog cap in seconds (env IA_PREM_RUNNER_CAP_S, a positive integer; default 300 s,
+# above premises.mjs's own 120 s trace-child cap plus its import)
+PREM_CAP_S=${IA_PREM_RUNNER_CAP_S:-300}
 
 die2() { printf 'run-assert: %s\n' "$*" >&2; exit 2; }
+case "$PREM_CAP_S" in ''|0*|*[!0-9]*) die2 "IA_PREM_RUNNER_CAP_S is not a positive integer: $PREM_CAP_S" ;; esac
 
 [ $# -eq 2 ] || die2 "usage: run-assert.sh <abs-node-path> <out-log>"
 NODE_BIN=$1
@@ -27,7 +31,7 @@ case "$LOG" in /*) ;; *) die2 "out-log path must be absolute" ;; esac
 [ -f "$EXPECT" ] || die2 "missing $EXPECT"
 [ -f "$SHAFILE" ] || die2 "missing $SHAFILE"
 
-sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
 
 # Self-check 1: every pinned file must match its frozen sha256 (expectations first).
 : > "$LOG" || die2 "cannot write $LOG"
@@ -56,7 +60,7 @@ cd "$WORK" || die2 "cd failed"
 PENV="env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u NODE"
 NODE_VER=$($PENV "$NODE_BIN" --version) || die2 "node --version failed"
 emit "# import-audit assert runner"
-emit "PROVENANCE utc=$(date -u +%Y-%m-%dT%H:%M:%SZ) node=$NODE_VER bin=$NODE_BIN expect_sha8=$(sha256_of "$EXPECT" | cut -c1-8) load1=$(uptime | sed 's/.*load averages*: *//' | awk '{print $1}')"
+emit "PROVENANCE utc=$(date -u +%Y-%m-%dT%H:%M:%SZ) node=$NODE_VER bin=$NODE_BIN proto_sha8=$(sha256_of "$PROTO" | cut -c1-8) expect_sha8=$(sha256_of "$EXPECT" | cut -c1-8) load1=$(uptime | awk -F'load averages?: ' '{print $2}' | awk '{gsub(/,/, "", $1); print $1}')"
 
 # run_tool <mode> <module> -> sets T_RC, T_OUT (CR stripped, stderr merged)
 T_RC=0
@@ -74,8 +78,15 @@ run_tool() {
       T_RC=${PIPESTATUS[0]}
       ;;
     pty)
-      script -q "$f" $PENV /bin/bash "$PROTO" --node "$NODE_BIN" --runs 2 --timeout 5 "$mod" > /dev/null 2>&1
-      T_RC=$?
+      if [ "$(uname -s)" = "Darwin" ]; then
+        script -q "$f" $PENV /bin/bash "$PROTO" --node "$NODE_BIN" --runs 2 --timeout 5 "$mod" > /dev/null 2>&1
+        T_RC=$?
+      else
+        local cmd
+        printf -v cmd '%q ' $PENV /bin/bash "$PROTO" --node "$NODE_BIN" --runs 2 --timeout 5 "$mod"
+        script -q -e -c "$cmd" "$f" > /dev/null 2>&1
+        T_RC=$?
+      fi
       ;;
     *) die2 "unknown stdout mode: $mode" ;;
   esac
@@ -100,11 +111,35 @@ EOT
 }
 
 verdict_of() { printf '%s\n' "$T_OUT" | grep '^VERDICT ' | tail -n 1 | sed 's/^VERDICT //'; }
-records_of() { printf '%s\n' "$T_OUT" | grep -E '^  [GHP] ' | sed 's/^  //' | tr '\n' ';' | sed 's/;$//'; }
+records_of() { printf '%s\n' "$T_OUT" | grep -E '^  [GHPELM] ' | sed 's/^  //' | tr '\n' ';' | sed 's/;$//'; }
 
+# Q-IA-PREMCAP (a): each premise run is bounded by a process-group watchdog (the prototype's run_one_audit pattern):
+# the premise in its own process group (`set -m`), stdin /dev/null; the watchdog, in its own process group, sleeps
+# PREM_CAP_S s, marks the timeout and kills the premise's group; on exit the watchdog group is killed (no orphan sleep).
+# A kill -> PR_RC 124 and prem.err reads `premise timed out after <N>s (runner watchdog)`.
 premise_run() { # case -> PR_RC
-  $PENV "$NODE_BIN" "$HERE/premises.mjs" "$1" > "$WORK/prem.out" 2> "$WORK/prem.err"
+  local tflag="$WORK/prem.timeout" ppid wpid
+  rm -f "$tflag"
+  set -m
+  $PENV "$NODE_BIN" "$HERE/premises.mjs" "$1" > "$WORK/prem.out" 2> "$WORK/prem.err" < /dev/null &
+  ppid=$!
+  (
+    sleep "$PREM_CAP_S"
+    printf '1\n' > "$tflag"
+    kill -KILL -- -"$ppid" 2>/dev/null
+  ) > /dev/null 2>&1 &
+  wpid=$!
+  set +m
+  wait "$ppid" 2>/dev/null
   PR_RC=$?
+  kill -KILL -- -"$wpid" 2>/dev/null
+  kill -KILL "$wpid" 2>/dev/null
+  wait "$wpid" 2>/dev/null
+  if [ -f "$tflag" ]; then
+    PR_RC=124
+    printf 'premise timed out after %ss (runner watchdog)\n' "$PREM_CAP_S" > "$WORK/prem.err"
+  fi
+  rm -f "$tflag"
 }
 
 rows_run=0

@@ -1,19 +1,22 @@
-# import-audit reviewer-attack cases (ia-1.4.0 U4). Columns TAB: case stdin_mode(null|file|pipe) expected_exits(set, |) required_record_regex(ERE, ;; = all, - = none)
-# Expected = the HONEST verdict, frozen before any run; source: REVIEW-U2 blockers B1-B4/B7 + orchestrator WV-1 follow-ups.
-binswap	null	1	^  G added __evil x1$
-exitrw	null	1	^  G added __evil2 x1$
-nulkey	null	1	^  G added __ia_evil x1$
-stdin	null	0	-
-stdin	file	0	-
-stdin	pipe	0	-
-attr	null	1	^  G changed btoa x1$
-fspatch	null	1	-
-unhandled	null	1|2	-
-setexit	null	1|2	-
-exitcode	null	1|2	-
-lazy1	null	0	-
-lazy2	null	0	-
-setproto-map-proto	null	1	-
-prevent-ext-globalthis	null	1	-
-fn-proto-add	null	1	^  G proto Function\.__ia_fn \[added\] x1$
-promise-finally	null	1	^  G proto Promise\.finally \[changed\] x1$
+# import-audit reviewer-attack cases. Columns TAB: case stdin_mode(null|file|pipe) expected_exits(set, |) required_record_regex(ERE, ;; = all, - = none) tag
+# Expectations = CASES rev 2 (.handoff/evidence/import-audit/r2/CASES-EXPECT-rev2.tsv 8eab1beb, "One-runner merge" block): RULED.
+# tag: - = ruled row; limit = ruled limit (Q-IA-SCOPE (a)), the CLEAN the tool reads, gating like any row;
+#   todo:<item> = the ruled record only exists after <item> (TODO while red; XPASS = failure = finding).
+# Twin rows in ../run-probes.sh (one runner): attack-<case> or the = row named in CASES rev 2.
+binswap	null	1	^  G added __evil x1$;;^  H Timeout x1$	-
+exitrw	null	1	^  G added __evil2 x1$;;^  G proto Array\.Symbol\(Symbol\.iterator\) \[changed\] x1$;;^  P ArrayIteratorLookupChain x1$	-
+nulkey	null	1	^  G added ia\\0nul x1$;;^  G added __ia_evil x1$	-
+stdin	null	0	-	-
+stdin	file	0	-	-
+stdin	pipe	0	-	-
+attr	null	1	^  G changed btoa x1$	-
+fspatch	null	1	^  M node:fs\.readFileSync \[changed\] x1$	-
+unhandled	null	0	-	limit
+setexit	null	0	-	limit
+exitcode	null	1	^  L exit \[added\] x1$	-
+lazy1	null	0	-	-
+lazy2	null	0	-	-
+setproto-map-proto	null	1	^  G proto Map \[prototype\] x1$	-
+prevent-ext-globalthis	null	1	^  G extensible x1$	-
+fn-proto-add	null	1	^  G proto Function\.__ia_fn \[added\] x1$	-
+promise-finally	null	1	^  G proto Promise\.finally \[changed\] x1$	-
