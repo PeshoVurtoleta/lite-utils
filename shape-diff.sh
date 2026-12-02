@@ -2926,10 +2926,14 @@ EOF
     "$(mrec dictArr "${M58}map-move,700,0xa01")#$(mrec dictArr "${M58}map-move,700,0xa01,0xb01,0")#$(mrec dictArr "${M58}map-move,700,0xa01,0xzz1")" \
     "K dictArr;X map-move does not parse at log line 10;#K dictArr;X map-move does not parse at log line 10;#K dictArr;X map-move does not parse at log line 10;"
 
-  # --- 1.3.1 class-window rows (Q-CW-SELFTEST (a), PLAN-G2 G2-5). CW<n> = row n of the prototype 9648ef9e self-test
-  # (research/class-window/class-window.prototype.sh): its 168 identity rows (rows 1-11 and 45 are fields rows, T-2;
-  # row 181 reads a corrupt .gz, a path shape-diff does not have). Each log runs after the canned v8-version line (V8
-  # 14.6, audited); the expectation follows from the prototype's own decision by rule: a 1-location target -> K only;
+  # --- 1.3.1 class-window rows (Q-CW-SELFTEST (a), PLAN-G2 G2-5, PLAN-G2r G2r-5, A-19). CW<n> = row n of the
+  # prototype 35402176 self-test (research/class-window/class-window.prototype.sh; rows 1-181 keep their 9648ef9e
+  # numbers). Self-test rows 59-271 = its 202 ported identity rows + CWN1-CWN11: 59-226 = CW12-CW180 without CW45,
+  # 227-237 = CWN1-CWN11 (below), 238-271 = CW182-CW215. Not ported: CW1-CW11 and CW45 (fields rows, T-2) and CW181
+  # (it reads a corrupt .gz, a path shape-diff does not have). Rows 272-311 = CWA <id> (the 40 cw-r3f canned attack
+  # logs, cases-r3f.tsv order); rows 312-314 = CWB1-CWB3 (REVIEW-G2r-B1 F-1 / F-2 rows, wants hand-derived from their
+  # source text). Each CW / CWN / CWB log runs after the canned v8-version line (V8 14.6, audited); a CWA log carries
+  # its own. The expectation follows from the prototype's own decision by rule: a 1-location target -> K only;
   # ONE -> K only; AMBIGUOUS -> K + `A <fn>|class-window: <class>: <text>` (class = the longest matching
   # research/class-window/cases/REASONS.tsv prefix; text = the reason minus its `js tokenizer failed: [slash: ]` /
   # `script-source unescape failed: ` / `class body parse failed: ` wrapper); a log error -> K + the X line (the
@@ -3458,6 +3462,601 @@ SD_CW_REAL
   CWR=${CWR%$'\n'}
   check 'CWN11 real capture node v26.3.1 (V8 14.6): script-source + code-source-info rows of a real log (corpus L01-inst-field) -> K only (ONE)' \
     "$(cwrec C "$CWR")" 'K C;'
+  # --- CW182-CW215: prototype 35402176 rows 182-215 (P:2185-:2336, cw-r3f FIX-1..FIX-6), rules R0-R4 (G2r-5)
+  cwp 'CW182 numdot: 1e+0.5 is two literals, no member dot' 'K C;' 'x = 1e+0.5;'
+  cwp 'CW183 numdot: 1..toString refused' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' 'x = 1..toString();'
+  cwp 'CW184 numdot: 5.0.toFixed refused' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' 'x = 5.0.toFixed(2);'
+  cwp 'CW185 numdot: 1 .toString refused (token rule, whitespace between)' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' 'x = 1 .toString();'
+  cwp 'CW186 numdot: .5.x refused' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' 'x = .5.x;'
+  cwp 'CW187 numdot: 1n.x refused' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' 'x = 1n.x;'
+  cwp 'CW188 numdot: exact literal forms accepted' 'K C;' 'x = 0x1F_2n + 1_000 + .5e-3 + 0b1_0n + 0o7_7 + 1E5 + 0.5 + 1. + 0n + 2e+1_0;'
+  cwp 'CW189 numdot: identifier after a number refused' 'K C;A C|class-window: tokenizer: identifier or digit directly after a number;' 'x = 1in a;'
+  cwp 'CW190 numdot: 1__0 refused (separator not between digits)' 'K C;A C|class-window: tokenizer: identifier or digit directly after a number;' 'x = 1__0;'
+  cwp 'CW191 numdot: legacy octal 017 outside .cjs refused' 'K C;A C|class-window: tokenizer: identifier or digit directly after a number;' 'x = 017;'
+  cwp 'CW192 numdot: .cjs legacy 017 + 08.5 + 09 accepted' 'K C;' 'x = 017 + 08.5 + 09;' 'file:///w/p.cjs'
+  cwp 'CW193 numdot: backslash after a number refused' 'K C;A C|class-window: tokenizer: identifier or digit directly after a number;' 'x = 1\\u0030;'
+  cwc 'CW194 dots: [...class C {}] is a declaration' 'C' 'K C;' \
+'script-source,30,file:///w/s.mjs,x = [...class C { x = 1; }];
+code-creation,JS,10,100,0x1000,30,C file:///w/s.mjs:1:9,0x9001,~
+code-source-info,0x1000,30,8,8,C0O8
+code-creation,JS,10,110,0x2000,40,C file:///w/s.mjs:1:19,0x9002,~
+code-source-info,0x2000,30,18,23,C0O18'
+  cwp 'CW195 dots: {...class C} is a 2nd class C' 'K C;A C|class-window: class-count: found 2 class declarations named C (want 1);' 'x = { ...class C { y = 2; } };'
+  cwp 'CW196 escape: identifier escape in code refused' 'K C;A C|class-window: escape: escape sequence in code;' 'x = a\\u0062;'
+  cwp 'CW197 escape: escaped class name refused' 'K C;A C|class-window: escape: escape sequence in code;' 'x = class \\u0043 { y = 2; };'
+  cwp 'CW198 escape: backslash in string / regex / template accepted' 'K C;' 'x = "\\u0043" + /\\u0043/i.source + `\\u0043`;'
+  cwp 'CW199 escape: backslash inside the DIV reading refused (S13)' 'K C;A C|class-window: slash: scan error in the DIV reading: escape sequence in code;' 'x = in/ b /i \\u0061;'
+  cwc 'CW200 header: class H { class LF C } before a real class C refused' 'C' 'K C;A C|class-window: header: class C is not followed by { or extends;' \
+'script-source,30,file:///w/h.mjs,class H { class\nC }\nclass C { x = 1; constructor() {} }
+code-creation,JS,10,100,0x1000,30,C file:///w/h.mjs:3:29,0x9001,~
+code-source-info,0x1000,30,48,53,C0O48
+code-creation,JS,10,110,0x2000,40,C file:///w/h.mjs:3:11,0x9002,~
+code-source-info,0x2000,30,30,35,C0O30'
+  cwc 'CW201 header: import {class as _} before a class as refused' 'as' 'K as;A as|class-window: header: class as is not followed by { or extends;' \
+'script-source,30,file:///w/i.mjs,import {class as _} from "./d.mjs";\nclass as { x = 1; constructor() {} }
+code-creation,JS,10,100,0x1000,30,as file:///w/i.mjs:2:30,0x9001,~
+code-source-info,0x1000,30,65,70,C0O65
+code-creation,JS,10,110,0x2000,40,as file:///w/i.mjs:2:12,0x9002,~
+code-source-info,0x2000,30,47,52,C0O47'
+  cwc 'CW202 header: fake class LF C bound to a later anonymous class body refused' 'C' 'K C;A C|class-window: header: class C is not followed by { or extends;' \
+'script-source,30,file:///w/g.mjs,class H { class\nC }\nlet D = { a: class { x = 1; constructor() {} } };
+code-creation,JS,10,100,0x1000,30,C file:///w/g.mjs:3:40,0x9001,~
+code-source-info,0x1000,30,59,64,C0O59
+code-creation,JS,10,110,0x2000,40,C file:///w/g.mjs:3:22,0x9002,~
+code-source-info,0x2000,30,41,46,C0O41'
+  cwc 'CW203 heritage: extends class D {...} refused' 'C' 'K C;A C|class-window: header: unsupported class heritage class;' \
+'script-source,30,file:///w/e.mjs,class C extends class D { static s = 1 } { x = 1; constructor() { super(); } }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:62,0x9001,~
+code-source-info,0x1000,30,61,76,C0O61
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:44,0x9002,~
+code-source-info,0x2000,30,43,48,C0O43'
+  cwc 'CW204 heritage: extends (class {}) accepted' 'C' 'K C;' \
+'script-source,30,file:///w/e.mjs,class C extends (class {}) { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:30,0x9002,~
+code-source-info,0x2000,30,29,34,C0O29'
+  cwc 'CW205 heritage: extends mixin(Base).x?.y[k] accepted' 'C' 'K C;' \
+'script-source,30,file:///w/e.mjs,class C extends mixin(Base).x?.y[k] { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:39,0x9002,~
+code-source-info,0x2000,30,38,43,C0O38'
+  cwc 'CW206 heritage: extends pick`a` refused (tagged template)' 'C' 'K C;A C|class-window: header: unsupported class heritage `;' \
+'script-source,30,file:///w/e.mjs,class C extends pick`a` { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:27,0x9002,~
+code-source-info,0x2000,30,26,31,C0O26'
+  cwc 'CW207 heritage: extends {} {...} refused' 'C' 'K C;A C|class-window: header: unsupported class heritage {;' \
+'script-source,30,file:///w/e.mjs,class C extends {} { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:22,0x9002,~
+code-source-info,0x2000,30,21,26,C0O21'
+  cwc 'CW208 heritage: extends (class C {...}).b counts 2 classes' 'C' 'K C;A C|class-window: class-count: found 2 class declarations named C (want 1);' \
+'script-source,30,file:///w/e.mjs,export class C extends (class C { static b = Object }).b {}
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:8,0x9001,~
+code-source-info,0x1000,30,7,7,C0O7
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:33,0x9002,~
+code-source-info,0x2000,30,32,52,C0O32'
+  cwc 'CW209 heritage: extends new B() refused' 'C' 'K C;A C|class-window: header: unsupported class heritage new;' \
+'script-source,30,file:///w/e.mjs,class C extends new B() { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:27,0x9002,~
+code-source-info,0x2000,30,26,31,C0O26'
+  cwc 'CW210 tripwire: class C text in a field string refused' 'C' 'K C;A C|class-window: tripwire: merge tripwire: raw text class at 22 inside class C span 0..32;' \
+'script-source,30,file:///w/t.mjs,class C { x = 1; s = "class C"; }
+code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,30,C0O10'
+  cwc 'CW211 tripwire: class + backslash in a comment refused' 'C' 'K C;A C|class-window: tripwire: merge tripwire: raw text class at 20 inside class C span 0..36;' \
+'script-source,30,file:///w/t.mjs,class C { x = 1; /* class \\u0043 */ }
+code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
+  cwc 'CW212 tripwire: word-bounded near misses accepted' 'C' 'K C;' \
+'script-source,30,file:///w/t.mjs,class C { x = 1; s = "subclass C classy C class Cx"; }
+code-creation,JS,10,100,0x1000,30,C file:///w/t.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/t.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,51,C0O10'
+  cwp 'CW213 disagree K7 refuse (r3f: no backslash)' 'K C;A C|class-window: slash: structure differs: K7 at 29;' 'x = in/ b[/* c */]/ d;'
+  cwp 'CW214 agree STATE: bracket-balance difference refused (r3f: no backslash)' 'K C;A C|class-window: slash: no resync on the line;' 'x = in/ b[[]/ d;'
+  cwc 'CW215 heritage: extends function () {...} refused' 'C' 'K C;A C|class-window: header: unsupported class heritage function;' \
+'script-source,30,file:///w/e.mjs,class C extends function () { x = 1; } {}
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:31,0x9002,~
+code-source-info,0x2000,30,30,35,C0O30'
+  # --- CWA <id>: the 40 cw-r3f canned attack logs (research/class-window/cases/r3f/<id>/canned.log, byte for byte in
+  # a quoted heredoc, cases-r3f.tsv order; label = its expect col). Each log carries its own v8-version line, so cwl
+  # adds no $CWV. Wants per FACTS-r3f F5 (golden-r3f/e-census.tsv WANT; the R0-R4 rule).
+  cwl() { local L; IFS= read -r -d '' L || true; L=${L%$'\n'}; check "$1" "$(cwrec "$2" "$L")" "$3"; }
+  cwl 'CWA N001-min-v26: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N001-min.mjs,let q;export class C{m(){1.. extends/1}/*/ */}\nq=1.. extends/1;{class C{/*/ */;static s=1;m(){1.. extends/1}/*/ */}}\n
+code-creation,JS,10,389482,0x349907bdc498,8,C file:///w/N001-min.mjs:2:33,0x18f8b2d9b540,~
+code-source-info,0x349907bdc498,83,79,89,C0O88C7O89,,
+code-creation,JS,10,390295,0x349907bdd318,2,C file:///w/N001-min.mjs:1:14,0x18f8b2d9b420,~
+code-source-info,0x349907bdd318,83,13,13,C1O13,,
+code-creation,JS,12,390386,0x119802720,220,C file:///w/N001-min.mjs:1:14,0x18f8b2d9b420,+'
+code-source-info,0x119802720,83,13,13,C16O13C16O13C32O13C36O13C56O13,,
+SD_CW_R3F
+  cwl 'CWA N008-min-v26: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N008-min.mjs,export let __truth;let C;1.. class\nC;1.. extends/1;__truth=class C/* *///\n{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,10,390460,0x279edc79c420,8,C file:///w/N008-min.mjs:3:2,0x18dc2fddb470,~
+code-source-info,0x279edc79c420,83,75,78,C0O77C7O78,,
+code-creation,JS,10,391157,0x279edc79d2c0,22,C file:///w/N008-min.mjs:3:17,0x18dc2fddb428,~
+code-source-info,0x279edc79d2c0,83,90,103,C0O90C14O94C16O100C21O102,,
+code-creation,JS,12,391319,0x1150c2720,412,C file:///w/N008-min.mjs:3:17,0x18dc2fddb428,+'
+code-source-info,0x1150c2720,83,90,103,C16O90C16O90C16O90C32O90C36O77I0C60O77I0C64O77I0C88O100C92O100C96O100C120O102C140O102,F0O90,S0x18dc2fddb470
+SD_CW_R3F
+  cwl 'CWA N011-min-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N011-min.mjs,let \\u{61}extends=1\x2Cq;export class C{m(){\\u{61}extends/1}/*/ */}\nq=\\u{61}extends/1;{class C{/*/ */;static s=1;m(){\\u{61}extends/1}/*/ */}}\n
+code-creation,JS,10,393919,0x92f1f1dc498,8,C file:///w/N011-min.mjs:2:35,0x35d0d8edb580,~
+code-source-info,0x92f1f1dc498,83,99,109,C0O108C7O109,,
+code-creation,JS,10,394771,0x92f1f1dd318,2,C file:///w/N011-min.mjs:1:30,0x35d0d8edb460,~
+code-source-info,0x92f1f1dd318,83,29,29,C1O29,,
+code-creation,JS,12,394857,0x115702720,220,C file:///w/N011-min.mjs:1:30,0x35d0d8edb460,+'
+code-source-info,0x115702720,83,29,29,C16O29C16O29C32O29C36O29C56O29,,
+SD_CW_R3F
+  cwl 'CWA N015-min-v26: AMBIGUOUS header' 'C' 'K C;A C|class-window: header: class C is not followed by { or extends;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N015-min.mjs,export let __truth;class H{class\nC}const o={...class C{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,10,399595,0x2fdd6061c450,12,C file:///w/N015-min.mjs:2:23,0x1f0b3a85b5a8,~
+code-source-info,0x2fdd6061c450,83,55,75,C0O69C11O75,,
+code-creation,JS,10,399602,0x2fdd6061c4d0,8,C file:///w/N015-min.mjs:2:43,0x1f0b3a85b560,~
+code-source-info,0x2fdd6061c4d0,83,75,78,C0O77C7O78,,
+code-creation,JS,10,400429,0x2fdd6061d3f8,22,C file:///w/N015-min.mjs:2:58,0x1f0b3a85b518,~
+code-source-info,0x2fdd6061d3f8,83,90,103,C0O90C14O94C16O100C21O102,,
+code-creation,JS,12,400598,0x119d82720,412,C file:///w/N015-min.mjs:2:58,0x1f0b3a85b518,+'
+code-source-info,0x119d82720,83,90,103,C16O90C16O90C16O90C32O90C36O77I0C60O77I0C64O77I0C88O100C92O100C96O100C120O102C140O102,F0O90,S0x1f0b3a85b560
+SD_CW_R3F
+  cwl 'CWA N016-min-v26: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N016-min.mjs,export let __truth;let C;{1.. class\nC}const o={...class C{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,10,407349,0x1837bc01c418,12,C file:///w/N016-min.mjs:2:23,0x3c132f8db510,~
+code-source-info,0x1837bc01c418,83,58,78,C0O72C11O78,,
+code-creation,JS,10,407356,0x1837bc01c498,8,C file:///w/N016-min.mjs:2:43,0x3c132f8db4c8,~
+code-source-info,0x1837bc01c498,83,78,81,C0O80C7O81,,
+code-creation,JS,10,408059,0x1837bc01d338,22,C file:///w/N016-min.mjs:2:58,0x3c132f8db480,~
+code-source-info,0x1837bc01d338,83,93,106,C0O93C14O97C16O103C21O105,,
+code-creation,JS,12,408221,0x115ac2720,412,C file:///w/N016-min.mjs:2:58,0x3c132f8db480,+'
+code-source-info,0x115ac2720,83,93,106,C16O93C16O93C16O93C32O93C36O80I0C60O80I0C64O80I0C88O103C92O103C96O103C120O105C140O105,F0O93,S0x3c132f8db4c8
+SD_CW_R3F
+  cwl 'CWA N017-min-v26: AMBIGUOUS header' 'as' 'K as;A as|class-window: header: class as is not followed by { or extends;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N017-min.mjs,import{class as _}from"./dep.mjs";export let __truth;const o={...class as{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,10,419178,0x9d8442dc400,12,as file:///w/N017-min.mjs:1:75,0x35cca81db790,~
+code-source-info,0x9d8442dc400,83,74,94,C0O88C11O94,,
+code-creation,JS,10,419187,0x9d8442dc480,8,as file:///w/N017-min.mjs:1:95,0x35cca81db748,~
+code-source-info,0x9d8442dc480,83,94,97,C0O96C7O97,,
+code-creation,JS,10,420568,0x9d8442dd3f0,22,as file:///w/N017-min.mjs:1:110,0x35cca81db700,~
+code-source-info,0x9d8442dd3f0,83,109,122,C0O109C14O113C16O119C21O121,,
+code-creation,JS,12,420735,0x119e82720,412,as file:///w/N017-min.mjs:1:110,0x35cca81db700,+'
+code-source-info,0x119e82720,83,109,122,C16O109C16O109C16O109C32O109C36O96I0C60O96I0C64O96I0C88O119C92O119C96O119C120O121C140O121,F0O109,S0x35cca81db748
+SD_CW_R3F
+  cwl 'CWA N020-min-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N020-min.mjs,class H{class\nC=class \\u0043{x=1;constructor(v){this.y=v}}}export const __truth=new H().C\n
+code-creation,JS,10,407812,0x12c22b61c4e0,8,C file:///w/N020-min.mjs:2:16,0x3f70846db6e0,~
+code-source-info,0x12c22b61c4e0,83,29,32,C0O31C7O32,,
+code-creation,JS,10,409000,0x12c22b61d400,22,C file:///w/N020-min.mjs:2:31,0x3f70846db698,~
+code-source-info,0x12c22b61d400,83,44,57,C0O44C14O48C16O54C21O56,,
+code-creation,JS,12,409167,0x117d42720,412,C file:///w/N020-min.mjs:2:31,0x3f70846db698,+'
+code-source-info,0x117d42720,83,44,57,C16O44C16O44C16O44C32O44C36O31I0C60O31I0C64O31I0C88O54C92O54C96O54C120O56C140O56,F0O44,S0x3f70846db6e0
+SD_CW_R3F
+  cwl 'CWA N021-min-v26: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N021-min.mjs,let C;1.. class\nC;export const __truth=class \\u0043{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,10,405934,0x2a505935c400,8,C file:///w/N021-min.mjs:2:37,0x15a53f61b468,~
+code-source-info,0x2a505935c400,83,52,55,C0O54C7O55,,
+code-creation,JS,10,406638,0x2a505935d2a0,22,C file:///w/N021-min.mjs:2:52,0x15a53f61b420,~
+code-source-info,0x2a505935d2a0,83,67,80,C0O67C14O71C16O77C21O79,,
+code-creation,JS,12,406824,0x115342720,412,C file:///w/N021-min.mjs:2:52,0x15a53f61b420,+'
+code-source-info,0x115342720,83,67,80,C16O67C16O67C16O67C32O67C36O54I0C60O54I0C64O54I0C88O77C92O77C96O77C120O79C140O79,F0O67,S0x15a53f61b468
+SD_CW_R3F
+  cwl 'CWA N024-min-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N024-min.mjs,export class C extends class \\u0043{static s=1}{};Object.setPrototypeOf(C\x2CObject)\n
+code-creation,JS,10,406511,0x3f09e91c458,8,C file:///w/N024-min.mjs:1:37,0x20426799b438,~
+code-source-info,0x3f09e91c458,83,36,46,C0O45C7O46,,
+code-creation,JS,10,407426,0x3f09e91d2d8,31,C file:///w/N024-min.mjs:1:8,0x20426799b480,~
+code-source-info,0x3f09e91d2d8,83,7,7,C3O7C24O7C30O7,,
+SD_CW_R3F
+  cwl 'CWA N026-min-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N026-min.mjs,export class C extends new class \\u0043{static s=1;constructor(){return Object}}{}\n
+code-creation,JS,10,405527,0x247647b9c3c8,8,C file:///w/N026-min.mjs:1:41,0x22c3870db420,~
+code-source-info,0x247647b9c3c8,83,40,50,C0O49C7O50,,
+code-creation,JS,10,406232,0x247647b9d260,4,C file:///w/N026-min.mjs:1:63,0x22c3870db3d8,~
+code-source-info,0x247647b9d260,83,62,79,C0O65C3O78,,
+SD_CW_R3F
+  cwl 'CWA N051-min-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N051-min.mjs,export let __truth;let \\u{61}class\x2C\\u{61}extends\x2CC;\\u{61}class\nC;(\\u{61}extends/1);__truth=class C/* )*///\n{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,10,405279,0x3f127d4dc408,8,C file:///w/N051-min.mjs:3:2,0x164b9d99b470,~
+code-source-info,0x3f127d4dc408,83,108,111,C0O110C7O111,,
+code-creation,JS,10,406005,0x3f127d4dd2a8,22,C file:///w/N051-min.mjs:3:17,0x164b9d99b428,~
+code-source-info,0x3f127d4dd2a8,83,123,136,C0O123C14O127C16O133C21O135,,
+code-creation,JS,12,406161,0x122e42720,412,C file:///w/N051-min.mjs:3:17,0x164b9d99b428,+'
+code-source-info,0x122e42720,83,123,136,C16O123C16O123C16O123C32O123C36O110I0C60O110I0C64O110I0C88O133C92O133C96O133C120O135C140O135,F0O123,S0x164b9d99b470
+SD_CW_R3F
+  cwl 'CWA N052-min-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/N052-min.mjs,class C\\u0031 extends class \\u0043{x=1;constructor(v){this.y=v}}{}export const __truth=Object.getPrototypeOf(C\\u0031)\n
+code-creation,JS,10,412237,0x322397b1c448,8,C file:///w/N052-min.mjs:1:36,0x7590315b2a8,~
+code-source-info,0x322397b1c448,83,35,38,C0O37C7O38,,
+code-creation,JS,10,413094,0x322397b1d2e8,22,C file:///w/N052-min.mjs:1:51,0x7590315b260,~
+code-source-info,0x322397b1d2e8,83,50,63,C0O50C14O54C16O60C21O62,,
+code-creation,JS,12,413278,0x1159c2720,412,C file:///w/N052-min.mjs:1:51,0x7590315b260,+'
+code-source-info,0x1159c2720,83,50,63,C16O50C16O50C16O50C32O50C36O37I0C60O37I0C64O37I0C88O60C92O60C96O60C120O62C140O62,F0O50,S0x7590315b2a8
+SD_CW_R3F
+  cwl 'CWA F230-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F230.mjs,class C extends class \\u0043 { x; constructor() {} } {}\nexport const __truth = Object.getPrototypeOf(C);\n
+code-creation,JS,10,411954,0x155ff39dc448,7,C file:///w/F230.mjs:1:32,0x39b69f81b518,~
+code-source-info,0x155ff39dc448,83,31,32,C1O31C6O32,,
+code-creation,JS,10,412850,0x155ff39dd2e0,16,C file:///w/F230.mjs:1:46,0x39b69f81b4d0,~
+code-source-info,0x155ff39dd2e0,83,45,50,C0O45C15O49,,
+code-creation,JS,12,413013,0x119c02720,344,C file:///w/F230.mjs:1:46,0x39b69f81b4d0,+'
+code-source-info,0x119c02720,83,45,50,C16O45C16O45C32O45C36O31I0C60O31I0C64O31I0C88O49C104O49,F0O45,S0x39b69f81b518
+SD_CW_R3F
+  cwl 'CWA F233-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F233.mjs,let aclass = 1\x2C C\x2C t;\nt = \\u{61}class\nC = class \\u0043 { x = 1; constructor(v) { this.y = v | 0; } }\nexport const __truth = C;\n
+code-creation,JS,10,421308,0x100981edc400,8,C file:///w/F233.mjs:3:20,0x376f5111b6b8,~
+code-source-info,0x100981edc400,83,57,62,C0O61C7O62,,
+code-creation,JS,10,422046,0x100981edd2a0,25,C file:///w/F233.mjs:3:38,0x376f5111b670,~
+code-source-info,0x100981edd2a0,83,75,98,C0O75C14O81C16O92C19O88C24O97,,
+code-creation,JS,12,422215,0x117c42720,420,C file:///w/F233.mjs:3:38,0x376f5111b670,+'
+code-source-info,0x117c42720,83,75,98,C16O75C16O75C16O75C32O75C36O61I0C60O61I0C64O61I0C88O92C100O88C104O88C128O97C148O97,F0O75,S0x376f5111b6b8
+SD_CW_R3F
+  cwl 'CWA F235-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F235.mjs,class X { class\nC = class \\u0043 { x; constructor() {} } }\nexport const __truth = new X().C;\n
+code-creation,JS,10,413946,0x2c4b12c5c4e0,7,C file:///w/F235.mjs:2:20,0x29becf01b910,~
+code-source-info,0x2c4b12c5c4e0,83,35,36,C1O35C6O36,,
+code-creation,JS,10,415105,0x2c4b12c5d3f8,16,C file:///w/F235.mjs:2:34,0x29becf01b8c8,~
+code-source-info,0x2c4b12c5d3f8,83,49,54,C0O49C15O53,,
+code-creation,JS,12,415266,0x115e82720,344,C file:///w/F235.mjs:2:34,0x29becf01b8c8,+'
+code-source-info,0x115e82720,83,49,54,C16O49C16O49C32O49C36O35I0C60O35I0C64O35I0C88O53C104O53,F0O49,S0x29becf01b910
+SD_CW_R3F
+  cwl 'CWA F256-v26: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F256.mjs,export class C extends class \\u0043 { static b = Object }.b {}\n
+code-creation,JS,10,424675,0x3d978045c438,9,C file:///w/F256.mjs:1:39,0xf0ab9558c18,~
+code-source-info,0x3d978045c438,83,38,55,C0O49C8O55,,
+code-creation,JS,10,425614,0x3d978045d2c0,31,C file:///w/F256.mjs:1:8,0xf0ab9558c60,~
+code-source-info,0x3d978045d2c0,83,7,7,C3O7C24O7C30O7,,
+code-creation,JS,12,425748,0x115002720,288,C file:///w/F256.mjs:1:8,0xf0ab9558c60,+'
+code-source-info,0x115002720,83,7,7,C16O7C16O7C20O7C36O7C48O7C68O7C84O7,,
+SD_CW_R3F
+  cwl 'CWA F280-v26: ONE {sid}:7-63' 'C' 'K C;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F280.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nexport const __truth = (0\x2C eval)("(class C { z = 2; constructor(v) { this.y = v | 1; } })");\n
+code-creation,JS,10,421433,0x36303f89c440,8,C file:///w/F280.mjs:2:3,0x1d144d41b780,~
+code-source-info,0x36303f89c440,83,19,24,C0O23C7O24,,
+code-creation,JS,10,422200,0x36303f89d3a8,8,C :1:12,0x1d144d41c9e8,~
+script-source,84,<unknown>,(class C { z = 2; constructor(v) { this.y = v | 1; } })
+code-source-info,0x36303f89d3a8,84,11,16,C0O15C7O16,,
+code-creation,JS,10,422366,0x36303f89d428,25,C file:///w/F280.mjs:3:14,0x1d144d41b738,~
+code-source-info,0x36303f89d428,83,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,10,422465,0x36303f89d4c8,25,C :1:30,0x1d144d41c9a0,~
+code-source-info,0x36303f89d4c8,84,29,52,C0O29C14O35C16O46C19O42C24O51,,
+code-creation,JS,12,422653,0x1150c2720,420,C file:///w/F280.mjs:3:14,0x1d144d41b738,+'
+code-source-info,0x1150c2720,83,39,62,C16O39C16O39C16O39C32O39C36O23I0C60O23I0C64O23I0C88O56C100O52C104O52C128O61C148O61,F0O39,S0x1d144d41b780
+code-creation,JS,12,422704,0x1150c2900,432,C :1:30,0x1d144d41c9a0,+'
+code-source-info,0x1150c2900,84,29,52,C16O29C16O29C16O29C32O29C36O15I0C60O15I0C64O15I0C88O46C96O46C100O42C104O42C108O42C132O51C152O51,F0O29,S0x1d144d41c9e8
+SD_CW_R3F
+  cwl 'CWA F281-v26: ONE {sid}:7-63' 'C' 'K C;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F281.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nconst m2 = await import("data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }");\nexport const __truth = m2.C;\n
+code-creation,JS,10,423780,0xf5e4dcdc4a8,8,C file:///w/F281.mjs:2:3,0x114e638db7c0,~
+code-source-info,0xf5e4dcdc4a8,83,19,24,C0O23C7O24,,
+code-creation,JS,10,428974,0xf5e4dce0fc8,8,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:18,0x114e638e4b48,~
+script-source,86,data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } },export class C { z = 2; constructor(v) { this.y = v | 1; } }
+code-source-info,0xf5e4dce0fc8,86,17,22,C0O21C7O22,,
+code-creation,JS,10,429388,0xf5e4dce1048,25,C file:///w/F281.mjs:3:14,0x114e638db778,~
+code-source-info,0xf5e4dce1048,83,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,10,429498,0xf5e4dce10e8,25,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:36,0x114e638e4b00,~
+code-source-info,0xf5e4dce10e8,86,35,58,C0O35C14O41C16O52C19O48C24O57,,
+code-creation,JS,12,429705,0x117502ea0,420,C file:///w/F281.mjs:3:14,0x114e638db778,+'
+code-source-info,0x117502ea0,83,39,62,C16O39C16O39C16O39C32O39C36O23I0C60O23I0C64O23I0C88O56C100O52C104O52C128O61C148O61,F0O39,S0x114e638db7c0
+code-creation,JS,12,429752,0x117503080,432,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:36,0x114e638e4b00,+'
+code-source-info,0x117503080,86,35,58,C16O35C16O35C16O35C32O35C36O21I0C60O21I0C64O21I0C88O52C96O52C100O48C104O48C108O48C132O57C152O57,F0O35,S0x114e638e4b48
+SD_CW_R3F
+  cwl 'CWA N001-min-v22: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N001-min.mjs,let q;export class C{m(){1.. extends/1}/*/ */}\nq=1.. extends/1;{class C{/*/ */;static s=1;m(){1.. extends/1}/*/ */}}\n
+code-creation,JS,9,537000,0x3bdf93289d48,8,C file:///w/N001-min.mjs:2:25,0x241645bdbed0,~
+code-source-info,0x3bdf93289d48,88,71,115,C0O88C7O115,,
+code-creation,JS,9,537750,0x3bdf93289f30,2,C file:///w/N001-min.mjs:1:14,0x241645bdbd70,~
+code-source-info,0x3bdf93289f30,88,13,13,C1O13,,
+code-creation,JS,12,549500,0x110748e00,188,C file:///w/N001-min.mjs:1:14,0x241645bdbd70,*
+code-source-info,0x110748e00,88,13,13,C0O13,,
+SD_CW_R3F
+  cwl 'CWA N008-min-v22: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N008-min.mjs,export let __truth;let C;1.. class\nC;1.. extends/1;__truth=class C/* *///\n{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,9,493541,0x38645f189d18,8,C file:///w/N008-min.mjs:3:1,0x3b8b3c2197f8,~
+code-source-info,0x38645f189d18,88,74,104,C0O77C7O104,,
+code-creation,JS,9,494125,0x38645f189f20,22,C file:///w/N008-min.mjs:3:17,0x3b8b3c2197a0,~
+code-source-info,0x38645f189f20,88,90,103,C0O90C14O94C16O100C21O102,,
+code-creation,JS,12,495166,0x10de88e00,416,C file:///w/N008-min.mjs:3:17,0x3b8b3c2197a0,*
+code-source-info,0x10de88e00,88,90,103,C0O90C52O77I0C108O100C144O77I0C188O90,F0O90,S0x3b8b3c2197f8
+SD_CW_R3F
+  cwl 'CWA N011-min-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N011-min.mjs,let \\u{61}extends=1\x2Cq;export class C{m(){\\u{61}extends/1}/*/ */}\nq=\\u{61}extends/1;{class C{/*/ */;static s=1;m(){\\u{61}extends/1}/*/ */}}\n
+code-creation,JS,9,499667,0x3e2396c89d40,8,C file:///w/N011-min.mjs:2:27,0x2f35d17591a8,~
+code-source-info,0x3e2396c89d40,88,91,137,C0O108C7O137,,
+code-creation,JS,9,500375,0x3e2396c89f28,2,C file:///w/N011-min.mjs:1:30,0x2f35d1759048,~
+code-source-info,0x3e2396c89f28,88,29,29,C1O29,,
+code-creation,JS,12,501208,0x10c7c8e00,188,C file:///w/N011-min.mjs:1:30,0x2f35d1759048,*
+code-source-info,0x10c7c8e00,88,29,29,C0O29,,
+SD_CW_R3F
+  cwl 'CWA N015-min-v22: AMBIGUOUS header' 'C' 'K C;A C|class-window: header: class C is not followed by { or extends;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N015-min.mjs,export let __truth;class H{class\nC}const o={...class C{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,9,509458,0x2fd2b8049d38,12,C file:///w/N015-min.mjs:2:22,0x1da246919968,~
+code-source-info,0x2fd2b8049d38,88,54,104,C0O69C11O104,,
+code-creation,JS,9,509458,0x2fd2b8049db8,8,C file:///w/N015-min.mjs:2:22,0x1da246919928,~
+code-source-info,0x2fd2b8049db8,88,54,104,C0O77C7O104,,
+code-creation,JS,9,510166,0x2fd2b804a048,22,C file:///w/N015-min.mjs:2:58,0x1da2469198d0,~
+code-source-info,0x2fd2b804a048,88,90,103,C0O90C14O94C16O100C21O102,,
+code-creation,JS,12,511250,0x10c508e00,416,C file:///w/N015-min.mjs:2:58,0x1da2469198d0,*
+code-source-info,0x10c508e00,88,90,103,C0O90C52O77I0C108O100C144O77I0C188O90,F0O90,S0x1da246919928
+SD_CW_R3F
+  cwl 'CWA N016-min-v22: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N016-min.mjs,export let __truth;let C;{1.. class\nC}const o={...class C{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,9,525375,0x160b96289d18,12,C file:///w/N016-min.mjs:2:22,0x2c79adb198c8,~
+code-source-info,0x160b96289d18,88,57,107,C0O72C11O107,,
+code-creation,JS,9,525375,0x160b96289d98,8,C file:///w/N016-min.mjs:2:22,0x2c79adb19888,~
+code-source-info,0x160b96289d98,88,57,107,C0O80C7O107,,
+code-creation,JS,9,526000,0x160b96289fa0,22,C file:///w/N016-min.mjs:2:58,0x2c79adb19830,~
+code-source-info,0x160b96289fa0,88,93,106,C0O93C14O97C16O103C21O105,,
+code-creation,JS,12,527041,0x10ba48e00,416,C file:///w/N016-min.mjs:2:58,0x2c79adb19830,*
+code-source-info,0x10ba48e00,88,93,106,C0O93C52O80I0C108O103C144O80I0C188O93,F0O93,S0x2c79adb19888
+SD_CW_R3F
+  cwl 'CWA N017-min-v22: AMBIGUOUS header' 'as' 'K as;A as|class-window: header: class as is not followed by { or extends;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N017-min.mjs,import{class as _}from"./dep.mjs";export let __truth;const o={...class as{static{__truth=this}x=1;constructor(v){this.y=v}}}\n
+code-creation,JS,9,527875,0x2fd1c5509d00,12,as file:///w/N017-min.mjs:1:74,0x2728530191e8,~
+code-source-info,0x2fd1c5509d00,88,73,123,C0O88C11O123,,
+code-creation,JS,9,527875,0x2fd1c5509d80,8,as file:///w/N017-min.mjs:1:74,0x2728530191a8,~
+code-source-info,0x2fd1c5509d80,88,73,123,C0O96C7O123,,
+code-creation,JS,9,529083,0x2fd1c550a058,22,as file:///w/N017-min.mjs:1:110,0x272853019150,~
+code-source-info,0x2fd1c550a058,88,109,122,C0O109C14O113C16O119C21O121,,
+code-creation,JS,12,530166,0x110048e00,416,as file:///w/N017-min.mjs:1:110,0x272853019150,*
+code-source-info,0x110048e00,88,109,122,C0O109C52O96I0C108O119C144O96I0C188O109,F0O109,S0x2728530191a8
+SD_CW_R3F
+  cwl 'CWA N020-min-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N020-min.mjs,class H{class\nC=class \\u0043{x=1;constructor(v){this.y=v}}}export const __truth=new H().C\n
+code-creation,JS,9,545625,0x22db90449dc8,8,C file:///w/N020-min.mjs:2:15,0x25bfa199c020,~
+code-source-info,0x22db90449dc8,88,28,58,C0O31C7O58,,
+code-creation,JS,9,546542,0x22db9044a050,22,C file:///w/N020-min.mjs:2:31,0x25bfa199bfc8,~
+code-source-info,0x22db9044a050,88,44,57,C0O44C14O48C16O54C21O56,,
+code-creation,JS,12,547625,0x10f8c8e00,416,C file:///w/N020-min.mjs:2:31,0x25bfa199bfc8,*
+code-source-info,0x10f8c8e00,88,44,57,C0O44C52O31I0C108O54C144O31I0C188O44,F0O44,S0x25bfa199c020
+SD_CW_R3F
+  cwl 'CWA N021-min-v22: AMBIGUOUS tokenizer' 'C' 'K C;A C|class-window: tokenizer: member access on a numeric literal;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N021-min.mjs,let C;1.. class\nC;export const __truth=class \\u0043{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,9,509417,0x9be13509d00,8,C file:///w/N021-min.mjs:2:36,0x1ae1f6e598e0,~
+code-source-info,0x9be13509d00,88,51,81,C0O54C7O81,,
+code-creation,JS,9,509958,0x9be13509f08,22,C file:///w/N021-min.mjs:2:52,0x1ae1f6e59888,~
+code-source-info,0x9be13509f08,88,67,80,C0O67C14O71C16O77C21O79,,
+code-creation,JS,12,511000,0x10c288e00,416,C file:///w/N021-min.mjs:2:52,0x1ae1f6e59888,*
+code-source-info,0x10c288e00,88,67,80,C0O67C52O54I0C108O77C144O54I0C188O67,F0O67,S0x1ae1f6e598e0
+SD_CW_R3F
+  cwl 'CWA N024-min-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N024-min.mjs,export class C extends class \\u0043{static s=1}{};Object.setPrototypeOf(C\x2CObject)\n
+code-creation,JS,9,515292,0x29038c109d30,8,C file:///w/N024-min.mjs:1:36,0x5777cd19800,~
+code-source-info,0x29038c109d30,88,35,47,C0O45C7O47,,
+code-creation,JS,9,516000,0x29038c109f18,31,C file:///w/N024-min.mjs:1:8,0x5777cd19840,~
+code-source-info,0x29038c109f18,88,7,7,C3O7C24O7C30O7,,
+SD_CW_R3F
+  cwl 'CWA N026-min-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N026-min.mjs,export class C extends new class \\u0043{static s=1;constructor(){return Object}}{}\n
+code-creation,JS,9,511958,0x37b104089cb0,8,C file:///w/N026-min.mjs:1:40,0x3abbf4b1bd80,~
+code-source-info,0x37b104089cb0,88,39,80,C0O49C7O80,,
+code-creation,JS,9,512542,0x37b104089eb0,4,C file:///w/N026-min.mjs:1:63,0x3abbf4b1bd28,~
+code-source-info,0x37b104089eb0,88,62,79,C0O65C3O78,,
+SD_CW_R3F
+  cwl 'CWA N051-min-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N051-min.mjs,export let __truth;let \\u{61}class\x2C\\u{61}extends\x2CC;\\u{61}class\nC;(\\u{61}extends/1);__truth=class C/* )*///\n{x=1;constructor(v){this.y=v}}\n
+code-creation,JS,9,515917,0x2138dba49d00,8,C file:///w/N051-min.mjs:3:1,0x114e0865bde8,~
+code-source-info,0x2138dba49d00,88,107,137,C0O110C7O137,,
+code-creation,JS,9,516458,0x2138dba49f08,22,C file:///w/N051-min.mjs:3:17,0x114e0865bd90,~
+code-source-info,0x2138dba49f08,88,123,136,C0O123C14O127C16O133C21O135,,
+code-creation,JS,12,517500,0x10d908e00,416,C file:///w/N051-min.mjs:3:17,0x114e0865bd90,*
+code-source-info,0x10d908e00,88,123,136,C0O123C52O110I0C108O133C144O110I0C188O123,F0O123,S0x114e0865bde8
+SD_CW_R3F
+  cwl 'CWA N052-min-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/N052-min.mjs,class C\\u0031 extends class \\u0043{x=1;constructor(v){this.y=v}}{}export const __truth=Object.getPrototypeOf(C\\u0031)\n
+code-creation,JS,9,561208,0x2a82e0809d30,8,C file:///w/N052-min.mjs:1:35,0x388a28719830,~
+code-source-info,0x2a82e0809d30,88,34,64,C0O37C7O64,,
+code-creation,JS,9,562000,0x2a82e0809f38,22,C file:///w/N052-min.mjs:1:51,0x388a287197d8,~
+code-source-info,0x2a82e0809f38,88,50,63,C0O50C14O54C16O60C21O62,,
+code-creation,JS,12,563208,0x10b9c8e00,416,C file:///w/N052-min.mjs:1:51,0x388a287197d8,*
+code-source-info,0x10b9c8e00,88,50,63,C0O50C52O37I0C108O60C144O37I0C188O50,F0O50,S0x388a28719830
+SD_CW_R3F
+  cwl 'CWA F230-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F230.mjs,class C extends class \\u0043 { x; constructor() {} } {}\nexport const __truth = Object.getPrototypeOf(C);\n
+code-creation,JS,9,528584,0x247b51509d30,7,C file:///w/F230.mjs:1:30,0x381cff719098,~
+code-source-info,0x247b51509d30,88,29,52,C1O31C6O52,,
+code-creation,JS,9,529334,0x247b51509f30,16,C file:///w/F230.mjs:1:46,0x381cff719040,~
+code-source-info,0x247b51509f30,88,45,50,C0O45C15O49,,
+code-creation,JS,12,530417,0x10dc08e00,316,C file:///w/F230.mjs:1:46,0x381cff719040,*
+code-source-info,0x10dc08e00,88,45,50,C0O45C52O31I0C108O45,F0O45,S0x381cff719098
+SD_CW_R3F
+  cwl 'CWA F233-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F233.mjs,let aclass = 1\x2C C\x2C t;\nt = \\u{61}class\nC = class \\u0043 { x = 1; constructor(v) { this.y = v | 0; } }\nexport const __truth = C;\n
+code-creation,JS,9,535292,0x3befe8189d00,8,C file:///w/F233.mjs:3:18,0x2149840d98c0,~
+code-source-info,0x3befe8189d00,88,55,100,C0O61C7O100,,
+code-creation,JS,9,535834,0x3befe8189f08,25,C file:///w/F233.mjs:3:38,0x2149840d9868,~
+code-source-info,0x3befe8189f08,88,75,98,C0O75C14O81C16O92C19O88C24O97,,
+code-creation,JS,12,536917,0x110188e00,424,C file:///w/F233.mjs:3:38,0x2149840d9868,*
+code-source-info,0x110188e00,88,75,98,C0O75C52O61I0C108O92C124O88C196O75,F0O75,S0x2149840d98c0
+SD_CW_R3F
+  cwl 'CWA F235-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F235.mjs,class X { class\nC = class \\u0043 { x; constructor() {} } }\nexport const __truth = new X().C;\n
+code-creation,JS,9,539542,0x355cb7249dc8,7,C file:///w/F235.mjs:2:18,0xeb46e5d9ab0,~
+code-source-info,0x355cb7249dc8,88,33,56,C1O35C6O56,,
+code-creation,JS,9,540458,0x355cb724a048,16,C file:///w/F235.mjs:2:34,0xeb46e5d9a58,~
+code-source-info,0x355cb724a048,88,49,54,C0O49C15O53,,
+code-creation,JS,12,541458,0x10bd88e00,316,C file:///w/F235.mjs:2:34,0xeb46e5d9a58,*
+code-source-info,0x10bd88e00,88,49,54,C0O49C52O35I0C108O49,F0O49,S0xeb46e5d9ab0
+SD_CW_R3F
+  cwl 'CWA F256-v22: AMBIGUOUS escape' 'C' 'K C;A C|class-window: escape: escape sequence in code;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F256.mjs,export class C extends class \\u0043 { static b = Object }.b {}\n
+code-creation,JS,9,529625,0x3491a2649d18,9,C file:///w/F256.mjs:1:37,0x3bcbce199828,~
+code-source-info,0x3491a2649d18,88,36,57,C0O49C8O57,,
+code-creation,JS,9,530458,0x3491a2649f08,31,C file:///w/F256.mjs:1:8,0x3bcbce199868,~
+code-source-info,0x3491a2649f08,88,7,7,C3O7C24O7C30O7,,
+code-creation,JS,12,531458,0x10ddc8e00,244,C file:///w/F256.mjs:1:8,0x3bcbce199868,*
+code-source-info,0x10ddc8e00,88,7,7,C0O7,,
+SD_CW_R3F
+  cwl 'CWA F280-v22: ONE {sid}:7-63' 'C' 'K C;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F280.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nexport const __truth = (0\x2C eval)("(class C { z = 2; constructor(v) { this.y = v | 1; } })");\n
+code-creation,JS,9,535542,0x20b97c049d38,8,C file:///w/F280.mjs:1:16,0x2d4991599998,~
+code-source-info,0x20b97c049d38,88,15,64,C0O23C7O64,,
+code-creation,JS,9,536167,0x20b97c049ff0,8,C :1:10,0x2d499159a500,~
+script-source,89,<unknown>,(class C { z = 2; constructor(v) { this.y = v | 1; } })
+code-source-info,0x20b97c049ff0,89,9,54,C0O15C7O54,,
+code-creation,JS,9,536333,0x20b97c04a070,25,C file:///w/F280.mjs:3:14,0x2d4991599940,~
+code-source-info,0x20b97c04a070,88,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,9,536417,0x20b97c04a110,25,C :1:30,0x2d499159a4a8,~
+code-source-info,0x20b97c04a110,89,29,52,C0O29C14O35C16O46C19O42C24O51,,
+code-creation,JS,12,537708,0x10da48e00,424,C file:///w/F280.mjs:3:14,0x2d4991599940,*
+code-source-info,0x10da48e00,88,39,62,C0O39C52O23I0C108O56C124O52C196O39,F0O39,S0x2d4991599998
+code-creation,JS,12,538125,0x10da48fe0,432,C :1:30,0x2d499159a4a8,*
+code-source-info,0x10da48fe0,89,29,52,C0O29C52O15I0C108O46C128O42C200O29,F0O29,S0x2d499159a500
+SD_CW_R3F
+  cwl 'CWA F281-v22: ONE {sid}:7-63' 'C' 'K C;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F281.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nconst m2 = await import("data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }");\nexport const __truth = m2.C;\n
+code-creation,JS,9,529583,0x3e81a9889db0,8,C file:///w/F281.mjs:1:16,0x1cdf2581bf58,~
+code-source-info,0x3e81a9889db0,88,15,64,C0O23C7O64,,
+code-creation,JS,9,532542,0x3e81a988bbe0,8,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:16,0x1cdf2581e4a8,~
+script-source,89,data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } },export class C { z = 2; constructor(v) { this.y = v | 1; } }
+code-source-info,0x3e81a988bbe0,89,15,60,C0O21C7O60,,
+code-creation,JS,9,532917,0x3e81a988bc60,25,C file:///w/F281.mjs:3:14,0x1cdf2581bf00,~
+code-source-info,0x3e81a988bc60,88,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,9,533042,0x3e81a988bd00,25,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:36,0x1cdf2581e450,~
+code-source-info,0x3e81a988bd00,89,35,58,C0O35C14O41C16O52C19O48C24O57,,
+code-creation,JS,12,534417,0x10fb09600,424,C file:///w/F281.mjs:3:14,0x1cdf2581bf00,*
+code-source-info,0x10fb09600,88,39,62,C0O39C52O23I0C108O56C124O52C196O39,F0O39,S0x1cdf2581bf58
+code-creation,JS,12,534583,0x10fb097e0,432,C data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }:1:36,0x1cdf2581e450,*
+code-source-info,0x10fb097e0,89,35,58,C0O35C52O21I0C108O52C128O48C200O35,F0O35,S0x1cdf2581e4a8
+SD_CW_R3F
+  cwl 'CWA F280-v26-forge: AMBIGUOUS csi' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/F280.mjs:1:12;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F280.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nexport const __truth = (0\x2C eval)("(class C { z = 2; constructor(v) { this.y = v | 1; } })");\n
+code-creation,JS,10,421433,0x36303f89c440,8,C file:///w/F280.mjs:2:3,0x1d144d41b780,~
+code-source-info,0x36303f89c440,83,19,24,C0O23C7O24,,
+code-creation,JS,10,422200,0x36303f89d3a8,8,C file:///w/F280.mjs:1:12,0x1d144d41c9e8,~
+script-source,84,file:///w/F280.mjs,(class C { z = 2; constructor(v) { this.y = v | 1; } })
+code-source-info,0x36303f89d3a8,84,11,16,C0O15C7O16,,
+code-creation,JS,10,422366,0x36303f89d428,25,C file:///w/F280.mjs:3:14,0x1d144d41b738,~
+code-source-info,0x36303f89d428,83,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,10,422465,0x36303f89d4c8,25,C file:///w/F280.mjs:1:30,0x1d144d41c9a0,~
+code-source-info,0x36303f89d4c8,84,29,52,C0O29C14O35C16O46C19O42C24O51,,
+code-creation,JS,12,422653,0x1150c2720,420,C file:///w/F280.mjs:3:14,0x1d144d41b738,+'
+code-source-info,0x1150c2720,83,39,62,C16O39C16O39C16O39C32O39C36O23I0C60O23I0C64O23I0C88O56C100O52C104O52C128O61C148O61,F0O39,S0x1d144d41b780
+code-creation,JS,12,422704,0x1150c2900,432,C file:///w/F280.mjs:1:30,0x1d144d41c9a0,+'
+code-source-info,0x1150c2900,84,29,52,C16O29C16O29C16O29C32O29C36O15I0C60O15I0C64O15I0C88O46C96O46C100O42C104O42C108O42C132O51C152O51,F0O29,S0x1d144d41c9e8
+SD_CW_R3F
+  cwl 'CWA F280-v22-forge: AMBIGUOUS csi' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/F280.mjs:1:10;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F280.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nexport const __truth = (0\x2C eval)("(class C { z = 2; constructor(v) { this.y = v | 1; } })");\n
+code-creation,JS,9,535542,0x20b97c049d38,8,C file:///w/F280.mjs:1:16,0x2d4991599998,~
+code-source-info,0x20b97c049d38,88,15,64,C0O23C7O64,,
+code-creation,JS,9,536167,0x20b97c049ff0,8,C file:///w/F280.mjs:1:10,0x2d499159a500,~
+script-source,89,file:///w/F280.mjs,(class C { z = 2; constructor(v) { this.y = v | 1; } })
+code-source-info,0x20b97c049ff0,89,9,54,C0O15C7O54,,
+code-creation,JS,9,536333,0x20b97c04a070,25,C file:///w/F280.mjs:3:14,0x2d4991599940,~
+code-source-info,0x20b97c04a070,88,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,9,536417,0x20b97c04a110,25,C file:///w/F280.mjs:1:30,0x2d499159a4a8,~
+code-source-info,0x20b97c04a110,89,29,52,C0O29C14O35C16O46C19O42C24O51,,
+code-creation,JS,12,537708,0x10da48e00,424,C file:///w/F280.mjs:3:14,0x2d4991599940,*
+code-source-info,0x10da48e00,88,39,62,C0O39C52O23I0C108O56C124O52C196O39,F0O39,S0x2d4991599998
+code-creation,JS,12,538125,0x10da48fe0,432,C file:///w/F280.mjs:1:30,0x2d499159a4a8,*
+code-source-info,0x10da48fe0,89,29,52,C0O29C52O15I0C108O46C128O42C200O29,F0O29,S0x2d499159a500
+SD_CW_R3F
+  cwl 'CWA F281-v26-forge: AMBIGUOUS csi' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/F281.mjs:1:18;' <<'SD_CW_R3F'
+v8-version,14,6,202,34,-node.28,0
+script-source,83,file:///w/F281.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nconst m2 = await import("data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }");\nexport const __truth = m2.C;\n
+code-creation,JS,10,423780,0xf5e4dcdc4a8,8,C file:///w/F281.mjs:2:3,0x114e638db7c0,~
+code-source-info,0xf5e4dcdc4a8,83,19,24,C0O23C7O24,,
+code-creation,JS,10,428974,0xf5e4dce0fc8,8,C file:///w/F281.mjs:1:18,0x114e638e4b48,~
+script-source,86,file:///w/F281.mjs,export class C { z = 2; constructor(v) { this.y = v | 1; } }
+code-source-info,0xf5e4dce0fc8,86,17,22,C0O21C7O22,,
+code-creation,JS,10,429388,0xf5e4dce1048,25,C file:///w/F281.mjs:3:14,0x114e638db778,~
+code-source-info,0xf5e4dce1048,83,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,10,429498,0xf5e4dce10e8,25,C file:///w/F281.mjs:1:36,0x114e638e4b00,~
+code-source-info,0xf5e4dce10e8,86,35,58,C0O35C14O41C16O52C19O48C24O57,,
+code-creation,JS,12,429705,0x117502ea0,420,C file:///w/F281.mjs:3:14,0x114e638db778,+'
+code-source-info,0x117502ea0,83,39,62,C16O39C16O39C16O39C32O39C36O23I0C60O23I0C64O23I0C88O56C100O52C104O52C128O61C148O61,F0O39,S0x114e638db7c0
+code-creation,JS,12,429752,0x117503080,432,C file:///w/F281.mjs:1:36,0x114e638e4b00,+'
+code-source-info,0x117503080,86,35,58,C16O35C16O35C16O35C32O35C36O21I0C60O21I0C64O21I0C88O52C96O52C100O48C104O48C108O48C132O57C152O57,F0O35,S0x114e638e4b48
+SD_CW_R3F
+  cwl 'CWA F281-v22-forge: AMBIGUOUS sid' 'C' 'K C;A C|class-window: sid: target locations span 2 distinct script ids;' <<'SD_CW_R3F'
+v8-version,12,4,254,21,-node.57,0
+script-source,88,file:///w/F281.mjs,export class C {\n  x = 1;\n  constructor(v) { this.y = v | 0; }\n}\nconst m2 = await import("data:text/javascript\x2Cexport class C { z = 2; constructor(v) { this.y = v | 1; } }");\nexport const __truth = m2.C;\n
+code-creation,JS,9,529583,0x3e81a9889db0,8,C file:///w/F281.mjs:1:16,0x1cdf2581bf58,~
+code-source-info,0x3e81a9889db0,88,15,64,C0O23C7O64,,
+code-creation,JS,9,532542,0x3e81a988bbe0,8,C file:///w/F281.mjs:1:16,0x1cdf2581e4a8,~
+script-source,89,file:///w/F281.mjs,export class C { z = 2; constructor(v) { this.y = v | 1; } }
+code-source-info,0x3e81a988bbe0,89,15,60,C0O21C7O60,,
+code-creation,JS,9,532917,0x3e81a988bc60,25,C file:///w/F281.mjs:3:14,0x1cdf2581bf00,~
+code-source-info,0x3e81a988bc60,88,39,62,C0O39C14O45C16O56C19O52C24O61,,
+code-creation,JS,9,533042,0x3e81a988bd00,25,C file:///w/F281.mjs:1:36,0x1cdf2581e450,~
+code-source-info,0x3e81a988bd00,89,35,58,C0O35C14O41C16O52C19O48C24O57,,
+code-creation,JS,12,534417,0x10fb09600,424,C file:///w/F281.mjs:3:14,0x1cdf2581bf00,*
+code-source-info,0x10fb09600,88,39,62,C0O39C52O23I0C108O56C124O52C196O39,F0O39,S0x1cdf2581bf58
+code-creation,JS,12,534583,0x10fb097e0,432,C file:///w/F281.mjs:1:36,0x1cdf2581e450,*
+code-source-info,0x10fb097e0,89,35,58,C0O35C52O21I0C108O52C128O48C200O35,F0O35,S0x1cdf2581e4a8
+SD_CW_R3F
+  # --- CWB1-CWB3: review rows (REVIEW-G2r-B1 F-1 / F-2; Q-CW-G2R-TWHER (a), Q-CW-G2R-ESCEXACT (a)). CWB1: the
+  # tripwire scan starts at cls_kw + 1, so raw class C text in the heritage refuses (k 19, span 0..38); CWB2 is its
+  # control; CWB3: only the exact E1 text maps to class escape (an unclosed escape in a string stays tokenizer)
+  cwc 'CWB1 tripwire: raw text class C inside the target heritage f("class C") refused (REVIEW-G2r-B1 F-1)' 'C' 'K C;A C|class-window: tripwire: merge tripwire: raw text class at 19 inside class C span 0..38;' \
+'script-source,30,file:///w/e.mjs,class C extends f("class C") { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:32,0x9002,~
+code-source-info,0x2000,30,31,36,C0O31'
+  cwc 'CWB2 tripwire control: heritage f("x") without class text -> K only (ONE)' 'C' 'K C;' \
+'script-source,30,file:///w/e.mjs,class C extends f("x") { x = 1; }
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:26,0x9002,~
+code-source-info,0x2000,30,25,30,C0O25'
+  cwc 'CWB3 escape is an exact match: an unclosed escape in a string stays tokenizer (REVIEW-G2r-B1 F-2)' 'C' 'K C;A C|class-window: tokenizer: unclosed escape in string;' \
+'script-source,30,file:///w/e.mjs,class C { x = 1; }\nx = "ab\\
+code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
+code-source-info,0x1000,30,0,0,C0O0
+code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:11,0x9002,~
+code-source-info,0x2000,30,10,15,C0O10'
 
   echo
   if [[ $fails -eq 0 ]]; then
