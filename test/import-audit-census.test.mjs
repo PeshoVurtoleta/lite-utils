@@ -6,7 +6,7 @@
 // 208 rows = lanes 12 / 73 / 82 / 10 / 31, the sorted id list (8 research ids name 2 rows each) hashes to ID_SHA both
 // from the static text of run-probes.sh at 84fad57 and from the PASS lines of the F2 D1 v26.8.2 log; 17 / 14 rows;
 // 99 byte copies + 2 port-new files. The row files of B2 / B3 bind here through ROW_FILE / declaredFor (row C6).
-import test, { describe } from 'node:test';
+import test, { describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, rmSync, cpSync, writeFileSync, chmodSync,
@@ -24,6 +24,15 @@ const ID_SHA = 'f8feff844b71fbd72afaeb4ff9ce8b96d0684e9be8ab53549ee172bac8903b14
 const N_COPIES = 99;
 const PORT_NEW = ['pc-hang.mjs', 'PROBE-ROWS.tsv'];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+// a private TMPDIR: under npm test the row files run concurrently in the shared TMPDIR, racing [H7] on ia-row- dirs
+const TMP_SAVED = process.env.TMPDIR;
+const CENSUS_TMP = mkdtempSync(join(tmpdir(), 'ia-census-top-'));
+process.env.TMPDIR = CENSUS_TMP;
+after(() => {
+    if (TMP_SAVED === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = TMP_SAVED;
+    rmSync(CENSUS_TMP, { recursive: true, force: true });
+});
 
 // ---- oracles (independent of the helper: they read the raw tables) ----------------------------------------------
 function probeCensus(rows) {
@@ -90,6 +99,121 @@ function ereCensus(cells) {
 }
 const killing = () => readFileSync(join(RESEARCH, 'mutants', 'MUTANTS.tsv'), 'latin1').split('\n')
     .filter((l) => l !== '' && !l.startsWith('#')).map((l) => l.split('\t')[4]);
+// [C8] static binding of a row file's `[<id>]` titles to ROW_FILE (G4 runs a killing id via IA_ROW in ROW_FILE's file).
+// (1) one `const FILE = [H.]FILES.<key>;`, header names test/<FILES[key]>; (2) one dynamic title site, `[${id}]` in
+// `function row(id, ...)`; every row(...) id is r.id of a table loop (PROBE_ROWS lane L, the last `r.lane` / `x.lane`
+// test between the loop header and the call, laneFile(L) == file; ATTACK_ROWS / ASSERT_ROWS only in their file), a
+// quoted literal, or the var of a `for (const v of ['..'])` loop whose first statement is row(v, ...); literal ids =
+// those + `r.id === '..'` + the 4-space quoted keys of top-level const objects (BESPOKE, ANCHORS, LZ): literals and
+// table data rows (non-bespoke) are disjoint subsets of declaredFor(file) and, with H.META_IDS when the file runs
+// metaRow(r.id), cover it as TEXT (text coverage only: that each covered id really runs is enforced at runtime by
+// [lanes]); (3) the literal titles == the pinned set, none a ROW_FILE id; (4) one [lanes] test, the last test site,
+// holding the file's only lanesVerdict(FILE, <ran>, <failed>) call, asserted, over the arrays row() pushes.
+const LIT_TITLES = Object.freeze({ core: ['anchor-census', 'lanes'], premise: ['lanes'], merged: ['lanes'],
+    attacks: ['atk-control:lazy1:null', 'lanes'], assert: ['asrt-control:same-value-new-attrs:file', 'lanes'] });
+const TABLE_FILE = Object.freeze({ ATTACK_ROWS: 'attacks', ASSERT_ROWS: 'assert' });
+const LANES_TAIL = /const v = (?:H\.)?lanesVerdict\(FILE, (\w+), (\w+)\);\s+assert\.ok\(v\.ok, v\.why\);\s+\}\);\s*$/;
+const quoted = (s) => [...s.matchAll(/'([^'\\\n]*)'/g)].map((m) => m[1]);
+function titleProblems(src, fileKey) {
+    const err = [];
+    const file = H.FILES[fileKey];
+    if (file === undefined) return [`no H.FILES.${fileKey}`];
+    const decl = new Set(H.declaredFor(file));
+    if (!src.startsWith(`// test/${file} -- `)) err.push(`header does not name test/${file}`);
+    const fk = [...src.matchAll(/^const FILE = (?:H\.)?FILES\.(\w+);$/gm)].map((m) => m[1]);
+    if (fk.join(',') !== fileKey) err.push(`FILE = FILES.[${fk}] != FILES.${fileKey}`);
+    // title sites
+    if (/(?<![\w.$])test\.\w+\(/.test(src)) err.push('a test.<x>( site');
+    if ((src.match(/from 'node:test'/g) || []).length !== 1
+        || !/^import (?:test|\{ test \}) from 'node:test';$/m.test(src)) {
+        err.push('node:test not imported as exactly `test`');
+    }
+    const all = [...src.matchAll(/(?<![\w.$])test\(/g)];
+    const sites = [...src.matchAll(/(?<![\w.$])test\(\s*[`']\[([^\]\n]*)\]/g)];
+    if (all.length !== sites.length) err.push(`${all.length - sites.length} test( site(s) without a [<id>] title`);
+    const dyn = sites.filter((m) => m[1].includes('${'));
+    if (dyn.length !== 1 || dyn[0][1] !== '${id}') {
+        err.push(`dynamic title sites [${dyn.map((m) => m[1])}] != [\${id}]`);
+    }
+    if ((src.match(/function row\(/g) || []).length !== 1
+        || !/function row\(id, \w+, \w+\) \{\n(?:\s*if \(!(?:H\.)?iaWant\(id\)\) return;\n)?\s*test\(`\[\$\{id\}\] /
+            .test(src)) err.push('the dynamic title is not the first test( of one `function row(id, ...)`');
+    const lit = sites.filter((m) => !m[1].includes('${')).map((m) => m[1]);
+    if ([...lit].sort().join(',') !== LIT_TITLES[fileKey].join(',')) {
+        err.push(`literal titles [${[...lit].sort()}] != pinned [${LIT_TITLES[fileKey]}]`);
+    }
+    for (const t of lit) if (H.ROW_FILE.has(t)) err.push(`literal title [${t}] is a ROW_FILE id`);
+    const last = sites[sites.length - 1];
+    const lv = [...src.matchAll(/lanesVerdict\(/g)];
+    if (last === undefined || last[1] !== 'lanes' || lv.length !== 1 || lv[0].index < last.index
+        || !src.startsWith('lanesVerdict(FILE, ', lv[0].index)) {
+        err.push('no last [lanes] test holding the only lanesVerdict(FILE, ...) call');
+    }
+    const lt = LANES_TAIL.exec(src);
+    const rb = /\nfunction row\(id, \w+, \w+\) \{\n[\s\S]*?\n\}\n/.exec(src);
+    const once = (s) => src.split(s).length === 2;
+    if (lt === null || rb === null || lt[1] === lt[2]
+        || ![`const ${lt[1]} = [];\n`, `const ${lt[2]} = [];\n`, `${lt[1]}.push(`, `${lt[2]}.push(`].every(once)
+        || !rb[0].includes(`${lt[1]}.push(id);`) || !rb[0].includes(`${lt[2]}.push(id);`)) {
+        err.push('[lanes] does not assert lanesVerdict(FILE, <ran>, <failed>) over the arrays row() pushes');
+    }
+    // row(...) id sources
+    const data = new Set(); const lits = []; let meta = false;
+    for (const m of src.matchAll(/(?<!function )(?<![\w.$])row\(([^,\n]*),/g)) {
+        const a = m[1].trim();
+        if (/^'[^'\\]*'$/.test(a)) { lits.push(a.slice(1, -1)); continue; }
+        const pre = src.slice(0, m.index);
+        if (a === 'r.id') {
+            const h = pre.lastIndexOf('for (const r of ');
+            const t = h < 0 ? null
+                : /^for \(const r of (?:H\.)?(PROBE_ROWS|ATTACK_ROWS|ASSERT_ROWS)\b/.exec(src.slice(h));
+            if (t === null) { err.push(`row(r.id) at ${m.index} is not in a table loop`); continue; }
+            if (t[1] !== 'PROBE_ROWS') {
+                if (TABLE_FILE[t[1]] !== fileKey) err.push(`${t[1]} looped in ${fileKey}`);
+                else for (const r of H[t[1]]) data.add(r.id);
+                continue;
+            }
+            const ln = [...src.slice(h, m.index).matchAll(/\b[rx]\.lane [!=]== ([0-4])\b/g)].pop();
+            if (ln === undefined) { err.push(`row(r.id) at ${m.index}: no lane filter`); continue; }
+            if (H.laneFile(Number(ln[1])) !== file) {
+                err.push(`row(r.id) loops lane ${ln[1]}, not ${file}`); continue;
+            }
+            for (const r of H.PROBE_ROWS) if (r.lane === Number(ln[1]) && r.kind !== 'bespoke') data.add(r.id);
+            continue;
+        }
+        const f = /^\w+$/.test(a) ? new RegExp(`for \\(const ${a} of \\[([^\\]]*)\\]\\) \\{\\s*$`).exec(pre) : null;
+        if (f === null) { err.push(`row(${a}, ...): id not provable`); continue; }
+        if (!/^\s*'[^'\\\n]*'(?:\s*,\s*'[^'\\\n]*')*\s*$/.test(f[1])) {
+            err.push(`row(${a}, ...): for-of list is not all literals`); continue;
+        }
+        lits.push(...quoted(f[1]));
+    }
+    const dupLit = lits.filter((x, i) => lits.indexOf(x) !== i);
+    if (dupLit.length) err.push(`row ids listed twice [${dupLit}]`);
+    for (const m of src.matchAll(/\br\.id === '([^'\\\n]*)'/g)) lits.push(m[1]);
+    for (const m of src.matchAll(/^const \w+ = (?:Object\.freeze\()?\{\n([\s\S]*?)^\}/gm)) {
+        for (const k of m[1].matchAll(/^ {4}'([^'\\\n]+)':/gm)) lits.push(k[1]);
+    }
+    if (/metaRow\(r\.id\)/.test(src)) meta = true;
+    for (const x of new Set(lits)) {
+        if (!decl.has(x)) err.push(`literal id ${x} not declared for ${file}`);
+        else if (data.has(x)) err.push(`literal id ${x} is also a table data row`);
+    }
+    for (const x of data) if (!decl.has(x)) err.push(`data id ${x} not declared for ${file}`);
+    const cover = new Set([...data, ...lits, ...(meta ? H.META_IDS : [])]);
+    for (const x of decl) if (!cover.has(x)) err.push(`declared id ${x} has no row site in ${file}`);
+    return err;
+}
+const rowSrc = (k) => readFileSync(join(HERE, H.FILES[k]), 'utf8');
+const mut1 = (src, old, neu) => {
+    const p = src.split(old);
+    assert.equal(p.length, 2, `mutant anchor ${JSON.stringify(old)} must match once`);
+    return p.join(neu);
+};
+const redFor = (src, k, rx) => {
+    const p = titleProblems(src, k);
+    assert.ok(p.some((x) => rx.test(x)), `want ${rx} in [${p.join(' | ')}]`);
+};
 
 describe('census (0 spawns)', () => {
     test('[C1] PROBE-ROWS: 208 rows, lanes 12 / 73 / 82 / 10 / 31, id list == T0(b), dups == DUP_IDS', () => {
@@ -136,6 +260,10 @@ describe('census (0 spawns)', () => {
         assert.equal(H.lanesOk(1, 1, 1, 1, 1, '0'), false);
         assert.equal(H.lanesOk(1, 1, 1, 1, NaN, 0), false);
     });
+    test('[C8] the 5 row files bind their `[<id>]` titles to ROW_FILE: FILE, 1 dynamic site, literals, [lanes]', () => {
+        assert.deepEqual(Object.keys(H.FILES).sort(), Object.keys(LIT_TITLES).sort());
+        for (const k of Object.keys(H.FILES)) assert.deepEqual(titleProblems(rowSrc(k), k), [], k);
+    });
 });
 
 describe('must-fail controls (each red on a planted defect)', () => {
@@ -175,6 +303,46 @@ describe('must-fail controls (each red on a planted defect)', () => {
     });
     test('[K5] ERE census flags a construct outside the subset', () => {
         assert.deepEqual(ereCensus(['^  G added .* x1$', '^a\\.b$;;x+']), ['^  G added .* x1$', 'x+']);
+    });
+    test('[K6] C8: a literal title reusing a ROW_FILE id is red', () => {
+        redFor(mut1(rowSrc('attacks'), "test('[atk-control:lazy1:null] ", "test('[atk:lazy1:null] "), 'attacks',
+            /^literal title \[atk:lazy1:null\] is a ROW_FILE id$/);
+        redFor(mut1(rowSrc('premise'), '\ntest(`[lanes] ', "\ntest('[empty] x', () => {});\ntest(`[lanes] "), 'premise',
+            /^literal title \[empty\] is a ROW_FILE id$/);
+        redFor(mut1(rowSrc('attacks'), "import { test } from 'node:test';", "import { test, it } from 'node:test';"),
+            'attacks', /^node:test not imported as exactly `test`$/);
+    });
+    test('[K7] C8: a FILE constant naming another row file is red', () => {
+        redFor(mut1(rowSrc('attacks'), 'const FILE = FILES.attacks;', 'const FILE = FILES.assert;'), 'attacks',
+            /^FILE = FILES\.\[assert\] != FILES\.attacks$/);
+        redFor(mut1(rowSrc('core'), 'const FILE = H.FILES.core;', 'const FILE = H.FILES.merged;'), 'core',
+            /^FILE = FILES\.\[merged\] != FILES\.core$/);
+    });
+    test('[K8] C8: two dynamic title sites, or none, is red', () => {
+        redFor(mut1(rowSrc('attacks'), '\n// ---- lanes',
+            '\nfor (const r of ATTACK_ROWS) test(`[${r.id}] again`, () => {});\n// ---- lanes'), 'attacks',
+            /^dynamic title sites \[\$\{id\},\$\{r\.id\}\] != /);
+        redFor(mut1(rowSrc('merged'), 'test(`[${id}] ${title}`', 'test(`${id} ${title}`'), 'merged',
+            /^dynamic title sites \[\] != /);
+    });
+    test('[K9] C8: a bespoke literal id not declared for its file is red (and its declared row is uncovered)', () => {
+        const src = mut1(rowSrc('core'), "\n    'C5-env-write': [", "\n    'C5-env-writeX': [");
+        redFor(src, 'core', /^literal id C5-env-writeX not declared for /);
+        redFor(src, 'core', /^declared id C5-env-write has no row site in /);
+        redFor(mut1(rowSrc('premise'), "\n    'LZ-proof-twin': [", "\n    'LZ-proof-buffer2': ["), 'premise',
+            /^literal id LZ-proof-buffer2 not declared for /);
+        redFor(mut1(rowSrc('merged'), "'R-attacks-xpass', ", "'R-attacks-xpass', 'PC-cap-inner', "), 'merged',
+            /^row ids listed twice \[PC-cap-inner\]$/);
+    });
+    test('[K10] C8: a lane loop of another file, or lanesVerdict of another file, is red', () => {
+        redFor(mut1(rowSrc('premise'), 'if (r.lane !== 1) continue;', 'if (r.lane !== 2) continue;'), 'premise',
+            /^row\(r\.id\) loops lane 2, not /);
+        redFor(mut1(rowSrc('attacks'), 'lanesVerdict(FILE, ', 'lanesVerdict(FILES.core, '), 'attacks',
+            /^no last \[lanes\] test holding /);
+        redFor(mut1(rowSrc('attacks'), '    assert.ok(v.ok, v.why);\n});\n', '    void v;\n});\n'), 'attacks',
+            /^\[lanes\] does not assert lanesVerdict/);
+        redFor(mut1(rowSrc('core'), 'H.lanesVerdict(FILE, ran, failed)',
+            'H.lanesVerdict(FILE, H.declaredFor(FILE), failed)'), 'core', /^\[lanes\] does not assert lanesVerdict/);
     });
 });
 
@@ -294,7 +462,8 @@ describe('helper self rows', () => {
         assert.equal(H.recsOf('  G added foo x1 tail\n  H Timeout x1'), 'H Timeout x1');
     });
     test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR', () => {
-        const left = readdirSync(tmpdir()).filter((n) => n.startsWith('ia-row-') || n.startsWith('ia-census-'));
+        assert.equal(tmpdir(), CENSUS_TMP, 'the census TMPDIR redirect is live');
+        const left = readdirSync(CENSUS_TMP).filter((n) => n.startsWith('ia-row-') || n.startsWith('ia-census-'));
         assert.deepEqual(left, []);
     });
 });

@@ -72,6 +72,29 @@ jobs:
         run: test "$(git rev-parse --is-shallow-repository)" = false
       - name: npm test
         run: npm test
+      # C-MAWK as ci.yml (Q-G3-MAWK (a); Q-S3-NIGHTLYMAWK (a)): the 5 import-audit row files again, mawk first on PATH
+      # via IA_TEST_AWK_DIR; ubuntu, every node but 22 (the latest leg qualifies). No install: no mawk = red step.
+      - name: import-audit rows (mawk first)
+        if: runner.os == 'Linux' && matrix.node != '22'
+        run: |
+          m=$(command -v mawk) || { echo "::error::import-audit rows (mawk first): no mawk on PATH (C-MAWK)"; exit 1; }
+          d=$(mktemp -d)
+          ln -s "$m" "$d/awk"
+          v=$("$d/awk" -W version 2>&1 | sed -n 1p) || true
+          echo "mawk: $m -> $v"
+          case $v in
+            'mawk '*) ;;
+            *) echo "::error::import-audit rows (mawk first): $m -W version does not say mawk (C-MAWK)"; exit 1 ;;
+          esac
+          fs=(test/import-audit-probes-core.test.mjs test/import-audit-probes-premise.test.mjs
+            test/import-audit-probes-merged.test.mjs test/import-audit-attacks.test.mjs
+            test/import-audit-assert.test.mjs)
+          for f in "${fs[@]}"; do
+            test -f "$f" || { echo "::error::import-audit rows (mawk first): no $f (C-MAWK)"; exit 1; }
+          done
+          export IA_TEST_AWK_DIR="$d"
+          node --test --test-timeout=7200000 --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/death-reporter.mjs --test-reporter-destination=stderr "${fs[@]}"
       - name: allocation-diff --self-test
         run: bash allocation-diff.sh --self-test
       - name: bytecode-budget --self-test

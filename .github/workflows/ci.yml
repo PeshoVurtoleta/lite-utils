@@ -17,7 +17,8 @@
 # tier on every push; on every other node it asserts the exit codes and the spawn count only
 # (test/deopt-diff-live.test.mjs). Hidden-death detection (death-reporter) is node >= 24 only: its row skips on 22.
 # import-audit (Q-IA-CI22SHIP (a)): self-test on every leg incl. node 22 (no real node spawn); verdict rows 24 / 26 /
-# 26.8.2.
+# 26.8.2. C-MAWK (Q-G3-MAWK (a)): npm test runs the import-audit row files with the PATH awk; one more step runs the 5
+# row files again with mawk first on PATH (IA_TEST_AWK_DIR) on the ubuntu legs except node 22.
 
 name: ci
 
@@ -89,6 +90,32 @@ jobs:
         run: test "$(git rev-parse --is-shallow-repository)" = false
       - name: npm test
         run: npm test
+      # C-MAWK (Q-G3-MAWK (a)): the 5 import-audit row files again, mawk first on PATH via IA_TEST_AWK_DIR (the row
+      # helper, test/import-audit-rows.mjs awkDir, fails closed unless that awk's -W version says mawk). ubuntu only:
+      # macOS ships BSD awk and no mawk. Node 22 is the only leg left out (verdict rows are 24+, Q-IA-CI22SHIP (a)),
+      # written as != '22' so the 26.8.2 leg and a future 27 matrix entry still qualify. No install, no download:
+      # a runner image without mawk turns this step red.
+      - name: import-audit rows (mawk first)
+        if: runner.os == 'Linux' && matrix.node != '22'
+        run: |
+          m=$(command -v mawk) || { echo "::error::import-audit rows (mawk first): no mawk on PATH (C-MAWK)"; exit 1; }
+          d=$(mktemp -d)
+          ln -s "$m" "$d/awk"
+          v=$("$d/awk" -W version 2>&1 | sed -n 1p) || true
+          echo "mawk: $m -> $v"
+          case $v in
+            'mawk '*) ;;
+            *) echo "::error::import-audit rows (mawk first): $m -W version does not say mawk (C-MAWK)"; exit 1 ;;
+          esac
+          fs=(test/import-audit-probes-core.test.mjs test/import-audit-probes-premise.test.mjs
+            test/import-audit-probes-merged.test.mjs test/import-audit-attacks.test.mjs
+            test/import-audit-assert.test.mjs)
+          for f in "${fs[@]}"; do
+            test -f "$f" || { echo "::error::import-audit rows (mawk first): no $f (C-MAWK)"; exit 1; }
+          done
+          export IA_TEST_AWK_DIR="$d"
+          node --test --test-timeout=7200000 --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/death-reporter.mjs --test-reporter-destination=stderr "${fs[@]}"
       - name: allocation-diff --self-test
         run: bash allocation-diff.sh --self-test
       - name: bytecode-budget --self-test

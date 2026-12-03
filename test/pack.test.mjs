@@ -14,6 +14,9 @@
 //      (static import, export-from, literal `import('...')`) starts `node:`, and no `createRequire` token (zero deps).
 //   A7 ci.yml and nightly.yml each hold exactly one `<interp> <target> --self-test` step per WANT_BIN target, named
 //      `<bin> --self-test`, the interpreter set by the extension (.sh bash, .mjs node). Pure regex, no spawn.
+//   A7m (C-MAWK A8) ci.yml and nightly.yml each hold one `import-audit rows (mawk first)` step right after npm test:
+//      the exact `if:`, a run: body byte-identical in both, `export IA_TEST_AWK_DIR` and the test -f loop present,
+//      its fs=(...) == FILES of test/import-audit-rows.mjs, node --test fed "${fs[@]}" after the export. No spawn.
 // Must-fail controls: A1 / A2 / A3 run the 861f3d3 package.json (private, no files[], no bin) and must see the old shape
 // (history rows: SKIP locally when the commit is unreachable, FAIL under CI=true, law 9). A2 also plants a "./" bin path
 // that npm pkg fix rewrites, and reads the 4ba780b package.json (the 1.2.1 release: no code-size-diff bin and files[]
@@ -27,6 +30,8 @@
 // import-audit; ia-140 G5) are history rows too: A1 packs WANT_FILES minus import-audit.sh, A2 flags exactly bin /
 // files / description (its version finding filtered out, so no release moves the row), A3 installs exactly the old 8
 // .bin entries, and A7 flags its ci.yml and its nightly.yml each for exactly the missing import-audit step.
+// A7m plants, on the live workflow text, a nightly-only body drift, a file dropped from fs=(...), `!= '24'`, a missing
+// export line, the export moved after node --test and the step moved before npm test: each flagged by name.
 // npm runs as `process.execPath <npm-cli.js>`, never through PATH; no npm-cli.js = SKIP locally, FAIL under CI=true.
 // npm() asserts NPM before the spawn, so CI=true with no npm-cli.js fails by name, not as a TypeError (b96 U4, G-C TASK 7b).
 // The child env drops every npm_* key and NODE, sets NODE_V8_COVERAGE undefined (a delete is not a strip), strips the git /
@@ -39,6 +44,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { FILES } from './import-audit-rows.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, cpSync, rmSync, existsSync, realpathSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
@@ -628,3 +634,130 @@ test(`A7 RED (history): the ${A7_IA_SHA} ci.yml and nightly.yml (1.3.2) each lac
             assert.deepEqual(selfTestProblems(f, iaShow(f)), [`${f}: import-audit.sh: 0 self-test steps, want 1`]);
         }
     });
+
+// ---- A7m (C-MAWK A8, Q-S3-MAWKGATE (a)) ----
+// The ubuntu mawk-first step of ci.yml / nightly.yml, pure text (no spawn). Oracle for its file list: FILES of
+// test/import-audit-rows.mjs (the row registry), never a copy of the workflow's own list.
+const MAWK_STEP = 'import-audit rows (mawk first)';
+const MAWK_IF = "runner.os == 'Linux' && matrix.node != '22'";
+const MAWK_FILES = Object.values(FILES).map((f) => `test/${f}`);
+const MAWK_LINES = ['for f in "${fs[@]}"; do',
+    'test -f "$f" || { echo "::error::import-audit rows (mawk first): no $f (C-MAWK)"; exit 1; }', 'done',
+    'export IA_TEST_AWK_DIR="$d"'];
+const STEP_NAME_RE = /^ {6}- name: ([^\n]*)$/gm;
+const TEST_PATH_RE = /test\/[\w.-]+\.test\.mjs/g;
+// one workflow -> { p: problems, body: the run: block (10-space indent removed) or null }
+function mawkStepOf(file, yaml, want) {
+    const names = [...yaml.matchAll(STEP_NAME_RE)];
+    const at = names.flatMap((m, i) => (m[1] === MAWK_STEP ? [i] : []));
+    if (at.length !== 1) return { p: [`${file}: ${at.length} "${MAWK_STEP}" steps, want 1`], body: null };
+    const i = at[0];
+    const p = [];
+    const prev = i === 0 ? null : names[i - 1][1];
+    if (prev !== 'npm test') p.push(`${file}: the mawk step follows ${JSON.stringify(prev)}, want "npm test"`);
+    const end = i + 1 < names.length ? names[i + 1].index : yaml.length;
+    // the step's lines after its name line: blank or indent >= 8 (an indent-6 comment belongs to the next step)
+    const own = [];
+    for (const l of yaml.slice(names[i].index, end).split('\n').slice(1)) {
+        if (l === '' || /^ {8}/.test(l)) own.push(l); else break;
+    }
+    const keys = own.filter((l) => /^ {8}\S/.test(l)).map((l) => l.slice(8).split(':')[0]);
+    if (keys.join(',') !== 'if,run') p.push(`${file}: mawk step keys [${keys}], want [if,run]`);
+    const ifs = own.filter((l) => l.startsWith('        if: ')).map((l) => l.slice(12));
+    if (ifs.length !== 1 || ifs[0] !== MAWK_IF) {
+        p.push(`${file}: mawk step if: ${JSON.stringify(ifs)}, want ${MAWK_IF}`);
+    }
+    const r = own.indexOf('        run: |');
+    if (r < 0) { p.push(`${file}: mawk step has no "run: |" block`); return { p, body: null }; }
+    const bl = own.slice(r + 1).map((l) => l.slice(10));
+    while (bl.length > 0 && bl[bl.length - 1] === '') bl.pop();
+    const body = bl.join('\n');
+    for (const want1 of MAWK_LINES) {
+        const n = bl.filter((l) => l.trim() === want1).length;
+        if (n !== 1) p.push(`${file}: mawk run: has ${n} line(s) ${JSON.stringify(want1)}, want 1`);
+    }
+    const fsm = /^fs=\(([^)]*)\)$/m.exec(body);
+    if (fsm === null) { p.push(`${file}: mawk run: has no fs=(...) array`); return { p, body }; }
+    const arr = fsm[1].trim().split(/\s+/).filter((s) => s !== '');
+    for (const w of want) if (!arr.includes(w)) p.push(`${file}: mawk fs=(...) lacks ${w}`);
+    for (const a of arr) if (!want.includes(a)) p.push(`${file}: mawk fs=(...) has ${a}, not a FILES row file`);
+    if (new Set(arr).size !== arr.length) p.push(`${file}: mawk fs=(...) repeats a file`);
+    const outside = (body.slice(0, fsm.index) + body.slice(fsm.index + fsm[0].length)).match(TEST_PATH_RE) || [];
+    if (outside.length > 0) p.push(`${file}: mawk run: names ${outside.join(' ')} outside fs=(...)`);
+    const nodeAt = bl.flatMap((l, k) => (l.startsWith('node --test ') ? [k] : []));
+    if (nodeAt.length !== 1) {
+        p.push(`${file}: mawk run: has ${nodeAt.length} node --test lines, want 1`);
+        return { p, body };
+    }
+    const late = bl.findIndex((l) => l.trim() === MAWK_LINES[3]);
+    if (!(late < nodeAt[0])) p.push(`${file}: mawk run: ${JSON.stringify(MAWK_LINES[3])} after node --test`);
+    let cmd = '';
+    for (let k = nodeAt[0]; k < bl.length; k++) {
+        cmd += bl[k].trim();
+        if (!cmd.endsWith('\\')) break;
+        cmd = cmd.slice(0, -1) + ' ';
+    }
+    if (!cmd.endsWith(' "${fs[@]}"')) p.push(`${file}: mawk node --test does not end with "\${fs[@]}"`);
+    return { p, body };
+}
+// [[file, yaml], ...] -> problems; the run: body must be byte-identical across the workflows
+function mawkStepProblems(wfs, want = MAWK_FILES) {
+    const got = wfs.map(([f, y]) => [f, mawkStepOf(f, y, want)]);
+    const p = got.flatMap(([, g]) => g.p);
+    const bodies = got.filter(([, g]) => g.body !== null);
+    for (const [f, g] of bodies.slice(1)) {
+        if (g.body !== bodies[0][1].body) p.push(`${bodies[0][0]} / ${f}: mawk run: bodies differ`);
+    }
+    return p;
+}
+const wfText = () => WF.map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]);
+test('A7m ci.yml and nightly.yml: one "import-audit rows (mawk first)" step right after npm test, exact if:, '
+    + 'the same run: body, IA_TEST_AWK_DIR exported, fs=(...) == FILES (C-MAWK A8)', () => {
+    assert.ok(MAWK_FILES.length > 0, 'FILES of test/import-audit-rows.mjs is empty');
+    assert.deepEqual(mawkStepProblems(wfText()), []);
+});
+test('A7m controls: a planted drift, a dropped file, != \'24\', a missing export line and the step moved before '
+    + 'npm test, and the export moved after node --test, are each flagged by name', () => {
+    const wfs = wfText();
+    const both = (from, to) => wfs.map(([f, y]) => {
+        assert.equal(y.split(from).length - 1, 1, `${f}: control anchor ${JSON.stringify(from)}`);
+        return [f, y.replace(from, () => to)];
+    });
+    const stepOf = (y) => {
+        const a = y.indexOf(`      - name: ${MAWK_STEP}\n`);
+        return y.slice(a, y.indexOf('\n      - name: ', a) + 1);
+    };
+    const NPM = '      - name: npm test\n';
+    const moved = wfs.map(([f, y]) => {
+        const s = stepOf(y);
+        assert.equal(y.split(NPM).length - 1, 1, `${f}: npm test step anchor`);
+        return [f, y.replace(s, '').replace(NPM, () => s + NPM)];
+    });
+    const DR = '          d=$(mktemp -d)\n';
+    const drift = [wfs[0], [wfs[1][0], wfs[1][1].replace(DR, '          d=$(mktemp -d -t ia)\n')]];
+    assert.notEqual(drift[1][1], wfs[1][1], 'drift control anchor');
+    const EXP = '          export IA_TEST_AWK_DIR="$d"\n';
+    const END = ' --test-reporter-destination=stderr "${fs[@]}"\n';
+    const late = both(EXP, '').map(([f, y]) => {
+        assert.equal(y.split(END).length - 1, 1, `${f}: node --test end anchor`);
+        return [f, y.replace(END, () => END + EXP)];
+    });
+    const ATT = ' test/import-audit-attacks.test.mjs\n            test/import-audit-assert.test.mjs)\n';
+    const cases = [
+        ['planted drift', drift, 1,
+            /^\.github\/workflows\/ci\.yml \/ \.github\/workflows\/nightly\.yml: mawk run: bodies differ$/],
+        ['dropped file', both(ATT, ' test/import-audit-attacks.test.mjs)\n'), 2,
+            /: mawk fs=\(\.\.\.\) lacks test\/import-audit-assert\.test\.mjs$/],
+        ["!= '24'", both("matrix.node != '22'\n", "matrix.node != '24'\n"), 2, /: mawk step if: .*!= '24'.*, want /],
+        ['missing export', both('          export IA_TEST_AWK_DIR="$d"\n', ''), 2,
+            /: mawk run: has 0 line\(s\) "export IA_TEST_AWK_DIR=\\"\$d\\"", want 1$/],
+        ['moved before npm test', moved, 2,
+            /: the mawk step follows "full history \(not a shallow clone\)", want "npm test"$/],
+        ['export after node --test', late, 2, /: mawk run: "export IA_TEST_AWK_DIR=\\"\$d\\"" after node --test$/],
+    ];
+    for (const [label, text, n, re] of cases) {
+        const p = mawkStepProblems(text);
+        assert.equal(p.length, n, `${label}: ${p.join('\n')}`);
+        for (const x of p) assert.match(x, re, label);
+    }
+});

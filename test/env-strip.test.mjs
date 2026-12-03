@@ -12,6 +12,8 @@
 // sd spawns 8 = 1 --version + 1 --v8-options + 2 drivers x 3 runs (default --runs 3, shape-diff.sh:1476).
 // Every row works in its own mkdtemp dir, removed in finally; E7 checks the dirs are gone. Every spawn is capSync.
 // b118 (Q-B117-NL (a)): E5sd asserts the compile-cache dir only when a same-run probe (ccHonored) shows this node creates NODE_COMPILE_CACHE; else the positive check is off and the dir must be absent.
+// ia-140 G3 B3 (PLAN-G3-rows, the env-strip join G2 left NOT JOINED): import-audit rows E3ia (live root, real node
+// behind the wrapper; built on iaLive: a refusal leg expects the exact refusal) and E5ia (control: a 2-edit mutant).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync } from 'node:fs';
@@ -20,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { capSync } from './spawn-cap.mjs';
+import { iaLive } from './ia-live.mjs';
 
 beforeEach(() => new Promise((r) => setImmediate(r)));
 
@@ -465,6 +468,84 @@ test('E5sd real node (control, mutant: Q-ENV unset line deleted + PROBE_ENV empt
     assert.throws(() => checkE3('sd', r), (e) => e instanceof assert.AssertionError && /sd: a node spawn saw one of the 4 names/.test(e.message));
 });
 
+// ---- E3ia / E5ia (ia-140 G3 B3): import-audit, built on iaLive ----
+// The root on THIS node through the logging wrapper, the 4 names set (probeEnv), MODULE `export {};`, `--v8-flags
+// --allow-natives-syntax` so the root's own --v8-options read (import-audit.sh v8fl_read, which strips only 2 of the 4
+// names itself) runs too. A measured major (24 / 26 / 27): rc 0, VERDICT CLEAN, spawn 1 is a bare --version, one
+// --v8-options spawn, >= 1 audit spawn, no spawn line holds a name, no coverage entry, no compile cache, no warn file.
+// A refusal leg (any other major): iaLive's exact refusal, the one --version read logged with no name (shim = the
+// wrapper log). E5ia (control): the live root with the Q-ENV unset line deleted and PROBE_ENV emptied (2 exact-once
+// edits of a private copy): spawn lines carry the names and checkIa throws, on either leg.
+const IA_MUT = [
+    ['\nunset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS\n', '\n:\n'],
+    ['PROBE_ENV=(env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u NODE)',
+        'PROBE_ENV=(env)'],
+];
+// one import-audit run: 1 --version + 1 --v8-options + 2 audit runs (default --runs 2); the cap is IC_REAL_CAP's (about
+// 5x a slow hosted-macOS real run), no import-audit CI observation exists yet
+const IA_REAL_CAP = 600000;
+function runIa(which) {
+    const d = mkdtempSync(join(tmpdir(), 'es-'));
+    MADE.push(d);
+    try {
+        for (const n of ['fk', 'tmp', 'drv', 'cwd']) mkdirSync(join(d, n));
+        let root = join(ROOT, 'import-audit.sh');
+        if (which === 'mut') {
+            let s = readFileSync(root, 'utf8');
+            for (const [from, to] of IA_MUT) {
+                assert.equal(s.split(from).length - 1, 1,
+                    `E5ia mutant anchor must match exactly once: ${from.slice(0, 60)}`);
+                s = s.split(from).join(to);
+            }
+            root = join(d, 'drv', 'import-audit.e5ia.sh');
+            writeFileSync(root, s);
+        }
+        const mod = join(d, 'drv', 'm.mjs');
+        writeFileSync(mod, 'export {};\n');
+        const r = capSync('bash', [root, '--node', wrapper(d), '--v8-flags', '--allow-natives-syntax', mod],
+            { encoding: 'utf8', cwd: join(d, 'cwd'), killSignal: 'SIGKILL', env: probeEnv(d, '--trace-warnings') },
+            IA_REAL_CAP,
+            `env-strip import-audit real ${which}`);
+        const out = (r.stdout || '') + (r.stderr || '');
+        const logf = join(d, 'fk', 'env.log');
+        const log = existsSync(logf) ? readFileSync(logf, 'utf8').split('\n').filter(Boolean) : [];
+        if (which === 'new') {
+            assert.deepEqual(readdirSync(join(d, 'tmp')), [], 'import-audit: TMPDIR holds entries after the run');
+        }
+        const v = /^VERDICT (\S+)/m.exec(out);
+        return {
+            r, out, log, verdict: v ? v[1] : '',
+            covN: existsSync(join(d, 'cov')) ? readdirSync(join(d, 'cov')).length : -1,
+            ccMade: existsSync(join(d, 'cc')),
+            warn: existsSync(join(d, 'warn.txt')) ? readFileSync(join(d, 'warn.txt'), 'utf8') : null,
+        };
+    } finally { rmSync(d, { recursive: true, force: true }); }
+}
+function checkIa(x) {   // E3ia's checks (E5ia asserts they throw on its mutant)
+    return iaLive(x.r, { spawns: () => x.log }, (r) => {
+        assert.equal(r.status, 0, `ia rc${tail(x)}`);
+        assert.equal(x.verdict, 'CLEAN', `ia VERDICT${tail(x)}`);
+        assert.deepEqual(leaks(x), [], `ia: a node spawn saw one of the 4 names${tail(x)}`);
+        assert.equal(x.log[0], '--version', `ia: spawn 1 is not the --version read${tail(x)}`);
+        assert.equal(x.log.filter((l) => l === '--v8-options').length, 1,
+            `ia: not exactly one --v8-options read${tail(x)}`);
+        assert.ok(x.log.length >= 3, `ia: no audit spawn past --version / --v8-options${tail(x)}`);
+        assert.equal(x.covN, -1, `ia: NODE_V8_COVERAGE dir was created (${x.covN} entries)`);
+        assert.equal(x.ccMade, false, 'ia: NODE_COMPILE_CACHE dir was created');
+        assert.equal(x.warn, null, 'ia: NODE_REDIRECT_WARNINGS file was written');
+    });
+}
+test('E3ia import-audit real node (live root, iaLive): measured major CLEAN, the 4 names in no spawn, no cov / cc / '
+    + 'warn file; a refusal leg is the exact refusal after one clean --version', { skip }, () => {
+    checkIa(runIa('new'));
+});
+test('E5ia import-audit real node (control, mutant: Q-ENV unset line deleted + PROBE_ENV emptied): spawn lines '
+    + 'carry the names and E3ia\'s checks throw', { skip }, () => {
+    const x = runIa('mut');
+    assert.ok(leaks(x).length >= 1, `ia mutant: no spawn line holds a name${tail(x)}`);
+    assert.throws(() => checkIa(x), assert.AssertionError);
+});
+
 // ---- E6: the pin row (one spelling with the other history rows) ----
 test(`E6 pin: the ${PIN} history is reachable and holds the 4 control roots (skips when 0560272 is unreachable, FAILS under CI=true)`, { skip: skip || histSkip(hasPin) }, () => {
     histGate(hasPin);
@@ -482,8 +563,9 @@ test(`E6 pin: the ${PIN} history is reachable and holds the 4 control roots (ski
 
 // ---- E7: retention (the per-run TMPDIR check is in runTool; this row runs last) ----
 test('E7 retention: every es- dir this file created is gone', { skip }, () => {
-    // E1 + 10 live-root rows + E5sd (its tool run + the cc probe); + 8 control rows + E6 when the 0560272 pin is reachable; + E4sd when the 4dc6a53 pin is reachable
-    const floor = 13 + (hasPin === true ? 9 : 0) + (hasProto === true ? 1 : 0);
+    // E1 + 10 live-root rows + E5sd (its tool run + the cc probe) + E3ia + E5ia; + 8 control rows + E6 when the
+    // 0560272 pin is reachable; + E4sd when the 4dc6a53 pin is reachable
+    const floor = 15 + (hasPin === true ? 9 : 0) + (hasProto === true ? 1 : 0);
     assert.ok(MADE.length >= floor, `coverage floor: ${MADE.length} dirs made, want >= ${floor}`);
     const left = MADE.filter((p) => existsSync(p));
     assert.deepEqual(left, [], 'a row left its temp dir behind');
