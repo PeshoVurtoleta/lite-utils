@@ -3,8 +3,8 @@
 // refuses cap 0; exit-flag + setImmediate async cap)"). A child run its cap killed fails as
 // "<what> timed out after <cap> ms (...)", never as a bare `null !== 0` or a missing ok row. FROZEN after its first
 // approval: a later edit is a serialized unit + the full suite (nul-awk.mjs precedent). Holds no tests; its rows are
-// test/spawn-cap.test.mjs S1-S4 and SE (EPIPE); the b72 group-aware forms (CI-HANG, ruling Q-B72-REPRO "CI only + ps
-// dump") are rows G1-G3 there.
+// test/spawn-cap.test.mjs S1-S4, SE (EPIPE or ENOTCONN) and SE2 (ENOTCONN, Q-306-ENOTCONN); the b72 group-aware
+// forms (CI-HANG, ruling Q-B72-REPRO "CI only + ps dump") are rows G1-G3 there.
 //
 // capSync(cmd, args, opts, cap, what) -> r: spawnSync(cmd, args, { ...opts, timeout: cap }), tagged r.timedOut (true iff
 //                             spawnSync reports ETIMEDOUT), r.cap = cap, r.what = what; then noTimeout(r, what), so a
@@ -13,6 +13,7 @@
 //                             One exception (b40 CI-EPIPE, ruling Q-EP1): r.error EPIPE (the stdin write after the child closed
 //                             it) is returned, not thrown, ONLY when !r.timedOut and r.status is a number (the child exited by
 //                             itself); r.error stays on r. EPIPE with status null (a signal death) still throws "spawn error EPIPE".
+//                             ENOTCONN is taken exactly like EPIPE (ruling Q-306-ENOTCONN (a)); no other code.
 //                             Refused BEFORE any spawn (throws, nothing runs): cap not an integer in [1, 2147483647]
 //                             (spawnSync timeout 0 means NO timeout; a setTimeout delay past 2^31 - 1 fires at once), a
 //                             string cap ('300'), opts not a plain object (undefined / null read as {}), an opts.timeout
@@ -112,8 +113,15 @@ export function noTimeout(r, what = r && r.what) {
 }
 
 // spawnSync keeps its own error (ETIMEDOUT, ENOBUFS) over a pipe error, so an EPIPE never hides the cap; a status is a number
-// only on a normal exit (.handoff/evidence/b40-epipe/probe.out)
-function benignEpipe(r) { return !!r.error && r.error.code === 'EPIPE' && !r.timedOut && typeof r.status === 'number'; }
+// only on a normal exit (.handoff/evidence/b40-epipe/probe.out). ENOTCONN is taken exactly like EPIPE (ruling
+// Q-306-ENOTCONN (a), 2026-12-03): the rel-132 release gate (darwin arm64, node v26.8.2, full-suite load) once saw
+// "ex-fake spawn error ENOTCONN" on the SE 1 MiB `exit 1` run. Mechanism UNVERIFIED (a darwin socketpair stdin
+// write may report ENOTCONN once the peer is gone; a quiet probe gave 900/900 EPIPE). Any other code still throws.
+function benignPipeError(r) {
+    if (!r.error || r.timedOut || typeof r.status !== 'number') return false;
+    const code = r.error.code;
+    return code === 'EPIPE' || code === 'ENOTCONN';
+}
 
 // psRows(pgid) -> { text, n }: n = the number of member rows (0 on any failure); psGroup returns the text
 function psRows(pgid) {
@@ -157,7 +165,7 @@ export function capSync(cmd, args, opts, cap, what) {
         r.pgid = r.pid;
         if (p.n > 0) { try { process.kill(-r.pid, 'SIGKILL'); } catch (e) { r.ps += `\n(kill -KILL -${r.pid}: ${e.code || e.message})`; } }
     }
-    if (!benignEpipe(r)) noTimeout(r, what);
+    if (!benignPipeError(r)) noTimeout(r, what);
     return r;
 }
 

@@ -155,6 +155,8 @@ const LIVE_CAP = 120000; // the A5 live-lane `node --v8-options` spawn
 // b40 CI-EPIPE (ruling Q-EP1) is capSync's rule: EPIPE on the stdin write is returned, not thrown, ONLY when the child exited by itself
 // with a numeric status (r.error stays on r); a signal death (status null) cannot be told from an outside kill and still throws
 // (.handoff/evidence/b40-epipe/probe.out: exit 1 at once on 1 MiB -> status 1, signal null, EPIPE; self-SIGKILL -> null, SIGKILL, EPIPE).
+// Unit 306 (ruling Q-306-ENOTCONN (a)): ENOTCONN is taken exactly like EPIPE (a real run's code is platform-raced:
+// EPIPE or ENOTCONN, darwin under load), so "EPIPE" above reads "EPIPE or ENOTCONN".
 function run(shell, frag, node, mode, args = [], o = {}) {
     const env = { ...ENV, ...(o.env || {}) };
     if (o.rig) Object.assign(env, { FAKE_LOG: o.rig.log, FAKE_OUT: o.rig.out, FAKE_RC: String(o.rig.rc) });
@@ -394,13 +396,20 @@ test('run() cap: a hanging node under a 300 ms cap -> timedOut, status null, run
 // reading stdin; 1 MiB of input (past any pipe buffer) makes the stdin write hit EPIPE on every host (probe.out: 3/3 on macOS).
 // Must-fail: capSync failing on any r.error (noTimeout alone, b39 V8) -> the status-1 / status-0 runs throw "spawn error EPIPE"; a
 // predicate that drops the status test -> the real self-SIGKILL run on 1 MiB returns without a throw (spawn-cap.test.mjs SE, same rule).
+// Unit 306 (ruling Q-306-ENOTCONN (a)): the REAL runs below (r, zr, the self-SIGKILL on 1 MiB) accept EPIPE or
+// ENOTCONN (platform-raced: the rel-132 gate saw ENOTCONN once on darwin); the synthetic EPIPE, ENOBUFS and timeout
+// rows stay exact.
 const MIB = 'x'.repeat(1 << 20);
-test('EPIPE: a driver that exits 1 at once on 1 MiB of input -> run() keeps status 1 and r.error EPIPE, no throw; EPIPE with status null (synthetic, and a real self-SIGKILL) -> "spawn error EPIPE"', { skip }, () => {
+const PIPE_CODES = ['EPIPE', 'ENOTCONN'];
+const codeOf = (r) => r.error && r.error.code;
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+test('EPIPE: driver exit 1 on 1 MiB -> status 1, r.error EPIPE or ENOTCONN; status null throws', { skip }, () => {
     try {
         const absent = join(mk('v8fl-epipe-'), 'v8flags.sh'); // does not exist: the driver's set -e source fails, exit 1
         const rg = rig(FIX_TEXT);
         const r = run('bash', absent, FAKE, 'tokens', [], { rig: rg, input: MIB });
-        assert.deepEqual([r.status, r.signal, r.timedOut, r.error && r.error.code, r.stdout], [1, null, false, 'EPIPE', '']);
+        assert.deepEqual([r.status, r.signal, r.timedOut, r.stdout], [1, null, false, '']);
+        assert.ok(PIPE_CODES.includes(codeOf(r)), `r.error EPIPE or ENOTCONN, got ${codeOf(r)}`);
         assert.match(r.stderr, /v8flags\.sh: No such file or directory\n$/);
         assert.equal(rg.spawns().length, 0);
         const epipe = () => Object.assign(new Error('spawnSync bash EPIPE'), { code: 'EPIPE' });
@@ -410,10 +419,12 @@ test('EPIPE: a driver that exits 1 at once on 1 MiB of input -> run() keeps stat
             assert.throws(() => noTimeout(syn, 'syn'), (e) => { assert.equal(e.message, 'syn spawn error EPIPE'); return true; }, `signal ${signal}`);
         }
         const fake = (name, body) => { const p = join(WORK, name); writeFileSync(p, '#!/bin/sh\n' + body + '\n'); chmodSync(p, 0o755); return p; };
-        // a status-0 EPIPE passes (a shell that exits 0 at once on 1 MiB: the child exited by itself) -> returned, r.error EPIPE kept
+        // a status-0 EPIPE (or ENOTCONN) passes (a shell exiting 0 at once on 1 MiB: it exited by itself) -> returned,
+        // r.error kept
         const z = fake('exit0-shell', 'exit 0');
         const zr = run(z, absent, FAKE, 'tokens', [], { rig: rg, input: MIB });
-        assert.deepEqual([zr.status, zr.signal, zr.timedOut, zr.error && zr.error.code], [0, null, false, 'EPIPE']);
+        assert.deepEqual([zr.status, zr.signal, zr.timedOut], [0, null, false]);
+        assert.ok(PIPE_CODES.includes(codeOf(zr)), `zr.error EPIPE or ENOTCONN, got ${codeOf(zr)}`);
         // a timed-out run names the cap, never EPIPE: a shell that holds stdin open unread under 1 MiB and a 300 ms cap
         const nr = fake('noread-shell', 'exec sleep 3 >/dev/null 2>&1');
         let e = caught(() => run(nr, absent, FAKE, 'tokens', [], { rig: rg, input: MIB, cap: 300 }));
@@ -427,13 +438,13 @@ test('EPIPE: a driver that exits 1 at once on 1 MiB of input -> run() keeps stat
         assert.ok(e instanceof assert.AssertionError, `a 2 MiB flood must throw an assertion, got ${e && e.name}`);
         assert.equal(e.message, `driver (${fl} tokens) spawn error ENOBUFS`);
         // the real signal path: a shell that SIGKILLs itself. With no input it is returned as-is (status null, SIGKILL, no error); before
-        // reading 1 MiB -> status null, SIGKILL, EPIPE -> throws by name
+        // reading 1 MiB -> status null, SIGKILL, EPIPE (or ENOTCONN) -> throws by name
         const k = fake('selfkill-shell', 'kill -KILL $$');
         const kr = run(k, absent, FAKE, 'tokens', [], { rig: rg });
         assert.deepEqual([kr.status, kr.signal, kr.timedOut, kr.error], [null, 'SIGKILL', false, undefined]);
         e = caught(() => run(k, absent, FAKE, 'tokens', [], { rig: rg, input: MIB }));
         assert.ok(e instanceof assert.AssertionError, `a self-SIGKILL on 1 MiB must throw an assertion, got ${e && e.name}`);
-        assert.equal(e.message, `driver (${k} tokens) spawn error EPIPE`);
+        assert.match(e.message, new RegExp(`^${reEsc(`driver (${k} tokens) spawn error `)}(EPIPE|ENOTCONN)$`));
         assert.equal(rg.spawns().length, 0);
     } finally { cleanup(); }
 });

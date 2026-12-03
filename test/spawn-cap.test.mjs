@@ -1,5 +1,5 @@
-// test/spawn-cap.test.mjs -- rows S1-S4 / SE of test/spawn-cap.mjs and census row S5 (b40-b41 TIMEOUT-NAMED, PLAN-timeout-named.md
-// ASSERTIONS 1-5).
+// test/spawn-cap.test.mjs -- rows S1-S4 / SE / SE2 of test/spawn-cap.mjs and census row S5 (b40-b41 TIMEOUT-NAMED,
+// PLAN-timeout-named.md ASSERTIONS 1-5; SE2 = unit 306, ruling Q-306-ENOTCONN (a)).
 // ORACLE: fake children whose behaviour the row fixes (a hang, a SIGTERM trap that exits 3, a marker write, an instant
 // exit) and the caps given here, never a tool script. Every fake pid is recorded and must be gone (ESRCH) by the last
 // row; every temp dir is `scap-*` under os.tmpdir() and removed. S5 (b41 B5) reads the test/*.mjs texts: no raw cap is left.
@@ -7,7 +7,8 @@
 // process group they make is recorded and must answer kill(-pgid, 0) ESRCH, in its row and again in the cleanup row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import cp, { spawn, spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, rmSync, writeFileSync, chmodSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -247,21 +248,76 @@ test('S4 armCap: sig "SIGFOO" on a live child throws before arming (no exit list
 // paths (the predicate stays internal: other lanes import spawn-cap.mjs, its exports do not change). Must-fail: capSync calling
 // noTimeout on every r.error (the b40 TN form) -> the exit-1 row throws "spawn error EPIPE"; a predicate without the status test
 // -> the SIGKILL row returns instead of throwing.
+// Unit 306 (ruling Q-306-ENOTCONN (a)): the code of these REAL runs is platform-raced, EPIPE or ENOTCONN (the
+// rel-132 gate saw "ex-fake spawn error ENOTCONN" once, darwin arm64 under full-suite load), so they accept either;
+// nb-fake ENOBUFS and the noTimeout contract line stay exact. The ENOTCONN rule itself is proven on synthetic
+// results in SE2.
 const MIB = 'x'.repeat(1 << 20);
-test('SE capSync: exit 1 at once on 1 MiB of input -> returned (status 1, r.error EPIPE kept); a self-SIGKILL on 1 MiB -> throws "sk-fake spawn error EPIPE"', () => {
+const PIPE_CODES = ['EPIPE', 'ENOTCONN'];
+const codeOf = (r) => r.error && r.error.code;
+test('SE capSync: exit 1 on 1 MiB -> returned, r.error EPIPE or ENOTCONN kept; self-SIGKILL throws by name', () => {
     const r = capSync('bash', ['-c', 'exit 1'], { encoding: 'utf8', input: MIB }, 60000, 'ex-fake');
-    assert.deepEqual([r.status, r.signal, r.timedOut, r.error && r.error.code, r.stdout, r.stderr], [1, null, false, 'EPIPE', '', '']);
+    assert.deepEqual([r.status, r.signal, r.timedOut, r.stdout, r.stderr], [1, null, false, '', '']);
+    assert.ok(PIPE_CODES.includes(codeOf(r)), `ex-fake r.error EPIPE or ENOTCONN, got ${codeOf(r)}`);
     const z = capSync('bash', ['-c', 'exit 0'], { encoding: 'utf8', input: MIB }, 60000, 'ex0-fake');
-    assert.deepEqual([z.status, z.error && z.error.code], [0, 'EPIPE']);
+    assert.equal(z.status, 0);
+    assert.ok(PIPE_CODES.includes(codeOf(z)), `ex0-fake r.error EPIPE or ENOTCONN, got ${codeOf(z)}`);
     const e = caught(() => capSync('bash', ['-c', 'kill -KILL $$'], { encoding: 'utf8', input: MIB }, 60000, 'sk-fake'));
     assert.ok(e instanceof assert.AssertionError, `a signal death with EPIPE must throw an assertion, got ${e && e.name}`);
-    assert.equal(e.message, 'sk-fake spawn error EPIPE');
+    assert.match(e.message, /^sk-fake spawn error (EPIPE|ENOTCONN)$/);
     assert.equal(caught(() => capSync('bash', ['-c', "trap 'exit 3' TERM; printf '%04096d' 0; while :; do :; done"], { encoding: 'utf8', maxBuffer: 16 }, 60000, 'nb-fake')).message, 'nb-fake spawn error ENOBUFS');
     // the raw shape the SIGKILL row rests on (if the platform ever reported it otherwise, the row above says why)
     const raw = spawnSync('bash', ['-c', 'kill -KILL $$'], { encoding: 'utf8', input: MIB, timeout: 60000 });
-    assert.deepEqual([raw.status, raw.signal, raw.error && raw.error.code], [null, 'SIGKILL', 'EPIPE']);
+    assert.deepEqual([raw.status, raw.signal], [null, 'SIGKILL']);
+    assert.ok(PIPE_CODES.includes(codeOf(raw)), `raw r.error EPIPE or ENOTCONN, got ${codeOf(raw)}`);
     // noTimeout's own contract is unchanged: any r.error throws there (the EPIPE rule is capSync's)
     assert.equal(caught(() => noTimeout({ timedOut: false, status: 1, signal: null, error: Object.assign(new Error('e'), { code: 'EPIPE' }) }, 'nt')).message, 'nt spawn error EPIPE');
+});
+
+// SE2 (unit 306, ruling Q-306-ENOTCONN (a), 2026-12-03): capSync takes ENOTCONN exactly like EPIPE -- returned
+// only on a numeric-status, not-timed-out exit, r.error kept -- and no other pipe code. No run can force the race, so
+// spawnSync is stubbed: cp.spawnSync = fake + syncBuiltinESMExports() (spawn-cap.mjs's named import sees it), and the
+// finally restores the original + syncs again; (g) proves the real spawnSync is back. Each case is a fresh fake result.
+// Must-fail controls: an EPIPE-only predicate -> (a) / (b) throw "spawn error ENOTCONN"; a predicate without the status
+// test -> (c) returns instead of throwing; one that drops the code test -> (e) returns instead of throwing.
+test('SE2 capSync (Q-306-ENOTCONN): synthetic spawnSync results -- ENOTCONN returned only on a numeric status', () => {
+    const orig = cp.spawnSync;
+    let next = null;
+    let calls = 0;
+    const res = (code, status, signal) => ({
+        pid: 4242, status, signal, stdout: '', stderr: '', output: [null, '', ''],
+        error: Object.assign(new Error(`spawnSync bash ${code}`), { code }),
+    });
+    const thrown = (what) => {
+        const e = caught(() => capSync('bash', ['-c', 'exit 1'], { encoding: 'utf8' }, 60000, what));
+        assert.ok(e instanceof assert.AssertionError, `${what} must throw an assertion, got ${e && e.name}`);
+        return e.message;
+    };
+    cp.spawnSync = () => { calls++; const r = next; next = null; return r; };
+    syncBuiltinESMExports();
+    try {
+        next = res('ENOTCONN', 1, null);
+        const a = capSync('bash', ['-c', 'exit 1'], { encoding: 'utf8' }, 60000, 'a-fake');
+        assert.deepEqual([a.status, a.signal, a.timedOut, codeOf(a)], [1, null, false, 'ENOTCONN'], '(a)');
+        next = res('ENOTCONN', 0, null);
+        const b = capSync('bash', ['-c', 'exit 0'], { encoding: 'utf8' }, 60000, 'b-fake');
+        assert.deepEqual([b.status, b.signal, b.timedOut, codeOf(b)], [0, null, false, 'ENOTCONN'], '(b)');
+        next = res('ENOTCONN', null, 'SIGKILL');
+        assert.equal(thrown('c-fake'), 'c-fake spawn error ENOTCONN', '(c)');
+        next = res('EPIPE', null, 'SIGKILL');
+        assert.equal(thrown('d-fake'), 'd-fake spawn error EPIPE', '(d)');
+        next = res('ECONNRESET', 1, null);
+        assert.equal(thrown('e-fake'), 'e-fake spawn error ECONNRESET', '(e)');
+        next = res('ETIMEDOUT', 1, null);
+        const f = thrown('f-fake');
+        assert.ok(f.startsWith('f-fake timed out after'), `(f) timedOut wins, got ${JSON.stringify(f)}`);
+        assert.equal(calls, 6, 'every case went through the stub');
+    } finally {
+        cp.spawnSync = orig;
+        syncBuiltinESMExports();
+    }
+    const g = capSync('bash', ['-c', 'exit 4'], { encoding: 'utf8' }, 60000, 'g-real');
+    assert.deepEqual([g.status, g.signal, g.timedOut, g.error, calls], [4, null, false, undefined, 6], '(g) stub gone');
 });
 
 // S5 (ASSERTION 5, b41 B5): the census. After b41 every capped spawn of test/*.mjs goes through spawn-cap.mjs, so the
