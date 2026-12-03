@@ -20,8 +20,10 @@ b104-b120 code / docs, b117 real-code pass, b121 release; T-1 / T-2 deferred to 
 Q-REL-ORDER (a)).
 1.3.1 RELEASED 2026-12-02: commit ef7e500, tag v1.3.1, npm latest 1.3.1 (shape-diff class-window T-1, the cw-131
 program, Q-REL-ORDER (a)).
-Next: 1.3.2 (the F-V1 patch; code committed 75320f3 + 2ec09a1, release step next), then 1.4.0 import-audit
-(planned in .handoff/ia-140/), then the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED
+1.3.2 RELEASED 2026-12-03: commit f2d04b7, tag v1.3.2, npm latest 1.3.2 (inlining-budget-diff F-V1, the fv1-132
+program).
+Next: 1.4.0 import-audit (planned in .handoff/ia-140/; the spawn-cap ENOTCONN test fix lands first), then the L12
+bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED
 per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
@@ -272,9 +274,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      Research drop research/class-window/ (RESEARCH.md section 12 is binding; LEDGER #170).
      1.3.2 F-V1 patch (fv1-132; inlining-budget-diff maglev probe + anon callee column, LEDGER #173): code committed
      (B1 75320f3, B2 2ec09a1; qa + docs 9d63869).
-     1.3.2 release step prepared 2026-12-03 (gate 5016 tests, 4995 pass, 1 fail, 20 skip: the fail is the spawn-cap
-     SE self-test row, ENOTCONN for EPIPE, test-only, ruled Q-REL132-ENOTCONN (a); mocks corpus 158/158);
-     tag / push / publish by the maintainer.
+     1.3.2 RELEASED 2026-12-03 (commit f2d04b7, tag v1.3.2, npm 1.3.2; gate 5016 tests, 4995 pass, 1 fail, 20 skip:
+     the fail is the test/spawn-cap.test.mjs SE row (the test helper's own test), ENOTCONN for EPIPE, test-only,
+     ruled Q-REL132-ENOTCONN (a); mocks corpus 158/158).
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
