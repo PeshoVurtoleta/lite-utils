@@ -1,7 +1,7 @@
 // test/mocks-runner.test.mjs -- deterministic runner gate for mocks/run.mjs (Q-MK-SELFTEST (a), PLAN-mocks T3 / A2).
-// Runs mocks/run.mjs --self-test (fake tool only, 0 real V8 invocations) and kills all 23 mutants (16 T3 + 7 csd-130
-// report-mode M-RPT) on private mktemp copies (each with a revert control). Every runner child uses
-// capSync(..., { group: true }) from ./spawn-cap.mjs; A7's git reads use capSync with a GIT_*-stripped env.
+// Runs mocks/run.mjs --self-test (fake tool only, 0 real V8 invocations) and kills all 27 mutants (16 T3 + 7 csd-130
+// report-mode M-RPT + 4 ia-140 audit-mode M-AUD) on private mktemp copies (each with a revert control). Every runner
+// child uses capSync(..., { group: true }) from ./spawn-cap.mjs; A7's git reads use capSync with a GIT_*-stripped env.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
@@ -88,12 +88,12 @@ test('A6 source hygiene: mocks/run.mjs is pure ASCII (0 CR, 0 NUL) and imports n
     }
 });
 
-test('A2 full --self-test: all 17 rows S1-S17 pass and leave 0 temp dirs', { skip }, () => {
+test('A2 full --self-test: all 18 rows S1-S18 pass and leave 0 temp dirs', { skip }, () => {
     const tmp = mk('full-st-tmp');
     const r = runRunner(RUNNER, ['--self-test', '--node', process.execPath], tmp, FULL_CAP, 'mocks --self-test');
     assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
-    assert.match(r.stdout, /^self-test: 17 row\(s\) ok$/m);
-    for (let i = 1; i <= 17; i++) {
+    assert.match(r.stdout, /^self-test: 18 row\(s\) ok$/m);
+    for (let i = 1; i <= 18; i++) {
         assert.match(r.stdout, new RegExp(`^ok S${i} `, 'm'), `missing ok S${i}`);
     }
     assert.deepEqual(readdirSync(tmp), [], 'self-test must leave 0 temp entries in TMPDIR');
@@ -106,7 +106,8 @@ test('A2 --self-test unknown row exits 2', { skip }, () => {
     assert.match(r.stderr, /unknown row/);
 });
 
-// 23 single-path mutants: 16 from PLAN-mocks T3 (R6, R15 M-APO2) + 7 M-RPT from csd-130 PLAN-mocks-gr TASK 4 (report mode):
+// 27 single-path mutants: 16 from PLAN-mocks T3 (R6, R15 M-APO2) + 7 M-RPT from csd-130 PLAN-mocks-gr TASK 4
+// (report mode) + 4 M-AUD from ia-140 PLAN-G6-mocks T2 (audit mode, S18):
 // each runs ONLY its killing row plus an unmutated revert control.
 const MUTANTS = [
     {
@@ -269,6 +270,34 @@ const MUTANTS = [
         desc: 'per-tool mode check dropped (report accepted on shape-diff.sh)',
         target: '|| !toolSpec.modes.includes(mode)) {',
         replacement: ') {',
+    },
+    {
+        id: 'M-AUD-MODE',
+        row: 'S18',
+        desc: 'audit mode missing from MODES (HEAD 9d73c35 MODES)',
+        target: "  audit: ['CLEAN', 'DIRTY', 'NO-VERDICT'],\n",
+        replacement: '',
+    },
+    {
+        id: 'M-AUD-TOOL',
+        row: 'S18',
+        desc: 'import-audit WANT_TOOLS entry without audit (diff only)',
+        target: "modes: ['audit'], isMjs: false }],",
+        replacement: "modes: ['diff'], isMjs: false }],",
+    },
+    {
+        id: 'M-AUD-WORDS',
+        row: 'S18',
+        desc: 'audit exit 0 / exit 1 words swapped (CLEAN <-> DIRTY)',
+        target: "audit: ['CLEAN', 'DIRTY', 'NO-VERDICT'],",
+        replacement: "audit: ['DIRTY', 'CLEAN', 'NO-VERDICT'],",
+    },
+    {
+        id: 'M-AUD-ROW',
+        row: 'S18',
+        desc: 'the S18 tool-map entry is a copy, not the real WANT_TOOLS entry',
+        target: "['import-audit.sh', WANT_TOOLS.get('import-audit.sh')],",
+        replacement: "['import-audit.sh', { dir: 'import-audit', modes: ['audit'], isMjs: false }],",
     },
 ];
 

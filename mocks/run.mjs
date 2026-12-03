@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // mocks/run.mjs -- Known-answer corpus runner for @zakkster/lite-utils (repo-only, zero deps).
-// Runs hand-written case.json suites against the eight root tools, verifies exit code + tool
+// Runs hand-written case.json suites against the nine root tools, verifies exit code + tool
 // verdict line + reason text + forbid rules, and exits 0 (all as expected), 1 (mismatch/error),
 // or 2 (runner/CLI/schema error or signal). Never writes inside the repository tree.
 
@@ -22,6 +22,7 @@ const WANT_TOOLS = new Map([
   ['allocation-diff.sh', { dir: 'allocation-diff', modes: ['diff', 'zero'], isMjs: false }],
   ['ic-diff.sh', { dir: 'ic-diff', modes: ['diff'], isMjs: false }],
   ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff', 'report'], isMjs: false }],
+  ['import-audit.sh', { dir: 'import-audit', modes: ['audit'], isMjs: false }],
   ['alloc-per-op.mjs', { dir: 'alloc-per-op', modes: ['apogate', 'apoab'], isMjs: true }],
 ]);
 const WANT_TOOL_DIRS = new Set([...WANT_TOOLS.values()].map((t) => t.dir));
@@ -35,6 +36,8 @@ const MODES = {
   // code-size-diff --report: exit 0 OK, exit 2 NO-VERDICT, no word at exit 1 (an explicit null, never a hole;
   // decodeVerdict fails an exit with no word closed as RC<n>, and the schema reads only the string words)
   report: ['OK', null, 'NO-VERDICT'],
+  // import-audit.sh: exit 0 CLEAN, 1 DIRTY, 2 NO-VERDICT; the generic bash VERDICT decoder reads it unchanged
+  audit: ['CLEAN', 'DIRTY', 'NO-VERDICT'],
 };
 
 const KINDS = new Set(['change', 'same', 'aa', 'limit', 'guard', 'teeth']);
@@ -81,7 +84,7 @@ const KNOWN_FLAGS = [
 const SELF_TEST_ROWS = [
   'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7',
   'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14',
-  'S15', 'S16', 'S17',
+  'S15', 'S16', 'S17', 'S18',
 ];
 
 const DEFAULT_CAP_SEC = 120;
@@ -152,7 +155,7 @@ function usage() {
     '  --list            validate selected cases and print catalog table (0 spawns)',
     '  --explain ID      show claim, diff, standalone command, and run one case',
     '  -v, --verbose     print matched evidence line under each OK / LIMIT row',
-    '  --self-test [ROW] run deterministic fake-tool self-test (S1-S17, < 5 s nominal)',
+    '  --self-test [ROW] run deterministic fake-tool self-test (S1-S18, < 5 s nominal)',
     '  -h, --help        this text (exit 2)',
     '',
     'Exit codes:',
@@ -1195,7 +1198,7 @@ async function runExplain(cases, explainId, ctx) {
 }
 
 // -----------------------------------------------------------------------------
-// Deterministic fake-tool self-test (rows S1-S17, internal ms cap, 0 real V8)
+// Deterministic fake-tool self-test (rows S1-S18, internal ms cap, 0 real V8)
 // -----------------------------------------------------------------------------
 async function runSelfTest(nodeInfo, onlyRow) {
   const stRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lite-mocks-st-'));
@@ -1214,6 +1217,8 @@ async function runSelfTest(nodeInfo, onlyRow) {
     ['alloc-per-op.mjs', { dir: 'alloc-per-op', modes: ['apogate', 'apoab'], isMjs: true }],
     // the real WANT_TOOLS entry, never a copy: S15 dies when the report mode leaves it
     ['code-size-diff.sh', WANT_TOOLS.get('code-size-diff.sh')],
+    // the real WANT_TOOLS entry, never a copy: S18 dies when the audit mode leaves it (and on a copy here)
+    ['import-audit.sh', WANT_TOOLS.get('import-audit.sh')],
   ]);
 
   // Fake bash tool controlled by its first argument (mode keyword)
@@ -1331,6 +1336,41 @@ async function runSelfTest(nodeInfo, onlyRow) {
   function csdSpawns() {
     if (!fs.existsSync(csdSpawnLog)) return 0;
     return fs.readFileSync(csdSpawnLog, 'utf8').split('\n').filter((l) => l.length > 0).length;
+  }
+
+  // Fake import-audit audit tool (S18): record lines in the root's grammar; every spawn appends its command word to
+  // ia-spawns.log beside toolsDir, so S18 pins its spawn count; an unknown command exits 3 (RC3, never a verdict).
+  const fakeIa = path.join(toolsDir, 'import-audit.sh');
+  const iaSpawnLog = path.join(stRoot, 'ia-spawns.log');
+  fs.writeFileSync(fakeIa, [
+    '#!/usr/bin/env bash',
+    'cmd="$1"',
+    'printf "%s\\n" "$cmd" >> "${0%/*}/../ia-spawns.log"',
+    'case "$cmd" in',
+    '  audit_clean)',
+    '    echo "ia-fake: 2 runs, 0 records"',
+    '    echo "VERDICT CLEAN"',
+    '    exit 0 ;;',
+    '  audit_dirty)',
+    '    echo "  G proto Array.map [changed] x1"',
+    '    echo "VERDICT DIRTY"',
+    '    exit 1 ;;',
+    '  audit_nv)',
+    '    echo "import-audit: Node 22: trackPromises unsupported, the PromiseHook guard cannot hold" >&2',
+    '    echo "VERDICT NO-VERDICT" >&2',
+    '    exit 2 ;;',
+    '  audit_diffline)',
+    '    echo "  G proto Array.map [changed] x1"',
+    '    echo "VERDICT DIFF"',
+    '    exit 1 ;;',
+    'esac',
+    'exit 3',
+    '',
+  ].join('\n'));
+  fs.chmodSync(fakeIa, 0o755);
+  function iaSpawns() {
+    if (!fs.existsSync(iaSpawnLog)) return 0;
+    return fs.readFileSync(iaSpawnLog, 'utf8').split('\n').filter((l) => l.length > 0).length;
   }
 
   const fakeMjs = path.join(toolsDir, 'alloc-per-op.mjs');
@@ -1869,6 +1909,71 @@ async function runSelfTest(nodeInfo, onlyRow) {
       }
       const spawned = csdSpawns() - before;
       if (spawned !== 0) throw new Error(`expected 0 fake code-size-diff spawns, saw ${spawned}`);
+    }],
+    ['S18', 'audit mode (import-audit.sh, the real WANT_TOOLS entry): CLEAN / DIRTY / NO-VERDICT (stderr) OK, '
+      + 'teeth TEETH-OK, DIFF at exit 1 INCONSISTENT; SAME, audit on shape-diff.sh, diff on import-audit.sh '
+      + 'refused (5 spawns)', async () => {
+      if (fakeToolMap.get('import-audit.sh') !== WANT_TOOLS.get('import-audit.sh')) {
+        throw new Error('the import-audit.sh self-test entry is not the real WANT_TOOLS entry (a copy)');
+      }
+      const before = iaSpawns();
+      const base = { tool: 'import-audit.sh', mode: 'audit', class: 's18', claim: 's18', files: { m: 'driver.mjs' } };
+      const nvText = [{ stream: 'stderr', all: ['import-audit:', 'Node 22:', 'PromiseHook guard cannot hold'] }];
+      const cases = [
+        ['s18-clean', {
+          kind: 'same', argv: ['audit_clean', '{m}'], expect: { verdict: 'CLEAN', forbid: ['  G '] },
+        }, 'OK', 'CLEAN', ''],
+        ['s18-dirty', {
+          kind: 'change', argv: ['audit_dirty', '{m}'],
+          expect: { verdict: 'DIRTY', text: ['  G proto Array.map [changed] x1'] },
+        }, 'OK', 'DIRTY', ''],
+        ['s18-nv', {
+          kind: 'guard', argv: ['audit_nv', '{m}'], expect: { verdict: 'NO-VERDICT', text: nvText },
+        }, 'OK', 'NO-VERDICT', ''],
+        ['s18-teeth', {
+          kind: 'teeth', teeth_got: 'DIRTY', argv: ['audit_dirty', '{m}'], expect: { verdict: 'CLEAN' },
+        }, 'TEETH-OK', 'DIRTY', ''],
+        ['s18-diffline', {
+          kind: 'change', argv: ['audit_diffline', '{m}'],
+          expect: { verdict: 'DIRTY', text: ['  G proto Array.map [changed] x1'] },
+        }, 'INCONSISTENT', 'DIRTY', 'VERDICT line "DIFF" != exit 1 (DIRTY)'],
+      ];
+      for (const [name, cfg, wantStatus, wantGot, wantDetail] of cases) {
+        const c = makeCase('import-audit', name, { ...base, ...cfg });
+        if (c.mode !== 'audit') throw new Error(`${name}: validated mode ${JSON.stringify(c.mode)}, wanted audit`);
+        const r = await runCaseWithRepeat(c, makeCtx());
+        const wantFail = wantStatus === 'INCONSISTENT';
+        if (r.judged.status !== wantStatus || r.judged.fail !== wantFail || r.decoded.got !== wantGot
+          || r.judged.detail !== wantDetail) {
+          throw new Error(`${name}: expected ${wantStatus} got=${wantGot} (${wantDetail}), got ${r.judged.status} `
+            + `got=${r.decoded.got} fail=${r.judged.fail} (${r.judged.detail})`);
+        }
+      }
+      const stubDir = path.join(casesDir, 'import-audit', 's18-stub');
+      fs.mkdirSync(stubDir, { recursive: true });
+      fs.writeFileSync(path.join(stubDir, 'driver.mjs'), '// s18\n');
+      const ok = { ...base, kind: 'same', argv: ['audit_clean', '{m}'], expect: { verdict: 'CLEAN' } };
+      const refusals = [
+        ['expect SAME', { ...ok, expect: { verdict: 'SAME' } },
+          'invalid verdict "SAME" for mode audit (allowed: CLEAN, DIRTY, NO-VERDICT)'],
+        ['audit on shape-diff.sh', { ...ok, tool: 'shape-diff.sh' }, 'invalid mode "audit" for tool shape-diff.sh'],
+        ['diff on import-audit.sh', { ...ok, mode: 'diff', expect: { verdict: 'SAME' } },
+          'invalid mode "diff" for tool import-audit.sh'],
+      ];
+      for (const [label, obj, want] of refusals) {
+        let msg = null;
+        try {
+          validateCase(obj, stubDir, 'import-audit/s18', fakeToolMap);
+        } catch (e) {
+          msg = e ? String(e.message) : '';
+        }
+        if (msg === null) throw new Error(`schema did not refuse: ${label}`);
+        if (!msg.includes(want)) {
+          throw new Error(`${label}: refused with ${JSON.stringify(msg)}, wanted ${JSON.stringify(want)}`);
+        }
+      }
+      const spawned = iaSpawns() - before;
+      if (spawned !== 5) throw new Error(`expected 5 fake import-audit spawns, saw ${spawned}`);
     }],
   ];
 
