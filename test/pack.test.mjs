@@ -1,11 +1,11 @@
 // test/pack.test.mjs -- the publish shape of @zakkster/lite-utils (b76 Phase 6, PLAN-b76-p6.md ASSERTIONS A1-A6; rulings
 // Q-P6-BIN, Q-P6-REPO, Q-P6-PRIVATE, Q-P6-KEYWORDS (a)). Oracle: the plan's lists, not the package.json under test.
-//   A1 `npm pack --dry-run --json` in a private decoy copy lists exactly the 13 shipped paths (SPEC-alloc-per-op G3
+//   A1 `npm pack --dry-run --json` in a private decoy copy lists exactly the 14 shipped paths (SPEC-alloc-per-op G3
 //      TASK 6: the root alloc-per-op.mjs ships, src/ never does).
 //      Its json: npm <= 11 an array of one, npm 12 an object keyed by the package name (npm/cli PR 9247; Q-B78-PACK).
-//   A2 package.json fields (no "private", bin, repository / homepage / bugs, engines, license, author, keywords) and
-//      `npm pkg fix` leaves it byte-identical.
-//   A3 an offline tarball install gives eight node_modules/.bin commands; each `-h` exits 2 and its stdout line 1 starts
+//   A2 package.json fields (no "private", bin, description, repository / homepage / bugs, engines, license, author,
+//      keywords) and `npm pkg fix` leaves it byte-identical.
+//   A3 an offline tarball install gives nine node_modules/.bin commands; each `-h` exits 2 and its stdout line 1 starts
 //      with its bin target and ` -- ` (e.g. `alloc-per-op.mjs -- `).
 //   A4 README.md, llms.txt, CHANGELOG.md: ASCII except U+00D7 / U+00B5, no tool-call tag substring.
 //   A5 README.md and llms.txt each hold the LEDGER #124 sentence verbatim, exactly once.
@@ -19,18 +19,22 @@
 // that npm pkg fix rewrites, and reads the 4ba780b package.json (the 1.2.1 release: no code-size-diff bin and files[]
 // entry; csd-130g G3) as a history row. A4 / A5 / A6 run their checker on planted copies (U+2014, a tag, a doubled or missing
 // sentence, an include line, a source line) that must be flagged. A6b plants 8 defects (1 finding each) plus 2 clean
-// controls; A7 reads the 694800e ci.yml (no alloc-per-op, no code-size-diff and no shape-diff step), the 37efd97 ci.yml
-// (the 1.1.2 release: no code-size-diff and no shape-diff step; b105 G-X B1 TASK 2) and the 4ba780b ci.yml (the 1.2.1
-// release: no code-size-diff step; csd-130g G3) as history rows like the above, and plants a `bash` interpreter
-// for the .mjs, a duplicated step, a renamed step, a removed step, a run line with no name line, a key after run:
-// and a job-level if:.
+// controls; A7 reads the 694800e ci.yml (no alloc-per-op, code-size-diff, import-audit or shape-diff step), the 37efd97
+// ci.yml (the 1.1.2 release: no code-size-diff, import-audit or shape-diff step; b105 G-X B1 TASK 2) and the 4ba780b
+// ci.yml (the 1.2.1 release: no code-size-diff and no import-audit step; csd-130g G3) as history rows like the above,
+// and plants a `bash` interpreter for the .mjs, a duplicated step, a renamed step, a removed step, a run line with no
+// name line, a key after run: and a job-level if:. The f2d04b7 rows (A7_IA_SHA, the 1.3.2 release, the last before
+// import-audit; ia-140 G5) are history rows too: A1 packs WANT_FILES minus import-audit.sh, A2 flags exactly bin /
+// files / description (its version finding filtered out, so no release moves the row), A3 installs exactly the old 8
+// .bin entries, and A7 flags its ci.yml and its nightly.yml each for exactly the missing import-audit step.
 // npm runs as `process.execPath <npm-cli.js>`, never through PATH; no npm-cli.js = SKIP locally, FAIL under CI=true.
 // npm() asserts NPM before the spawn, so CI=true with no npm-cli.js fails by name, not as a TypeError (b96 U4, G-C TASK 7b).
 // The child env drops every npm_* key and NODE, sets NODE_V8_COVERAGE undefined (a delete is not a strip), strips the git /
 // editor steering keys, and points npm at a private cache, an empty userconfig and a dead registry (offline only); it sets
 // NODE_DISABLE_COMPILE_CACHE=1 and a private TMPDIR, so npm 11+ (lib/cli.js calls module.enableCompileCache()) leaves no
 // node-compile-cache dir in the shared os.tmpdir() (G-C TASK 7c; row "A1 compile cache").
-// pkgProblems pins files[] to the 12-entry FILES_FIELD (the 13 packed paths minus package.json, which npm always packs).
+// pkgProblems pins files[] to the 13-entry FILES_FIELD (the 14 packed paths minus package.json, which npm always
+// packs).
 // Every temp dir is `pack-*` under os.tmpdir(), removed in after(). Every spawn goes through capSync (S5 census).
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,26 +56,31 @@ const histSkip = (have) => (have === true || CI_STRICT ? false : have);
 const NPM_CAP = 90000;   // TASK 0e: pack 0.16-0.31 s, install 0.16 s wall (evidence/b76-p6); cap <= 120 s
 const H_CAP = 30000;     // TASK 0e: each -h 0.18-0.29 s wall
 
-const ROOTS = ['allocation-diff.sh', 'bytecode-budget.sh', 'code-size-diff.sh', 'deopt-diff.sh', 'ic-diff.sh', 'inlining-budget-diff.sh', 'shape-diff.sh'];
+const ROOTS = ['allocation-diff.sh', 'bytecode-budget.sh', 'code-size-diff.sh', 'deopt-diff.sh', 'ic-diff.sh',
+    'import-audit.sh', 'inlining-budget-diff.sh', 'shape-diff.sh'];
 const MJS_ROOTS = ['alloc-per-op.mjs'];   // G3 TASK 6: the node roots build.sh copies verbatim from src/ (build.test MJS)
 const DOCS = ['README.md', 'LICENSE', 'CHANGELOG.md', 'llms.txt'];
 const WANT_FILES = ['CHANGELOG.md', 'LICENSE', 'README.md', 'alloc-per-op.mjs', 'allocation-diff.sh', 'bytecode-budget.sh',
-    'code-size-diff.sh', 'deopt-diff.sh', 'ic-diff.sh', 'inlining-budget-diff.sh', 'llms.txt', 'package.json', 'shape-diff.sh'];
+    'code-size-diff.sh', 'deopt-diff.sh', 'ic-diff.sh', 'import-audit.sh', 'inlining-budget-diff.sh', 'llms.txt',
+    'package.json', 'shape-diff.sh'];
 // package.json files[] exactly (G-C TASK 7a): WANT_FILES minus package.json, in the package.json order. A1 alone cannot
 // see an entry dropped from files[] when npm packs that file anyway: npm auto-includes every bin target (ic-diff.sh, ...)
 // and README.md (plus package.json and LICENSE), so A1 stays green on such a package.json; this pin is the gate for them.
 const FILES_FIELD = ['alloc-per-op.mjs', 'allocation-diff.sh', 'bytecode-budget.sh', 'code-size-diff.sh', 'deopt-diff.sh',
-    'ic-diff.sh', 'inlining-budget-diff.sh', 'shape-diff.sh', 'README.md', 'LICENSE', 'CHANGELOG.md', 'llms.txt'];
+    'ic-diff.sh', 'import-audit.sh', 'inlining-budget-diff.sh', 'shape-diff.sh', 'README.md', 'LICENSE', 'CHANGELOG.md',
+    'llms.txt'];
 const DECOYS = ['stray.sh', '.handoff/x', 'audit/x', 'src/x.sh', 'lib/x.sh', 'test/x.mjs', 'build.sh', 'LEDGER.md', 'ROADMAP.md',
     'src/alloc-per-op.mjs', 'stray.mjs', 'research/alloc-probe/x.mjs', 'mocks/run.mjs'];
 const WANT_BIN = {
     'alloc-per-op': 'alloc-per-op.mjs', 'allocation-diff': 'allocation-diff.sh', 'bytecode-budget': 'bytecode-budget.sh',
     'code-size-diff': 'code-size-diff.sh', 'deopt-diff': 'deopt-diff.sh', 'ic-diff': 'ic-diff.sh',
-    'inlining-budget-diff': 'inlining-budget-diff.sh', 'shape-diff': 'shape-diff.sh',
+    'import-audit': 'import-audit.sh', 'inlining-budget-diff': 'inlining-budget-diff.sh', 'shape-diff': 'shape-diff.sh',
 };
 const A7_SHA = '694800e';   // the last commit whose ci.yml has no alloc-per-op step (A7 history must-fail)
 const A7_SD_SHA = '37efd97';   // 1.1.2, the last release before shape-diff: its ci.yml has no shape-diff step (b105 G-X B1)
 const A7_CSD_SHA = '4ba780b';   // 1.2.1, the last release before code-size-diff: no code-size-diff step / bin / files entry (csd-130g G3)
+const A7_IA_SHA = 'f2d04b7';   // 1.3.2, the last release before import-audit: no import-audit step / bin / files entry
+const DESC = 'Standalone V8-diagnostic CLIs (eight bash scripts, one node tool) with fail-closed verdicts';
 const REPO = 'git+https://github.com/PeshoVurtoleta/lite-utils.git';
 const HOME = 'https://github.com/PeshoVurtoleta/lite-utils#readme';
 const BUGS = 'https://github.com/PeshoVurtoleta/lite-utils/issues';
@@ -156,6 +165,17 @@ function oldPkg() {
     }
     return OLD_PKG;
 }
+// ---- the f2d04b7 (1.3.2) files (A7_IA_SHA history pin; read by the A1 / A2 / A3 / A7 RED rows) ----
+const haveA7IA = capSync('git', ['cat-file', '-e', `${A7_IA_SHA}^{commit}`],
+    { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7 IA').status === 0
+    ? true : `commit ${A7_IA_SHA} not available (shallow clone?)`;
+function iaShow(file) {
+    const g = capSync('git', ['show', `${A7_IA_SHA}:${file}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000,
+        `git show A7 IA ${file}`);
+    assert.equal(g.status, 0,
+        `git show ${A7_IA_SHA}:${file} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
+    return g.stdout;
+}
 
 // a private copy holding only what pack needs plus the decoys; never test/fixtures, never .gitignore (files[] alone must
 // keep .handoff/ and audit/ out)
@@ -226,6 +246,7 @@ function pkgProblems(text) {
     if (Object.hasOwn(o, 'private')) p.push('private: present');
     try { assert.deepEqual(o.bin, WANT_BIN); } catch { p.push('bin: ' + JSON.stringify(o.bin)); }
     try { assert.deepEqual(o.files, FILES_FIELD); } catch { p.push('files: ' + JSON.stringify(o.files)); }
+    if (o.description !== DESC) p.push('description: ' + JSON.stringify(o.description));
     if (!(o.repository && o.repository.type === 'git' && o.repository.url === REPO)) p.push('repository: ' + JSON.stringify(o.repository));
     if (o.homepage !== HOME) p.push('homepage: ' + JSON.stringify(o.homepage));
     if (!(o.bugs && o.bugs.url === BUGS)) p.push('bugs: ' + JSON.stringify(o.bugs));
@@ -342,7 +363,7 @@ for (const [label, json, re] of [
         assert.throws(() => packEntry(json(), PN, 'canned'), re);
     });
 }
-test('A1 npm pack --dry-run --json lists exactly the 13 shipped paths; no decoy, src/, lib/, test/, research/, build.sh, LEDGER, ROADMAP, audit/, .handoff/', { skip: NPMSKIP }, () => {
+test('A1 npm pack --dry-run --json lists exactly the 14 shipped paths; no decoy, src/, lib/, test/, research/, build.sh, LEDGER, ROADMAP, audit/, .handoff/', { skip: NPMSKIP }, () => {
     const files = dryRun(decoyCopy(LIVE_PKG()), 'A1 pack --dry-run');
     assert.deepEqual(files, WANT_FILES);
     for (const f of DECOYS) assert.ok(!files.includes(f), `decoy ${f} packed`);
@@ -360,6 +381,12 @@ test(`A1 RED (history): the ${OLD_SHA} package.json in the same decoy copy packs
     assert.notDeepEqual(files, WANT_FILES);
     assert.ok(files.includes('src/x.sh') && files.includes('test/x.mjs'), `old pack list: ${files.join(' ')}`);
 });
+test(`A1 RED (history): the ${A7_IA_SHA} package.json (1.3.2) packs exactly the 14 paths minus import-audit.sh`,
+    { skip: NPMSKIP || histSkip(haveA7IA) }, () => {
+        const files = dryRun(decoyCopy(iaShow('package.json')), 'A1 RED IA pack --dry-run');
+        assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'import-audit.sh'));
+        assert.equal(files.length, WANT_FILES.length - 1, 'control anchor: WANT_FILES holds import-audit.sh once');
+    });
 
 // ---- A2 ----
 test('A2 package.json: no private; bin, repository, homepage, bugs, engines, license, author, keywords as ruled; npm pkg fix leaves it byte-identical', { skip: NPMSKIP }, () => {
@@ -401,18 +428,35 @@ test(`A2 RED (history): the ${OLD_SHA} package.json is flagged (private true, no
 // The 4ba780b pin (A7_CSD_SHA) is read here by A2 and below by A7: defined before both rows.
 const haveA7CSD = capSync('git', ['cat-file', '-e', `${A7_CSD_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7 CSD').status === 0
     ? true : `commit ${A7_CSD_SHA} not available (shallow clone?)`;
-test(`A2 RED (history): the ${A7_CSD_SHA} package.json (1.2.1) has no code-size-diff bin and files[] entry: exactly those two findings plus its 1.2.1 version`, { skip: histSkip(haveA7CSD) }, () => {
+test(`A2 RED (history): the ${A7_CSD_SHA} package.json (1.2.1) has no code-size-diff / import-audit bin and files[] entry and the "six bash" description: exactly those three findings plus its 1.2.1 version`, { skip: histSkip(haveA7CSD) }, () => {
     const g = capSync('git', ['show', `${A7_CSD_SHA}:package.json`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A2 CSD');
     assert.equal(g.status, 0, `git show ${A7_CSD_SHA}:package.json failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     assert.deepEqual(pkgProblems(g.stdout), [
         'bin: {"alloc-per-op":"alloc-per-op.mjs","allocation-diff":"allocation-diff.sh","bytecode-budget":"bytecode-budget.sh","deopt-diff":"deopt-diff.sh","ic-diff":"ic-diff.sh","inlining-budget-diff":"inlining-budget-diff.sh","shape-diff":"shape-diff.sh"}',
         'files: ["alloc-per-op.mjs","allocation-diff.sh","bytecode-budget.sh","deopt-diff.sh","ic-diff.sh","inlining-budget-diff.sh","shape-diff.sh","README.md","LICENSE","CHANGELOG.md","llms.txt"]',
+        'description: "Standalone V8-diagnostic CLIs (six bash scripts, one node tool) with fail-closed verdicts"',
         'version: "1.2.1" (the 1.3.2 release; 1.0.0 was Q-B78-VERSION)',
     ]);
 });
+// version: findings filtered out, so no release edit ever moves this row
+test(`A2 RED (history): the ${A7_IA_SHA} package.json (1.3.2) is flagged for exactly bin, files and description`,
+    { skip: histSkip(haveA7IA) }, () => {
+        const p = pkgProblems(iaShow('package.json')).filter((x) => !x.startsWith('version: '));
+        assert.deepEqual(p, [
+            'bin: {"alloc-per-op":"alloc-per-op.mjs","allocation-diff":"allocation-diff.sh",'
+                + '"bytecode-budget":"bytecode-budget.sh","code-size-diff":"code-size-diff.sh",'
+                + '"deopt-diff":"deopt-diff.sh","ic-diff":"ic-diff.sh",'
+                + '"inlining-budget-diff":"inlining-budget-diff.sh","shape-diff":"shape-diff.sh"}',
+            'files: ["alloc-per-op.mjs","allocation-diff.sh","bytecode-budget.sh","code-size-diff.sh","deopt-diff.sh",'
+                + '"ic-diff.sh","inlining-budget-diff.sh","shape-diff.sh","README.md","LICENSE","CHANGELOG.md",'
+                + '"llms.txt"]',
+            'description: "Standalone V8-diagnostic CLIs (seven bash scripts, one node tool) '
+                + 'with fail-closed verdicts"',
+        ]);
+    });
 
 // ---- A3 ----
-test('A3 offline tarball install: node_modules/.bin/<name> -h exits 2 for all 8, stdout line 1 starts "<bin target> -- "', { skip: NPMSKIP }, () => {
+test('A3 offline tarball install: node_modules/.bin/<name> -h exits 2 for all 9, stdout line 1 starts "<bin target> -- "', { skip: NPMSKIP }, () => {
     const bin = installTgz(decoyCopy(LIVE_PKG()), 'A3');
     assert.deepEqual(readdirSync(bin).sort(), Object.keys(WANT_BIN).sort());
     const env = gitEnv();
@@ -427,6 +471,12 @@ test(`A3 RED (history): the ${OLD_SHA} package.json installs no .bin entry`, { s
     const have = existsSync(bin) ? readdirSync(bin) : [];
     for (const name of Object.keys(WANT_BIN)) assert.ok(!have.includes(name), `old package installs .bin/${name}`);
 });
+test(`A3 RED (history): the ${A7_IA_SHA} package.json (1.3.2) installs exactly the old 8 .bin entries, no import-audit`,
+    { skip: NPMSKIP || histSkip(haveA7IA) }, () => {
+        const bin = installTgz(decoyCopy(iaShow('package.json')), 'A3 RED IA');
+        assert.deepEqual(readdirSync(bin).sort(), ['alloc-per-op', 'allocation-diff', 'bytecode-budget',
+            'code-size-diff', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', 'shape-diff']);
+    });
 
 // ---- A4 ----
 // red until the README / llms.txt helpers land clean text (expected during b76 B2 / B3)
@@ -517,7 +567,7 @@ test('A6b controls: 8 plants give exactly 1 finding each; import \'node:fs\' and
 
 // ---- A7 ----
 const WF = ['.github/workflows/ci.yml', '.github/workflows/nightly.yml'];
-test('A7 ci.yml and nightly.yml: exactly one self-test step per WANT_BIN target (8), named "<bin> --self-test", interpreter by extension', () => {
+test('A7 ci.yml and nightly.yml: exactly one self-test step per WANT_BIN target (9), named "<bin> --self-test", interpreter by extension', () => {
     for (const f of WF) {
         const y = readFileSync(join(ROOT, f), 'utf8');
         assert.deepEqual(selfTestProblems(f, y), []);
@@ -548,25 +598,33 @@ test('A7 controls: a planted `bash alloc-per-op.mjs`, a duplicated step, a renam
 });
 const haveA7 = capSync('git', ['cat-file', '-e', `${A7_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7').status === 0
     ? true : `commit ${A7_SHA} not available (shallow clone?)`;
-test(`A7 RED (history): the ${A7_SHA} ci.yml has no alloc-per-op, no code-size-diff and no shape-diff step and is flagged for exactly those three`, { skip: histSkip(haveA7) }, () => {
+test(`A7 RED (history): the ${A7_SHA} ci.yml has no alloc-per-op, code-size-diff, import-audit or shape-diff step and is flagged for exactly those four`, { skip: histSkip(haveA7) }, () => {
     const g = capSync('git', ['show', `${A7_SHA}:${WF[0]}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A7');
     assert.equal(g.status, 0, `git show ${A7_SHA}:${WF[0]} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     assert.deepEqual(selfTestProblems(WF[0], g.stdout), [`${WF[0]}: alloc-per-op.mjs: 0 self-test steps, want 1`, `${WF[0]}: code-size-diff.sh: 0 self-test steps, want 1`,
-        `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`]);
+        `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`, `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`]);
 });
 const haveA7SD = capSync('git', ['cat-file', '-e', `${A7_SD_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7 SD').status === 0
     ? true : `commit ${A7_SD_SHA} not available (shallow clone?)`;
-test(`A7 RED (history): the ${A7_SD_SHA} ci.yml (1.1.2) has no code-size-diff and no shape-diff step and is flagged for exactly those two`, { skip: histSkip(haveA7SD) }, () => {
+test(`A7 RED (history): the ${A7_SD_SHA} ci.yml (1.1.2) has no code-size-diff, import-audit or shape-diff step and is flagged for exactly those three`, { skip: histSkip(haveA7SD) }, () => {
     const g = capSync('git', ['show', `${A7_SD_SHA}:${WF[0]}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A7 SD');
     assert.equal(g.status, 0, `git show ${A7_SD_SHA}:${WF[0]} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     const p = selfTestProblems(WF[0], g.stdout);
-    assert.equal(p.length, 2, p.join('\n'));
-    assert.deepEqual(p, [`${WF[0]}: code-size-diff.sh: 0 self-test steps, want 1`, `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`]);
+    assert.equal(p.length, 3, p.join('\n'));
+    assert.deepEqual(p, [`${WF[0]}: code-size-diff.sh: 0 self-test steps, want 1`,
+        `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`, `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`]);
 });
-test(`A7 RED (history): the ${A7_CSD_SHA} ci.yml (1.2.1) has no code-size-diff step and is flagged exactly once`, { skip: histSkip(haveA7CSD) }, () => {
+test(`A7 RED (history): the ${A7_CSD_SHA} ci.yml (1.2.1) has no code-size-diff and no import-audit step and is flagged for exactly those two`, { skip: histSkip(haveA7CSD) }, () => {
     const g = capSync('git', ['show', `${A7_CSD_SHA}:${WF[0]}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A7 CSD');
     assert.equal(g.status, 0, `git show ${A7_CSD_SHA}:${WF[0]} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     const p = selfTestProblems(WF[0], g.stdout);
-    assert.equal(p.length, 1, p.join('\n'));
+    assert.equal(p.length, 2, p.join('\n'));
     assert.match(p[0], /code-size-diff\.sh: 0 self-test steps, want 1/);
+    assert.equal(p[1], `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`);
 });
+test(`A7 RED (history): the ${A7_IA_SHA} ci.yml and nightly.yml (1.3.2) each lack only the import-audit step`,
+    { skip: histSkip(haveA7IA) }, () => {
+        for (const f of WF) {
+            assert.deepEqual(selfTestProblems(f, iaShow(f)), [`${f}: import-audit.sh: 0 self-test steps, want 1`]);
+        }
+    });
