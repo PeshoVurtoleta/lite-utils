@@ -271,7 +271,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      location, a NON-target class with fields) is declined for 1.3.1 (LEDGER #171) and goes to research cw-r4.
      Research drop research/class-window/ (RESEARCH.md section 12 is binding; LEDGER #170).
      1.3.2 F-V1 patch (fv1-132; inlining-budget-diff maglev probe + anon callee column, LEDGER #173): code committed
-     (B1 75320f3, B2 2ec09a1); release step pending.
+     (B1 75320f3, B2 2ec09a1; qa + docs 9d63869).
+     1.3.2 release step prepared 2026-12-03 (gate 5016 tests, 4995 pass, 1 fail, 20 skip: the fail is the spawn-cap
+     SE self-test row, ENOTCONN for EPIPE, test-only, ruled Q-REL132-ENOTCONN (a); mocks corpus 158/158);
+     tag / push / publish by the maintainer.
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.

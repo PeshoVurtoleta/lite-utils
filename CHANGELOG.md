@@ -5,6 +5,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-03
+
 Patch: the maglev tier of inlining-budget-diff no longer reads SAME while blind (F-V1). The CLI and the meaning of the
 exit codes are unchanged.
 
@@ -31,7 +33,7 @@ exit codes are unchanged.
   unframed INLINE / SKIP line, or a name longer than the 30-column field, dies exit 2 (Q-FV1-LONGNAME (a)); such a line
   used to count as a decision.
 
-### Tests and corpus
+### Tests
 
 - `test/ibd-fv1.test.mjs` (gate rows from the plan assertions, 22 tests, including the qa rows) and fixtures in
   `test/fixtures/inlining-budget-diff/fv1/`; mocks: `by_major` 24 / 27 added for 6 inlining-budget-diff cases.
