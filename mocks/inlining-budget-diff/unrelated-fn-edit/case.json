@@ -62,6 +62,58 @@
         "VERDICT SAME",
         "VERDICT DIFF"
       ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: SAME -- identical multiset"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "does not print non-small eager inlines",
+          "probe: 0 of 2"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "0/0)",
+        "null control",
+        "unused",
+        "VERDICT SAME",
+        "VERDICT DIFF",
+        "no inlining decisions at all"
+      ]
+    },
+    "27": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: SAME -- identical multiset"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "does not print non-small eager inlines",
+          "probe: 0 of 2"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "0/0)",
+        "null control",
+        "unused",
+        "VERDICT SAME",
+        "VERDICT DIFF",
+        "no inlining decisions at all"
+      ]
     }
   }
 }

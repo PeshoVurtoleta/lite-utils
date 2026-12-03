@@ -82,7 +82,15 @@
 #     expose new sites of another, so a site seen only in a later round still counts.
 #   * --concurrent merges all compiles into one unit "*" (and interleaves lines): its used / dropped / model are "-".
 #   * Limits this binary does not report fall back to node 26 defaults, and a NOTE lists them.
-# Node 22: Maglev does not run by default, so the maglev tier is NO-VERDICT; use --tiers turbo.
+# Maglev probe (maglev in --tiers): after every refusal and before the first driver run, one fixed probe script (a host
+# that calls an 84-byte callee at 2 sites; stage/probe/ibd-probe.mjs under the out dir) runs once on this node, with
+# the --v8-flags, --trace-maglev-inlining and --no-concurrent-recompilation (also under --concurrent). The maglev tier
+# gives a verdict only when this V8's Maglev trace names that callee exactly twice in the host's completed Maglev unit
+# (not its OSR or a later unit); else the maglev tier is NO-VERDICT and its driver runs are skipped: "the Maglev probe
+# did not tier up" (no Maglev unit: node 22, where Maglev does not run by default) or "this V8's Maglev trace does not
+# print non-small eager inlines" (measured on node 24 / V8 13.6 and node 27.0.0-alpha / V8 15.6 with default flags;
+# node 26 / V8 14.6 passes). Use --tiers turbo there. A failed probe run (node exits non-zero, glue, a background
+# compile) is NO-VERDICT, exit 2.
 # Artifacts: raw/ dec/ bud/ ms/ under the out dir, plus all.<tier>.diff.txt (<fn>.<tier>.diff.txt with
 # --only-fn), budget.<tier>.tsv (every unit, both sides) and report.txt (this output).
 #   The last budget.<tier>.tsv column is the TurboFan budget-model check ("-" under --concurrent): ok = the summed charged
@@ -103,7 +111,7 @@
 # a tracked --before read as untracked): each repo is found from its path. Driver mode does not read them.
 # Ref mode (--before-ref) is frozen by construction.
 # Newer V8 (> 14.6): the SKIP / INLINE / colour / emoji formats and the capital-G "Generated N nodes." budget counter are
-# verified only against canned sample text in --self-test, not against a real newer node binary. The lowercase
+# checked in --self-test on real node 27.0.0-alpha.0 (V8 15.6) bytes; a released node 27 is unverified. The lowercase
 # "generated N nodes. regular_budget += B ~~> T" line is V8 14.6's own (node v26.8.2, non-eager inlining).
 # Any unexpected failure (a command that fails outside the checks above) exits 2 NO-VERDICT, never 1.
 # Known limits: a refusal after the --out dir is created (a wrong mode combination or driver count, a DRIVER_BEFORE /
@@ -378,6 +386,40 @@ GLUE_AWK='
   if (substr(l, 1, 18) == "[compiling method " && index(l, "ConcurrencyMode::kConcurrent")) c = 1
 }
 END { print (c ? "concurrent" : (f ? "glued" : "clean")) }
+'
+
+# the Maglev probe (Q-FV1-HOW (a)): a host that calls a non-small callee (84 bytecode bytes, measured on V8 12.4 -
+# 15.6) at 2 sites, staged byte for byte (printf '%s\n') as $OUT/stage/probe/ibd-probe.mjs
+PROBE_JS='function ibdProbeCallee(a, b) {
+  let s = (a * 3 + b) | 0;
+  s = (s ^ (s >>> 3)) | 0;
+  s = (s + a * 7 - b * 5) | 0;
+  s = (s ^ (s << 2)) | 0;
+  s = (s + (a & 15) * (b | 1)) | 0;
+  return (s + 11) | 0;
+}
+function ibdProbeHost(x) {
+  const y = (x ^ 5) | 0;
+  const z = (y * 3 + x) | 0;
+  return (ibdProbeCallee(x, 1) + ibdProbeCallee(z, 2)) | 0;
+}
+let acc = 0;
+for (let i = 0; i < 150000; i++) acc = (acc + ibdProbeHost(i)) | 0;
+console.log(acc);'
+
+# probe bud + dec (given as `pass=1 BUD pass=2 DEC`, -F '\t') -> ok | notier | blind:N. ok = a D row of the unit
+# ibdProbeHost@ML exactly (the host's Maglev compile completed) AND exactly 2 lines of that unit (never its OSR or #N
+# units) that inline ibdProbeCallee (`== Inlining` naming it, or INLINE* with it in the name column); notier = no such D
+# row; blind:N = the D row and N such lines, N != 2
+# shellcheck disable=SC2016
+PROBE_AWK='
+pass == 1 { if ($1 == "D" && $2 == "ibdProbeHost@ML") d = 1; next }
+$1 == "ibdProbeHost@ML" {
+  l = $0; sub(/^[^\t]*\t/, "", l); split(l, f, " ")
+  if (substr(l, 1, 12) == "== Inlining " && index(l, "<SharedFunctionInfo ibdProbeCallee>") > 0) n++
+  else if (f[1] ~ /^INLINE/ && f[2] == "ibdProbeCallee") n++
+}
+END { print (!d ? "notier" : (n == 2 ? "ok" : "blind:" (n + 0))) }
 '
 
 # two `uniq -c` files -> lines whose counts differ: "before=N after=M  [unit] line"
@@ -848,11 +890,55 @@ EOF
   awk -v fn=f -v want=TF -v tfcum=920 -v mgcum=920 -v scale=1.2 -F '\t' "$BUDGET_AWK" side=before "$d/t4.bud" side=after "$d/t4.bud" >"$d/b4.tsv"
   check "turbo budget model: V8 printed more than the model charged -> MISMATCH" \
     "$(awk -F '\t' '$1=="before"{print $13}' "$d/b4.tsv")" "MISMATCH(model 100 < printed 500)"
+  # fv1-132 B2 (Q-FV1-HOW (a)): the Maglev probe class. Real trace lines, byte for byte, from the fixtures in
+  # test/fixtures/inlining-budget-diff/fv1/: probe-v2.v26.8.2.txt :15-18 :21 :22 :25 (V8 14.6), probe-v2.v24.22.3.txt
+  # :13 :14 (V8 13.6), probe-v2.v27a.txt :25-30 (V8 15.6), probe-v2.v27a.ne.txt :25-38 (V8 15.6 +
+  # --maglev-non-eager-inlining), probe-v2.v22.23.5.txt :5 :6 (V8 12.4: TurboFan only); then 3 synthetic variants
+  local PHJ='<JSFunction ibdProbeHost (sfi = 0x1d7da211c4f9)>'
+  local PIL='== Inlining 0x1d7da211c4b1 <SharedFunctionInfo ibdProbeCallee>'
+  local P24='<JSFunction ibdProbeHost (sfi = 0x2d983fa36011)>' P27='<JSFunction ibdProbeHost (sfi = 0x3cb35e54ffe1)>'
+  local P22='<JSFunction ibdProbeHost (sfi = 0x105ca3daac11)>' DSH='---------------------------------------------------'
+  local PSH="$A4${ESC}[93m${PL} PUSH   ${ESC}[0m${ESC}[96m$PC Score:   0.01, Node: n"
+  local PTR="$A4${ESC}[93m${MG} TRY    ${ESC}[0m${ESC}[96m$PC Score:   0.01, Node: n"
+  printf '%s\n' "[compiling method 0x13bf119b52d9 $PHJ (target MAGLEV)$SY" "$PIL" "$PIL" \
+    "${TT}13bf119b52d9 $PHJ (target MAGLEV) - took 0.000, 0.369, 0.000 ms]" \
+    "[compiling method 0x13bf119b52d9 $PHJ (target TURBOFAN_JS)$SY" \
+    "${TT}13bf119b52d9 $PHJ (target TURBOFAN_JS) - took 0.191, 4.069, 0.003 ms]" -644581444 >"$d/p26"
+  printf '%s\n' "[compiling method 0x0515beff3701 $P24 (target MAGLEV)$SY" \
+    "${TT}0515beff3701 $P24 (target MAGLEV) - took 0.000, 0.250, 0.000 ms]" >"$d/p24"
+  printf '%s\n' "[compiling method 0x069cd31b1689 $P27 (target MAGLEV)$SY" "$DSH" \
+    'Begin compiling method ibdProbeHost using Maglev' "$DSH" 'Finished compiling method ibdProbeHost using Maglev' \
+    "${TT}069cd31b1689 $P27 (target MAGLEV) - took 0.000, 0.224, 0.011 ms]" >"$d/p27"
+  printf '%s\n' "$(sed -n 8p "$d/v27")" "$DSH" 'Begin compiling method ibdProbeHost using Maglev' "${PSH}18${ESC}[0m" \
+    "${PSH}21${ESC}[0m" "${PTR}18${ESC}[0m" "$A4$IN$PC ${ESC}[0m" "$(sed -n 12p "$d/v27")" "${PTR}21${ESC}[0m" \
+    "$A4$IN$PC ${ESC}[0m" "$A4          Generated 18 nodes. regular_budget += 84 ~~> 168${ESC}[0m" "$DSH" \
+    'Finished compiling method ibdProbeHost using Maglev' "$(sed -n 13p "$d/v27")" >"$d/p27n"
+  printf '%s\n' "[compiling method 0x24f6ef3f5d59 $P22 (target TURBOFAN)$SY" \
+    "${TT}24f6ef3f5d59 $P22 (target TURBOFAN) - took 0.000, 0.333, 0.000 ms]" >"$d/p22"
+  sed 3d "$d/p26" >"$d/p1"; sed 3p "$d/p26" >"$d/p3"   # 1 / 3 == Inlining lines in the host's Maglev unit
+  { sed -n '1p;4p' "$d/p26"; sed -n '1,4p' "$d/p26" | sed 's/(target MAGLEV)/(target MAGLEV) OSR/'; } >"$d/po"
+  pcls() { # canned probe trace -> its PROBE_AWK class (NORMALIZE_AWK, maglev, tag 1)
+    awk -v tier=maglev -v tag=1 -v dec="$d/$1.dec" -v bud="$d/$1.bud" "$NORMALIZE_AWK" "$d/$1"
+    touch "$d/$1.dec" "$d/$1.bud"; awk -F '\t' "$PROBE_AWK" pass=1 "$d/$1.bud" pass=2 "$d/$1.dec"
+  }
+  check "probe: the embedded script (PROBE_JS) is probe v2 byte for byte (cksum, 446 bytes)" \
+    "$(printf '%s\n' "$PROBE_JS" | cksum | awk '{ print $1 "/" $2 }')" "233058349/446"
+  check "probe: real V8 14.6 bytes (node v26.8.2): the host's Maglev unit names the callee twice -> ok" "$(pcls p26)" ok
+  check "probe: real V8 13.6 (node v24) and V8 15.6 default-flag (node 27-alpha) bytes: 0 lines -> blind:0" \
+    "$(pcls p24)|$(pcls p27)" "blind:0|blind:0"
+  check "probe: real V8 15.6 bytes with --maglev-non-eager-inlining: 2 INLINE lines (U+2705) -> ok" "$(pcls p27n)" ok
+  check "probe: real V8 12.4 bytes (node v22): no Maglev unit of the host -> notier" "$(pcls p22)" notier
+  check "probe: 1 or 3 == Inlining lines in the host's unit -> blind:1 / blind:3 (exactly 2, never >= 1)" \
+    "$(pcls p1)|$(pcls p3)" "blind:1|blind:3"
+  check "probe: the 2 lines only in the host's OSR unit -> blind:0 (the unit is ibdProbeHost@ML exactly)" \
+    "$(pcls po)" blind:0
   local fk="$d/fake" rc2
   mkdir -p "$fk"
+  # each fake node answers the probe (argv ending in ibd-probe.mjs) with <its dir>/probe.txt; absent = a failed run
   printf '%s\n' '#!/bin/sh' 'case "$1" in --v8-options) echo "  --turbofan (enable TurboFan)"; echo "        type: bool  default: --turbofan"; echo "  --stack-size (stack size)"; echo "        type: int  default: --stack-size=984"; echo "  --max-inlined-bytecode-size (maximum size of bytecode for a single inlining)"; echo "        type: int  default: --max-inlined-bytecode-size=460"; echo "  --turbolev (enable Turbolev)"; echo "        type: bool  default: --no-turbolev"; echo "  --turbolev-future (enable future Turbolev features)"; echo "        type: bool  default: --no-turbolev-future"; exit 0 ;; -p) echo "v0 (V8 0)"; exit 0 ;; esac' \
-    'for a; do last="$a"; done' 'cat "$last"' >"$fk/node"
-  chmod +x "$fk/node"
+    'for a; do last="$a"; done' 'case "$last" in *ibd-probe.mjs) cat "$(dirname "$0")/probe.txt"; exit ;; esac' \
+    'cat "$last"' >"$fk/node"
+  chmod +x "$fk/node"; cp "$d/p26" "$fk/probe.txt"
   if command -v git >/dev/null 2>&1; then
     local rc out x
     # the six GIT_* vars ref / file mode refuses: unset for the repo set-up and every spawn below, so the rows also run from a git hook
@@ -1065,6 +1151,43 @@ EOF
   printf '%s\n' "$MLC" '> generated 13 nodes. regular_budget += 54 ~~> 54' "$MLE" >"$d/lg"
   awk -v tier=maglev -v tag=1 -v dec="$d/lg.dec" -v bud="$d/lg.bud" "$NORMALIZE_AWK" "$d/lg"
   check "maglev: V8 14.6's lowercase '> generated N nodes. regular_budget' line is a budget event of its unit" "$(grep '^B' "$d/lg.bud" | cut -f2-)" "$(printf 'm0@ML\tregular\t54\t54')"
+
+  # fv1-132 B2 (Q-FV1-HOW (a), Q-FV1-PROBECONC (a)): the probe on a fake node (probe.txt beside it: V8 13.6 bytes =
+  # blind, empty = notier, absent = a failed run; pc logs every argv). Its class prints inside the tier loop: on the
+  # default tiers turbo keeps its own verdict and maglev skips its driver runs (raw/ holds the probe + turbo runs only)
+  mkdir -p "$d/pb" "$d/pn" "$d/pf" "$d/pc"; cp "$d/p24" "$d/pb/probe.txt"; : >"$d/pn/probe.txt"
+  cp "$d/p26" "$d/pc/probe.txt"; for x in pb pn pf; do cp "$fk/node" "$d/$x/node"; done
+  { sed -n 1p "$fk/node"; printf '%s\n' 'echo "$*" >>"$(dirname "$0")/argv"'; sed 1d "$fk/node"; } >"$d/pc/node"
+  chmod +x "$d/pb/node" "$d/pn/node" "$d/pf/node" "$d/pc/node"
+  pbr() { # tag before after args... -> rc2; the output in $d/pbr-<tag>.out, the node in $d/<tag>/
+    local o="$1" b="$2" a="$3"; shift 3
+    "$BASH" "$SELF" --node "$d/$o/node" --no-bytecode --runs 2 "$@" --out "$d/o-$o" "$fk/$b" "$fk/$a" \
+      >"$d/pbr-$o.out" 2>&1 && rc2=0 || rc2=$?
+  }
+  pbr pb h1.trace h1.trace --fn m0
+  x="=== maglev: NO-VERDICT -- this V8's Maglev trace does not print non-small eager inlines (probe: 0 of 2 lines); use"
+  check "maglev probe (fake node, V8 13.6 bytes, default tiers): blind -> NO-VERDICT after turbo's SAME, no runs" \
+    "$rc2|$(awk '/^=== /{ printf "%s;", $2 }' "$d/pbr-pb.out")|$(grep -cxF "$x --tiers turbo" "$d/pbr-pb.out")|$(
+    grep -c '^  all decision lines: SAME' "$d/pbr-pb.out")|$(grep -c '^VERDICT ' "$d/pbr-pb.out")|$(
+    ls "$d/o-pb/raw" | tr '\n' ' ')" \
+    "2|turbo;maglev:;|1|1|1|maglev.probe.1.txt turbo.after.1.txt turbo.after.2.txt $(echo turbo.before.{1,2}.txt) "
+  pbr pn g1.trace g1.trace --tiers maglev --fn m0
+  x="=== maglev: NO-VERDICT -- the Maglev probe did not tier up, so the trace has no inlining decisions at all (node <="
+  check "maglev probe (fake node, no Maglev unit in the probe trace): notier -> NO-VERDICT, 'did not tier up', 0 runs" \
+    "$rc2|$(grep -cxF "$x 22 does not run Maglev by default: use --tiers turbo)" "$d/pbr-pn.out")|$(
+    ls "$d/o-pn/raw" | tr '\n' ' ')" "2|1|maglev.probe.1.txt "
+  pbr pf g1.trace g1.trace --tiers maglev --fn m0
+  check "maglev probe (fake node): a probe run that exits non-zero is a named die (exit 2), never a verdict" \
+    "$rc2|$(grep -c '^inlining-budget-diff: driver exited non-zero: .* ibd-probe\.mjs (in ' "$d/pbr-pf.out")|$(grep -c \
+    '^VERDICT ' "$d/pbr-pf.out")|$(grep -c '^VERDICT NO-VERDICT$' "$d/pbr-pf.out")" "2|1|1|1"
+  check "maglev probe ok (fake node, V8 14.6 bytes): the 1st line under === maglev; a turbo-only run spawns no probe" \
+    "$(awk '/^=== maglev$/ { getline; print; exit }' "$d/fkr-r9m.out")|$(ls "$d/o-r9t/raw" | grep -c probe || true)" \
+    "  maglev probe ok: this V8's Maglev trace printed 2 of 2 inlines of the probe's non-small callee|0"
+  pbr pc g1.trace g1.trace --tiers maglev --fn h0x1 --concurrent
+  check "maglev probe under --concurrent (Q-FV1-PROBECONC (a)): only the probe: --no-concurrent-recompilation, tags" \
+    "$rc2|$(grep -c 'ibd-probe\.mjs$' "$d/pc/argv")|$(grep -c ' --no-concurrent-recompilation ibd-probe\.mjs$' \
+    "$d/pc/argv")|$(grep -c 'g1\.trace$' "$d/pc/argv")|$(grep -c 'no-concurrent' "$d/pc/argv")|$(cut -f1 \
+    "$d/o-pc/dec/maglev.probe.1.tsv" | sort -u | tr '\n' ' ')" "0|1|1|4|1|ibdProbeHost@ML "
 
   # b62 G5b rows (audit R2, Q-B57-PIPE, Q-B60-TMPFULL): the bytecode probe reads a regular temp file, appends 64 KiB, removes it
   local bq bs=""
@@ -1570,8 +1693,35 @@ fi
 say "out     $OUT"
 say ""
 
+# Maglev probe (Q-FV1-HOW (a)): maglev tiers only, once, after every refusal and before the first driver run. It always
+# runs unit-tagged and never concurrent (Q-FV1-PROBECONC (a): a cold local override, run_trace keeps its bytes); a probe
+# run that fails dies in run_trace. The class (ok / notier / blind:N) is printed inside the tier loop, at maglev
+probe_run() { local TAG=1 CONCURRENT=0; run_trace maglev probe 1 "$OUT/stage/probe/ibd-probe.mjs"; }
+PROBE_CLASS=""
+if [[ " ${TIER_LIST[*]} " == *" maglev "* ]]; then
+  { mkdir -p "$OUT/stage/probe" && printf '%s\n' "$PROBE_JS" >"$OUT/stage/probe/ibd-probe.mjs"; } 2>/dev/null \
+    || die "cannot stage the Maglev probe in $OUT/stage/probe"
+  probe_run
+  PROBE_CLASS=$(awk -F '\t' "$PROBE_AWK" pass=1 "$OUT/bud/maglev.probe.1.tsv" pass=2 "$OUT/dec/maglev.probe.1.tsv") \
+    || die "cannot classify the Maglev probe trace $OUT/raw/maglev.probe.1.txt"
+  [[ $PROBE_CLASS == ok || $PROBE_CLASS == notier || $PROBE_CLASS =~ ^blind:[0-9]+$ ]] \
+    || die "cannot classify the Maglev probe trace $OUT/raw/maglev.probe.1.txt (got '$PROBE_CLASS')"
+fi
+
 VERDICT=SAME
 for tier in "${TIER_LIST[@]}"; do
+  # a maglev tier whose probe is not ok runs no driver (the probe text prints here, so a tier that dies first leaves one
+  # VERDICT line)
+  if [[ $tier == maglev && $PROBE_CLASS != ok ]]; then
+    if [[ $PROBE_CLASS == notier ]]; then
+      x="the Maglev probe did not tier up, so the trace has no inlining decisions at all"
+      say "=== maglev: NO-VERDICT -- $x (node <= 22 does not run Maglev by default: use --tiers turbo)"
+    else
+      x="this V8's Maglev trace does not print non-small eager inlines (probe: ${PROBE_CLASS#blind:} of 2 lines)"
+      say "=== maglev: NO-VERDICT -- $x; use --tiers turbo"
+    fi
+    VERDICT=NO-VERDICT; say ""; continue
+  fi
   for k in $(seq 1 "$RUNS"); do   # interleaved, so slow drift on the host hits both sides alike
     run_trace "$tier" before "$k" "$DRV_B"
     run_trace "$tier" after "$k" "$DRV_A"
@@ -1593,6 +1743,9 @@ for tier in "${TIER_LIST[@]}"; do
   fi
 
   say "=== $tier"
+  if [[ $tier == maglev ]]; then
+    say "  maglev probe ok: this V8's Maglev trace printed 2 of 2 inlines of the probe's non-small callee"
+  fi
   # guard: every run must carry evidence about each fn
   guarded=""
   for fn in "${TARGETS[@]}"; do

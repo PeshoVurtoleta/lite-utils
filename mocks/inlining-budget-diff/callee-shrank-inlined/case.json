@@ -78,6 +78,74 @@
         "VERDICT DIFF",
         "VERDICT SAME"
       ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: DIFF --"
+        ],
+        [
+          "before=0",
+          "Inlining 0x",
+          "SharedFunctionInfo g>"
+        ],
+        [
+          "after=0",
+          "Cannot consider",
+          "SharedFunctionInfo g>"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "does not print non-small eager inlines",
+          "probe: 0 of 2"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "null control",
+        "VERDICT DIFF",
+        "VERDICT SAME",
+        "no inlining decisions at all"
+      ]
+    },
+    "27": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: DIFF --"
+        ],
+        [
+          "before=0",
+          "Inlining 0x",
+          "SharedFunctionInfo g>"
+        ],
+        [
+          "after=0",
+          "Cannot consider",
+          "SharedFunctionInfo g>"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "does not print non-small eager inlines",
+          "probe: 0 of 2"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "null control",
+        "VERDICT DIFF",
+        "VERDICT SAME",
+        "no inlining decisions at all"
+      ]
     }
   }
 }

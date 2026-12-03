@@ -11,8 +11,9 @@
 //     G4b --concurrent: an extra line naming m0 -> DIFF, exit 1.
 //     G6  --fn m0,m1: the noise in the second fn's unit -> DIFF; G6c the same under --concurrent (a line naming m1).
 //     G7 / G7s the noise in a caller unit whose only line naming m0 is newer V8's `INLINE m0` / `SKIP m0` -> DIFF.
-//     G5  (opt-in, LITEUTILS_IBD_LIVE=1, real node >= 24) the reproduction: one driver in a short dir and in a dir
-//         two 110-character names deep -> SAME, exit 0; a real-DIFF control (helper grown past the bytecode limit) -> DIFF.
+//     G5  (opt-in, LITEUTILS_IBD_LIVE=1, real node; V8 14.6.*, else the probe's notier / blind rc 2) the
+//         reproduction: one driver in a short dir and in a dir two 110-character names deep -> SAME, exit 0; a
+//         real-DIFF control (helper grown past the bytecode limit) -> DIFF.
 //   * History rows: G1 and G4a run on `git show ef9cf7f:inlining-budget-diff.sh` and must be red there (it reads DIFF);
 //     G2, G3, G4b, G6, G6c, G7 and G7s read DIFF there too (regression pins, named so). An unreachable pin skips locally with the reason and
 //     FAILS under CI=true (CI_STRICT).
@@ -61,6 +62,10 @@ function mutant(name, from, to) {
 }
 
 // ---- fake node + canned maglev traces ----
+// fv1-132 G2 TASK 12: a LAST arg ibd-probe.mjs (run_trace passes the basename; */ibd-probe.mjs too) is the root's
+// Maglev probe; the fake cats probe.txt beside itself,
+// a copy of the real node 26.8.2 probe trace (probe ok, 2 of 2), so the G rows keep their verdicts.
+const PROBE_FIX = join(HERE, 'fixtures', 'inlining-budget-diff', 'fv1', 'probe-v2.v26.8.2.txt');
 const V8TABLE = [
     '  --turbofan (enable TurboFan)', '        type: bool  default: --turbofan',
     '  --max-inlined-bytecode-size (maximum size of bytecode for a single inlining)',
@@ -73,6 +78,7 @@ const V8TABLE = [
     '        type: float  default: --reserve-inline-budget-scale-factor=1.2',
 ].join('\n');
 const FAKE = `#!/bin/sh
+h=$(dirname "$0")
 case "$1" in
   --version) echo v26.0.0; exit 0 ;;
   --v8-options) cat <<'EOT'
@@ -82,6 +88,7 @@ EOT
   -p) echo "v26.0.0 (V8 14.0)"; exit 0 ;;
 esac
 for a; do last=$a; done
+case "$last" in ibd-probe.mjs|*/ibd-probe.mjs) cat "$h/probe.txt"; exit 0 ;; esac
 cat "$last"
 `;
 const unitOf = (name, a, lines) => [
@@ -109,12 +116,13 @@ const FIX = {
     G7s: { before: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)'])], after: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)', ...NOISE])] },
 };
 
-function runFix(build, key) {
+function runFix(build, key, fake = FAKE) {
     const fx = FIX[key];
     const dir = mkdtempSync(join(PRIV, `c-${key}-`));
     try {
         const tmp = join(dir, 'tmp'); mkdirSync(tmp);
-        const node = join(dir, 'node'); writeFileSync(node, FAKE); chmodSync(node, 0o755);
+        const node = join(dir, 'node'); writeFileSync(node, fake); chmodSync(node, 0o755);
+        writeFileSync(join(dir, 'probe.txt'), readFileSync(PROBE_FIX));
         writeFileSync(join(dir, 'b.trace'), fx.before.join('\n') + '\n');
         writeFileSync(join(dir, 'a.trace'), fx.after.join('\n') + '\n');
         const args = [build.path, '--node', node, '--fn', fx.fn || 'm0', '--tiers', 'maglev', '--runs', '2', '--no-bytecode',
@@ -165,6 +173,22 @@ function red(check, obs, msg) {
 }
 
 for (const k of Object.keys(FIX)) test(NAME[k], { skip }, () => { CHECK[k](runFix(ROOT_B, k)); });
+
+// fv1-132 G2 TASK 12 control (A6).
+// A fake that does NOT answer the probe cats ibd-probe.mjs itself (JS source, no compile unit): the probe reads notier.
+const PROBE_CASE = 'case "$last" in ibd-probe.mjs|*/ibd-probe.mjs) cat "$h/probe.txt"; exit 0 ;; esac\n';
+function noProbeFake() {
+    assert.equal(FAKE.split(PROBE_CASE).length - 1, 1, 'the FAKE carries the probe case line exactly once');
+    return FAKE.replace(PROBE_CASE, () => '');
+}
+test('G1 control: a fake that does not answer the Maglev probe -> exit 2, "=== maglev: NO-VERDICT" says "did not tier '
+    + 'up", 0 VERDICT SAME', { skip }, () => {
+    const o = runFix(ROOT_B, 'G1', noProbeFake());
+    assert.equal(o.rc, 2, o.out);
+    const ml = o.out.split('\n').filter((l) => l.startsWith('=== maglev: NO-VERDICT'));
+    assert.equal(ml.length, 1, o.out); assert.ok(ml[0].includes('did not tier up'), o.out);
+    assert.equal(o.verdicts.filter((v) => v === 'VERDICT SAME').length, 0, o.out);
+});
 
 // ---- mutants: each must turn its named rows red ----
 const MUTANTS = [
@@ -239,11 +263,26 @@ function runLive(build, before, after) {
         return { rc: r.status, out, verdicts: out.split('\n').filter((x) => /^VERDICT /.test(x)) };
     } finally { rmSync(dir, { recursive: true, force: true }); }
 }
-test('G5 real node: one driver in a short dir and two 110-character names deep -> SAME exit 0; helper grown past the limit -> DIFF exit 1', { skip: G5SKIP }, () => {
+// fv1-132 G2 TASK 13: keyed on this node's V8, not its major (the Maglev probe decides the maglev tier):
+// 14.6.* probe ok -> SAME exit 0 / DIFF exit 1; 12.* probe notier; any other V8 probe blind (0 of 2 lines).
+const V8V = process.versions.v8;
+const G5VSKIP = skip || (!LIVE ? 'real node runs are opt-in (LITEUTILS_IBD_LIVE=1): which node functions reach Maglev '
+    + 'depends on the node build' : false);
+test('G5 real node: one driver in a short dir and two 110-character names deep -> SAME exit 0; helper grown past the '
+    + 'limit -> DIFF exit 1 (V8 14.6.*; 12.* notier rc 2; other V8 blind rc 2)', { skip: G5VSKIP }, () => {
     const o = runLive(ROOT_B, DRV(SMALL), DRV(SMALL));
-    assert.equal(o.rc, 0, o.out); assert.deepEqual(o.verdicts, ['VERDICT SAME'], o.out);
     const d = runLive(ROOT_B, DRV(SMALL), DRV(BIG));
-    assert.equal(d.rc, 1, d.out); assert.deepEqual(d.verdicts, ['VERDICT DIFF'], d.out);
+    if (/^14\.6\./.test(V8V)) {
+        assert.equal(o.rc, 0, o.out); assert.deepEqual(o.verdicts, ['VERDICT SAME'], o.out);
+        assert.equal(d.rc, 1, d.out); assert.deepEqual(d.verdicts, ['VERDICT DIFF'], d.out);
+        return;
+    }
+    for (const x of [o, d]) {
+        assert.equal(x.rc, 2, `V8 ${V8V}\n${x.out}`); assert.deepEqual(x.verdicts, ['VERDICT NO-VERDICT'], x.out);
+        if (/^12\./.test(V8V)) { assert.ok(x.out.includes('did not tier up'), `V8 ${V8V} notier\n${x.out}`); continue; }
+        assert.ok(x.out.includes('does not print non-small eager inlines'), `V8 ${V8V} blind\n${x.out}`);
+        assert.ok(x.out.includes('probe: 0 of 2'), `V8 ${V8V} blind count\n${x.out}`);
+    }
 });
 test(`G5 real node [red on ${OLD} where this node build straddles the threshold]`, { skip: G5SKIP || OLDSKIP }, (t) => {
     const o = runLive(oldBuild(), DRV(SMALL), DRV(SMALL));
