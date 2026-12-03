@@ -466,14 +466,15 @@ test('N4: a failing chmod aborts with status 2 and "unexpected error"', { skip }
 
 // ---- MD-46 G1 TASK 7 / G4 TASK 7: the roster of src files that include lib/v8flags.sh ----
 // ORACLE: .handoff/PLAN-md46.md G1 TASK 7 (subset) as tightened by G4 TASK 7 (equality, after G5 B1 landed): the set
-// must EQUAL {deopt-diff, bytecode-budget, ic-diff, allocation-diff, inlining-budget-diff, shape-diff, code-size-diff}
+// must EQUAL {deopt-diff, bytecode-budget, ic-diff, allocation-diff, inlining-budget-diff, shape-diff, code-size-diff,
+// import-audit}
 // (ibd joined under MD-54, U1 b55; shape-diff under 1.2.0, b105 G-X B1 TASK 5; code-size-diff under 1.3.0, csd-130 G3
-// TASK 1). Marker grammar: build.sh header (the WHOLE line). The controls prove the predicate has teeth both ways: a
-// fictitious x.sh holding the marker (an extra member), and an ic, a shape-diff or a code-size-diff src copy with the
-// marker removed (a missing member) each fail it.
+// TASK 1; import-audit under 1.4.0, ia-140 G1 T7). Marker grammar: build.sh header (the WHOLE line). The controls
+// prove the predicate has teeth both ways: a fictitious x.sh holding the marker (an extra member), and an ic, a
+// shape-diff, a code-size-diff or an import-audit src copy with the marker removed (a missing member) each fail it.
 const V8FL_MARKER = '# @include lib/v8flags.sh';
 const V8FL_ALLOWED = new Set(['deopt-diff', 'bytecode-budget', 'ic-diff', 'allocation-diff', 'inlining-budget-diff', 'shape-diff',
-    'code-size-diff']);
+    'code-size-diff', 'import-audit']);
 function includesV8fl(text) { return text.split('\n').includes(V8FL_MARKER); }
 function v8flRoster(srcTexts) { // Map<file, text> -> sorted names (no .sh) of the files that include the fragment
     return [...srcTexts].filter(([, t]) => includesV8fl(t)).map(([f]) => f.replace(/\.sh$/, '')).sort();
@@ -488,14 +489,17 @@ function assertV8flRoster(m) {
     assert.ok(m.has(NAME), 'ibd src must be in the roster read from src/');
     const set = v8flRoster(m);
     for (const n of set) assert.ok(V8FL_ALLOWED.has(n), `${n} may not include lib/v8flags.sh`);
-    assert.deepEqual(set, [...V8FL_ALLOWED].sort(), 'the lib/v8flags.sh roster must equal {dd, bb, ic, alloc, ibd, sd, csd}');
+    assert.deepEqual(set, [...V8FL_ALLOWED].sort(),
+        'the lib/v8flags.sh roster must equal {dd, bb, ic, alloc, ibd, sd, csd, ia}');
     assert.equal(v8flRosterOk(m), true);
 }
-test('G4 T7 roster: src files including lib/v8flags.sh are exactly {dd, bb, ic, alloc, ibd, sd, csd} (MD-54, 1.2.0, 1.3.0)', { skip }, () => {
+test('G4 T7 roster: src files including lib/v8flags.sh are exactly {dd, bb, ic, alloc, ibd, sd, csd, ia}'
+    + ' (MD-54, 1.2.0, 1.3.0, 1.4.0)', { skip }, () => {
     assertV8flRoster(liveSrc());
 });
 
-test('G1 / G4 T7 controls: a fictitious x.sh with the marker, an ic, a shape-diff and a code-size-diff src copy with it removed, each fail the roster row (must-fail controls)', { skip }, () => {
+test('G1 / G4 T7 controls: a fictitious x.sh with the marker, an ic, a shape-diff, a code-size-diff and an'
+    + ' import-audit src copy with it removed, each fail the roster row (must-fail controls)', { skip }, () => {
     const m = liveSrc();
     m.set('x.sh', V8FL_MARKER + '\n');
     assert.equal(v8flRoster(m).includes('x'), true);
@@ -531,6 +535,16 @@ test('G1 / G4 T7 controls: a fictitious x.sh with the marker, an ic, a shape-dif
         assert.equal(v8flRoster(m6).includes('code-size-diff'), false);
         assert.equal(v8flRosterOk(m6), false);
         assert.throws(() => assertV8flRoster(m6), assert.AssertionError);
+        // ia-140 G1 T7: the same for an import-audit src copy (the 8th member; must-fail)
+        const ia = m.get('import-audit.sh');
+        assert.equal(ia.split('\n').filter((l) => l === V8FL_MARKER).length, 1,
+            'import-audit src holds the marker line exactly once');
+        writeFileSync(join(d, 'import-audit.sh'), ia.split('\n').filter((l) => l !== V8FL_MARKER).join('\n'));
+        const m7 = liveSrc();
+        m7.set('import-audit.sh', readFileSync(join(d, 'import-audit.sh'), 'utf8'));
+        assert.equal(v8flRoster(m7).includes('import-audit'), false);
+        assert.equal(v8flRosterOk(m7), false);
+        assert.throws(() => assertV8flRoster(m7), assert.AssertionError);
     } finally { cleanup(); }
     // and an allowed tool does not fail it (the predicate is not a blanket refusal)
     const m2 = liveSrc();
