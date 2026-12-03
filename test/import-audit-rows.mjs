@@ -443,9 +443,72 @@ export function psRows() {
     if (r.status !== 0) throw new Error(`ps rc ${r.status}: ${r.stderr}`);
     return String(r.stdout).split('\n').map((l) => l.trim()).filter((l) => l !== '').map((l) => l.split(/\s+/));
 }
-// run-probes.sh ppid1_mine: PPID-1 `cat`, watchdog `sleep 2`, the grandchild `/bin/sleep 6`
-export const ppid1Mine = () => psRows().filter((f) => f[1] === '1' && (f[2] === 'cat'
-    || (f[2] === 'sleep' && f[3] === '2') || (f[2] === '/bin/sleep' && f[3] === '6'))).length;
+// pidShim(dir, path) -> { bin, ledger } (C-PPID1SCOPE): bin/cat and bin/sleep append `<$$> <name>` to the ledger,
+// then `exec -a <name> <real>`, so argv is unchanged. <real> = the first regular executable file of that name in
+// `path` (an fs scan, no spawn; relative entries and bin itself are skipped). Throws on a relative dir, a `'` in any
+// path, or no real binary on `path`. The ledger file is created by the first shim run (missing = empty).
+const SHIM_NAMES = Object.freeze(['cat', 'sleep']);
+export function pidShim(dir, path) {
+    if (typeof dir !== 'string' || !isAbsolute(dir)) throw new TypeError(`pidShim: dir must be absolute: ${dir}`);
+    if (typeof path !== 'string') throw new TypeError(`pidShim: path must be a string, got ${typeof path}`);
+    const bin = join(dir, 'bin');
+    const ledger = join(dir, 'ledger');
+    const real = {};
+    for (const n of SHIM_NAMES) {
+        for (const d of path.split(':')) {
+            if (!isAbsolute(d) || join(d) === bin) continue;
+            const p = join(d, n);
+            let ok = false;
+            try { ok = statSync(p).isFile(); accessSync(p, constants.X_OK); } catch { ok = false; }
+            if (ok) { real[n] = p; break; }
+        }
+        if (real[n] === undefined) throw new Error(`pidShim: no executable ${n} on path ${path}`);
+    }
+    for (const p of [bin, ledger, real.cat, real.sleep]) {
+        if (p.includes("'")) throw new TypeError(`pidShim: a ' in a path: ${p}`);
+    }
+    mkdirSync(bin, { recursive: true });
+    for (const n of SHIM_NAMES) {
+        const f = join(bin, n);
+        writeFileSync(f, `#!/bin/bash\nprintf '%s ${n}\\n' "$$" >> '${ledger}'\nexec -a ${n} '${real[n]}' "$@"\n`,
+            { mode: 0o755 });
+        accessSync(f, constants.X_OK);
+    }
+    return { bin, ledger };
+}
+// ledgerRows(ledger) -> [{ pid, name }] in ledger order; ledger absolute (TypeError otherwise); a missing ledger file
+// is []; a malformed line throws (fail closed)
+export function ledgerRows(ledger) {
+    if (typeof ledger !== 'string' || !isAbsolute(ledger)) {
+        throw new TypeError(`ledger must be an absolute path: ${ledger}`);
+    }
+    let t = '';
+    try { t = readFileSync(ledger, 'latin1'); } catch (e) {
+        if (e.code === 'ENOENT') return [];
+        throw e;
+    }
+    return t.split('\n').filter((l) => l !== '').map((l) => {
+        const m = /^([1-9][0-9]*) (cat|sleep)$/.exec(l);
+        if (!m) throw new Error(`ledger ${ledger}: malformed line ${JSON.stringify(l)}`);
+        return { pid: m[1], name: m[2] };
+    });
+}
+// run-probes.sh ppid1_mine, scoped to OUR pids (C-PPID1SCOPE): ps rows of a ledger pid with PPID 1 and the argv of
+// its ledger name, `cat`, or `sleep 2` for a sleep line. The fixture's `/bin/sleep 6` exits by itself: not counted.
+function mineRows(ledger) {
+    const own = new Set(ledgerRows(ledger).map((x) => `${x.pid} ${x.name}`));
+    if (own.size === 0) return [];
+    return psRows().filter((f) => f[1] === '1' && own.has(`${f[0]} ${f[2]}`) && (f[2] === 'cat' || f[3] === '2'));
+}
+export const ppid1Mine = (ledger) => mineRows(ledger).length;
+// SIGKILL by PID (ESRCH ignored) the rows mineRows listed; never by pattern
+function killMine(rows) {
+    for (const f of rows) {
+        const pid = Number(f[0]);
+        if (!(Number.isInteger(pid) && pid > 1)) continue;
+        try { process.kill(pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    }
+}
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const SECRET = 'IA_SECRET_VALUE_MUST_NOT_LEAK';
 function hitsIn(paths) {
@@ -546,18 +609,29 @@ export function bespokeRow(root, id, o = {}) {
             w.done();
         }
     }
-    // C1-detached-inherit: a detached grandchild holding fd 1 -> NO-VERDICT in < 9 s, no PPID-1 cat / sleep left
+    // C1-detached-inherit: a detached grandchild holding fd 1 -> NO-VERDICT in < 9 s, no PPID-1 cat / sleep left.
+    // C-PPID1SCOPE: the root runs behind a private PATH shim; only ledger pids count, and are SIGKILLed by PID after.
     if (id !== 'C1-detached-inherit') throw new Error(`bespokeRow: [${id}] has no body`);
-    const before = ppid1Mine();
-    const t0 = Date.now();
-    const t = toolRun(root, { ...ro, args: ['--timeout', '2', '--runs', '2', join(FIX, 'detached-inherit.mjs')] });
-    const wall = Date.now() - t0;
-    if (t.refused) return B_REFUSED;
-    pause(7000);
-    const after = ppid1Mine();
-    return verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 9000
+    const w = workDir();
+    let s = null;
+    try {
+        s = pidShim(join(w.dir, 'pidbin'), rowEnv(w.tmp).PATH);
+        const before = ppid1Mine(s.ledger);
+        const t0 = Date.now();
+        const t = toolRun(root, { ...ro, args: ['--timeout', '2', '--runs', '2', join(FIX, 'detached-inherit.mjs')],
+            work: w, env: { PATH: `${s.bin}:${rowEnv(w.tmp).PATH}` } });
+        const wall = Date.now() - t0;
+        if (t.refused) return B_REFUSED;
+        pause(7000);
+        const after = ppid1Mine(s.ledger);
+        const cats = ledgerRows(s.ledger).filter((x) => x.name === 'cat').length;
+        const ok = verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 9000;
+        return ok && cats >= 1
         && after <= before ? B_PASS
-        : bFail(id, `rc=${t.rc} wall=${wall}ms ppid1_before=${before} after=${after}`, t.out);
+            : bFail(id, `rc=${t.rc} wall=${wall}ms ppid1_before=${before} after=${after} ledger_cats=${cats}`, t.out);
+    } finally {
+        try { if (s !== null) killMine(mineRows(s.ledger)); } finally { w.done(); }
+    }
 }
 
 // ---- meta rows: pure checks run against the helper module at modPath (G4 re-targets runner mutants onto a copy) ----

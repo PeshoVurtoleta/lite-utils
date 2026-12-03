@@ -1,7 +1,8 @@
 // test/import-audit-census.test.mjs -- census of the import-audit row tables + the row helper's self rows (ia-140 G3
 // B1 T7; SPEC C-ROWIDS, C-RESEARCH, C-S5, C-PREMCAP, C-MAWK, C-REFUSELEG). Census rows C* spawn nothing: they read
 // the fixture tables, MANIFEST.sha256, research/ bytes (read-only) and MUTANTS.tsv. Each has a must-fail control (K*).
-// Helper self rows H* spawn through capSync only (via the helper). Pins come from T0
+// Helper self rows H* spawn through capSync only (via the helper); the SCOPE-* rows (C-PPID1SCOPE) plant their
+// orphans through capSync and SIGKILL them by ledger PID in the row's finally. Pins come from T0
 // (.handoff/ia-140/evidence/g3/T0.txt):
 // 208 rows = lanes 12 / 73 / 82 / 10 / 31, the sorted id list (8 research ids name 2 rows each) hashes to ID_SHA both
 // from the static text of run-probes.sh at 84fad57 and from the PASS lines of the F2 D1 v26.8.2 log; 17 / 14 rows;
@@ -15,6 +16,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import * as H from './import-audit-rows.mjs';
+import { capSync } from './spawn-cap.mjs';
+import { iaRefusal, IA_MAJOR } from './ia-live.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG = dirname(HERE);
@@ -352,6 +355,52 @@ const fakeBin = (dir, name, body) => {
     writeFileSync(p, `#!/bin/bash\n${body}\n`); chmodSync(p, 0o755);
     return p;
 };
+// ---- C-PPID1SCOPE ledger rows: orphans planted through capSync, SIGKILLed by ledger PID (never by pattern) --------
+const ORPHAN = '( exec </dev/null >/dev/null 2>&1; sleep 9 | cat & )';
+const shimEnv = (bin) => ({ ...process.env, PATH: `${bin}:${process.env.PATH}` });
+// the ledger's raw lines (independent of H.ledgerRows)
+const rawLedger = (l) => (existsSync(l) ? readFileSync(l, 'latin1').split('\n').filter((x) => x !== '') : []);
+const pausePlant = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// PPID-1 ps rows of the given ledgers' pids whose argv is `cat` / `sleep <n>` (what the shims exec)
+function orphanRows(ledgers) {
+    const pids = new Set(ledgers.flatMap((l) => rawLedger(l).map((x) => x.split(' ')[0])));
+    if (pids.size === 0) return [];
+    return H.psRows().filter((f) => pids.has(f[0]) && f[1] === '1' && (f[2] === 'cat' || f[2] === 'sleep'));
+}
+// plant one `sleep 9 | cat` orphan with the shim bin first on PATH; bounded wait until both pids are logged and ps
+// shows them exec'd as PPID-1 `cat` / `sleep 9` -> the 2 ledger pids
+function plant(bin, ledger) {
+    const r = capSync('/bin/bash', ['-c', ORPHAN], { env: shimEnv(bin), stdio: ['ignore', 'pipe', 'pipe'],
+        encoding: 'utf8' }, 30000, 'plant a sleep 9 | cat orphan');
+    assert.equal(r.status, 0, `plant rc ${r.status}: ${r.stderr}`);
+    const end = Date.now() + 10000;
+    for (;;) {
+        const pids = rawLedger(ledger).map((x) => x.split(' ')[0]);
+        const rows = orphanRows([ledger]).filter((f) => (f[2] === 'cat' && f.length === 3)
+            || (f[2] === 'sleep' && f[3] === '9'));
+        if (pids.length === 2 && rows.length === 2) return pids;
+        assert.ok(Date.now() < end, `orphan not ready in 10 s: ledger [${rawLedger(ledger)}] rows ${rows.length}`);
+        pausePlant(100);
+    }
+}
+// SIGKILL by PID every PPID-1 cat / sleep of these ledgers (ESRCH ignored)
+function sweep(ledgers) {
+    for (const f of orphanRows(ledgers)) {
+        const pid = Number(f[0]);
+        if (!(Number.isInteger(pid) && pid > 1)) continue;
+        try { process.kill(pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    }
+}
+// the pids still listed by ps after a bounded 5 s wait
+function aliveAfterKill(pids) {
+    const end = Date.now() + 5000;
+    for (;;) {
+        const left = H.psRows().filter((f) => pids.includes(f[0]) && (f[2] === 'cat' || f[2] === 'sleep'))
+            .map((f) => f.join(' '));
+        if (left.length === 0 || Date.now() > end) return left;
+        pausePlant(100);
+    }
+}
 describe('helper self rows', () => {
     test('[H1] the 16 meta rows pass; a lanesOk mutant in a private copy fails lane-zero-reject[0]', async () => {
         for (const id of H.META_IDS) {
@@ -460,6 +509,69 @@ describe('helper self rows', () => {
         assert.equal(H.verifyOutput(1, 0, `${bl}\nVERDICT CLEAN`, 'CLEAN', ['']), false);
         assert.equal(H.verifyOutput(0, 0, `${bl}\nVERDICT CLEAN`, 'CLEAN', ['']), true);
         assert.equal(H.recsOf('  G added foo x1 tail\n  H Timeout x1'), 'H Timeout x1');
+    });
+    test('[SCOPE-own] a shim-logged `sleep 9 | cat` orphan: ppid1Mine(L) 1 (sleep 9 is not `sleep 2`), then 0 alive',
+        () => {
+            for (const bad of [undefined, 'rel/ledger']) {
+                let tm = '';
+                try { H.ppid1Mine(bad); } catch (e) { tm = `${e.name}: ${e.message}`; }
+                assert.match(tm, /^TypeError: /,
+                    `ppid1Mine(${bad}) must throw: the ledger is required (no host-wide count)`);
+            }
+            const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+            const ledgers = [];
+            try {
+                const s = H.pidShim(join(d, 'L'), process.env.PATH);
+                ledgers.push(s.ledger);
+                assert.equal(H.ppid1Mine(s.ledger), 0, 'a missing ledger file counts as empty');
+                const pids = plant(s.bin, s.ledger);
+                assert.equal(H.ppid1Mine(s.ledger), 1, `ledger [${rawLedger(s.ledger)}]: want the cat only`);
+                assert.deepEqual(H.ledgerRows(s.ledger).map((x) => x.name).sort(), ['cat', 'sleep']);
+                sweep(ledgers);
+                assert.deepEqual(aliveAfterKill(pids), [], 'ledger pids alive after the kill by PID');
+            } finally {
+                sweep(ledgers);
+                rmSync(d, { recursive: true, force: true });
+            }
+        });
+    test('[SCOPE-foreign] an orphan logged in L2 only: ppid1Mine(L1) 0, ppid1Mine(L2) 1', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        const ledgers = [];
+        try {
+            const s1 = H.pidShim(join(d, 'L1'), process.env.PATH);
+            const s2 = H.pidShim(join(d, 'L2'), process.env.PATH);
+            ledgers.push(s1.ledger, s2.ledger);
+            // L1 is not empty: one shim `cat` that exited (not an orphan)
+            const r = capSync('/bin/bash', ['-c', 'cat </dev/null'], { env: shimEnv(s1.bin),
+                stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }, 30000, 'shim cat </dev/null');
+            assert.equal(r.status, 0, `shim cat rc ${r.status}: ${r.stderr}`);
+            assert.equal(rawLedger(s1.ledger).length, 1, `L1 [${rawLedger(s1.ledger)}]`);
+            plant(s2.bin, s2.ledger);
+            assert.equal(H.ppid1Mine(s1.ledger), 0,
+                'a foreign orphan (logged in L2 only) counted in L1: host-wide count');
+            assert.equal(H.ppid1Mine(s2.ledger), 1, `L2 [${rawLedger(s2.ledger)}]`);
+        } finally {
+            sweep(ledgers);
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    test('[SCOPE-vacuous] C1 on a root copy with PATH=/usr/bin:/bin after RUN_RC=0: fail, ledger_cats=0', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            const dst = join(d, 'path-reset.sh');
+            const inj = H.inject(ROOT, dst, 'RUN_RC=0\nRUN_TIMED_OUT=0',
+                'RUN_RC=0\nPATH=/usr/bin:/bin\nRUN_TIMED_OUT=0');
+            assert.equal(inj.rc, 0, inj.why);
+            const b = H.bespokeRow(dst, 'C1-detached-inherit');
+            if (iaRefusal(IA_MAJOR) !== null) {
+                assert.equal(b.res, 'refused', b.reading);
+                return;
+            }
+            assert.ok(b.res === 'fail' && b.reading.includes(' ledger_cats=0 '),
+                `want res fail with ledger_cats=0 (the shim was bypassed), got res=${b.res} reading=${b.reading}`);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
     });
     test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR', () => {
         assert.equal(tmpdir(), CENSUS_TMP, 'the census TMPDIR redirect is live');
