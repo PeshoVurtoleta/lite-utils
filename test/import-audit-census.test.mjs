@@ -11,7 +11,7 @@ import test, { describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, rmSync, cpSync, writeFileSync, chmodSync,
-    existsSync } from 'node:fs';
+    existsSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -521,6 +521,8 @@ describe('helper self rows', () => {
             const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
             const ledgers = [];
             try {
+                assert.throws(() => H.pidShim(join(d, "q'x"), process.env.PATH), TypeError);
+                assert.throws(() => H.pidShim('rel/x', process.env.PATH), TypeError);
                 const s = H.pidShim(join(d, 'L'), process.env.PATH);
                 ledgers.push(s.ledger);
                 assert.equal(H.ppid1Mine(s.ledger), 0, 'a missing ledger file counts as empty');
@@ -572,6 +574,65 @@ describe('helper self rows', () => {
         } finally {
             rmSync(d, { recursive: true, force: true });
         }
+    });
+    // G3-TEETH (DELTA-B3 R1-5): TEETH_IDS in ia-mutants-lib TEETH_KILLERS order; the 7 rows pass on the live helper and
+    // no pass detail holds a MAP token; the R1-3 meta details say `accepted` only on a fail. A planted copy (helper +
+    // spawn-cap + ia-live, fixtures linked) with lanesOk -> true, the statics floor dropped and checkNode's isAbsolute
+    // dropped (M_refuse) fails the 7 R1-3 meta rows and NB-runner-no-node by their tokens.
+    test('[H9] teethRow: the 7 teeth rows pass on the live helper; a planted copy fails them by token', async () => {
+        assert.deepEqual([...H.TEETH_IDS], ['NB-runner-no-node', 'merged-premise-teeth', 'pty-unavailable-fails',
+            'pty-not-in-effect-fails', 'premise-broken-control', 'PC-cap-inner', 'PC-cap-outer']);
+        assert.ok(Object.isFrozen(H.TEETH_IDS));
+        const tokens = ['checkNode(node) threw [node not executable: node]', 'the root ran after a failed premise',
+            'the pty row passed with no script binary', 'the pty row passed with no terminal',
+            'the twin check accepted a POSITIVE module: rc=0',
+            'premise cp timed out after 13000 ms (killed by SIGKILL)',
+            'premise ap timed out after 13000 ms (killed by SIGKILL)', 'check-premises.mjs: the outer cap never fired',
+            'assert/premises.mjs: the outer cap never fired'];
+        for (const id of H.TEETH_IDS) {
+            assert.ok(!H.META_IDS.includes(id), `${id} is a META_IDS id`);
+            const r = await H.teethRow(id);
+            assert.equal(r.pass, true, `[${id}] ${r.detail}`);
+            assert.equal(typeof r.detail, 'string');
+            assert.deepEqual(tokens.filter((t) => r.detail.includes(t)), [], `[${id}] pass detail ${r.detail}`);
+        }
+        const r13 = ['lane-zero-reject[0]', 'lane-zero-reject[1]', 'lane-zero-reject[2]', 'lane-zero-reject[3]',
+            'lane-zero-reject[4]', 'lane-fail-reject', 'statics-floor-reject'];
+        for (const id of r13) {
+            const r = await H.metaRow(id);
+            assert.ok(r.pass === true && !r.detail.includes('accepted'), `[${id}] ${JSON.stringify(r)}`);
+        }
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            for (const f of ['import-audit-rows.mjs', 'spawn-cap.mjs', 'ia-live.mjs']) {
+                cpSync(join(HERE, f), join(d, f));
+            }
+            mkdirSync(join(d, 'fixtures'));
+            symlinkSync(H.FIX, join(d, 'fixtures', 'import-audit'));
+            let src = readFileSync(join(d, 'import-audit-rows.mjs'), 'utf8');
+            src = mut1(src, 'return a[0] > 0 && a[1] > 0 && a[2] > 0 && a[3] > 0 && a[4] > 0 && a[5] === 0;',
+                'return true;');
+            src = mut1(src, ' && s >= floor))', '))');
+            src = mut1(src, "typeof node !== 'string' || !isAbsolute(node)", "typeof node !== 'string'");
+            writeFileSync(join(d, 'import-audit-rows.mjs'), src);
+            const m = pathToFileURL(join(d, 'import-audit-rows.mjs')).href;
+            for (let k = 0; k < 5; k++) {
+                assert.deepEqual(await H.metaRow(`lane-zero-reject[${k}]`, m),
+                    { pass: false, detail: `final accounting accepted lane${k}=0` });
+            }
+            assert.deepEqual(await H.metaRow('lane-fail-reject', m),
+                { pass: false, detail: 'final accounting accepted FAIL=1' });
+            assert.deepEqual(await H.metaRow('statics-floor-reject', m),
+                { pass: false, detail: 'verify_output accepted statics=0' });
+            const nb = await H.teethRow('NB-runner-no-node', m);
+            assert.ok(nb.pass === false && nb.detail.includes(tokens[0]), JSON.stringify(nb));
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+        await assert.rejects(H.teethRow('no-such-teeth'), { message: 'teethRow: [no-such-teeth] is not one of the 7 '
+            + 'teeth rows' });
+        await assert.rejects(H.teethRow('PC-cap-inner', undefined, { cap: 1 }),
+            { name: 'TypeError', message: 'teethRow: unknown option cap (root)' });
     });
     test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR', () => {
         assert.equal(tmpdir(), CENSUS_TMP, 'the census TMPDIR redirect is live');

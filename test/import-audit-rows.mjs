@@ -17,16 +17,18 @@
 // IA_ROW=<id> runs exactly that row (exact match); iaRowCheck() throws on an IA_ROW no row file declares.
 // Matchers (pure, ports of run-probes.sh / run-attacks.sh): verifyOutput, recsOf, readingHead, mergedMatch, lanesOk,
 // judgeAttack, ereAll. Runs: toolRun (the built root through a /bin/bash -c wrapper; refusal legs through G2's
-// iaLive), premiseRun (capSync group:true), inject (split / join, exactly one match), runRow(root, id) -> { res,
-// reading } for the data kinds, bespokeRow(root, id) -> { res, reading } for the 8 mutant-killing bespoke rows
-// (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine), metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth.
+// iaLive), premiseRun (capSync group:true), premFails (the twin check), inject (split / join, exactly one match),
+// runRow(root, id) -> { res, reading } for the data kinds, bespokeRow(root, id) -> { res, reading } for the 8
+// mutant-killing bespoke rows (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine; C-PPID1SCOPE: pidShim, ledgerRows),
+// metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) -> { pass, detail }
+// for the 7 runner-teeth rows (TEETH_IDS, DELTA-B3 R1).
 import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, existsSync,
-    readdirSync, constants } from 'node:fs';
+    readdirSync, symlinkSync, realpathSync, constants } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { capSync, noTimeout } from './spawn-cap.mjs';
-import { IA_MAJOR, iaRefusal, iaShim, iaLive } from './ia-live.mjs';
+import { IA_MAJOR, IA_MEASURED, iaRefusal, iaShim, iaLive } from './ia-live.mjs';
 
 export const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'import-audit');
 export const STATICS_FLOOR = 300;
@@ -331,6 +333,13 @@ const fail = (id, head, out) => `${head} out=${flat(out).slice(0, 200)}\nREADING
 export function rowsOf(id, lane) {
     return PROBE_ROWS.filter((r) => r.id === id && (lane === undefined || r.lane === lane));
 }
+// run-probes.sh prem_fails: assert/premises.mjs <arg> FAILED as a premise (rc 1 + its `PREMISE: [<arg>]` line)
+// -> { failedAsPremise, read, rc, out }; o: { node, what } (what defaults to premiseRun's `premise <arg>`)
+export function premFails(arg, o = {}) {
+    const p = premiseRun(join(FIX, 'assert/premises.mjs'), [arg], { node: o.node, what: o.what });
+    return { failedAsPremise: p.rc === 1 && p.out.includes(`PREMISE: [${arg}]`), read: `rc=${p.rc} ${flat(p.out)}`,
+        rc: p.rc, out: p.out };
+}
 // runRow(root, id, { lane, node, major }) -> { res: 'pass' | 'fail' | 'refused', reading } (reading untruncated; ''
 // on a pass). A DUP_IDS id needs its lane. Bespoke rows throw: they are code in their row file (BESPOKE_IDS run
 // through bespokeRow).
@@ -341,12 +350,14 @@ export function runRow(root, id, o = {}) {
     const node = o.node || process.execPath;
     const major = o.major === undefined ? IA_MAJOR : o.major;
     const file = row.file === '' ? '' : join(FIX, row.file);
-    if (row.kind === 'premise' || row.kind === 'twin') {
-        const twin = row.kind === 'twin';
-        const p = twin ? premiseRun(join(FIX, 'assert/premises.mjs'), [`${row.arg}.broken`], { node })
-            : premiseRun(join(FIX, 'check-premises.mjs'), [row.arg, file], { node });
-        const ok = twin ? p.rc === 1 && p.out.includes(`PREMISE: [${row.arg}.broken]`)
-            : p.rc === 0 && p.out.includes(`PREMISE OK [${row.arg}]`);
+    if (row.kind === 'twin') {
+        const p = premFails(`${row.arg}.broken`, { node });
+        const ok = p.failedAsPremise;
+        return { res: ok ? 'pass' : 'fail', reading: ok ? '' : `rc=${p.rc} out=${flat(p.out)}` };
+    }
+    if (row.kind === 'premise') {
+        const p = premiseRun(join(FIX, 'check-premises.mjs'), [row.arg, file], { node });
+        const ok = p.rc === 0 && p.out.includes(`PREMISE OK [${row.arg}]`);
         return { res: ok ? 'pass' : 'fail', reading: ok ? '' : `rc=${p.rc} out=${flat(p.out)}` };
     }
     if (row.kind === 'probe' || row.kind === 'exact') {
@@ -646,7 +657,8 @@ export async function metaRow(id, modPath = import.meta.url) {
     const lz = /^lane-zero-reject\[([0-4])\]$/.exec(id);
     if (lz) {
         const c = [1, 1, 1, 1, 1]; c[Number(lz[1])] = 0;
-        return { pass: !m.lanesOk(...c, 0), detail: `final accounting on lane${lz[1]}=0` };
+        const pass = !m.lanesOk(...c, 0);
+        return { pass, detail: `final accounting ${pass ? 'on' : 'accepted'} lane${lz[1]}=0` };
     }
     switch (id) {
     case 'zero-evidence-reject': return { pass: !m.verifyOutput(0, 0,
@@ -660,9 +672,11 @@ export async function metaRow(id, modPath = import.meta.url) {
         ['G added foo x1']); return { pass: !r.ok, detail: `merged matcher x10 for x1 (${r.why})` }; }
     case 'merged-clean-record-reject': { const r = m.mergedMatch(0, 0, `${bl}\n  H Timeout x1\nVERDICT CLEAN`, 'CLEAN');
         return { pass: !r.ok, detail: `merged matcher CLEAN with a record (${r.why})` }; }
-    case 'lane-fail-reject': return { pass: !m.lanesOk(1, 1, 1, 1, 1, 1), detail: 'final accounting on FAIL=1' };
-    case 'statics-floor-reject': return { pass: !m.verifyOutput(0, 0, '  baseline snapshot: globals=143 protos=1034 '
-        + 'statics=0 resources=2 (REPORTED)\nVERDICT CLEAN', 'CLEAN', ['']), detail: 'verify_output on statics=0' };
+    case 'lane-fail-reject': { const pass = !m.lanesOk(1, 1, 1, 1, 1, 1);
+        return { pass, detail: `final accounting ${pass ? 'on' : 'accepted'} FAIL=1` }; }
+    case 'statics-floor-reject': { const pass = !m.verifyOutput(0, 0, '  baseline snapshot: globals=143 protos=1034 '
+        + 'statics=0 resources=2 (REPORTED)\nVERDICT CLEAN', 'CLEAN', ['']);
+        return { pass, detail: `verify_output ${pass ? 'on' : 'accepted'} statics=0` }; }
     case 'R-attacks-mismatch-exit': { const j = m.judgeAttack('lazy1', 'null', CLEAN_LAZY(bl), 0, '1', '-', '-');
         return { pass: j.result === 'MISMATCH', detail: `${j.line} -> ${j.result}` }; }
     case 'R-attacks-todo-red': { const j = m.judgeAttack('lazy1', 'null', CLEAN_LAZY(bl), 0, '1', '-', 'todo:IA');
@@ -676,4 +690,200 @@ export async function metaRow(id, modPath = import.meta.url) {
     }
     default: throw new Error(`metaRow: [${id}] is not a meta row`);
     }
+}
+
+// ---- teeth rows (DELTA-B3 R1, G3-TEETH): the 7 runner-teeth checks, moved from the row files (probes-core
+// NB-runner-no-node, probes-merged merged-premise-teeth / pty-* / PC-cap-*, probes-premise premise-broken-control) and
+// run against the helper module at modPath (G4 kills the R1-marked runner mutants on a mutated copy). Every call goes
+// through m = await import(modPath). teethRow(id, modPath, { root }) -> { pass, detail }; a fail detail carries the
+// MAP token of the mutant the row kills, a pass detail never does. root (absolute) defaults to the import-audit.sh of
+// the package whose fixtures m.FIX links to (realpath of m.FIX/MANIFEST.sha256, so a copy in a tmp dir finds it).
+// Order == ia-mutants-lib.mjs TEETH_KILLERS (ia-mutants-meta.test.mjs deep-equals the two).
+export const TEETH_IDS = Object.freeze(['NB-runner-no-node', 'merged-premise-teeth', 'pty-unavailable-fails',
+    'pty-not-in-effect-fails', 'premise-broken-control', 'PC-cap-inner', 'PC-cap-outer']);
+const firstLine = (s) => String(s).split('\n')[0];
+const tOut = (pass, bad, ok) => ({ pass, detail: pass ? ok : bad.join(' ; ') });
+// PPID-1 leftovers of the PC rows: a process whose args name __hang_ or pc-hang.mjs
+const ppid1Pc = () => psRows().filter((f) => f[1] === '1'
+    && f.slice(2).some((x) => x.includes('__hang_') || x.includes('pc-hang.mjs'))).length;
+const refusing = () => iaRefusal(IA_MAJOR) !== null;
+// the pty rows: C5-limit-worker-pty through m.runRow with scriptBin; it must FAIL with `want`, never pass or skip
+function ptyTeeth(m, root, scriptBin, passed, want) {
+    const r = m.runRow(root, 'C5-limit-worker-pty', { scriptBin });
+    if (refusing()) {
+        return tOut(r.res === 'refused', [`refusal leg: res=${r.res} ${r.reading}`], 'refusal leg: refused');
+    }
+    if (r.res !== 'fail') return tOut(false, [`${passed} (res=${r.res})`], '');
+    return tOut(r.reading.includes(want), [`reading: ${r.reading}`], `the pty row failed: ${want}`);
+}
+const TEETH = {
+    // a non-absolute / non-executable node is refused by name before any spawn
+    'NB-runner-no-node': async (m, root) => {
+        const bad = [];
+        const sv = process.env.TMPDIR;
+        // a late workDir() then throws ENOENT, not the exact TypeError, so a late refusal still fails the row
+        process.env.TMPDIR = '/nonexistent_ia_nb_nn';
+        try {
+            const empty = join(m.FIX, 'empty.mjs');
+            const nodes = [['node', 'node must be an absolute path: node'],
+                [empty, `node not executable: ${empty}`], ['/', 'node not a file: /']];
+            for (const [node, msg] of nodes) {
+                const calls = [['checkNode', () => m.checkNode(node)],
+                    ['toolRun', () => m.toolRun(root, { node, args: [empty] })],
+                    ['premiseRun', () => m.premiseRun(join(m.FIX, 'check-premises.mjs'), ['empty', empty], { node })]];
+                for (const [fn, call] of calls) {
+                    let e = null;
+                    try { call(); } catch (x) { e = x === null || x === undefined ? new Error(String(x)) : x; }
+                    if (e === null) { bad.push(`${fn}(${node}) did not throw`); continue; }
+                    const em = String(e.message);
+                    if (e.name !== 'TypeError' || em !== msg) {
+                        const nm = e.name === 'TypeError' ? '' : `${e.name} `;
+                        bad.push(`${fn}(${node}) threw ${nm}[${firstLine(em)}]`);
+                    }
+                }
+            }
+        } finally {
+            if (sv === undefined) delete process.env.TMPDIR;
+            else process.env.TMPDIR = sv;
+        }
+        return tOut(bad.length === 0, bad, 'checkNode / toolRun / premiseRun refused the 3 bad nodes by name');
+    },
+    // a private copy of the module at modPath (+ its spawn-cap.mjs, ia-live.mjs) whose fixtures dir links every entry
+    // of m.FIX except PROBE-ROWS.tsv, rewritten so C5-limit-worker-file reads ap:worker-handles.broken on
+    // assert/worker-handles.broken.mjs; the root is a marker script that must never run. Measured-major path forced
+    // (the helper skips premises on refusal legs by design). The marker is checked first; a runRow throw is caught.
+    'merged-premise-teeth': async (m, root, modPath) => {
+        const bad = [];
+        const w = workDir();
+        try {
+            const md = join(w.dir, 'mod');
+            const fx = join(md, 'fixtures', 'import-audit');
+            mkdirSync(fx, { recursive: true });
+            const src = fileURLToPath(modPath);
+            copyFileSync(src, join(md, 'import-audit-rows.mjs'));
+            for (const f of ['spawn-cap.mjs', 'ia-live.mjs']) copyFileSync(join(dirname(src), f), join(md, f));
+            for (const n of readdirSync(m.FIX)) if (n !== 'PROBE-ROWS.tsv') symlinkSync(join(m.FIX, n), join(fx, n));
+            const tsv = readFileSync(join(m.FIX, 'PROBE-ROWS.tsv'), 'latin1');
+            const old = 'C5-limit-worker-file\t4\tmerged\tassert/worker-handles.mjs\t0\tCLEAN\tnull\tap:worker-handles';
+            const neu = 'C5-limit-worker-file\t4\tmerged\tassert/worker-handles.broken.mjs\t0\tCLEAN\tnull\t'
+                + 'ap:worker-handles.broken';
+            const parts = tsv.split(old);
+            if (parts.length !== 2) {
+                return tOut(false, [`the C5-limit-worker-file row matched ${parts.length - 1} times, want 1`], '');
+            }
+            writeFileSync(join(fx, 'PROBE-ROWS.tsv'), parts.join(neu), 'latin1');
+            const marker = join(w.dir, 'root-ran');
+            const fake = join(w.dir, 'marker-root.sh');
+            writeFileSync(fake, `#!/bin/bash\n: > '${marker}'\nexit 0\n`, { mode: 0o755 });
+            const H2 = await import(`${pathToFileURL(join(md, 'import-audit-rows.mjs')).href}?premise-teeth`);
+            const prem = H2.rowsOf('C5-limit-worker-file').map((x) => x.premise).join(',');
+            if (prem !== 'ap:worker-handles.broken') bad.push(`the copy's row reads premise [${prem}]`);
+            let r = null;
+            let threw = '';
+            try {
+                r = H2.runRow(fake, 'C5-limit-worker-file', { major: IA_MEASURED[1] });
+            } catch (e) { threw = firstLine(e && e.message); }
+            if (existsSync(marker)) bad.push('the root ran after a failed premise');
+            if (r === null) bad.push(`runRow threw [${threw}]`);
+            else if (r.res !== 'fail') bad.push(`the broken-twin row did not fail: res=${r.res} ${r.reading}`);
+            else if (!r.reading.startsWith('premise ap:worker-handles.broken failed')) {
+                bad.push(`reading: ${r.reading}`);
+            }
+            const live = m.rowsOf('C5-limit-worker-file').map((x) => x.premise).join(',');
+            if (live !== 'ap:worker-handles') bad.push(`the live table moved: premise [${live}]`);
+        } finally { w.done(); }
+        return tOut(bad.length === 0, bad, 'the broken-twin limit row failed on its premise; the root never ran');
+    },
+    // C5-limit-worker-pty with no script binary FAILS with `PTY unavailable`, never skips
+    'pty-unavailable-fails': async (m, root) => {
+        const bin = '/nonexistent/ia-no-script';
+        return ptyTeeth(m, root, bin, 'the pty row passed with no script binary', `PTY unavailable: no ${bin} on PATH`);
+    },
+    // a fake script(1) giving no terminal (BSD and util-linux argument forms): the row FAILS with `PTY not in effect`
+    'pty-not-in-effect-fails': async (m, root) => {
+        const w = workDir();
+        try {
+            const fake = join(w.dir, 'fake-script');
+            writeFileSync(fake, ['#!/bin/bash',
+                '# fake script(1): runs the command with NO terminal (BSD and util-linux argument forms)',
+                'if [ "$1" = "-q" ] && [ "$2" = "/dev/null" ]; then shift 2; exec "$@"; fi',
+                'if [ "$1" = "-qec" ]; then exec /bin/bash -c "$2"; fi', 'exit 64', ''].join('\n'), { mode: 0o755 });
+            return ptyTeeth(m, root, fake, 'the pty row passed with no terminal', 'PTY not in effect');
+        } finally { w.done(); }
+    },
+    // the twin check on the POSITIVE module same-value-new-attrs is rejected (run-probes.sh :465)
+    'premise-broken-control': async (m) => {
+        const p = m.premFails('same-value-new-attrs', { what: 'premise premise-broken-control' });
+        return tOut(!p.failedAsPremise, [`the twin check accepted a POSITIVE module: ${p.read}`],
+            `the twin check rejected the POSITIVE module: ${p.read}`);
+    },
+    // the premise child cap (2 s) fires in both premise scripts: rc 1, the child-cap reason, 0 PPID-1 leftovers
+    'PC-cap-inner': async (m) => {
+        const bad = [];
+        const before = ppid1Pc();
+        const w = workDir();
+        try {
+            const hang = join(w.dir, 'pc-hang.mjs');
+            copyFileSync(join(m.FIX, 'pc-hang.mjs'), hang);
+            const why = 'premise timed out after 2s (child cap)';
+            const cases = [['cp', 'check-premises.mjs', `PREMISE FAIL [__hang_child]: ${why}`],
+                ['ap', join('assert', 'premises.mjs'), `PREMISE: [__hang_child] ${why}`]];
+            for (const [tag, script, want] of cases) {
+                let p;
+                try {
+                    p = m.premiseRun(join(m.FIX, script), ['__hang_child', hang], { envArgs: ['IA_PREM_CHILD_CAP_S=2'],
+                        cap: 13000, what: `premise ${tag}` });
+                } catch (e) { bad.push(`${tag} threw [${firstLine(e && e.message)}]`); continue; }
+                if (!(p.rc === 1 && p.out.includes(want))) {
+                    bad.push(`${tag} rc=${p.rc} want 1 [${want}]: ${flat(p.out)}`);
+                }
+            }
+        } finally { w.done(); }
+        if (ppid1Pc() > before) bad.push('PC-cap-inner left a PPID-1 hang node');
+        return tOut(bad.length === 0, bad, 'the child cap fired in cp and ap; 0 PPID-1 leftovers');
+    },
+    // capSync group:true kills a hung premise script with the C-PREMCAP text, no "(child cap)". Case 1 passes the
+    // row's cap (o.cap 3000, IA_PREM_RUNNER_CAP_S unset); case 2 passes no o.cap and runs through
+    // IA_PREM_RUNNER_CAP_S=3 (the asrt rows' path). The env is restored after each case; every case's defect is kept.
+    'PC-cap-outer': async (m) => {
+        const bad = [];
+        const before = ppid1Pc();
+        const K = 'IA_PREM_RUNNER_CAP_S';
+        const cases = [['check-premises.mjs', ['__hang_self', join(m.FIX, 'empty.mjs')], { cap: 3000 }, undefined],
+            [join('assert', 'premises.mjs'), ['__hang_self'], {}, '3']];
+        for (const [script, args, ro, env] of cases) {
+            const sv = process.env[K];
+            let p = null;
+            let msg = null;
+            try {
+                if (env === undefined) delete process.env[K];
+                else process.env[K] = env;
+                p = m.premiseRun(join(m.FIX, script), args, ro);
+            } catch (e) {
+                msg = String(e && e.message);
+            } finally {
+                if (sv === undefined) delete process.env[K];
+                else process.env[K] = sv;
+            }
+            if (msg === null) {
+                bad.push(`${script}: the outer cap never fired (rc=${p.rc} ${flat(p.out).slice(0, 160)})`);
+                continue;
+            }
+            if (!msg.startsWith('premise __hang_self timed out after 3000 ms (killed by SIGKILL)')) {
+                bad.push(`${script}: want the C-PREMCAP text, got [${flat(msg).slice(0, 240)}]`);
+            }
+            if (msg.includes('(child cap)')) bad.push(`${script}: the child cap masked the outer cap`);
+        }
+        if (ppid1Pc() > before) bad.push('PC-cap-outer left a PPID-1 hang node');
+        return tOut(bad.length === 0, bad, 'the outer cap fired in both premise scripts; 0 PPID-1 leftovers');
+    },
+};
+export async function teethRow(id, modPath = import.meta.url, o = {}) {
+    if (!TEETH_IDS.includes(id)) throw new Error(`teethRow: [${id}] is not one of the ${TEETH_IDS.length} teeth rows`);
+    for (const k of Object.keys(o)) if (k !== 'root') throw new TypeError(`teethRow: unknown option ${k} (root)`);
+    const m = await import(modPath);
+    const root = o.root !== undefined ? o.root
+        : join(dirname(realpathSync(join(m.FIX, 'MANIFEST.sha256'))), '..', '..', '..', 'import-audit.sh');
+    if (typeof root !== 'string' || !isAbsolute(root)) throw new TypeError(`teethRow: root must be absolute: ${root}`);
+    return TEETH[id](m, root, modPath);
 }

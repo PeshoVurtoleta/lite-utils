@@ -5,7 +5,7 @@
 //                built root, and 14 bespoke rows ported from research/import-audit/probes/run-probes.sh (the 8 that
 //                kill root mutants run as H.bespokeRow(ROOT, id), C-G4BESPOKE; 6 of them inject one anchor into a
 //                private root copy; NB-runner-no-node is a helper self-row: the helper refuses a non-absolute /
-//                non-executable node before any spawn);
+//                non-executable node before any spawn, run as H.teethRow, G3-TEETH);
 //   port-new (1) real-node-fd1-writesync (G1 RISK FILLER): MODULE `fs.writeSync(1,'x')` reads CLEAN on the port root.
 // The file starts with the anchor census (each of the 6 inject anchors matches exactly once in the built root; its
 // subtest runs bespokeRow on a private root copy and checks it refuses a data id / an unknown id by name) and
@@ -111,25 +111,12 @@ const BESPOKE = {
         bespoke('LZ-entry-gone')],
     'NB-g0-nonconverge': ['injected non-converging g0 -> driver exit 3, NO-VERDICT', () =>
         bespoke('NB-g0-nonconverge')],
-    'NB-runner-no-node': ['helper self-row: a non-absolute / non-executable node is refused before any spawn', () => {
-        const sv = process.env.TMPDIR;
-        // a late workDir() then throws ENOENT, not the exact TypeError, so a late refusal still fails the row
-        process.env.TMPDIR = '/nonexistent_ia_nb_nn';
-        try {
-            const bad = [['node', 'node must be an absolute path: node'],
-                [fx('empty.mjs'), `node not executable: ${fx('empty.mjs')}`], ['/', 'node not a file: /']];
-            for (const [node, msg] of bad) {
-                assert.throws(() => H.checkNode(node), { name: 'TypeError', message: msg });
-                assert.throws(() => H.toolRun(ROOT, { node, args: [fx('empty.mjs')] }),
-                    { name: 'TypeError', message: msg });
-                assert.throws(() => H.premiseRun(fx('check-premises.mjs'), ['empty', fx('empty.mjs')], { node }),
-                    { name: 'TypeError', message: msg });
-            }
-        } finally {
-            if (sv === undefined) delete process.env.TMPDIR;
-            else process.env.TMPDIR = sv;
-        }
-    }],
+    // G3-TEETH: the body (3 bad nodes x checkNode / toolRun / premiseRun, TMPDIR pointed nowhere) is H.teethRow
+    'NB-runner-no-node': ['helper self-row: a non-absolute / non-executable node is refused before any spawn',
+        async () => {
+            const t = await H.teethRow('NB-runner-no-node');
+            assert.ok(t.pass, t.detail);
+        }],
     'B8-alloc-reported-only': ['alloc-import.mjs: CLEAN with young GCs > 0 (REPORTED only)', () => {
         const t = run('B8-alloc-reported-only', { args: [fx('alloc-import.mjs')] });
         if (t.refused) return;

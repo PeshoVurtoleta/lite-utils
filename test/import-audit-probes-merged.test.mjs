@@ -9,21 +9,21 @@
 //           pty-not-in-effect-fails (C5-limit-worker-pty with no script binary / a fake script giving no terminal:
 //           the row FAILS, never skips), R-attacks-* x4 (metaRow: judgeAttack on canned input), PC-cap-inner (the
 //           premise child cap, 2 s, fires in both premise scripts) and PC-cap-outer (capSync group:true kills a hung
-//           premise script: `premise __hang_self timed out after 3000 ms (killed by SIGKILL)`, no "(child cap)").
+//           premise script: `premise __hang_self timed out after 3000 ms (killed by SIGKILL)`, no "(child cap)"; once
+//           through the row's cap, once through IA_PREM_RUNNER_CAP_S=3). The 5 non-metaRow bespoke rows run as
+//           teethRow(id) (G3-TEETH: their bodies live in the helper, so G4 runs them on a mutated copy).
 // Refusal legs (a major outside 24 / 26 / 27): every tool row asserts the exact refusal (iaLive inside toolRun); the
 // pure rows run their own check. Every row first requires the root (a missing root is red, never a skip). IA_ROW=<id>
 // runs exactly that row; the closing lanes test demands executed == declared (41) and 0 FAIL. Spawns: capSync only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, symlinkSync, chmodSync }
-    from 'node:fs';
+import { existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { capSync } from './spawn-cap.mjs';
-import { iaRefusal, IA_MAJOR, IA_MEASURED } from './ia-live.mjs';
+import { fileURLToPath } from 'node:url';
+import { iaRefusal, IA_MAJOR } from './ia-live.mjs';
 import {
-    FIX, FILES, IA_ROW, iaRowCheck, iaWant, lanesVerdict, declaredFor, runRow, toolRun, premiseRun, workDir,
-    verifyOutput, readingHead, metaRow, rowsOf, PROBE_ROWS,
+    FIX, FILES, IA_ROW, iaRowCheck, iaWant, lanesVerdict, declaredFor, runRow, toolRun, workDir,
+    verifyOutput, readingHead, metaRow, teethRow, PROBE_ROWS,
 } from './import-audit-rows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -53,14 +53,11 @@ const bl = (out) => {
     const l = out.split('\n').find((x) => x.includes('baseline snapshot:'));
     return l ? l.trim() : '';
 };
-// PPID-1 leftovers of the PC rows: a node whose args name __hang_ or pc-hang.mjs
-function ppid1Pc() {
-    const r = capSync('ps', ['-Ao', 'ppid=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 30000,
-        'ps PPID-1 census');
-    assert.equal(r.status, 0, `ps rc ${r.status}`);
-    return r.stdout.split('\n').filter((l) => /^\s*1\s/.test(l) && (l.includes('__hang_') || l.includes('pc-hang.mjs')))
-        .length;
-}
+// a G3-TEETH row: teethRow on the live helper must pass (its detail names the defect otherwise)
+const teeth = async (id) => {
+    const t = await teethRow(id);
+    assert.equal(t.pass, true, t.detail);
+};
 
 // ---- lane 3 ------------------------------------------------------------------------------------------------------
 for (const r of PROBE_ROWS.filter((x) => x.lane === 3 && x.kind === 'dir')) {
@@ -105,99 +102,24 @@ for (const r of PROBE_ROWS.filter((x) => x.lane === 4 && x.kind === 'merged')) {
 }
 
 // ---- lane 4: runner teeth ----------------------------------------------------------------------------------------
-// merged-premise-teeth: a private copy of the helper (+ spawn-cap.mjs, ia-live.mjs) whose fixtures dir links every
-// entry of FIX except PROBE-ROWS.tsv, rewritten so C5-limit-worker-file reads ap:worker-handles.broken on
-// assert/worker-handles.broken.mjs; the root is a marker script that must never run. Measured-major path forced
-// (the helper skips premises on refusal legs by design).
-row('merged-premise-teeth', 'a broken-twin limit row fails on its premise, before any audit', async () => {
-    const w = workDir();
-    try {
-        const m = join(w.dir, 'mod');
-        const fx = join(m, 'fixtures', 'import-audit');
-        mkdirSync(fx, { recursive: true });
-        for (const f of ['import-audit-rows.mjs', 'spawn-cap.mjs', 'ia-live.mjs']) {
-            copyFileSync(join(HERE, f), join(m, f));
-        }
-        for (const n of readdirSync(FIX)) if (n !== 'PROBE-ROWS.tsv') symlinkSync(join(FIX, n), join(fx, n));
-        const src = readFileSync(join(FIX, 'PROBE-ROWS.tsv'), 'latin1');
-        const old = 'C5-limit-worker-file\t4\tmerged\tassert/worker-handles.mjs\t0\tCLEAN\tnull\tap:worker-handles';
-        const neu = 'C5-limit-worker-file\t4\tmerged\tassert/worker-handles.broken.mjs\t0\tCLEAN\tnull\t'
-            + 'ap:worker-handles.broken';
-        assert.equal(src.split(old).length, 2, 'the C5-limit-worker-file row must match exactly once');
-        writeFileSync(join(fx, 'PROBE-ROWS.tsv'), src.split(old).join(neu), 'latin1');
-        const marker = join(w.dir, 'root-ran');
-        const fake = join(w.dir, 'marker-root.sh');
-        writeFileSync(fake, `#!/bin/bash\n: > '${marker}'\nexit 0\n`);
-        chmodSync(fake, 0o755);
-        const H = await import(`${pathToFileURL(join(m, 'import-audit-rows.mjs')).href}?premise-teeth`);
-        assert.equal(H.rowsOf('C5-limit-worker-file')[0].premise, 'ap:worker-handles.broken');
-        const r = H.runRow(fake, 'C5-limit-worker-file', { major: IA_MEASURED[1] });
-        assert.equal(r.res, 'fail', `the broken-twin row did not fail: ${r.reading}`);
-        assert.ok(r.reading.startsWith('premise ap:worker-handles.broken failed'), `reading: ${r.reading}`);
-        assert.equal(existsSync(marker), false, 'the root ran after a failed premise');
-        assert.equal(rowsOf('C5-limit-worker-file')[0].premise, 'ap:worker-handles', 'the live table moved');
-    } finally { w.done(); }
-});
-row('pty-unavailable-fails', 'no script binary: C5-limit-worker-pty FAILS with `PTY unavailable`, never skips', () => {
-    const bin = '/nonexistent/ia-no-script';
-    const r = runRow(ROOT, 'C5-limit-worker-pty', { scriptBin: bin });
-    if (REFUSE) { assert.equal(r.res, 'refused'); return; }
-    assert.equal(r.res, 'fail', 'the pty row passed with no script binary');
-    assert.ok(r.reading.includes(`PTY unavailable: no ${bin} on PATH`), `reading: ${r.reading}`);
-});
+// merged-premise-teeth, pty-unavailable-fails, pty-not-in-effect-fails, PC-cap-inner, PC-cap-outer: teethRow(id) on
+// the live helper (the bodies and their refusal-leg handling are in the helper, G3-TEETH).
+row('merged-premise-teeth', 'a broken-twin limit row fails on its premise, before any audit',
+    () => teeth('merged-premise-teeth'));
+row('pty-unavailable-fails', 'no script binary: C5-limit-worker-pty FAILS with `PTY unavailable`, never skips',
+    () => teeth('pty-unavailable-fails'));
 row('pty-not-in-effect-fails', 'a fake script giving no terminal: C5-limit-worker-pty FAILS with `PTY not in effect`',
-    () => {
-        const w = workDir();
-        try {
-            const fake = join(w.dir, 'fake-script');
-            writeFileSync(fake, ['#!/bin/bash',
-                '# fake script(1): runs the command with NO terminal (BSD and util-linux argument forms)',
-                'if [ "$1" = "-q" ] && [ "$2" = "/dev/null" ]; then shift 2; exec "$@"; fi',
-                'if [ "$1" = "-qec" ]; then exec /bin/bash -c "$2"; fi', 'exit 64', ''].join('\n'));
-            chmodSync(fake, 0o755);
-            const r = runRow(ROOT, 'C5-limit-worker-pty', { scriptBin: fake });
-            if (REFUSE) { assert.equal(r.res, 'refused'); return; }
-            assert.equal(r.res, 'fail', 'the pty row passed with no terminal');
-            assert.ok(r.reading.includes('PTY not in effect'), `reading: ${r.reading}`);
-        } finally { w.done(); }
-    });
+    () => teeth('pty-not-in-effect-fails'));
 for (const id of ['R-attacks-mismatch-exit', 'R-attacks-todo-red', 'R-attacks-xpass', 'R-attacks-bad-tag']) {
     row(id, 'judgeAttack teeth on canned lazy1 output (metaRow)', async () => {
         const m = await metaRow(id);
         assert.equal(m.pass, true, m.detail);
     });
 }
-row('PC-cap-inner', 'child cap 2 s fires in both premise scripts: rc 1, child-cap reason, 0 PPID-1 leftovers', () => {
-    const before = ppid1Pc();
-    const w = workDir();
-    try {
-        const hang = join(w.dir, 'pc-hang.mjs');
-        copyFileSync(join(FIX, 'pc-hang.mjs'), hang);
-        const o = { envArgs: ['IA_PREM_CHILD_CAP_S=2'], cap: 13000 };
-        const c = premiseRun(join(FIX, 'check-premises.mjs'), ['__hang_child', hang], { ...o, what: 'premise cp' });
-        const a = premiseRun(join(FIX, 'assert', 'premises.mjs'), ['__hang_child', hang], { ...o, what: 'premise ap' });
-        assert.equal(c.rc, 1, `check-premises rc: ${flat(c.out)}`);
-        assert.ok(c.out.includes('PREMISE FAIL [__hang_child]: premise timed out after 2s (child cap)'), flat(c.out));
-        assert.equal(a.rc, 1, `premises.mjs rc: ${flat(a.out)}`);
-        assert.ok(a.out.includes('PREMISE: [__hang_child] premise timed out after 2s (child cap)'), flat(a.out));
-    } finally { w.done(); }
-    assert.ok(ppid1Pc() <= before, 'PC-cap-inner left a PPID-1 hang node');
-});
-row('PC-cap-outer', 'capSync group:true kills a hung premise script: the C-PREMCAP text, no "(child cap)"', () => {
-    const before = ppid1Pc();
-    const cases = [['check-premises.mjs', ['__hang_self', join(FIX, 'empty.mjs')]],
-        [join('assert', 'premises.mjs'), ['__hang_self']]];
-    for (const [script, args] of cases) {
-        let msg = '';
-        try {
-            premiseRun(join(FIX, script), args, { cap: 3000 });
-        } catch (e) { msg = String(e.message); }
-        assert.ok(msg.startsWith('premise __hang_self timed out after 3000 ms (killed by SIGKILL)'),
-            `${script}: want the C-PREMCAP text, got [${flat(msg).slice(0, 240)}]`);
-        assert.ok(!msg.includes('(child cap)'), `${script}: the child cap masked the outer cap`);
-    }
-    assert.ok(ppid1Pc() <= before, 'PC-cap-outer left a PPID-1 hang node');
-});
+row('PC-cap-inner', 'child cap 2 s fires in both premise scripts: rc 1, child-cap reason, 0 PPID-1 leftovers',
+    () => teeth('PC-cap-inner'));
+row('PC-cap-outer', 'capSync group:true kills a hung premise script: the C-PREMCAP text, no "(child cap)"',
+    () => teeth('PC-cap-outer'));
 
 // ---- lanes -------------------------------------------------------------------------------------------------------
 test(`[lanes] ${FILE}: executed == declared (${declaredFor(FILE).length}), 0 FAIL`, () => {

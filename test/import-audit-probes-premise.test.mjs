@@ -2,7 +2,8 @@
 // A2, A3, A5; SPEC C-ROWIDS, C-S5, C-REFUSELEG, C-PREMCAP, C-HELPERS). 73 rows declared for FILES.premise:
 //   60 cp      PREMISE_CASES: check-premises.mjs <case> <file> -> rc 0 + `PREMISE OK [<case>]` (H.runRow);
 //    8 twins   BROKEN_TWINS premise-broken[<twin>]: assert/premises.mjs <twin>.broken -> rc 1 + `PREMISE: [...]`;
-//    1 control premise-broken-control: the twin check on a POSITIVE module must be rejected (run-probes.sh :465);
+//    1 control premise-broken-control: the twin check on a POSITIVE module must be rejected (run-probes.sh :465;
+//              H.teethRow, G3-TEETH: the body and premFails live in the helper);
 //    4 LZ      LZ-proof-buffer / -twin / -process / -process-twin: lazy-global-proof.mjs (run-probes.sh :475-514).
 // Ids are the research ids verbatim; a DUP_IDS id runs its lane-1 row here. Every premise run goes through
 // H.premiseRun (capSync group:true, C-PREMCAP). Refusal legs: the premise scripts never run the root: these rows run on
@@ -53,11 +54,6 @@ function globIn(out, parts) {
     }
     return true;
 }
-// run-probes.sh prem_fails: assert/premises.mjs <arg> FAILED as a premise (rc 1 + its `PREMISE: [<arg>]` line)
-function premFails(arg, id) {
-    const p = H.premiseRun(fx('assert/premises.mjs'), [arg], { what: `premise ${id}` });
-    return { failedAsPremise: p.rc === 1 && p.out.includes(`PREMISE: [${arg}]`), read: `rc=${p.rc} ${flat(p.out)}` };
-}
 const LZ = {
     'LZ-proof-buffer': [['Buffer'], 0, ['PREMISE OK [lz-proof Buffer]: moduleLoadList unchanged (',
         '; the getter returned a function;']],
@@ -79,9 +75,9 @@ for (const r of H.PROBE_ROWS) {
             assert.equal(res.res, 'pass', `[${r.id}] ${res.reading}`);
         });
     } else if (r.id === 'premise-broken-control') {
-        row(r.id, 'the twin check on the POSITIVE module same-value-new-attrs is rejected', () => {
-            const p = premFails('same-value-new-attrs', r.id);
-            assert.ok(!p.failedAsPremise, `[${r.id}] the twin check accepted a POSITIVE module: ${p.read}`);
+        row(r.id, 'the twin check on the POSITIVE module same-value-new-attrs is rejected', async () => {
+            const t = await H.teethRow(r.id);
+            assert.ok(t.pass, `[${r.id}] ${t.detail}`);
         });
     } else {
         const lz = LZ[r.id];
