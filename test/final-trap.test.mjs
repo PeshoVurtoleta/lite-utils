@@ -1,10 +1,10 @@
-// test/final-trap.test.mjs -- G-FINAL (Q-F2a) rows for the lib/prologue.sh EXIT trap in the 7 built roots: an exit
+// test/final-trap.test.mjs -- G-FINAL (Q-F2a) rows for the lib/prologue.sh EXIT trap in the 8 built roots: an exit
 // without FINAL=1 (a planned verdict sets it first) leaves as 2 NO-VERDICT, rc 0 included (a bash 3.2 `set -u` abort
 // exits 0), and stays 2 with stderr closed.
 // Oracle: .handoff/PLAN-b45-gfinal.md ASSERTIONS A1, A2, A3, A5 + addendum A1 (the stderr-closed row) -- never what a
 // script printed. Expected values are hand-derived: the trap text, the census (bb 3 / ibd 2 / dd 2 / alloc 2 / ic 2 /
-// sd 2 / csd 3 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts (12 / 15 / 19 / 11 / 5 / 7 /
-// 12).
+// sd 2 / csd 3 / ia 2 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts
+// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 13).
 // 1.2.0 (PLAN-SD-X2 tasks 1-2, b107): shape-diff (sd) is the 6th root (census by hand at shape-diff.sh edecd742: sites
 // :1503 `if self_test; then FINAL=1; exit 0;` and :1670 the verdict case; raw 7 = comment :18, quoted :1278 / :1300,
 // FAKE_EOF heredoc :1199 / :1208, code :1503 / :1670). Its old twin for A0 is the prototype eb7c1b65 (Q-B103-SDTWIN (a)):
@@ -15,6 +15,12 @@
 // :1634 / :1954 / :1981). Its old twin for A0 is the csd-c6 prototype 45375555 at 21675f0 (A18, Q-CSD130F-A0TWIN (a)):
 // no G-SIG-1 trap line, no LC_ALL anchor (a bare `export LC_ALL=C`), as the sd one. Its last line is `fi` (A16-2) and its
 // self-test pass has no `then FINAL=1; exit 0;` (A16-3): its A3 last-line check and must-fails have their own forms.
+// 1.4.0 (ia-140 G2 B2, PLAN-G2-refusal T6): import-audit (ia) is the 8th root (census by hand at import-audit.sh
+// d9842768: sites :1448 `    FINAL=1; exit 0` the self-test pass (its own line, as csd: OWN_PASS) and :1735 the
+// verdict case; raw 13 = comment :23, quoted :922-:926 (FD3_CHECK_AWK), STUBEOF heredoc :1112 :1117 :1142 :1146
+// :1167, code :1448 / :1735; its FINAL guard: the prologue trap :144 (P:38), the chained EXIT trap ia_exit_chain
+// (P:47)). No A0 twin: its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every
+// root.
 // Teeth: every A1 / A2 / stderr-closed row has a must-fail twin = the same mutant of a copy of the live root with the
 // literal pre-G-FINAL trap line put back (exact-once, count-checked); the twin must turn the row's check red. The A3
 // scanner has exact-once mutants that must add exactly the violation they name.
@@ -60,6 +66,9 @@ const TOOLS = {
     // csd-130f census (header): sites :1634 / :1954 / :1981; comment :5 :23 :39 :822 :1609; heredoc (STUBEOF) :1051
     // :1068 :1082 :1099 (root fc749431)
     'code-size-diff': [3, 12, { comment: 5, quoted: 0, heredoc: 4, code: 3 }],
+    // ia-140 G2 B2 census (header): sites :1448 / :1735; comment :23; quoted :922-:926; heredoc (STUBEOF) :1112 :1117
+    // :1142 :1146 :1167 (root d9842768)
+    'import-audit': [2, 13, { comment: 1, quoted: 5, heredoc: 5, code: 2 }],
 };
 // the G-SIG-1 trap line (b70), the 465881b one (G-FINAL, silent on any rc 2) and the literal pre-G-FINAL one (each root
 // carries its own name for @SCRIPT@)
@@ -398,6 +407,7 @@ function lint(src) {
 }
 const LAST = /^(FINAL=1; )?case "\$VERDICT" in [A-Z|]+\) exit 0 ;; [A-Z|]+\) exit 1 ;; \*\) exit 2 ;; esac$/;
 const CSD = 'code-size-diff';   // A16-2 / A16-3: csd ends in `fi` and its self-test pass is a bare `FINAL=1; exit 0` line
+const OWN_PASS = new Set([CSD, 'import-audit']);   // the self-test pass is its own `    FINAL=1; exit 0` line (ia-140)
 const CSD_REPORT = '  case "$VERDICT" in OK) exit 0 ;; *) exit 2 ;; esac';
 
 for (const [t, [census, rawN, byCtx]] of Object.entries(TOOLS)) {
@@ -420,12 +430,12 @@ for (const [t, [census, rawN, byCtx]] of Object.entries(TOOLS)) {
         } else assert.match(ls[ls.length - 2], LAST, 'the last line is the verdict case');
     });
     test(`A3 must-fail ${t}: FINAL=1 dropped from the self-test pass branch -> exactly 1 violation`, () => {
-        const L = t === CSD   // A16-3: csd's pass branch is its own line
+        const L = OWN_PASS.has(t)   // A16-3: csd's (and ia's) pass branch is its own line
             ? lint(once(live(t), '\n    FINAL=1; exit 0\n', '\n    exit 0\n', `${t} self-test pass`))
             : lint(once(live(t), 'then FINAL=1; exit 0;', 'then exit 0;', `${t} self-test pass`));
         assert.equal(L.violations.length, 1, L.violations.join('\n'));
         // csd: ': ' then the line's own 4-space indent = 5 spaces
-        assert.match(L.violations[0], t === CSD ? /exit 0 without FINAL=1: {5}exit 0$/ : /exit 0 without FINAL=1: .*if self_test; then exit 0;/);
+        assert.match(L.violations[0], OWN_PASS.has(t) ? /exit 0 without FINAL=1: {5}exit 0$/ : /exit 0 without FINAL=1: .*if self_test; then exit 0;/);
     });
     test(`A3 must-fail ${t}: the A1 injection (exit 0), a bare exit and exit "$v" at the LC_ALL anchor -> 1 violation each`, () => {
         for (const [inj, rx] of [['exit 0\n', /exit 0 without FINAL=1: exit 0$/], ['exit\n', /exit with arg bare: exit$/], ['exit "$v"\n', /exit with arg var: exit "\$v"$/]]) {
@@ -459,7 +469,7 @@ test('A3 scanner control: the alloc FAKE_NODE heredoc exit 0 lines are heredoc, 
 // =====================================================================================================================
 // A5: 20 cycles of the A1 / A2 mutants over every root: 0 node spawns, 0 entries left in a private TMPDIR / cwd
 // =====================================================================================================================
-test('A5: 20 cycles x 7 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node spawns, TMPDIR and cwd stay empty', { skip }, () => {
+test('A5: 20 cycles x 8 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node spawns, TMPDIR and cwd stay empty', { skip }, () => {
     const c = mkCase();
     let runs = 0;
     for (let k = 0; k < 20; k++) {
@@ -471,7 +481,7 @@ test('A5: 20 cycles x 7 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node 
             }
         }
     }
-    assert.equal(runs, 280);
+    assert.equal(runs, 320);
     assert.equal(c.spawns(), 0, 'a node spawn');
     assert.deepEqual(readdirSync(c.tmp), [], 'TMPDIR entries left');
     assert.deepEqual(readdirSync(c.cwd), [], 'cwd entries left');

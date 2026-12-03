@@ -6,8 +6,11 @@
 //      [] / [--version] / [--version, --v8-options], the --out target absent where the row names one, the private
 //      TMPDIR empty, and the case tree (every entry, its size and mode) unchanged: the refusal precedes every write
 //      (LEDGER law 3). Rows that need a chmod to hold skip under uid 0 with the reason and FAIL under CI=true.
-//      The root's "cannot resolve directory" sites (node binary; MODULE, twice) are UNREACHABLE: `-f` needs the same
-//      search bit as `cd`. Rows N-12 / M-10 keep them, asserting the earlier check that refuses first.
+//      The two `cd` "cannot resolve directory" sites (node binary; MODULE, the 1st) are UNVERIFIED: bash's non-posix
+//      `cd` retries a failed logical chdir physically, which needs only the search bits `-f` already used. N-12 / M-10
+//      map to them and pin the earlier refusal. The `-ef` sites are reached by N-13 / M-11 (a symlink `..` and a decoy
+//      at the logical path) and `MODULE (resolved)` by M-12 (the logical chdir denied, the physical fallback lands on a
+//      NL path).
 //      A positional is checked by the loop's `option name` NL / CR check before the MODULE one: the `MODULE:` label is
 //      reached only after `--` (M-6); a bare positional gets `option name:` (M-7).
 //      Controls K-T6 (cwd a symlink, logical PWD) and K-T5a (`--out sl/o`, sl a symlink to a dir): no refusal, >= 2
@@ -23,6 +26,23 @@
 //   T4 twin: the prototype (git show PROTO_PIN, sha256/8 797aa224) through the same T2 / T3 rows must fail EXACTLY
 //      {V-23, V-25, V-28, H-1, H-2}; every other row passes the same byte-exact oracle (parity). An unreachable pin
 //      skips locally and FAILS under CI=true.
+//   T5 (G2 B2) mutants of a private copy of the root, each one exact-once split / join edit (an anchor that does not
+//      match exactly once FAILS the row by name): M-MAJ (the measured-majors arm -> accept every major >= 24),
+//      M-22 (the Node 22 arm dropped), M-ORD (the Node 22 arm after the catch-all), M-EF (both `-ef` resolve checks
+//      -> `-e` of the logical name: the decoy rows N-13 / M-11 spawn). Each runs every row but L-1 (the
+//      real-node row:
+//      a version-gate mutant crosses it unchanged on a measured major) and must fail EXACTLY its kill set; M-0 (the
+//      unmutated copy) passes every killing row (revert check). M-22 + a v22 fake: iaLive(major 22) throws (A4). On a
+//      refusal-leg major (any but 24 / 26 / 27) the mutant rows SKIP with the reason (C-REFUSELEG).
+//   DC DIE census (text, no spawn): every refusal site of the root's CLI section (the `CLI PARSING & VALIDATION`
+//      header up to the first write, `TMP_DIR=$(mktemp`): each `die "..."`, each nl_refuse / nl_dir label, need,
+//      rep_refuse, v8fl_check, usage, self_test; keyed by its case arm and numbered when repeated) maps to >= 1 row id
+//      of ROWS, every DIE_MAP key is a site, every refuse row is mapped. Controls: a synthetic die line injected into
+//      the section, and one site deleted, each turn the census red. A shape pin: the two `cd` sites' lines run
+//      `cd -- "$NODE_DIR"` / `cd -- "$MOD_DIR"`, the `executable file` site and MODULE #2 hold `-ef` (control: the two
+//      MODULE lines swapped). REACH: each mapped refuse row's msg matches its site's die template (`$VAR` / `${..}` =
+//      .+, `$( )` = .*, the rest literal, whole message); the 2 UNVERIFIED `cd` sites are exempt by name (control: the
+//      r1 map goes red naming each mismatch).
 // Old code: HEAD before the port has no root import-audit.sh: every root row fails (bash exit 127), none skips.
 // Fake node (bash): appends one line per call (its arguments, NL / CR shown as `?`) to the case's spawn.log, answers
 // --version per row and --v8-options from the tracked fixture, else exits 0. Spawns only through capSync (C-S5). No
@@ -176,9 +196,24 @@ const ROWS = [
     R('M-9', 'MODULE a symlink to --out/report.txt (rep_refuse, -ef)', (c) => ['--out', c.o, join(c.m, 'ln.mjs')],
         (c) => repIn(c, join(c.m, 'ln.mjs')),
         { setup: (c) => { oKeep(c); symlinkSync(join(c.o, 'report.txt'), join(c.m, 'ln.mjs')); } }),
-    R('M-10', 'UNREACHABLE "MODULE: cannot resolve directory" (both sites): -f needs the search bit cd needs',
+    R('M-10', 'MODULE in a dir with no search bit: "not found" first; the 1st (cd) site '
+        + '"MODULE: cannot resolve directory" is UNVERIFIED',
         (c) => [j(c, 'ns', 'Mod.mjs')], (c) => notFound(j(c, 'ns', 'Mod.mjs')),
         { setup: nsFile('Mod.mjs', () => 'export {};\n'), perm: (c) => [[j(c, 'ns'), 0o600]] }),
+    R('M-11', 'MODULE l/../Mod.mjs, l a symlink to m/sub, a decoy cwd/Mod.mjs: the -ef site refuses',
+        () => ['l/../Mod.mjs'], () => 'MODULE: cannot resolve directory of l/../Mod.mjs',
+        { setup: (c) => {
+            mkdirSync(join(c.m, 'sub')); symlinkSync(join(c.m, 'sub'), join(c.cwd, 'l'));
+            writeFileSync(join(c.cwd, 'Mod.mjs'), 'export const decoy = 1;\n');
+        } }),
+    R('M-12', 'MODULE l/../d/mod.mjs, cwd/d mode 600: the physical cd fallback lands on a NL path',
+        () => ['l/../d/mod.mjs'], () => `MODULE (resolved): ${NLT}`,
+        { setup: (c) => {
+            mkdirSync(j(c, 'a\nb', 'sub'), { recursive: true }); mkdirSync(j(c, 'a\nb', 'd'));
+            writeFileSync(j(c, 'a\nb', 'd', 'mod.mjs'), 'export {};\n');
+            symlinkSync(j(c, 'a\nb', 'sub'), join(c.cwd, 'l')); mkdirSync(join(c.cwd, 'd'));
+        },
+            perm: (c) => [[join(c.cwd, 'd'), 0o600]] }),
     // N: --node
     R('N-1', '--node a bare name not on PATH', (c) => ['--node', 'no-such-node-ia140', c.mod],
         () => 'node binary not found: no-such-node-ia140'),
@@ -198,9 +233,16 @@ const ROWS = [
     R('N-9', 'env NODE holds a NL', mod, () => `--node: ${NLT}`, { env: () => ({ NODE: 'a\nb' }) }),
     R('N-10', '--node twice', (c) => ['--node', c.node, '--node', c.node, c.mod], () => '--node given more than once'),
     R('N-11', '--node \'\'', (c) => ['--node', '', c.mod], () => '--node must not be empty'),
-    R('N-12', 'UNREACHABLE "node binary: cannot resolve directory": -f needs the search bit cd needs',
+    R('N-12', '--node in a dir with no search bit: "not executable" first; the (cd) site '
+        + '"node binary: cannot resolve directory" is UNVERIFIED',
         (c) => ['--node', j(c, 'ns', 'node'), c.mod], (c) => notExec(j(c, 'ns', 'node')),
         { setup: nsFile('node', (c) => fakeText(c.log, 'v26.8.2')), perm: (c) => [[j(c, 'ns'), 0o600]] }),
+    R('N-13', '--node l/../node, l a symlink to bin/sub, a decoy cwd/node: the -ef site refuses',
+        (c) => ['--node', 'l/../node', c.mod], () => 'node binary is not an executable file: l/../node',
+        { setup: (c) => {
+            mkdirSync(join(c.bin, 'sub')); symlinkSync(join(c.bin, 'sub'), join(c.cwd, 'l'));
+            putFake(join(c.cwd, 'node'), c.log);
+        } }),
     // RU: --runs
     R('RU-1', '--runs 1', (c) => ['--runs', '1', c.mod], () => "--runs must be 2..20, got '1'"),
     R('RU-2', '--runs 21', (c) => ['--runs', '21', c.mod], () => "--runs must be 2..20, got '21'"),
@@ -208,6 +250,8 @@ const ROWS = [
     R('RU-4', '--runs -3', (c) => ['--runs', '-3', c.mod], () => "--runs must be 2..20, got '-3'"),
     R('RU-5', '--runs holds a NL', (c) => ['--runs', '2\n', c.mod], () => `--runs: ${NLT}`),
     R('RU-6', '--runs twice', (c) => ['--runs', '2', '--runs', '3', c.mod], () => '--runs given more than once'),
+    R('RU-7', '--runs as the last argument', (c) => [c.mod, '--runs'], () => '--runs needs a value'),
+    R('RU-8', '--runs \'\'', (c) => ['--runs', '', c.mod], () => '--runs must not be empty'),
     // TO: --timeout
     R('TO-1', '--timeout 0', (c) => ['--timeout', '0', c.mod], () => "--timeout must be 1..300, got '0'"),
     R('TO-2', '--timeout 301', (c) => ['--timeout', '301', c.mod], () => "--timeout must be 1..300, got '301'"),
@@ -215,6 +259,8 @@ const ROWS = [
     R('TO-4', '--timeout holds a CR', (c) => ['--timeout', '5\r', c.mod], () => `--timeout: ${NLT}`),
     R('TO-5', '--timeout twice', (c) => ['--timeout=5', '--timeout', '6', c.mod],
         () => '--timeout given more than once'),
+    R('TO-6', '--timeout as the last argument', (c) => [c.mod, '--timeout'], () => '--timeout needs a value'),
+    R('TO-7', '--timeout \'\'', (c) => ['--timeout', '', c.mod], () => '--timeout must not be empty'),
     // V8: --v8-flags
     R('V8-1', '--v8-flags only blanks', (c) => ['--v8-flags', ' ', c.mod],
         () => '--v8-flags needs at least one flag, got only blanks'),
@@ -240,6 +286,8 @@ const ROWS = [
         { calls: 2 }),
     R('V8-11', 'the same flag on v22.22.0: the major refusal first (1 call)',
         (c) => ['--v8-flags', '--no-such-flag-ia140', c.mod], () => T22, { calls: 1, ver: 'v22.22.0' }),
+    R('V8-12', '--v8-flags as the last argument', (c) => [c.mod, '--v8-flags'], () => '--v8-flags needs a value'),
+    R('V8-13', '--v8-flags \'\'', (c) => ['--v8-flags', '', c.mod], () => '--v8-flags must not be empty'),
     // O: --out
     R('O-1', '--out a symlink', out, (c) => `--out: ${c.o} is a symlink (refused)`, { setup: oLink }),
     R('O-2', '--out a symlink with a trailing /', (c) => ['--out', `${c.o}/`, c.mod],
@@ -289,6 +337,8 @@ const ROWS = [
             out: (c) => j(c, 'r\nx', 'o') }),
     R('O-18', '--out twice', (c) => ['--out', c.o, '--out', c.o, c.mod], () => '--out given more than once',
         { out: (c) => c.o }),
+    R('O-19', '--out as the last argument', (c) => [c.mod, '--out'], () => '--out needs a value'),
+    R('O-20', '--out \'\'', (c) => ['--out', '', c.mod], () => '--out must not be empty'),
     // K: controls (no refusal, the run reaches the canary)
     P('K-T6', 'control: the cwd a symlink (logical PWD) is not refused', mod,
         { setup: (c) => symlinkSync(c.cwd, j(c, 'cl')), cwd: (c) => j(c, 'cl'), not: ['the cwd:'] }),
@@ -490,3 +540,321 @@ test(`[T4] prototype twin (${PROTO_PIN} ${PROTO_SHA8}): the failing set is exact
         }
         assert.deepEqual(failing.sort(), [...TWIN_FAIL].sort(), why.join('\n'));
     });
+
+// ---- T5 (G2 B2): exact-once mutants of a private copy of the root (A3, A4) ----
+const MUTSKIP = skip || (iaRefusal(IA_MAJOR) === null ? false
+    : `C-REFUSELEG: major ${IA_MAJOR} is a refusal leg (mutant rows run on 24 / 26 / 27 only)`);
+const ARM22 = `  22) die "${T22}" ;;\n`;
+const ARMOK = '  24|26|27) ;;\n';
+const ARMN = '  *) die "Node $NODE_MAJOR: not a measured major for import-audit (24, 26, 27)" ;;\n';
+const MUTS = {
+    'M-MAJ': { what: 'the measured-majors arm -> accept every major >= 24', from: ARMOK + ARMN,
+        to: '  *) [[ $NODE_MAJOR -ge 24 ]] || die "Node $NODE_MAJOR: not a measured major for import-audit '
+            + '(24, 26, 27)" ;;\n',
+        kill: ['S-1', 'V-25', 'V-28'] },
+    'M-22': { what: 'the Node 22 arm dropped', from: ARM22, to: '', kill: ['S-1', 'V-22', 'V8-11'] },
+    'M-ORD': { what: 'the Node 22 arm after the catch-all', from: ARM22 + ARMOK + ARMN, to: ARMOK + ARMN + ARM22,
+        kill: ['S-1', 'V-22', 'V8-11'] },
+    'M-EF': { what: 'both -ef resolve checks -> -e of the logical name (VR5)',
+        edits: [['[[ "$NODE_C" -ef "$NODE_RES" ]]', '[[ -e "$NODE_C" ]]'],
+            ['[[ "$MOD_ABS" -ef "$MOD" ]]', '[[ -e "$MOD_ABS" ]]']],
+        kill: ['M-11', 'N-13'] },
+};
+const PLAN_KILL = { 'M-MAJ': ['V-25', 'V-28'], 'M-22': ['V-22'], 'M-ORD': ['V-22'], 'M-EF': ['M-11', 'N-13'] };
+const mutDone = new Map();
+function mutRoot(id) {   // exactly one match or the row fails by name (never a silent no-op)
+    if (mutDone.has(id)) return mutDone.get(id);
+    const src = rd(ROOT);
+    let out = src;
+    if (id !== 'M-0') {
+        for (const [from, to] of MUTS[id].edits ?? [[MUTS[id].from, MUTS[id].to]]) {
+            const n = out.split(from).length - 1;
+            assert.equal(n, 1, `${id}: the anchor ${JSON.stringify(from)} must match exactly once in ${ROOT}, `
+                + `matched ${n}`);
+            out = out.split(from).join(to);
+        }
+        assert.notEqual(out, src, `${id}: the copy equals the root`);
+    }
+    const p = join(mk(`mut-${id}`), 'import-audit.sh');
+    writeFileSync(p, out); chmodSync(p, 0o755);
+    mutDone.set(id, p);
+    return p;
+}
+function failingSet(root, keep) {
+    const failing = [], why = [];
+    for (const row of ROWS) {
+        if (!keep(row) || (row.perm && UID0)) continue;
+        const e = runRow(row, root);
+        if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
+    }
+    return { failing: failing.sort(), why: why.join('\n') };
+}
+for (const [id, m] of Object.entries(MUTS)) {
+    test(`[T5 ${id}] ${m.what}: every row but L-1 fails EXACTLY ${m.kill.join(' ')}`, { skip: MUTSKIP }, () => {
+        const { failing, why } = failingSet(mutRoot(id), (row) => row.id !== 'L-1');
+        for (const k of PLAN_KILL[id]) {
+            assert.ok(failing.includes(k), `${id}: the plan's killing row ${k} passed\n${why}`);
+        }
+        assert.deepEqual(failing, [...m.kill].sort(), why);
+    });
+}
+const KILL_ALL = [...new Set(Object.values(MUTS).flatMap((m) => m.kill))].sort();
+test(`[T5 M-0] revert check: the unmutated private copy passes every killing row (${KILL_ALL.join(' ')})`,
+    { skip: MUTSKIP }, () => {
+        const { failing, why } = failingSet(mutRoot('M-0'), (row) => KILL_ALL.includes(row.id));
+        assert.deepEqual(failing, [], why);
+    });
+test('[T5 M-22-A4] M-22 + a v22 fake node: iaLive(major 22) throws; the unmutated copy is refused', { skip: MUTSKIP },
+    () => {
+        const run = (root, c, what) => spawn(BASH, [root, c.mod],
+            { cwd: c.cwd, env: cleanEnv({ TMPDIR: c.tmp, NODE: c.node }) }, what);
+        const c = mkCase('v22.22.0');
+        const r = run(mutRoot('M-22'), c, 'T5 M-22-A4');
+        assert.equal(r.status, 2, msg(r));
+        assert.throws(() => iaLive(r, c, null, { major: 22 }), { name: 'AssertionError' }, msg(r));
+        const c0 = mkCase('v22.22.0');
+        assert.equal(iaLive(run(mutRoot('M-0'), c0, 'T5 M-0-A4'), c0, null, { major: 22 }), 'refused');
+    });
+
+// ---- DC (G2 B2): the DIE census of the root's CLI section (a text gate, no spawn) ----
+// Site keys: `[<case arm>) ]<die text | nl_refuse <label> | nl_dir <label> | need | rep_refuse | v8fl_check | usage |
+// self_test>`, ` #<n>` from the 2nd repeat on. UNVERIFIED sites map to the row that pins the earlier refusal.
+const DIE_MAP = {
+    '--help|--self-test) $a takes no =value': ['U-3', 'U-4'],
+    '*) $a must not be empty': ['U-5'],
+    'nl_refuse option name': ['U-7', 'M-7'],
+    '-h|--help) usage': ['H-1', 'H-2'],
+    '--self-test) --self-test takes no other argument': ['U-8', 'U-9', 'U-10'],
+    '--self-test) self_test': ['S-1'],
+    '--node) --node given more than once': ['N-10'],
+    '--node) need': ['U-6'],
+    '--node) $a must not be empty': ['N-11'],
+    '--runs) --runs given more than once': ['RU-6'],
+    '--runs) need': ['RU-7'],
+    '--runs) $a must not be empty': ['RU-8'],
+    '--timeout) --timeout given more than once': ['TO-5'],
+    '--timeout) need': ['TO-6'],
+    '--timeout) $a must not be empty': ['TO-7'],
+    '--v8-flags) --v8-flags given more than once': ['V8-9'],
+    '--v8-flags) need': ['V8-12'],
+    '--v8-flags) $a must not be empty': ['V8-13'],
+    '--out) --out given more than once': ['O-18'],
+    '--out) need': ['O-19'],
+    '--out) $a must not be empty': ['O-20'],
+    '-*) unknown option: $a$(hint ': ['U-1', 'U-2', 'U-11'],
+    'nl_refuse the cwd': ['C-1', 'C-2'],
+    'nl_refuse --node': ['N-5', 'N-6', 'N-9'],
+    'nl_refuse --runs': ['RU-5'],
+    'nl_refuse --timeout': ['TO-4'],
+    'nl_refuse --v8-flags': ['V8-8'],
+    'nl_refuse MODULE': ['M-6'],
+    'nl_refuse --out': ['O-16'],
+    'expected exactly 1 MODULE file, got ${#POS[@]} (see --help)': ['M-1', 'M-2'],
+    'MODULE not found (or not a readable file): $MOD': ['M-3', 'M-4', 'M-5', 'M-10'],
+    '--runs must be 2..20, got \'$RUNS\'': ['RU-1', 'RU-2', 'RU-3', 'RU-4'],
+    '--timeout must be 1..300, got \'$TIMEOUT\'': ['TO-1', 'TO-2', 'TO-3'],
+    '--v8-flags needs at least one flag, got only blanks': ['V8-1'],
+    '--v8-flags takes flags only (each starts with -- and a letter), got \'$f\'': ['V8-2'],
+    '--v8-flags must not set $f: conflicts with tool-owned trace flags': ['V8-3', 'V8-4'],
+    '--v8-flags must not set $f: node preload/eval/print flag is refused': ['V8-5'],
+    [`--v8-flags must not set $f: ${FAM}`]: ['V8-6', 'V8-7'],
+    '--out: $OUT is a symlink (refused)': ['O-1', 'O-2', 'O-3'],
+    '--out: $OUT exists and is not a directory': ['O-4'],
+    '--out: $OUT/raw exists and is not a directory': ['O-5'],
+    '--out: $OUT/raw is not readable': ['O-6'],
+    '--out: $OUT/raw is a symlink (refused)': ['O-7'],
+    '--out: $OUT/raw is not empty (give a new or empty DIR)': ['O-8'],
+    '--out: $OUT/report.txt is a symlink (refused)': ['O-9'],
+    '--out: cannot write $OUT/report.txt': ['O-10', 'O-11', 'O-12'],
+    '--out: $OUT/report.txt has another hard link (refused)': ['O-13'],
+    '--out: cannot create $OUT/raw ($OUT_UP is not a writable directory)': ['O-14', 'O-15'],
+    'nl_dir --out (resolved)': ['O-17'],
+    rep_refuse: ['M-8', 'M-9'],
+    'node binary not found: $NODE_BIN': ['N-1'],
+    'node binary is not executable: $NODE_RES': ['N-2', 'N-3', 'N-4', 'N-8', 'N-12'],
+    // UNVERIFIED: non-posix cd retries a failed logical chdir physically (needs only the search bits -f used)
+    'node binary: cannot resolve directory of $NODE_RES': ['N-12'],
+    'node binary is not an executable file: $NODE_RES': ['N-13'],
+    'nl_refuse --node (resolved)': ['N-7'],
+    'MODULE: cannot resolve directory of $MOD': ['M-10'],   // UNVERIFIED: the cd site, as the node binary one
+    'MODULE: cannot resolve directory of $MOD #2': ['M-11'],
+    'nl_refuse MODULE (resolved)': ['M-12'],
+    'cannot probe $NODE_RES --version': ['P-1'],
+    'cannot read version from $NODE_RES': ['P-2'],
+    'cannot parse node version: ${GOT_VER//[^ -~]/?}': ['P-3', 'P-4'],
+    [`22) ${T22}`]: ['V-22', 'V8-11'],
+    '*) Node $NODE_MAJOR: not a measured major for import-audit (24, 26, 27)': ['V-23', 'V-25', 'V-28'],
+    v8fl_check: ['V8-10'],
+};
+// the full die argument (a `$( ... )` with its own quotes kept whole); the site key keeps the short form
+const DIE_FULL = /\bdie "((?:[^"\\$]|\\.|\$\((?:[^()]|\([^()]*\))*\)|\$)*)"/g;
+function dieSites(src) {   // -> [{ k, line, tpl }] per site of the CLI section (fails closed on a moved bound)
+    const ls = src.split('\n');
+    const a = ls.filter((l) => /^# CLI PARSING & VALIDATION/.test(l));
+    const b = ls.filter((l) => /^TMP_DIR=\$\(mktemp /.test(l));
+    assert.equal(a.length, 1, 'DC: the CLI section header must match exactly once');
+    assert.equal(b.length, 1, 'DC: the first-write bound (TMP_DIR=$(mktemp ...) must match exactly once');
+    const sec = ls.slice(ls.indexOf(a[0]) + 1, ls.indexOf(b[0]));
+    const sites = [], seen = new Map();
+    const add = (arm, what, line, tpl) => {
+        const k0 = arm ? `${arm}) ${what}` : what;
+        const n = (seen.get(k0) ?? 0) + 1;
+        seen.set(k0, n);
+        sites.push({ k: n === 1 ? k0 : `${k0} #${n}`, line, tpl });
+    };
+    for (const line of sec) {
+        if (/^\s*#/.test(line)) continue;
+        const code = line.replace(/\s#\s.*$/, '');
+        const arm = (/^\s*([^\s()]+)\)\s/.exec(code) ?? [])[1] ?? '';
+        const hits = [];
+        const full = new Map([...code.matchAll(DIE_FULL)].map((m) => [m.index, m[1]]));
+        for (const m of code.matchAll(/\bdie "((?:[^"\\]|\\.)*)"/g)) {
+            hits.push([m.index, m[1], { die: full.get(m.index) }]);
+        }
+        for (const m of code.matchAll(/\b(nl_refuse|nl_dir) "([^"]*)"/g)) {
+            hits.push([m.index, `${m[1]} ${m[2]}`, { nl: m[2], via: m[1] }]);
+        }
+        for (const m of code.matchAll(/(?<![\w-])(need|rep_refuse|v8fl_check|usage|self_test)(?![\w-])/g)) {
+            if (code.slice(m.index - 1, m.index) !== '"' && !/^\s*\w+\(\)/.test(code)) {
+                hits.push([m.index, m[1], { fn: m[1] }]);
+            }
+        }
+        for (const [, what, tpl] of hits.sort((x, y) => x[0] - y[0])) add(arm, what, line, tpl);
+    }
+    return sites;
+}
+// TASK 5 shape pin: the two `cd` sites and the two `-ef` sites, by source line
+const SHAPE = {
+    'node binary: cannot resolve directory of $NODE_RES': /\$\(cd -- "\$NODE_DIR"/,
+    'MODULE: cannot resolve directory of $MOD': /\$\(cd -- "\$MOD_DIR"/,
+    'node binary is not an executable file: $NODE_RES': /\s-ef\s/,
+    'MODULE: cannot resolve directory of $MOD #2': /\s-ef\s/,
+};
+function censusProblems(src, map = DIE_MAP) {
+    const sites = dieSites(src), keys = sites.map((s) => s.k), p = [];
+    const ids = new Set(ROWS.map((r) => r.id));
+    for (const k of keys) if (!Object.hasOwn(map, k)) p.push(`site with no row: ${JSON.stringify(k)}`);
+    for (const k of Object.keys(map)) {
+        if (!keys.includes(k)) p.push(`DIE_MAP key with no site: ${JSON.stringify(k)}`);
+    }
+    for (const [k, v] of Object.entries(map)) {
+        if (v.length === 0) p.push(`${JSON.stringify(k)} maps to 0 rows`);
+        for (const id of v) if (!ids.has(id)) p.push(`${JSON.stringify(k)} maps to an unknown row ${id}`);
+    }
+    const mapped = new Set(Object.values(map).flat());
+    for (const r of ROWS) if (r.kind === 'refuse' && !mapped.has(r.id)) p.push(`refuse row ${r.id} maps to no site`);
+    for (const [k, re] of Object.entries(SHAPE)) {
+        const s = sites.find((x) => x.k === k);
+        if (!s || !re.test(s.line)) p.push(`shape: ${JSON.stringify(k)} is not on a ${re} line`);
+    }
+    return { keys, p };
+}
+test('[DC-1] DIE census: every refusal site of the CLI section maps to >= 1 row and back', () => {
+    const { keys, p } = censusProblems(rd(ROOT));
+    assert.equal(keys.length, Object.keys(DIE_MAP).length, `sites ${keys.length}: ${JSON.stringify(keys)}`);
+    assert.deepEqual(p, []);
+});
+const swapOnce = (src, x, y) => {   // exact-once swap of two whole lines
+    for (const l of [x, y]) assert.equal(src.split(l).length - 1, 1, `swap anchor ${JSON.stringify(l)}: not once`);
+    return src.split(x).join('\0').split(y).join(x).split('\0').join(y);
+};
+test('[DC-2] DIE census controls: a synthetic die line, one site deleted, the 2 MODULE lines swapped: each red', () => {
+    const src = rd(ROOT), at = 'nl_refuse "the cwd" "$PWD"\n';
+    assert.equal(src.split(at).length - 1, 1, 'DC-2: the injection anchor must match exactly once');
+    const inj = src.split(at).join(`${at}[[ -n "$PWD" ]] || die "ia-140 synthetic census die"\n`);
+    assert.deepEqual(censusProblems(inj).p, ['site with no row: "ia-140 synthetic census die"']);
+    const del = '    --out) [[ $SEEN_OUT -eq 0 ]] || die "--out given more than once"; ';
+    assert.equal(src.split(del).length - 1, 1, 'DC-2: the deletion anchor must match exactly once');
+    const { p } = censusProblems(src.split(del).join('    --out) '));
+    assert.deepEqual(p, ['DIE_MAP key with no site: "--out) --out given more than once"']);
+    const md = 'die "MODULE: cannot resolve directory of $MOD"\n', mk1 = 'MODULE: cannot resolve directory of $MOD';
+    const sw = swapOnce(src, `MOD_DIR=$(cd -- "$MOD_DIR" 2>/dev/null && pwd) || ${md}`,
+        `[[ "$MOD_ABS" -ef "$MOD" ]] || ${md}`);
+    assert.deepEqual(censusProblems(sw).p, [`shape: ${JSON.stringify(mk1)} is not on a ${SHAPE[mk1]} line`,
+        `shape: ${JSON.stringify(`${mk1} #2`)} is not on a /\\s-ef\\s/ line`]);
+});
+
+// ---- DC REACH (Q-S3-DCREACH (b)): a mapped refuse row's msg matches its site's die template ----
+// Template: `$VAR` / `${...}` = .+, `$( ... )` = .* (a hint may print nothing), `\x` = x, the rest literal; whole
+// message. A call site (need / rep_refuse / v8fl_check) takes the die templates of that function's body; nl_refuse /
+// nl_dir <label> take nl_refuse's with `$l` = the label (nl_dir must hand its label to nl_refuse). Pinned exempt list:
+// EXACTLY the 2 UNVERIFIED `cd` sites (their rows pin the earlier refusal); never widened to pass a row.
+const REACH_EXEMPT = ['node binary: cannot resolve directory of $NODE_RES', 'MODULE: cannot resolve directory of $MOD'];
+const SYN = (() => {   // a synthetic case for the msg functions (no file is made)
+    const dir = '/ia140/c';
+    return { dir, bin: `${dir}/bin`, cwd: `${dir}/cwd`, tmp: `${dir}/tmp`, m: `${dir}/m`, o: `${dir}/o`,
+        node: `${dir}/bin/node`, mod: `${dir}/m/Mod.mjs`, log: `${dir}/spawn.log` };
+})();
+const reEsc = (ch) => ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+function tplRe(t) {
+    let s = '';
+    for (let i = 0; i < t.length;) {
+        const r = /^(?:\\.|\$\((?:[^()]|\([^()]*\))*\)|\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|[0-9#?@*$!-]))/.exec(t.slice(i));
+        if (r) {
+            const x = r[0];
+            s += x[0] === '\\' ? reEsc(x[1]) : x[1] === '(' ? '.*' : '.+';
+            i += x.length;
+        } else {
+            s += reEsc(t[i]);
+            i += 1;
+        }
+    }
+    return new RegExp(`^${s}$`, 's');
+}
+function fnBody(src, name) {   // the lines of `name() {` up to the first `}` line
+    const ls = src.split('\n');
+    const at = ls.findIndex((l) => l.startsWith(`${name}() {`));
+    if (at < 0) return [];
+    const end = ls.findIndex((l, i) => i > at && /^}/.test(l));
+    return ls.slice(at, end < 0 ? ls.length : end + 1);
+}
+const fnTpls = (src, name) => fnBody(src, name).filter((l) => !/^\s*#/.test(l))
+    .flatMap((l) => [...l.matchAll(DIE_FULL)].map((m) => m[1]));
+function siteTpls(src, s) {
+    if (s.tpl.die !== undefined) return [s.tpl.die];
+    if (s.tpl.nl !== undefined) {
+        if (s.tpl.via === 'nl_dir' && !fnBody(src, 'nl_dir').some((l) => /\bnl_refuse "\$1"/.test(l))) return [];
+        return fnTpls(src, 'nl_refuse').map((t) => t.split('$l').join(s.tpl.nl.split('$').join('\\$')));
+    }
+    return fnTpls(src, s.tpl.fn);
+}
+function reachProblems(src, map = DIE_MAP) {
+    const sites = dieSites(src), p = [];
+    for (const [k, v] of Object.entries(map)) {
+        const s = sites.find((x) => x.k === k);
+        if (REACH_EXEMPT.includes(k) || !s) continue;   // a key with no site is the census's finding
+        const res = siteTpls(src, s).map(tplRe);
+        const rows = v.map((id) => ROWS.find((r) => r.id === id)).filter((r) => r && r.kind === 'refuse');
+        if (rows.length && !res.length) p.push(`REACH: site ${JSON.stringify(k)} has no die template`);
+        for (const r of rows) {
+            const m = r.msg(SYN);
+            if (res.length && !res.some((re) => re.test(m))) {
+                p.push(`REACH: row ${r.id} ${JSON.stringify(m)} does not match site ${JSON.stringify(k)}`);
+            }
+        }
+    }
+    return p;
+}
+test('[DC-3] DIE census REACH: every mapped refuse row matches its site\'s die template (2 cd sites exempt)', () => {
+    assert.equal(REACH_EXEMPT.length, 2, 'REACH_EXEMPT is pinned to exactly the 2 UNVERIFIED cd sites');
+    for (const k of REACH_EXEMPT) {
+        assert.ok(Object.hasOwn(DIE_MAP, k) && /cd --/.test(SHAPE[k]?.source ?? ''), `exempt ${k}: not a cd site`);
+    }
+    assert.deepEqual(reachProblems(rd(ROOT)), []);
+});
+test('[DC-4] DIE census REACH control: the r1 map (N-12 / M-10 / M-6 + C-1 on the 3 reached sites) goes red', () => {
+    const src = rd(ROOT);
+    const r1 = { ...DIE_MAP, 'node binary is not an executable file: $NODE_RES': ['N-12'],
+        'MODULE: cannot resolve directory of $MOD #2': ['M-10'], 'nl_refuse MODULE (resolved)': ['M-6', 'C-1'] };
+    const nl = (t) => JSON.stringify(`${t}: ${NLT}`);
+    assert.deepEqual(reachProblems(src, r1), [
+        `REACH: row N-12 ${JSON.stringify(notExec(j(SYN, 'ns', 'node')))} does not match site `
+            + `${JSON.stringify('node binary is not an executable file: $NODE_RES')}`,
+        `REACH: row M-10 ${JSON.stringify(notFound(j(SYN, 'ns', 'Mod.mjs')))} does not match site `
+            + `${JSON.stringify('MODULE: cannot resolve directory of $MOD #2')}`,
+        `REACH: row M-6 ${nl('MODULE')} does not match site ${JSON.stringify('nl_refuse MODULE (resolved)')}`,
+        `REACH: row C-1 ${nl('the cwd')} does not match site ${JSON.stringify('nl_refuse MODULE (resolved)')}`,
+    ]);
+    assert.deepEqual(censusProblems(src, r1).p,
+        ['refuse row M-11 maps to no site', 'refuse row M-12 maps to no site', 'refuse row N-13 maps to no site']);
+});

@@ -27,10 +27,14 @@
 //   ROW 6  must-fail controls: a DRIVER named report.txt OUTSIDE --out is not refused by the new text and spawns node (>= 1)
 //   ROW 8  env OUT_NAMES ('*' with cwd = D, 'drv.js') never joins the bb / dd / ic / shape-diff refusal list (r1 B1; shape-diff:
 //          ruling Q-B107-SDOUTNAMES (a), b107 G-E B4 assigns OUT_NAMES="" at init; code-size-diff: PLAN A14-6, OUT_NAMES="" at
-//          init, A14-1 joins it here with no old twin). 10 rows (5 tools x 2 values); shape-diff's 2
+//          init, A14-1 joins it here with no old twin). 12 rows (6 tools x 2 values); shape-diff's 2
 //          rows have an old twin: the 9770f78 built root (sha256/8 edecd742, before the fix) must give the named refusal;
 //          code-size-diff's 2 rows have a ROW 5-form mutant twin (PLAN A17-2): its live root with the `OUT_NAMES=""` line
-//          dropped must give the same named refusal (rc 2, 0 spawns, `<D>/drv.js is an input file of this run`)
+//          dropped must give the same named refusal (rc 2, 0 spawns, `<D>/drv.js is an input file of this run`).
+//          import-audit (1.4.0 ia-140 G2 B2, PLAN-G2-refusal T7, SPEC C-OUTNAMES): its prototype never set
+//          OUT_NAMES and rep_refuse reads `${OUT_NAMES-}`; the root sets OUT_NAMES="" at init. 2 live rows (its one
+//          MODULE is D/drv.js)
+//          + the same mutant twin form (its `OUT_NAMES=""` line dropped -> the named refusal, rc 2, 0 spawns)
 //   ROW 7  retention: the mkdtemp top is removed in after(); the live `git status --porcelain` `??` set is unchanged
 // Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (code-size-diff's
 // probe, whose expression names process.platform, gets a 3-field `node V8 platform-arch` line), else exits 0.
@@ -135,8 +139,8 @@ function run(root, c, argv, what, extra = {}, cwd = c.cwd) {
 // every entry under --out (recursive, sorted): a refusal before any write leaves this list as it was
 const tree = (c) => readdirSync(c.o, { recursive: true }).map(String).sort();
 // driver mode argv for a before / after pair (bytecode-budget takes ONE driver: the before)
-const SD = 'shape-diff', CSD = 'code-size-diff';
-const DRIVERS = (tool, b, a) => (tool === 'bytecode-budget' ? ['--fn', 'add', b] : tool === 'inlining-budget-diff' ? [...IBDA, b, a] : ['--fn', 'add', b, a]);
+const SD = 'shape-diff', CSD = 'code-size-diff', IA = 'import-audit';
+const DRIVERS = (tool, b, a) => (tool === IA ? [b] : tool === 'bytecode-budget' ? ['--fn', 'add', b] : tool === 'inlining-budget-diff' ? [...IBDA, b, a] : ['--fn', 'add', b, a]);
 
 // ROWS: name -> { tools, setup(c) -> { argv, victim, want } }. victim = the file whose sha256 must not move; want = a stderr fragment.
 const ROWS = {};
@@ -295,40 +299,41 @@ function sdOldRoot() {
     writeFileSync(p, g.stdout); chmodSync(p, 0o755);
     return (SDOLD = p);
 }
-// the code-size-diff ROW 8 twin (PLAN A17-2): an exact-once, count-checked copy of the live root with its `OUT_NAMES=""` line
+// the code-size-diff (PLAN A17-2) and import-audit (ia-140 T7) ROW 8 twin: an exact-once, count-checked copy of the
+// live root with its `OUT_NAMES=""` line
 // (the option-init reset of PLAN A14-6) dropped, so the inherited value joins rep_refuse
-let CSDON = null;
-function outNamesMut() {
-    if (CSDON) return CSDON;
-    const live = rd(LIVE(CSD)), from = '\nOUT_NAMES=""';
+const ONMUT = {};
+function outNamesMut(tool) {
+    if (ONMUT[tool]) return ONMUT[tool];
+    const live = rd(LIVE(tool)), from = '\nOUT_NAMES=""';
     const n = live.split(from).length - 1;
-    assert.equal(n, 1, `${CSD} OUT_NAMES mutant: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
+    assert.equal(n, 1, `${tool} OUT_NAMES mutant: the anchor ${JSON.stringify(from)} matched ${n} times (want 1)`);
     const at = live.indexOf(from), end = live.indexOf('\n', at + 1);
     const src = live.slice(0, at) + live.slice(end);
-    assert.notEqual(src, live, `${CSD} OUT_NAMES mutant: the copy equals the live root`);
-    assert.ok(!src.includes(from), `${CSD} OUT_NAMES mutant: the reset line is still there`);
-    const p = join(mk('csdon'), `${CSD}.sh`);
+    assert.notEqual(src, live, `${tool} OUT_NAMES mutant: the copy equals the live root`);
+    assert.ok(!src.includes(from), `${tool} OUT_NAMES mutant: the reset line is still there`);
+    const p = join(mk('onmut'), `${tool}.sh`);
     writeFileSync(p, src); chmodSync(p, 0o755);
-    return (CSDON = p);
+    return (ONMUT[tool] = p);
 }
 function row8(root, tool, val, what) {
     const c = mkCase();
     const v = join(c.o, 'drv.js'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
     return { c, v, r: run(root, c, DRIVERS(tool, v, join(c.x, 'after.js')), what, { OUT_NAMES: val }, c.o) };
 }
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', SD, CSD]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', SD, CSD, IA]) {
     for (const val of ['*', 'drv.js']) {
         test(`ROW 8 ${tool}: env OUT_NAMES=${JSON.stringify(val)}, a DRIVER D/drv.js inside --out D is not refused, >= 1 spawn`, { skip }, () => {
             const { c, r } = row8(LIVE(tool), tool, val, `${tool} OUT_NAMES`);
             assert.ok(!/is an input file of this run/.test(r.stderr), msg(r));
             assert.ok(c.spawns() >= 1, `0 spawns: refused before node\n${msg(r)}`);
         });
-        if (tool === CSD) {   // PLAN A17-2 (r1 n1): the ROW 5-form mutant twin, the OUT_NAMES reset line dropped
+        if (tool === CSD || tool === IA) {   // PLAN A17-2 (r1 n1), ia-140 T7: the ROW 5-form mutant twin
             test(`ROW 8 mutant twin ${tool} (OUT_NAMES="" dropped): env OUT_NAMES=${JSON.stringify(val)} -> the named refusal, rc 2, 0 spawns`, { skip }, () => {
-                const { c, v, r } = row8(outNamesMut(), tool, val, `${tool} OUT_NAMES (mutant)`);
+                const { c, v, r } = row8(outNamesMut(tool), tool, val, `${tool} OUT_NAMES (mutant)`);
                 assert.equal(r.status, 2, msg(r));
                 assert.equal(c.spawns(), 0, `the refusal must precede every spawn\n${msg(r)}`);
-                assert.ok(r.stderr.split('\n').includes(`${CSD}: ${inputMsg(c, 'drv.js')} (${v}): the run would overwrite it`), `the named refusal is missing\n${msg(r)}`);
+                assert.ok(r.stderr.split('\n').includes(`${tool}: ${inputMsg(c, 'drv.js')} (${v}): the run would overwrite it`), `the named refusal is missing\n${msg(r)}`);
             });
             continue;
         }
