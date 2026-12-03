@@ -6,8 +6,9 @@
 // two port-new files, MANIFEST.sha256):
 //   PROBE_ROWS   the 208 run-probes.sh rows in source order (PROBE-ROWS.tsv): { id, lane, kind, file, rc, verdict,
 //                arg, premise, recs }. kind probe / exact / merged / premise / twin / dir rows run through runRow();
-//                bespoke rows are code in their row file. Research ids verbatim: 8 ids name 2 rows each (a lane-1
-//                premise row and a lane-2 matrix row: DUP_IDS), so ROW_FILE values are arrays.
+//                bespoke rows are code in their row file, or bespokeRow (BESPOKE_IDS). Research ids verbatim: 8 ids
+//                name 2 rows each (a lane-1 premise row and a lane-2 matrix row: DUP_IDS), so ROW_FILE values are
+//                arrays.
 //   ATTACK_ROWS  the 17 ATTACK-EXPECT.tsv rows, id `atk:<case>:<mode>`; ASSERT_ROWS the 14 ASSERT-EXPECT.tsv rows,
 //                id `asrt:<case>:<mode>`.
 //   ROW_FILE     Map id -> frozen array of row-file names (lane 0 + 2 -> probes-core, 1 -> probes-premise, 3 + 4 ->
@@ -17,13 +18,14 @@
 // Matchers (pure, ports of run-probes.sh / run-attacks.sh): verifyOutput, recsOf, readingHead, mergedMatch, lanesOk,
 // judgeAttack, ereAll. Runs: toolRun (the built root through a /bin/bash -c wrapper; refusal legs through G2's
 // iaLive), premiseRun (capSync group:true), inject (split / join, exactly one match), runRow(root, id) -> { res,
-// reading } for the data kinds, metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth.
-import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, constants }
-    from 'node:fs';
+// reading } for the data kinds, bespokeRow(root, id) -> { res, reading } for the 8 mutant-killing bespoke rows
+// (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine), metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth.
+import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, existsSync,
+    readdirSync, constants } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
-import { capSync } from './spawn-cap.mjs';
+import { capSync, noTimeout } from './spawn-cap.mjs';
 import { IA_MAJOR, iaRefusal, iaShim, iaLive } from './ia-live.mjs';
 
 export const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'import-audit');
@@ -330,7 +332,8 @@ export function rowsOf(id, lane) {
     return PROBE_ROWS.filter((r) => r.id === id && (lane === undefined || r.lane === lane));
 }
 // runRow(root, id, { lane, node, major }) -> { res: 'pass' | 'fail' | 'refused', reading } (reading untruncated; ''
-// on a pass). A DUP_IDS id needs its lane. Bespoke rows throw: they are code in their row file.
+// on a pass). A DUP_IDS id needs its lane. Bespoke rows throw: they are code in their row file (BESPOKE_IDS run
+// through bespokeRow).
 export function runRow(root, id, o = {}) {
     const rs = rowsOf(id, o.lane);
     if (rs.length !== 1) throw new Error(`runRow: ${rs.length} rows for [${id}] lane ${o.lane} (DUP_IDS need a lane)`);
@@ -398,7 +401,163 @@ export function runRow(root, id, o = {}) {
         return { res: m.ok ? 'pass' : 'fail', reading: m.ok ? '' : fail(id, `${readingHead(t.out)} mode=${mode} `
             + `premise=${row.premise} got_rc=${t.rc} want=${row.rc}/${row.verdict} ${m.why}`, t.out) };
     }
-    throw new Error(`runRow: [${id}] is a bespoke row (code in ${laneFile(row.lane)})`);
+    throw new Error(`runRow: [${id}] is a bespoke row (${BESPOKE_IDS.includes(id) ? 'run it with bespokeRow'
+        : `code in ${laneFile(row.lane)}`})`);
+}
+
+// ---- bespokeRow: the 8 lane-2 bespoke rows that kill root mutants (C-G4BESPOKE; run-probes.sh :642-849) -----------
+// Bodies moved from import-audit-probes-core.test.mjs (its rows call bespokeRow(ROOT, id)): the same conditions and
+// fail texts, each assert now a { res, reading } return. G4 runs them on a mutated copy. The root is an argument only.
+// the 6 inject anchors (run-probes.sh :20-24, :729, :748-752, :766; prototype text, single match in the root)
+const LZ_GONE_NEW = 'const _getOwnPropDesc = Object.getOwnPropertyDescriptor; '
+    + 'Object.defineProperty(globalThis, "Buffer", '
+    + '{ value: Object.getOwnPropertyDescriptor(globalThis, "Buffer").get.call(globalThis), writable: true, '
+    + 'configurable: true });';
+const WTRAP_NEW = [
+    'Object.defineProperty(globalThis, "__ia_walk_trap_g", { configurable: true, get() { throw new Error("walk ran a '
+        + 'global getter"); } });',
+    'const _iaTrapFn = () => 0;',
+    'Object.defineProperty(_iaTrapFn, "prototype", { configurable: true, get() { throw new Error("walk ran a prototype '
+        + 'getter"); } });',
+    'Object.defineProperty(globalThis, "__ia_walk_trap_f", { configurable: true, writable: true, value: _iaTrapFn });',
+    'let g0 = snapDesc(globalThis);',
+].join('\n');
+export const ANCHORS = Object.freeze({
+    'C2-trace-awk-dead': Object.freeze(['st == 1 && /Invalidating protector cell / {',
+        'st == 1 && /Invalidating protector cellX / {']),
+    'C6-walk-no-getter': Object.freeze(['let g0 = snapDesc(globalThis);', WTRAP_NEW]),
+    'C6-dead-walk': Object.freeze(['for (let wi = 0; wi < g0.keys.length; wi++) {',
+        'for (let wi = 0; wi < 0; wi++) {']),
+    'ST-dead-statics': Object.freeze(['for (let si = 0; si < g0.keys.length; si++) {',
+        'for (let si = 0; si < 0; si++) {']),
+    'LZ-entry-gone': Object.freeze(['const _getOwnPropDesc = Object.getOwnPropertyDescriptor;', LZ_GONE_NEW]),
+    'NB-g0-nonconverge': Object.freeze(['for (let pass = 0; pass < 4 && ',
+        'for (let pass = 0; (globalThis["__ia_grow" + pass] = 1, pass < 4) && ']),
+});
+export const BESPOKE_IDS = Object.freeze(['C2-trace-awk-dead', 'NB-g0-nonconverge', 'C1-detached-inherit',
+    'C5-env-write', 'C6-walk-no-getter', 'C6-dead-walk', 'ST-dead-statics', 'LZ-entry-gone']);
+export function psRows() {
+    const r = capSync('ps', ['-Ao', 'pid=,ppid=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 1 << 24 }, 30000, 'ps -Ao pid=,ppid=,args=');
+    noTimeout(r, 'ps -Ao pid=,ppid=,args=');
+    if (r.status !== 0) throw new Error(`ps rc ${r.status}: ${r.stderr}`);
+    return String(r.stdout).split('\n').map((l) => l.trim()).filter((l) => l !== '').map((l) => l.split(/\s+/));
+}
+// run-probes.sh ppid1_mine: PPID-1 `cat`, watchdog `sleep 2`, the grandchild `/bin/sleep 6`
+export const ppid1Mine = () => psRows().filter((f) => f[1] === '1' && (f[2] === 'cat'
+    || (f[2] === 'sleep' && f[3] === '2') || (f[2] === '/bin/sleep' && f[3] === '6'))).length;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const SECRET = 'IA_SECRET_VALUE_MUST_NOT_LEAK';
+function hitsIn(paths) {
+    const hits = [];
+    const walk = (p) => {
+        let st;
+        try { st = statSync(p); } catch { return; }
+        if (st.isDirectory()) { for (const n of readdirSync(p)) walk(join(p, n)); return; }
+        if (readFileSync(p, 'latin1').includes(SECRET)) hits.push(p);
+    };
+    for (const p of paths) walk(p);
+    return hits;
+}
+const B_PASS = Object.freeze({ res: 'pass', reading: '' });
+const B_REFUSED = Object.freeze({ res: 'refused', reading: '' });
+// the row's assertion text: readingHead, the row's fields, the first 200 chars, then the untruncated READING line
+const bFail = (id, fields, out) => ({ res: 'fail', reading: fail(id, `${readingHead(out)} ${fields}`, out) });
+// a private root copy with one anchor replaced (exactly one match); an inject rc != 0 is a harness error: it throws
+function bInject(root, id, w, name) {
+    const dst = join(w.dir, name);
+    const [old, neu] = ANCHORS[id];
+    const inj = inject(root, dst, old, neu);
+    if (inj.rc !== 0) throw new Error(`[${id}] inject rc ${inj.rc}: ${inj.why}`);
+    return { dst, rc: inj.rc };
+}
+// one inject row, run on empty.mjs: NO-VERDICT (rc 2) with wantReason
+function injectRow(root, id, wantReason, ro) {
+    const w = workDir();
+    try {
+        const inj = bInject(root, id, w, `inj-${id}.sh`);
+        const t = toolRun(inj.dst, { ...ro, args: [join(FIX, 'empty.mjs')], work: w });
+        if (t.refused) return B_REFUSED;
+        return verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', [wantReason]) ? B_PASS
+            : bFail(id, `inject_rc=${inj.rc} rc=${t.rc}`, t.out);
+    } finally {
+        w.done();
+    }
+}
+const B_INJECT = Object.freeze({
+    'C2-trace-awk-dead': 'protector liveness canary failed (missing P ArraySpeciesLookupChain)',
+    'C6-dead-walk': 'empty or malformed baseline snapshot (b=1 g=',
+    'ST-dead-statics': 'empty or malformed baseline snapshot',
+    'LZ-entry-gone': 'driver exited 1',
+    'NB-g0-nonconverge': 'driver exited 3',
+});
+// bespokeRow(root, id, { node, major }) -> { res: 'pass' | 'fail' | 'refused', reading } (runRow's shape: reading
+// untruncated, '' on a pass). Throws on a non-BESPOKE_IDS id, an unknown option, a root that is not an absolute
+// path to a file, and an inject rc != 0.
+export function bespokeRow(root, id, o = {}) {
+    if (!BESPOKE_IDS.includes(id)) {
+        throw new Error(`bespokeRow: [${id}] is not one of the ${BESPOKE_IDS.length} bespoke rows (data rows: runRow)`);
+    }
+    for (const k of Object.keys(o)) {
+        if (k !== 'node' && k !== 'major') throw new TypeError(`bespokeRow: unknown option ${k} (node, major)`);
+    }
+    if (typeof root !== 'string' || !isAbsolute(root)) {
+        throw new TypeError(`bespokeRow: root must be an absolute path: ${root}`);
+    }
+    let isFile = false;
+    try { isFile = statSync(root).isFile(); } catch { isFile = false; }
+    if (!isFile) throw new TypeError(`bespokeRow: root is not a file: ${root}`);
+    const ro = { what: `[${id}]`, node: o.node || process.execPath, major: o.major === undefined ? IA_MAJOR : o.major };
+    if (id in B_INJECT) return injectRow(root, id, B_INJECT[id], ro);
+    if (id === 'C6-walk-no-getter') {
+        const w = workDir();
+        try {
+            const inj = bInject(root, id, w, 'inj-wtrap.sh');
+            const t = toolRun(inj.dst, { ...ro, args: [join(FIX, 'empty.mjs')], work: w });
+            if (t.refused) return B_REFUSED;
+            return verifyOutput(t.rc, 0, t.out, 'CLEAN', ['']) && recsOf(t.out) === '' ? B_PASS
+                : bFail(id, `inject_rc=${inj.rc} rc=${t.rc}`, t.out);
+        } finally {
+            w.done();
+        }
+    }
+    if (id === 'C5-env-write') {
+        const w = workDir();
+        try {
+            const outDir = join(w.dir, 'c5-envw');
+            const t = toolRun(root, { ...ro, args: ['--out', outDir, join(FIX, 'env-write.mjs')], mode: 'null',
+                work: w });
+            if (t.refused) {
+                return existsSync(outDir) ? { res: 'fail', reading: `refusal leg wrote --out ${outDir}` } : B_REFUSED;
+            }
+            let nRaw = 0;
+            try { nRaw = readdirSync(join(outDir, 'raw')).length; } catch { nRaw = 0; }
+            let rep = false;
+            try { rep = statSync(join(outDir, 'report.txt')).size > 0; } catch { rep = false; }
+            const ctlFile = join(w.dir, 'c5-envw-ctl.txt');
+            writeFileSync(ctlFile, `x=${SECRET}\n`);
+            const ctl = hitsIn([ctlFile]).length;
+            const hits = [...(t.out.includes(SECRET) ? ['<stdout+stderr>'] : []), ...hitsIn([outDir])];
+            const m = mergedMatch(t.rc, 1, t.out, 'DIRTY', ['E added __IA_ENV_ADDED x1']);
+            return m.ok && rep && nRaw >= 6 && ctl === 1 && hits.length === 0 ? B_PASS : bFail(id,
+                `rc=${t.rc} match=[${m.why || 'ok'}] report=${rep ? 'yes' : 'no'} raw_files=${nRaw} grep_ctl=${ctl} `
+                + `value_hits=[${hits.join(' ')}]`, t.out);
+        } finally {
+            w.done();
+        }
+    }
+    // C1-detached-inherit: a detached grandchild holding fd 1 -> NO-VERDICT in < 9 s, no PPID-1 cat / sleep left
+    if (id !== 'C1-detached-inherit') throw new Error(`bespokeRow: [${id}] has no body`);
+    const before = ppid1Mine();
+    const t0 = Date.now();
+    const t = toolRun(root, { ...ro, args: ['--timeout', '2', '--runs', '2', join(FIX, 'detached-inherit.mjs')] });
+    const wall = Date.now() - t0;
+    if (t.refused) return B_REFUSED;
+    pause(7000);
+    const after = ppid1Mine();
+    return verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 9000
+        && after <= before ? B_PASS
+        : bFail(id, `rc=${t.rc} wall=${wall}ms ppid1_before=${before} after=${after}`, t.out);
 }
 
 // ---- meta rows: pure checks run against the helper module at modPath (G4 re-targets runner mutants onto a copy) ----
