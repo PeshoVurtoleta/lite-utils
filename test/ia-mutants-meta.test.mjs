@@ -1,0 +1,370 @@
+// test/ia-mutants-meta.test.mjs -- pins and must-fail controls of the import-audit mutant table and its helper
+// (ia-140 G4 B1 T3; PLAN-G4 A1 / A3 / A4 as amended by g4/b0/DELTA-B0.md D-7, D-8, D-9, D-11; SPEC C-G4NF, C-RUNMUT,
+// C-REFUSELEG, C-RESEARCH, C-S5). Pure rows read test/fixtures/ia-mutants/root.tsv, the LIVE research table (sha8
+// pinned), the built root and test/import-audit-cli.test.mjs; the rows that run a mutated copy skip on a refusal leg
+// with the cli MUTSKIP reason (majorGate). Titles do not start with `[`: no id here is a ROW_FILE id (C8 binds those).
+// The 103 pin (root + runner) moves here with B3 (D-7); the 80 mutant runs themselves are B2a / B2b.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync, mkdtempSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { capSync } from './spawn-cap.mjs';
+import * as H from './import-audit-rows.mjs';
+import * as M from './ia-mutants-lib.mjs';
+
+// a private TMPDIR: under npm test the files run concurrently in the shared TMPDIR (ia-mut- / ia-row- dir counts)
+const TMP_SAVED = process.env.TMPDIR;
+const META_TMP = mkdtempSync(join(tmpdir(), 'ia-mutmeta-top-'));
+process.env.TMPDIR = META_TMP;
+after(() => {
+    if (TMP_SAVED === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = TMP_SAVED;
+    rmSync(META_TMP, { recursive: true, force: true });
+});
+
+const MUTSKIP = M.majorGate();
+const N_ROOT = 80;
+const N_KILLERS = 71;
+const KILL_SPLIT = { selftest: 20, data: 43, bespoke: 8 };
+const SOURCE_LINE = '# SOURCE: research/import-audit/probes/mutants/MUTANTS.tsv sha8 61335c97 (the 80 '
+    + 'import-audit.prototype.sh rows in';
+// C-G4NF (A10 <- Q-S4-NFMUT (a)): the 2 re-anchored rows, exact old / new / token; the label is research's
+const NF = Object.freeze({
+    M_nf_v22: ['  22) die "Node 22: trackPromises', '  22) : "Node 22: trackPromises', 'VERDICT CLEAN'],
+    M_nf_floor: ['  24|26|27) ;;', '  23|24|26|27) ;;', 'VERDICT CLEAN'],
+});
+const TOKEN = 'VERDICT CLEAN';
+const sha8 = (b) => createHash('sha256').update(b).digest('hex').slice(0, 8);
+const rd = (p) => readFileSync(p, 'latin1');
+// the table is read once; a parse error is re-thrown by every row that needs it (red by name, not a load crash)
+function loadTable() {
+    try { return { t: M.readTable(), err: null }; } catch (e) { return { t: null, err: e }; }
+}
+const LOADED = loadTable();
+function tbl() {
+    if (LOADED.err !== null) throw LOADED.err;
+    return LOADED.t;
+}
+const leftovers = () => readdirSync(META_TMP).filter((n) => n.startsWith('ia-mut-') || n.startsWith('ia-row-'));
+
+// ---- oracles (read the raw research table; never the lib's parse of it) --------------------------------------------
+function tableProblems(text) {
+    let t;
+    try { t = M.tableOf(text); } catch (e) { return [e.message]; }
+    const bad = [];
+    if (t.rows.length !== N_ROOT) bad.push(`rows ${t.rows.length} != ${N_ROOT}`);
+    if (t.source === null || !t.source.startsWith(SOURCE_LINE)) bad.push('no single `# SOURCE:` line naming sha8');
+    if (JSON.stringify(t.reanchored) !== JSON.stringify(Object.keys(NF))) {
+        bad.push(`RE-ANCHORED ${JSON.stringify(t.reanchored)} != ${JSON.stringify(Object.keys(NF))}`);
+    }
+    return bad;
+}
+function parityProblems(t, researchText) {
+    const bad = [];
+    const res = researchText.split('\n').filter((l) => l !== '' && !l.startsWith('#')).map((l) => l.split('\t'))
+        .filter((c) => c[1] === 'import-audit.prototype.sh');
+    const want = res.map((c) => c[0]).join(',');
+    if (t.rows.map((r) => r.id).join(',') !== want) bad.push('root.tsv ids (in order) != research prototype ids');
+    const byId = new Map(res.map((c) => [c[0], c]));
+    for (const r of t.rows) {
+        const c = byId.get(r.id);
+        if (c === undefined) { bad.push(`${r.id}: not a research row`); continue; }
+        const got = [r.id, r.target, r.old, r.neu, r.row, r.token];
+        const nf = (t.reanchored || []).includes(r.id) ? NF[r.id] : undefined;
+        const exp = nf ? [c[0], 'import-audit.sh', nf[0], nf[1], c[4], nf[2]]
+            : [c[0], 'import-audit.sh', c[2], c[3], c[4], c[5]];
+        for (let k = 0; k < 6; k++) if (got[k] !== exp[k]) bad.push(`${r.id} column ${k + 1} differs`);
+    }
+    return bad;
+}
+function killerProblems(rows) {
+    const bad = [];
+    for (const r of rows) {
+        if (r.row.startsWith(M.SELFTEST)) continue;
+        const f = H.ROW_FILE.get(r.row);
+        if (f === undefined) { bad.push(`${r.id}: killing row [${r.row}] not in ROW_FILE`); continue; }
+        if (f.length !== 1) bad.push(`${r.id}: killing row [${r.row}] maps to ${f.length} files`);
+        const n = H.rowsOf(r.row).length;
+        if (n !== 1) bad.push(`${r.id}: killing row [${r.row}] names ${n} rows (rowsOf)`);
+        if (H.DUP_IDS.includes(r.row)) bad.push(`${r.id}: killing row [${r.row}] is a DUP_IDS id`);
+    }
+    return bad;
+}
+function killerCount(rows) {
+    const k = [...new Set(rows.map((r) => r.row))];
+    const split = { selftest: 0, data: 0, bespoke: 0 };
+    for (const id of k) {
+        if (id.startsWith(M.SELFTEST)) split.selftest++;
+        else if (H.rowsOf(id).length === 1 && H.rowsOf(id)[0].kind === 'bespoke') split.bespoke++;
+        else split.data++;
+    }
+    const bad = k.length === N_KILLERS ? [] : [`distinct killing rows ${k.length} != ${N_KILLERS}`];
+    if (JSON.stringify(split) !== JSON.stringify(KILL_SPLIT)) bad.push(`split ${JSON.stringify(split)}`);
+    return bad;
+}
+// one planted edit of the table text (exactly one match, split / join)
+function plant(text, a, b) {
+    const p = text.split(a);
+    assert.equal(p.length, 2, `plant: ${JSON.stringify(a.slice(0, 60))} matched ${p.length - 1} times`);
+    return p.join(b);
+}
+const rowLine = (text, id) => text.split('\n').find((l) => l.startsWith(`${id}\t`));
+
+// ---- A1: the 80-row pin, parity, killers, D-8, D-9 ----------------------------------------------------------------
+test('A1 pin: root.tsv holds 80 rows, unique ids, SOURCE + RE-ANCHORED header lines', () => {
+    assert.deepEqual(tableProblems(rd(M.TABLE)), []);
+    const T = tbl();
+    assert.equal(new Set(T.rows.map((r) => r.id)).size, N_ROOT);
+    assert.ok(T.rows.every((r) => r.target === 'import-audit.sh'));
+});
+test('A1 pin controls: a 79-row copy, a duplicate id, an empty token, 7 columns each read red by name', () => {
+    const T = tbl();
+    const last = rowLine(T.text, T.rows[N_ROOT - 1].id);
+    assert.deepEqual(tableProblems(plant(T.text, `${last}\n`, '')), [`rows ${N_ROOT - 1} != ${N_ROOT}`]);
+    const [a, b] = T.rows;
+    const dup = tableProblems(plant(T.text, `\n${b.id}\t`, `\n${a.id}\t`));
+    assert.match(dup.join('\n'), new RegExp(`^parseTable: line ${b.line}: duplicate id ${a.id}$`));
+    const l = rowLine(T.text, a.id);
+    const empty = tableProblems(plant(T.text, l, `${l.slice(0, l.lastIndexOf('\t'))}\t`));
+    assert.match(empty.join('\n'), new RegExp(`^parseTable: line ${a.line}: empty token \\(id ${a.id}\\)$`));
+    assert.match(tableProblems(plant(T.text, l, `${l}\textra`)).join('\n'),
+        /^parseTable: line \d+: 7 columns, want 6$/);
+    assert.match(tableProblems(plant(T.text, '# RE-ANCHORED: M_nf_v22 M_nf_floor', '# RE-ANCHORED: M_nf_v22'))
+        .join('\n'), /^RE-ANCHORED \["M_nf_v22"\] != /);
+});
+test('A1 parity: every row equals the LIVE research table (sha8 61335c97), columns 1, 3-6; nf rows per C-G4NF', () => {
+    const T = tbl();
+    const res = readFileSync(M.RESEARCH_TABLE);
+    assert.equal(sha8(res), M.RESEARCH_SHA8, 'the research mutant table moved (C-RESEARCH: never edited)');
+    assert.deepEqual(parityProblems(T, res.toString('latin1')), []);
+});
+test('A1 parity controls: an edited token, an edited nf row, a dropped RE-ANCHORED line each read red by name', () => {
+    const T = tbl();
+    const res = rd(M.RESEARCH_TABLE);
+    const a = T.rows[0];
+    const l = rowLine(T.text, a.id);
+    const tok = M.tableOf(plant(T.text, l, `${l.slice(0, l.lastIndexOf('\t'))}\tVERDICT DIRTY`));
+    assert.deepEqual(parityProblems(tok, res), [`${a.id} column 6 differs`]);
+    const nf = M.tableOf(plant(T.text, '  22) : "Node 22: trackPromises', '  22) true "Node 22: trackPromises'));
+    assert.deepEqual(parityProblems(nf, res), ['M_nf_v22 column 4 differs']);
+    const noRe = M.tableOf(plant(T.text, '# RE-ANCHORED: M_nf_v22 M_nf_floor\n', ''));
+    assert.deepEqual(parityProblems(noRe, res), ['M_nf_v22 column 3 differs', 'M_nf_v22 column 4 differs',
+        'M_nf_v22 column 6 differs', 'M_nf_floor column 3 differs', 'M_nf_floor column 4 differs']);
+});
+test('A1 killers: each killing id has 1 ROW_FILE file, rowsOf == 1, none in DUP_IDS; planted `throws` is red', () => {
+    const T = tbl();
+    assert.deepEqual(killerProblems(T.rows), []);
+    const a = T.rows.find((r) => !r.row.startsWith(M.SELFTEST));
+    const bad = killerProblems([{ ...a, row: 'throws' }]);
+    assert.deepEqual(bad, [`${a.id}: killing row [throws] maps to 2 files`,
+        `${a.id}: killing row [throws] names 2 rows (rowsOf)`,
+        `${a.id}: killing row [throws] is a DUP_IDS id`]);
+});
+test('A1 D-9: 71 distinct killing rows = 20 labels + 43 data ids + 8 bespoke ids; a 72nd id is red', () => {
+    const T = tbl();
+    assert.deepEqual(killerCount(T.rows), []);
+    const seen = new Map();
+    for (const r of T.rows) seen.set(r.row, (seen.get(r.row) || 0) + 1);
+    const i = T.rows.findIndex((r) => seen.get(r.row) > 1);
+    const rows = T.rows.map((r, k) => (k === i ? { ...r, row: 'selftest:planted 72nd killing label' } : r));
+    assert.deepEqual(killerCount(rows), [`distinct killing rows 72 != ${N_KILLERS}`,
+        `split ${JSON.stringify({ ...KILL_SPLIT, selftest: KILL_SPLIT.selftest + 1 })}`]);
+});
+test('A1 D-8: no row double-counts a cli T5 mutant (id, (old, new), bytes); every old text matches once', () => {
+    const T = tbl();
+    assert.deepEqual(M.cliDoubleCounts(T.rows, rd(M.ROOT)), []);
+});
+test('A1 D-8 controls: planted ARM22 -> "", M-EF pair 1, a cli id read red by the cli mutant name', () => {
+    const T = tbl();
+    const root = rd(M.ROOT);
+    const row = (id, old, neu) => ({ id, target: 'import-audit.sh', old, neu, row: 'empty', token: TOKEN });
+    assert.deepEqual(M.cliDoubleCounts([row('P22', `  22) die "${M.CLI_T22}" ;;\\n`, '')], root),
+        ['P22 double-counts cli M-22: same (old, new)', 'P22 double-counts cli M-22: same bytes']);
+    assert.deepEqual(M.cliDoubleCounts([row('PEF', '[[ "$NODE_C" -ef "$NODE_RES" ]]', '[[ -e "$NODE_C" ]]')], root),
+        ['PEF double-counts cli M-EF: same (old, new)']);
+    assert.deepEqual(M.cliDoubleCounts([{ ...T.rows[0], id: 'M-ORD' }], root),
+        ['M-ORD: the id is a cli mutant id (double-counts cli M-ORD)']);
+});
+test('A1 D-8 drift guard: the cli ARM / T22 / PLAN_KILL lines once, MUTSKIP once, its T5 block == CLI_MUTS', () => {
+    assert.deepEqual(M.cliDrift(rd(M.CLI_FILE)), []);
+});
+test('A1 D-8 drift controls: a cli copy with a 5th PLAN_KILL key, an edited M-MAJ arm, MUTSKIP moved are red', () => {
+    const cli = rd(M.CLI_FILE);
+    const pk = M.CLI_LINES[4];
+    const five = M.cliDrift(plant(cli, pk, pk.split(" };").join(", 'M-X': ['V-1'] };")));
+    assert.deepEqual(five, [`cli line found 0 times, want 1: ${pk}`,
+        'cli PLAN_KILL keys [M-MAJ,M-22,M-ORD,M-EF,M-X] != [M-22,M-EF,M-MAJ,M-ORD]']);
+    const maj = M.cliDrift(plant(cli, "|| die \"Node $NODE_MAJOR: not a measured major for import-audit '",
+        "|| die \"Node $NODE_MAJOR: not a measured MAJOR for import-audit '"));
+    assert.deepEqual(maj, ['cli M-MAJ edits differ from CLI_MUTS']);
+    const sk = M.cliDrift(plant(cli, 'is a refusal leg (mutant rows run on 24 / 26 / 27 only)`',
+        'is a refusal leg (mutant rows run on 24 / 26 only)`'));
+    assert.equal(sk.length, 1);
+    assert.match(sk[0], /^cli MUTSKIP reason found 0 times, want 1: /);
+    const ev = M.cliDrift(plant(cli, 'const MUTS = {', 'const MUTS = {{'));
+    assert.equal(ev.length, 1, ev.join('\n'));
+    assert.match(ev[0], /^cli T5 block does not evaluate: /);
+});
+
+// ---- majorGate (D-3), decode, selftestReading, classify (A4) -----------------------------------------------------
+test('majorGate: 24 / 26 / 27 run; 22 and any unmeasured major skip with the cli MUTSKIP text; bad one throws', () => {
+    for (const m of [24, 26, 27]) assert.equal(M.majorGate(m), false, `major ${m}`);
+    assert.equal(M.majorGate(22), 'C-REFUSELEG: major 22 is a refusal leg (mutant rows run on 24 / 26 / 27 only)');
+    assert.equal(M.majorGate(25), 'C-REFUSELEG: major 25 is a refusal leg (mutant rows run on 24 / 26 / 27 only)');
+    assert.equal(M.majorGate(28), 'C-REFUSELEG: major 28 is a refusal leg (mutant rows run on 24 / 26 / 27 only)');
+    assert.throws(() => M.majorGate('26'), TypeError);
+    assert.throws(() => M.majorGate(26.5), TypeError);
+});
+test('decode: \\n \\t \\\\ only; any other backslash stays; parseTable refuses a `] want [` self-test token', () => {
+    assert.equal(M.decode('a\\nb\\tc\\\\d\\0e\\'), 'a\nb\tc\\d\\0e\\');
+    assert.equal(M.decode('\\\\n'), '\\n');
+    assert.throws(() => M.parseTable('X\tt\to\tn\tselftest:l\tgot [1] want [2]\n'),
+        /^Error: parseTable: line 1: self-test token holds `\] want \[` \(id X\)$/);
+    assert.throws(() => M.parseTable('X\tt\t\tn\tempty\tVERDICT CLEAN\n'),
+        /^Error: parseTable: line 1: empty old text/);
+});
+test('cleanEnv drops NODE*, editor and row vars; NODE_V8_COVERAGE is an own key set to undefined', () => {
+    const KEYS = ['NODE', 'NODE_OPTIONS', 'IA_ROW', 'IA_TEST_AWK_DIR', 'GIT_EDITOR'];
+    const saved = KEYS.map((k) => [k, Object.hasOwn(process.env, k), process.env[k]]);
+    try {
+        for (const k of KEYS) process.env[k] = `ia-mut-${k}`;
+        const e = M.cleanEnv();
+        assert.deepEqual(KEYS.filter((k) => Object.hasOwn(e, k)), []);
+        assert.ok(Object.hasOwn(e, 'NODE_V8_COVERAGE'), 'NODE_V8_COVERAGE must be an own key');
+        assert.equal(e.NODE_V8_COVERAGE, undefined);
+    } finally {
+        for (const [k, had, v] of saved) {
+            if (had) process.env[k] = v;
+            else delete process.env[k];
+        }
+    }
+});
+test('A4 selftestReading: one ok / FAIL line, got side cut before the LAST `] want [`, msg appended; else null', () => {
+    const L = 'NF-selftest-v22: Node 22 refused after --version -> NO-VERDICT (rc 2, 1 spawn)';
+    const wantSide = M.selftestReading(`ok a\nFAIL ${L}: got [0:4:0] want [${TOKEN}]\nok b\n`, L);
+    assert.deepEqual(wantSide, { res: 'fail', reading: `FAIL ${L}: got [0:4:0]`, why: '' });
+    const withMsg = M.selftestReading(`FAIL ${L}: got [a] want [b] want [2:1:1]\n  msg [x|${TOKEN}]\nok c\n`, L);
+    assert.deepEqual(withMsg, { res: 'fail', reading: `FAIL ${L}: got [a] want [b]|  msg [x|${TOKEN}]`, why: '' });
+    assert.deepEqual(M.selftestReading(`FAIL ${L}: got [p\nq] want [r]\n  msg [m]\nz\n`, L).reading,
+        `FAIL ${L}: got [p|q]|  msg [m]`);
+    assert.equal(M.selftestReading(`ok ${L}\n`, L).res, 'pass');
+    assert.equal(M.selftestReading(`ok ${L} (more)\n`, L).res, null);
+    assert.equal(M.selftestReading(`ok ${L}\nFAIL ${L}: got [1] want [2]\n`, L).res, null);
+    assert.equal(M.selftestReading(`FAIL ${L}: got [1] want [2]\nFAIL ${L}: got [1] want [2]\n`, L).res, null);
+    assert.equal(M.selftestReading(`FAIL ${L}: got [1]\n`, L).res, null);
+});
+test('A4 classify law-1 order: TIMEOUT > ERROR > FAIL+token KILLED / FAIL WRONG-REASON > PASS SURVIVED', () => {
+    const o = (x) => ({ timedOut: false, error: '', res: null, reading: '', ...x });
+    const rows = [
+        [o({ timedOut: true, error: 'e', res: 'fail', reading: TOKEN }), 'TIMEOUT'],
+        [o({ error: 'spawn error ENOENT', res: 'fail', reading: TOKEN }), 'ERROR'],
+        [o({ res: 'fail', reading: `x ${TOKEN} y` }), 'KILLED'],
+        [o({ res: 'fail', reading: 'VERDICT DIRTY' }), 'WRONG-REASON'],
+        [o({ res: 'pass', reading: TOKEN }), 'SURVIVED'],
+        [o({ res: 'refused', reading: TOKEN }), 'ERROR'],
+        [o({ res: null, reading: TOKEN }), 'ERROR'],
+        [o({ res: 'FAIL', reading: TOKEN }), 'ERROR'],
+    ];
+    for (const [x, v] of rows) assert.equal(M.classify(x, TOKEN), v, JSON.stringify(x));
+    assert.throws(() => M.classify(o({ res: 'fail' }), ''), TypeError);
+    assert.throws(() => M.classify(null, TOKEN), TypeError);
+});
+test('A4 a cap-killed child whose output holds the token reads TIMEOUT, never KILLED', () => {
+    // capSync throws on its cap (law 1); attempt() turns that throw into a TIMEOUT outcome, asserted right here
+    const out = M.attempt(() => capSync('/bin/sh', ['-c', 'printf "%s\\n" "$1"; exec sleep 30', 'ia-a4', TOKEN],
+        { env: M.cleanEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 1500, 'A4 cap control'));
+    assert.equal(out.timedOut, true, JSON.stringify(out));
+    assert.match(out.error, /^A4 cap control timed out after 1500 ms \(killed by SIGTERM\)$/);
+    assert.ok(out.reading.includes(TOKEN), 'the cap message carries the token (stdout tail)');
+    assert.equal(M.classify(out, TOKEN), 'TIMEOUT');
+    assert.equal(M.classify({ ...out, res: 'fail' }, TOKEN), 'TIMEOUT');
+    assert.notEqual(M.classify({ ...out, res: 'fail' }, TOKEN), 'KILLED');
+    const fake = M.attempt(() => { throw new Error('x timed out after 5 ms (killed by SIGTERM)'); });
+    assert.equal(fake.timedOut, false, 'a non-assertion throw is never a cap');
+    assert.equal(M.classify(fake, TOKEN), 'ERROR');
+});
+test('A4 an ENOENT node reads ERROR (driverCheck and a raw spawn), never KILLED', () => {
+    const d = mkdtempSync(join(tmpdir(), 'ia-mut-'));
+    try {
+        const copy = join(d, 'import-audit.sh');
+        copyFileSync(M.ROOT, copy);
+        const dc = M.driverCheck(copy, { node: '/nonexistent-ia-mut/node' });
+        assert.equal(dc.ok, false);
+        assert.match(dc.why, /^driverCheck: node --check .* spawn error ENOENT$/);
+        const out = M.attempt(() => capSync('/nonexistent-ia-mut/node', ['--version'], { env: M.cleanEnv(),
+            encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 10000, `ENOENT control ${TOKEN}`));
+        assert.equal(out.timedOut, false);
+        assert.match(out.error, /spawn error ENOENT$/);
+        assert.equal(M.classify(out, TOKEN), 'ERROR');
+        assert.notEqual(M.classify({ ...out, res: 'fail', reading: TOKEN }, TOKEN), 'KILLED');
+    } finally {
+        rmSync(d, { recursive: true, force: true });
+    }
+});
+test('A4 a FAIL without the token reads WRONG-REASON, never KILLED (the token only on the want side)', () => {
+    const L = 'B3/MB2: --runs 1 refused (rc 2, 0 spawns)';
+    const s = M.selftestReading(`ok x\nFAIL ${L}: got [0:4:0] want [${TOKEN}]\n`, L);
+    const out = { timedOut: false, error: '', res: s.res, reading: s.reading };
+    assert.equal(M.classify(out, TOKEN), 'WRONG-REASON');
+    assert.notEqual(M.classify(out, TOKEN), 'KILLED');
+});
+
+// ---- A3: DRIVER_JS (FM2) -------------------------------------------------------------------------------------------
+const SYN = Object.freeze({ id: 'SYN_driver_break', target: 'import-audit.sh', old: '_reallyExit(0);',
+    neu: '_reallyExit(0;', row: 'empty', token: 'driver exited 1', line: 0 });
+test('A3 DRIVER_JS: the extract equals the bash-eval value byte for byte, passes node --check; driverOf fails closed',
+    () => {
+    const text = rd(M.ROOT);
+    const js = M.driverOf(text);
+    assert.ok(js !== null && js.length > 1000, 'DRIVER_JS extract');
+    const a = text.indexOf("\nDRIVER_JS='") + 1;
+    const asg = text.slice(a, text.indexOf("\n'\n", a) + 2);
+    const r = capSync('/bin/bash', ['-c', 'eval "$1"; printf %s "$DRIVER_JS"', 'ia-drv', asg], { env: M.cleanEnv(),
+        encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, 60000, 'bash eval DRIVER_JS');
+    assert.equal(r.status, 0, String(r.stderr));
+    assert.ok(r.stdout === js, `bash-eval ${r.stdout.length} B != extract ${js.length} B`);
+    const d = mkdtempSync(join(tmpdir(), 'ia-mut-'));
+    try {
+        copyFileSync(M.ROOT, join(d, 'import-audit.sh'));
+        assert.deepEqual(M.driverCheck(join(d, 'import-audit.sh')), { ok: true, why: '' });
+    } finally {
+        rmSync(d, { recursive: true, force: true });
+    }
+    assert.equal(M.driverOf(`${text}\nDRIVER_JS='x\n'\n`), null, 'two openers');
+    assert.equal(M.driverOf("a\nDRIVER_JS='x' # no lone close"), null, 'no closing line');
+});
+test('A3 a broken DRIVER_JS copy (`_reallyExit(0;`) reads ERROR at driverCheck, never KILLED', { skip: MUTSKIP },
+    () => {
+    const v = M.runMutant(SYN);
+    assert.equal(v.stage, 'driverCheck', JSON.stringify(v));
+    assert.equal(v.verdict, 'ERROR');
+    assert.match(v.outcome.error, /^driverCheck: node --check driver\.mjs rc 1: /);
+    assert.deepEqual(leftovers(), []);
+});
+test('D-4 mutate rc 3 (anchor matches 0 times) and rc 4 (bash -n fails) read ERROR at mutate, never KILLED', () => {
+    const r3 = M.runMutant({ ...SYN, old: 'ia-mut-no-such-anchor' });
+    assert.deepEqual([r3.stage, r3.verdict], ['mutate', 'ERROR'], JSON.stringify(r3));
+    assert.match(r3.outcome.error, /^mutate rc 3: anchor matched 0 times, want 1$/);
+    const r4 = M.runMutant({ ...SYN, old: 'self_test() {', neu: 'self_test() { (' });
+    assert.deepEqual([r4.stage, r4.verdict], ['mutate', 'ERROR'], JSON.stringify(r4).slice(0, 400));
+    assert.match(r4.outcome.error, /^mutate rc 4: bash -n rc 2: /);
+    assert.deepEqual(leftovers(), []);
+});
+test('A3 driverCheck-removed control: the same copy run without driverCheck reads KILLED by `driver exited 1`',
+    { skip: MUTSKIP }, () => {
+        assert.equal(M.kindOf(SYN), 'probe');
+        const m = M.mutate(SYN);
+        try {
+            assert.equal(m.rc, 0, m.why);
+            const out = M.killData(m.copy, SYN.row);
+            assert.equal(M.classify(out, SYN.token), 'KILLED', JSON.stringify(out).slice(0, 600));
+        } finally {
+            m.done();
+        }
+        assert.deepEqual(leftovers(), []);
+    });
+test('A5 this file leaves no ia-mut- / ia-row- dir in its private TMPDIR', () => {
+    assert.deepEqual(leftovers(), []);
+});
