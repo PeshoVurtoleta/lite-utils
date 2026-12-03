@@ -1,14 +1,17 @@
 // test/ia-mutants-meta.test.mjs -- pins and must-fail controls of the import-audit mutant table and its helper
 // (ia-140 G4 B1 T3; PLAN-G4 A1 / A3 / A4 as amended by g4/b0/DELTA-B0.md D-7, D-8, D-9, D-11; SPEC C-G4NF, C-RUNMUT,
 // C-REFUSELEG, C-RESEARCH, C-S5). Pure rows read test/fixtures/ia-mutants/root.tsv, the LIVE research table (sha8
-// pinned), the built root and test/import-audit-cli.test.mjs; the rows that run a mutated copy skip on a refusal leg
-// with the cli MUTSKIP reason (majorGate). Titles do not start with `[`: no id here is a ROW_FILE id (C8 binds those).
+// pinned), the built root and test/import-audit-cli.test.mjs; the rows that run a mutant to a kill verdict skip on a
+// refusal leg with the cli MUTSKIP reason (majorGate). Titles do not start with `[`: no id here is a ROW_FILE id (C8
+// binds those).
 // The 103 pin (root + runner) moves here with B3 (D-7); the 80 mutant runs themselves are B2a / B2b.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, mkdtempSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, copyFileSync, lstatSync, readlinkSync,
+    realpathSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
 import * as H from './import-audit-rows.mjs';
@@ -365,6 +368,208 @@ test('A3 driverCheck-removed control: the same copy run without driverCheck read
         }
         assert.deepEqual(leftovers(), []);
     });
+// ---- R2 (B1b): runner mutants on a private helper / fixture copy (DELTA-B3 section 2 R2-3) --------------------------
+const MMC = Object.freeze({ id: 'M_mm_clean', target: M.MODULE_HELPER, old: "if (wv === 'CLEAN' && rs !== '') return",
+    neu: 'if (false) return', row: 'merged-clean-record-reject', token: 'merged matcher CLEAN with a record ()',
+    line: 0 });
+const same = (row, x = {}) => ({ ...row, neu: row.old, ...x });
+const FX_PREM = 'fixtures/import-audit/check-premises.mjs';
+const FX_APREM = 'fixtures/import-audit/assert/premises.mjs';
+async function runErr(row, re) {
+    const v = await M.runRunnerMutant(row);
+    assert.equal(v.verdict, 'ERROR', JSON.stringify(v).slice(0, 600));
+    assert.notEqual(v.verdict, 'KILLED');
+    assert.match(v.outcome.error, re);
+    return v;
+}
+test('R2 mutateModule rc 3: an anchor matching 0 times and one matching 4 times read ERROR at mutate, never KILLED',
+    async () => {
+        const v = await runErr(same(MMC, { old: 'ia-mut-no-such-anchor' }),
+            /^mutateModule rc 3: anchor matched 0 times, want 1$/);
+        assert.equal(v.stage, 'mutate');
+        const n = rd(join(M.PKG, 'test', M.MODULE_HELPER)).split('STATICS_FLOOR').length - 1;
+        assert.equal(n, 4, 'the 4-match anchor moved');
+        const w = await runErr({ ...MMC, old: 'STATICS_FLOOR', neu: 'STATICS_FLOOR_X' },
+            /^mutateModule rc 3: anchor matched 4 times, want 1$/);
+        assert.equal(w.stage, 'mutate');
+        assert.deepEqual(leftovers(), []);
+    });
+test('R2 mutateModule rc 4: a helper and a fixture edit that break `node --check` read ERROR at mutate, never KILLED',
+    async () => {
+        const a = 'export async function metaRow(id, modPath = import.meta.url) {';
+        const v = await runErr({ ...MMC, old: a, neu: `${a}{(` }, /^mutateModule rc 4: node --check rc 1: /);
+        assert.equal(v.stage, 'mutate');
+        const b = 'const [caseId, modPath] = process.argv.slice(2);';
+        const w = await runErr({ ...MMC, target: FX_PREM, old: b, neu: `${b}{(` },
+            /^mutateModule rc 4: node --check rc 1: .*check-premises\.mjs/);
+        assert.equal(w.stage, 'mutate');
+        assert.deepEqual(leftovers(), []);
+    });
+test('R2 mutateModule rc 5: a target outside the allow-list reads ERROR before any dir is made, never KILLED',
+    async () => {
+        const a = 'export function capSync(cmd, args, opts, cap, what) {';
+        for (const target of ['spawn-cap.mjs', 'fixtures/import-audit/empty.mjs', '../import-audit.sh']) {
+            const m = M.mutateModule({ ...MMC, target, old: a, neu: a });
+            assert.deepEqual([m.rc, m.dir, m.url], [5, null, null], target);
+            assert.match(m.why, /^target \[.*\] not allowed, want one of: import-audit-rows\.mjs, /);
+            m.done();
+            const v = await runErr({ ...MMC, target, old: a, neu: a }, /^mutateModule rc 5: target \[/);
+            assert.equal(v.stage, 'mutate');
+            assert.deepEqual(leftovers(), [], target);
+        }
+    });
+test('R2 killModule: an unknown killer id reads ERROR by name; so does a non-object row result', async () => {
+    await runErr(same(MMC, { row: 'no-such-killer' }), /^killer no-such-killer: not a META_IDS \/ TEETH_IDS id$/);
+    await runErr(same(MMC, { row: 'throws' }), /^killer throws: not a META_IDS \/ TEETH_IDS id$/);
+    await runErr({ ...MMC, old: "case 'merged-clean-record-reject': {",
+        neu: "case 'merged-clean-record-reject': return 'pass'; case 'ia-mut-unused': {" },
+    /^killer merged-clean-record-reject: the row returned no \{ pass: boolean, detail \}$/);
+    await runErr({ ...MMC, old: "case 'merged-clean-record-reject': {",
+        neu: "case 'merged-clean-record-reject': return { detail: 'merged matcher CLEAN with a record ()' }; "
+            + "case 'ia-mut-unused': {" },
+    /^killer merged-clean-record-reject: the row returned no \{ pass: boolean, detail \}$/);
+    assert.deepEqual(leftovers(), []);
+});
+// A13 (Q-S6-R2TEETH (b)): the TEETH branch of killModule measured against private stub modules in META_TMP (no
+// helper copy, so it runs on every tree, R1 landed or not); META_IDS = [] sends every TEETH_KILLERS id to the branch
+let stubN = 0;
+function teethStub(body) {
+    const f = join(realpathSync(META_TMP), `teeth-stub-${stubN++}.mjs`);
+    writeFileSync(f, `export const META_IDS = Object.freeze([]);\n${body}`, 'latin1');
+    return pathToFileURL(f).href;
+}
+const STUB_ROW = 'export async function teethRow(id, modPath) {\n'
+    + '    return { pass: false, detail: `planted teeth ${id} url=${modPath === import.meta.url}` };\n}\n';
+const STUB_IDS = (ids) => `export const TEETH_IDS = Object.freeze(${JSON.stringify(ids)});\n`;
+async function stubErr(url, id, re) {
+    const k = await M.killModule(url, id);
+    assert.equal(M.classify(k, id), 'ERROR', JSON.stringify(k));
+    assert.match(k.error, re);
+}
+test('R2 TEETH killModule on stub modules: teethRow missing / id not in TEETH_IDS / no pass bit read ERROR by name; '
+    + 'teethRow + TEETH_IDS reads KILLED', async () => {
+    assert.equal(M.TEETH_KILLERS.length, 7);
+    const miss = (id) => new RegExp(`^killer ${id}: teethRow missing in module$`);
+    const notIn = (id) => new RegExp(`^killer ${id}: not in the module's TEETH_IDS$`);
+    const bare = teethStub('');
+    const idsOnly = teethStub(STUB_IDS([...M.TEETH_KILLERS]));
+    const rowOnly = teethStub(STUB_ROW);
+    const both = teethStub(`${STUB_ROW}${STUB_IDS(['PC-cap-inner'])}`);
+    const noPass = teethStub("export async function teethRow(id) { return { detail: 'planted teeth ' + id }; }\n"
+        + STUB_IDS(['PC-cap-inner']));
+    for (const id of M.TEETH_KILLERS) {
+        await stubErr(bare, id, miss(id));
+        await stubErr(idsOnly, id, miss(id));
+        await stubErr(rowOnly, id, notIn(id));
+        if (id !== 'PC-cap-inner') await stubErr(both, id, notIn(id));
+    }
+    await stubErr(noPass, 'PC-cap-inner', /^killer PC-cap-inner: the row returned no \{ pass: boolean, detail \}$/);
+    const k = await M.killModule(both, 'PC-cap-inner');
+    const tok = 'planted teeth PC-cap-inner url=true';
+    assert.deepEqual([M.classify(k, tok), k.res, k.reading], ['KILLED', 'fail', tok], JSON.stringify(k));
+    await stubErr(both, 'no-such-killer', /^killer no-such-killer: not a META_IDS \/ TEETH_IDS id$/);
+    // the one R1-dependent sub-case: a plain if, never a skip
+    for (const id of M.TEETH_KILLERS) assert.ok(!H.META_IDS.includes(id), id);
+    if (typeof H.teethRow === 'function' || H.TEETH_IDS !== undefined) {
+        assert.deepEqual(M.TEETH_KILLERS, [...H.TEETH_IDS]);
+    } else {
+        for (const id of M.TEETH_KILLERS) await runErr(same(MMC, { row: id, token: id }), miss(id));
+    }
+    assert.deepEqual(leftovers(), []);
+});
+test('R2 mutateModule decodes research escapes: a two-line `\\n` anchor matches once and its decoded new text lands',
+    async () => {
+        const a = "const rs = recsOf(txt);\\n    if (wv === 'CLEAN' && rs !== '') return";
+        const m = M.mutateModule({ ...MMC, old: a, neu: `${a} /* ia-mut\\tdecoded */` });
+        try {
+            assert.equal(m.rc, 0, m.why);
+            const got = rd(join(m.dir, M.MODULE_HELPER));
+            const want = "const rs = recsOf(txt);\n    if (wv === 'CLEAN' && rs !== '') return /* ia-mut\tdecoded */";
+            assert.equal(got.split(want).length, 2);
+            assert.equal(got.includes('ia-mut\\tdecoded'), false);
+        } finally {
+            m.done();
+        }
+        assert.deepEqual(leftovers(), []);
+    });
+test('R2 layouts: helper target links FX; fixture targets = real per-entry symlink dirs + the target COPIED',
+    async () => {
+        const live = (p) => join(M.PKG, 'test', p);
+        const shaOf = () => [FX_PREM, FX_APREM].map((p) => sha8(readFileSync(live(p))));
+        const before = shaOf();
+        const h = M.mutateModule(same(MMC));
+        try {
+            assert.equal(h.rc, 0, h.why);
+            const fx = join(h.dir, 'fixtures', 'import-audit');
+            assert.ok(lstatSync(fx).isSymbolicLink());
+            assert.equal(readlinkSync(fx), live('fixtures/import-audit'));
+            for (const f of [M.MODULE_HELPER, 'spawn-cap.mjs', 'ia-live.mjs']) {
+                assert.ok(lstatSync(join(h.dir, f)).isFile(), f);
+            }
+            assert.equal(h.url, pathToFileURL(join(h.dir, M.MODULE_HELPER)).href);
+        } finally {
+            h.done();
+            h.done();
+        }
+        assert.equal(existsSync(h.dir), false);
+        const planted = '// ia-mut planted line';
+        for (const [t, a] of [[FX_PREM, 'const [caseId, modPath] = process.argv.slice(2);'],
+            [FX_APREM, 'const arg = process.argv[2];']]) {
+            const m = M.mutateModule({ ...MMC, target: t, old: a, neu: `${a} ${planted}` });
+            try {
+                assert.equal(m.rc, 0, m.why);
+                const fx = join(m.dir, 'fixtures', 'import-audit');
+                for (const d of [fx, join(fx, 'assert')]) {
+                    assert.ok(lstatSync(d).isDirectory() && !lstatSync(d).isSymbolicLink(), d);
+                }
+                const tgt = join(m.dir, t);
+                assert.ok(lstatSync(tgt).isFile() && !lstatSync(tgt).isSymbolicLink(), t);
+                assert.ok(rd(tgt).includes(planted));
+                assert.deepEqual(readdirSync(fx).sort(), readdirSync(live('fixtures/import-audit')).sort());
+                assert.deepEqual(readdirSync(join(fx, 'assert')).sort(),
+                    readdirSync(live('fixtures/import-audit/assert')).sort());
+                const links = [...readdirSync(fx).filter((n) => n !== 'assert').map((n) => join(fx, n)),
+                    ...readdirSync(join(fx, 'assert')).map((n) => join(fx, 'assert', n))].filter((p) => p !== tgt);
+                assert.ok(links.length > 60 && links.every((p) => lstatSync(p).isSymbolicLink()));
+                const mod = await import(m.url);
+                assert.equal(mod.FIX, join(realpathSync(m.dir), 'fixtures', 'import-audit'));
+            } finally {
+                m.done();
+            }
+        }
+        assert.deepEqual(shaOf(), before, 'a live fixture premise script changed');
+        assert.deepEqual(leftovers(), []);
+    });
+test('R2 the copied helper imports its COPIED spawn-cap.mjs / ia-live.mjs: either removed reads ERROR at import',
+    async () => {
+        for (const f of ['spawn-cap.mjs', 'ia-live.mjs']) {
+            const m = M.mutateModule(same(MMC));
+            try {
+                assert.equal(m.rc, 0, m.why);
+                rmSync(join(m.dir, f));
+                const k = await M.killModule(m.url, MMC.row);
+                assert.equal(M.classify(k, MMC.token), 'ERROR', JSON.stringify(k));
+                const miss = join(realpathSync(m.dir), f);
+                assert.ok(k.error.includes('Cannot find module') && k.error.includes(miss), k.error);
+            } finally {
+                m.done();
+            }
+        }
+        assert.deepEqual(leftovers(), []);
+    });
+test('R2 M_mm_clean (DELTA-B3 MAP) on a helper copy reads KILLED by merged-clean-record-reject', { skip: MUTSKIP },
+    async () => {
+        assert.ok(H.META_IDS.includes(MMC.row));
+        const v = await M.runRunnerMutant(MMC);
+        assert.deepEqual([v.stage, v.verdict], ['kill', 'KILLED'], JSON.stringify(v));
+        assert.equal(v.outcome.res, 'fail');
+        assert.deepEqual(leftovers(), []);
+    });
+test('R2 control: the same layout UNmutated passes merged-clean-record-reject (SURVIVED, never KILLED)', async () => {
+    const v = await M.runRunnerMutant(same(MMC));
+    assert.deepEqual([v.stage, v.verdict, v.outcome.res], ['kill', 'SURVIVED', 'pass'], JSON.stringify(v));
+    assert.deepEqual(leftovers(), []);
+});
 test('A5 this file leaves no ia-mut- / ia-row- dir in its private TMPDIR', () => {
     assert.deepEqual(leftovers(), []);
 });

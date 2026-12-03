@@ -31,9 +31,24 @@
 // majorGate(major = IA_MAJOR) -> false (run) or the skip reason, the cli MUTSKIP text with the major (D-3).
 // CLI_MUTS / cliDoubleCounts(rows, rootText) / cliDrift(cliText): the cli T5 mutants M-MAJ / M-22 / M-ORD / M-EF
 //                 (copied from test/import-audit-cli.test.mjs) and the D-8 non-double-count check + drift guard.
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+// Runner mutants (ia-140 G4 B3 R2 = B1b; DELTA-B3 section 2, C-RUNMUT): the target is a G3 JS module, not the root.
+// mutateModule(row) -> { rc, why, dir, url, done }: target allow-list first (MODULE_TARGETS, else rc 5, no dir made);
+//                 a private mkdtemp dir (prefix ia-mut-) holding COPIES of import-audit-rows.mjs, spawn-cap.mjs and
+//                 ia-live.mjs. Helper target: fixtures/import-audit is a symlink to the live FX. Fixture target: a real
+//                 fixtures/import-audit (and assert/) dir of per-entry symlinks, the target itself COPIED. Then
+//                 decode + split/join exactly once (else rc 3), then `node --check` on the edited file through
+//                 capSync (else rc 4). url = file URL of the copied helper; done() removes the dir (idempotent).
+// attemptAsync(fn) the async twin of attempt (same law-1 order: a capSync cap message first).
+// killModule(url, id) -> outcome: id in the module's META_IDS -> metaRow(id, url); id in TEETH_KILLERS (the 7 R1
+//                 teeth ids of the DELTA-B3 MAP) -> the module's teethRow(id, url) only when the module exports
+//                 teethRow AND lists the id in its TEETH_IDS, else ERROR by name; any other id -> ERROR by name.
+// runRunnerMutant(row) -> { verdict, outcome, stage }: mutateModule -> killModule -> classify; rc != 0 -> ERROR at
+//                 stage mutate; the private dir removed after (finally).
+// selftestRun(copy) -> { status, stdout }: the one `--self-test` spawn of a mutated root copy (killSelftest's).
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, copyFileSync, symlinkSync, readdirSync,
+    constants as fsc } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
 import { IA_MAJOR, iaRefusal } from './ia-live.mjs';
@@ -116,14 +131,24 @@ export const kindOf = (row) => (row.row.startsWith(SELFTEST) ? 'selftest'
 
 // ---- outcomes -----------------------------------------------------------------------------------------------------
 const CAP_FIRST = /^.* timed out after [0-9]+ ms \((?:killed by [A-Z0-9]+|exit status -?[0-9]+, no signal)\)$/;
+function thrown(e) {
+    const msg = String(e && e.message !== undefined ? e.message : e);
+    const first = msg.split('\n')[0];
+    const capped = !!e && e.code === 'ERR_ASSERTION' && CAP_FIRST.test(first);
+    return { timedOut: capped, error: first === '' ? 'threw (empty message)' : first, res: null, reading: msg };
+}
 export function attempt(fn) {
     try {
         return fn();
     } catch (e) {
-        const msg = String(e && e.message !== undefined ? e.message : e);
-        const first = msg.split('\n')[0];
-        const capped = !!e && e.code === 'ERR_ASSERTION' && CAP_FIRST.test(first);
-        return { timedOut: capped, error: first === '' ? 'threw (empty message)' : first, res: null, reading: msg };
+        return thrown(e);
+    }
+}
+export async function attemptAsync(fn) {
+    try {
+        return await fn();
+    } catch (e) {
+        return thrown(e);
     }
 }
 export function classify(o, token) {
@@ -211,13 +236,17 @@ export function driverCheck(copy, o = {}) {
 }
 
 // ---- kills ----------------------------------------------------------------------------------------------------------
+export function selftestRun(copy) {
+    const dir = dirname(copy);
+    const r = capSync(BASH, [copy, '--self-test'], { cwd: dir, env: H.rowEnv(join(dir, 'tmp')),
+        encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, SELFTEST_CAP,
+    `--self-test of ${copy}`);
+    return { status: r.status, stdout: r.stdout };
+}
 export function killSelftest(copy, label) {
     // stdout only (research run_capped reads 2>&1): root check() echoes there; a check line on stderr -> ERROR
     return attempt(() => {
-        const dir = dirname(copy);
-        const r = capSync(BASH, [copy, '--self-test'], { cwd: dir, env: H.rowEnv(join(dir, 'tmp')),
-            encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, SELFTEST_CAP,
-        `--self-test of ${copy}`);
+        const r = selftestRun(copy);
         const s = selftestReading(r.stdout, label);
         if (s.res === null) {
             return { timedOut: false, error: `${s.why} (self-test rc ${r.status})`, res: null, reading: '' };
@@ -249,6 +278,104 @@ export function runMutant(row, o = {}) {
             return { verdict: classify(e, row.token), outcome: e, stage: 'driverCheck' };
         }
         const k = kill(m.m.copy, row, o);
+        return { verdict: classify(k, row.token), outcome: k, stage: 'kill' };
+    } finally {
+        m.m.done();
+    }
+}
+
+// ---- runner mutants (R2 = B1b): a private copy of the G3 helper (or of a fixture premise script under it) ---------
+export const MODULE_HELPER = 'import-audit-rows.mjs';
+const FX_REL = 'fixtures/import-audit';
+const FX = join(HERE, 'fixtures', 'import-audit');
+export const MODULE_TARGETS = Object.freeze([MODULE_HELPER, `${FX_REL}/check-premises.mjs`,
+    `${FX_REL}/assert/premises.mjs`]);
+const MODULE_COPIES = Object.freeze([MODULE_HELPER, 'spawn-cap.mjs', 'ia-live.mjs']);
+// the 7 killing rows R1 adds to the helper as TEETH_IDS / teethRow (DELTA-B3 MAP, killers marked R1)
+export const TEETH_KILLERS = Object.freeze(['NB-runner-no-node', 'merged-premise-teeth', 'pty-unavailable-fails',
+    'pty-not-in-effect-fails', 'premise-broken-control', 'PC-cap-inner', 'PC-cap-outer']);
+// a real dir dst holding one symlink per entry of src, the names in skip left out
+function linkEntries(src, dst, skip) {
+    mkdirSync(dst);
+    for (const n of readdirSync(src)) if (!skip.includes(n)) symlinkSync(join(src, n), join(dst, n));
+}
+// '' when `node --check file` exits 0, else the why
+function nodeCheck(file, dir) {
+    let r = null;
+    const t = attempt(() => {
+        r = capSync(process.execPath, ['--check', file], { cwd: dir, env: cleanEnv(), encoding: 'latin1',
+            stdio: ['ignore', 'pipe', 'pipe'] }, CHECK_CAP, `node --check ${file}`);
+        return { timedOut: false, error: '', res: null, reading: '' };
+    });
+    if (t.timedOut || t.error) return `node --check: ${t.error}`;
+    return r.status === 0 ? '' : `node --check rc ${r.status}: ${String(r.stderr).slice(0, 400)}`;
+}
+export function mutateModule(row) {
+    const t = row.target;
+    if (!MODULE_TARGETS.includes(t)) {
+        return { rc: 5, why: `target [${t}] not allowed, want one of: ${MODULE_TARGETS.join(', ')}`, dir: null,
+            url: null, done: () => {} };
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'ia-mut-'));
+    const done = () => rmSync(dir, { recursive: true, force: true });
+    try {
+        for (const f of MODULE_COPIES) copyFileSync(join(HERE, f), join(dir, f), fsc.COPYFILE_EXCL);
+        const fx = join(dir, 'fixtures', 'import-audit');
+        mkdirSync(join(dir, 'fixtures'));
+        if (t === MODULE_HELPER) {
+            symlinkSync(FX, fx);
+        } else {
+            const rel = t.slice(FX_REL.length + 1);
+            linkEntries(FX, fx, ['assert', rel]);
+            linkEntries(join(FX, 'assert'), join(fx, 'assert'), rel.startsWith('assert/') ? [rel.slice(7)] : []);
+            // EXCL: the target path is a fresh file, never a symlink written through to the live fixture
+            copyFileSync(join(FX, rel), join(fx, rel), fsc.COPYFILE_EXCL);
+        }
+        const file = join(dir, t);
+        const url = pathToFileURL(join(dir, MODULE_HELPER)).href;
+        const parts = readFileSync(file, 'latin1').split(decode(row.old));
+        if (parts.length !== 2) {
+            return { rc: 3, why: `anchor matched ${parts.length - 1} times, want 1`, dir, url, done };
+        }
+        writeFileSync(file, parts.join(decode(row.neu)), 'latin1');
+        const why = nodeCheck(file, dir);
+        return { rc: why === '' ? 0 : 4, why, dir, url, done };
+    } catch (e) {
+        done();
+        throw e;
+    }
+}
+const errOut = (error) => ({ timedOut: false, error, res: null, reading: '' });
+export async function killModule(url, id) {
+    return attemptAsync(async () => {
+        const m = await import(url);
+        let r;
+        if (Array.isArray(m.META_IDS) && m.META_IDS.includes(id)) {
+            r = await m.metaRow(id, url);
+        } else if (TEETH_KILLERS.includes(id)) {
+            if (typeof m.teethRow !== 'function') return errOut(`killer ${id}: teethRow missing in module`);
+            if (!Array.isArray(m.TEETH_IDS) || !m.TEETH_IDS.includes(id)) {
+                return errOut(`killer ${id}: not in the module's TEETH_IDS`);
+            }
+            r = await m.teethRow(id, url);
+        } else {
+            return errOut(`killer ${id}: not a META_IDS / TEETH_IDS id`);
+        }
+        if (r === null || typeof r !== 'object' || typeof r.pass !== 'boolean') {
+            return errOut(`killer ${id}: the row returned no { pass: boolean, detail }`);
+        }
+        return { timedOut: false, error: '', res: r.pass ? 'pass' : 'fail', reading: String(r.detail) };
+    });
+}
+export async function runRunnerMutant(row) {
+    const m = attempt(() => ({ timedOut: false, error: '', res: null, reading: '', m: mutateModule(row) }));
+    if (m.error) return { verdict: classify(m, row.token), outcome: m, stage: 'mutate' };
+    try {
+        if (m.m.rc !== 0) {
+            const e = errOut(`mutateModule rc ${m.m.rc}: ${m.m.why}`);
+            return { verdict: classify(e, row.token), outcome: e, stage: 'mutate' };
+        }
+        const k = await killModule(m.m.url, row.row);
         return { verdict: classify(k, row.token), outcome: k, stage: 'kill' };
     } finally {
         m.m.done();
