@@ -14,11 +14,16 @@
 //         0 maglev driver spawns, 1 probe spawn (= old spawns - 4 + 1); notier (V8 12.4); control v26.8.2 -> rc 1 DIFF.
 //   * A3  mutants of the root copy (anchor must match exactly once, else the row FAILS): "always ok", `==2` -> `>=1`,
 //         "unit filter dropped"; each turns a named row from NO-VERDICT to "maglev probe ok".
-//   * A4  live (default-on, process.execPath, keyed on process.versions.v8; one pair run is ~1 s, far below the 5 s
-//         bound, so it is not behind LITEUTILS_IBD_LIVE);
-//         the all-nodes lane over .handoff/nodes IS opt-in (LITEUTILS_IBD_LIVE=1).
+//   * A4  live, opt-in (LITEUTILS_IBD_LIVE=1; Q-FV1-A4LIVE (a): a real comparison is never part of the default
+//         npm test): this node (process.execPath, keyed on process.versions.v8) and the all-nodes lane over
+//         .handoff/nodes.
+//   * A2d default tiers (no --tiers), probe not ok (v24 blind / v22 notier probe bytes, v26 turbo bytes): rc 2, the
+//         maglev NO-VERDICT line sits after the === turbo section, before VERDICT (fv1-132 qa, FILLER 299); mutant
+//         "blindearly" (that text printed before the tier loop, nothing inside it) must turn the order check red.
 //   * A5  spawn deltas (fake v26, RUNS=2): turbo 0, maglev +1, default tiers +1 over the driver runs; TMPDIR unchanged
 //         after 3 runs; no orphan of ours (PPID 1).
+//   * A5t total spawns, every argv line (fv1-132 qa, FILLER 298; --no-bytecode, RUNS=2): 3 preflight (-p, --v8-options
+//         x2) + 4 per tier + 1 probe when maglev is a tier -> turbo 7 / maglev 8 / default 12 (old roots: 7 / 7 / 11).
 // History rows: run this file against a frozen older root copied in as inlining-budget-diff.sh; rows marked "[probe]"
 // must be red there, rows marked "[pin]" are regression pins (green on every root).
 // Spawn caps: capSync only. Every temp dir is under one private mkdtemp root, removed on exit.
@@ -250,7 +255,7 @@ for (const [name, from, to, rows] of MUT) {
     });
 }
 
-// ---- A4: live node (default-on) ----
+// ---- A4: live node (opt-in, LITEUTILS_IBD_LIVE=1; Q-FV1-A4LIVE (a)) ----
 const V8V = process.versions.v8;
 // text of .handoff/fv1-132/pair/{before,after}.mjs, embedded so CI has it (the callee is `med`, the host `host`)
 const MED = 'function med(a, b) {\n  let s = (a * 3 + b) | 0;\n  s = (s ^ (s >>> 3)) | 0;\n'
@@ -290,7 +295,9 @@ function checkLive(v8, o) {
     }
 }
 // this node: red on a root without the probe only where V8 != 14.6 (on 14.6 it is a pin: the old roots read DIFF too)
-test(`A4 live [pin on V8 14.6, probe elsewhere]: this node (V8 ${V8V})`, { skip }, () => {
+const LIVE_SKIP = skip
+    || (process.env.LITEUTILS_IBD_LIVE !== '1' ? 'real node runs are opt-in (LITEUTILS_IBD_LIVE=1)' : false);
+test(`A4 live [pin on V8 14.6, probe elsewhere]: this node (V8 ${V8V})`, { skip: LIVE_SKIP }, () => {
     checkLive(V8V, liveRun(ROOT_B));
 });
 // opt-in all-nodes lane: every node under .handoff/nodes/<ver>/x/*/bin/node (a private copy has no .handoff/: set
@@ -309,7 +316,9 @@ test('A4 live all nodes [probe]: every node of the nodes dir (opt-in, LITEUTILS_
     const seen = new Set();
     for (const n of found) {
         const q = capSync(n, ['-p', 'process.versions.v8'], { encoding: 'utf8', env: ENV }, 30000, `${n} -p`);
+        assert.equal(q.status, 0, n);   // fv1-132 qa (FILLER 297): a node whose -p fails never reaches "any other V8"
         const v8 = q.stdout.trim();
+        assert.match(v8, /^\d+\.\d+\./, n);
         seen.add(v8.split('.')[0]);
         checkLive(v8, liveRun(ROOT_B, n));
     }
@@ -332,6 +341,78 @@ for (const [label, args, w] of DELTA) {
         assert.equal(nProbe(o.argv), w.p, o.argv.join('\n'));
     });
 }
+// A5t (FILLER 298): the TOTAL argv lines, so a spawn of any other kind (a second -p, a stray --v8-options) is counted.
+// From the source text: -p (NODE_V), --v8-options (v8fl_read), --v8-options (LIMITS); --no-bytecode drops the 2
+// --print-bytecode runs; 2 sides x RUNS=2 drivers per tier; 1 probe iff maglev is a tier. Old roots: no probe.
+test('A5t total spawns [probe]: fake v26, RUNS=2: turbo 7, maglev 8, default tiers 12 argv lines (3 preflight)',
+    { skip }, () => {
+    for (const [label, args, total] of [['turbo', DELTA[0][1], 7], ['maglev', DELTA[1][1], 8],
+        ['default tiers', DELTA[2][1], 12]]) {
+        const o = run(ROOT_B, { cut: 'v26', args });
+        const pre = o.argv.filter((l) => !l.includes('--trace-turbo-inlining')
+            && !l.includes('--trace-maglev-inlining'));
+        assert.deepEqual(pre, ['-p process.version + " (V8 " + process.versions.v8 + ")"', '--v8-options',
+            '--v8-options'],
+            `${label}: the preflight spawns\n${o.argv.join('\n')}`);
+        assert.equal(o.argv.length, total, `${label}: total spawns\n${o.argv.join('\n')}`);
+    }
+});
+
+// ---- A2d (FILLER 299): default tiers, probe not ok -> the NO-VERDICT text is printed INSIDE the maglev section ----
+const BLIND_LINE = '=== maglev: NO-VERDICT -- ' + BLIND;
+const NOTIER_LINE = '=== maglev: NO-VERDICT -- ' + NOTIER
+    + ' (node <= 22 does not run Maglev by default: use --tiers turbo)';
+const A2D = [['v24 blind', 'probe-v2.v24.22.3.txt', BLIND_LINE], ['v22 notier', 'probe-v2.v22.23.5.txt', NOTIER_LINE]];
+// the tier loop runs turbo then maglev (default TIERS turbo,maglev): === turbo ... then the maglev line, then VERDICT
+function checkA2d(o, want) {
+    const L = o.out.split('\n');
+    const t = L.findIndex((l) => l.startsWith('=== turbo'));
+    const m = L.indexOf(want);
+    const v = L.findIndex((l) => /^VERDICT /.test(l));
+    assert.ok(t >= 0 && m >= 0 && v >= 0, `=== turbo ${t}, maglev line ${m}, VERDICT ${v}\n${o.out}`);
+    assert.ok(t < m && m < v, `order: === turbo ${t} < maglev line ${m} < VERDICT ${v}\n${o.out}`);
+    assert.equal(L.filter((l) => l.startsWith('=== maglev')).length, 1, o.out);
+}
+for (const [label, probe, want] of A2D) {
+    test(`A2d default tiers [probe]: ${label} probe + v26 turbo bytes -> rc 2, maglev NO-VERDICT after === turbo`,
+        { skip }, () => {
+        const o = run(ROOT_B, { cut: 'v26', args: ['--fn', 'host'], probeText: fix(probe) });
+        assert.equal(o.rc, 2, o.out); assert.deepEqual(o.verdicts, ['VERDICT NO-VERDICT'], o.out);
+        checkA2d(o, want);
+        assert.equal(nTurDrv(o.argv), 4, o.argv.join('\n')); assert.equal(nMagDrv(o.argv), 0, o.argv.join('\n'));
+        assert.equal(nProbe(o.argv), 1, o.argv.join('\n'));
+    });
+}
+// mutant "blindearly" (G2 review nit): the not-ok text printed before the tier loop, the maglev tier skipped silently
+const LOOP_HEAD = ['VERDICT=SAME', 'for tier in "${TIER_LIST[@]}"; do'];
+const NOTOK_BODY = [
+    '    if [[ $PROBE_CLASS == notier ]]; then',
+    '      x="the Maglev probe did not tier up, so the trace has no inlining decisions at all"',
+    '      say "=== maglev: NO-VERDICT -- $x (node <= 22 does not run Maglev by default: use --tiers turbo)"',
+    '    else',
+    '      x="this V8\'s Maglev trace does not print non-small eager inlines (probe: '
+        + '${PROBE_CLASS#blind:} of 2 lines)"',
+    '      say "=== maglev: NO-VERDICT -- $x; use --tiers turbo"',
+    '    fi'];
+const EARLY_FROM = [...LOOP_HEAD,
+    '  # a maglev tier whose probe is not ok runs no driver (the probe text prints here, so a tier that dies first '
+        + 'leaves one',
+    '  # VERDICT line)',
+    '  if [[ $tier == maglev && $PROBE_CLASS != ok ]]; then', ...NOTOK_BODY,
+    '    VERDICT=NO-VERDICT; say ""; continue', '  fi', ''].join('\n');
+const EARLY_TO = ['VERDICT=SAME', 'if [[ -n $PROBE_CLASS && $PROBE_CLASS != ok ]]; then', ...NOTOK_BODY,
+    '    VERDICT=NO-VERDICT; say ""', 'fi', LOOP_HEAD[1],
+    '  if [[ $tier == maglev && $PROBE_CLASS != ok ]]; then continue; fi', ''].join('\n');
+test('A2d mutant "blindearly": anchor once in the root; the text moves before === turbo and the order check goes red',
+    { skip }, () => {
+    const m = variant('blindearly', EARLY_FROM, EARLY_TO);
+    for (const [label, probe, want] of A2D) {
+        const o = run(m, { cut: 'v26', args: ['--fn', 'host'], probeText: fix(probe) });
+        assert.ok(o.out.split('\n').includes(want), `${label}: the mutant prints no maglev line\n${o.out}`);
+        assert.throws(() => checkA2d(o, want), assert.AssertionError, `${label}: blindearly survived\n${o.out}`);
+    }
+});
+
 test('A5 retention [pin]: 3 default-tier runs leave TMPDIR as it was and no PPID-1 process of ours', { skip }, () => {
     const dir = mkdtempSync(join(PRIV, 'ret-'));
     const tmp = join(dir, 'tmp'); mkdirSync(tmp);

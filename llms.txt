@@ -129,7 +129,12 @@ change, plus a budget report?
   `--out`.
 - Verdict per tier: exit 0 SAME, 1 DIFF, 2 NO-VERDICT. The budget report is
   REPORTED and never moves the verdict.
-- Node 22: the maglev tier is NO-VERDICT; use `--tiers turbo`.
+- Maglev probe (+1 node run when maglev is in --tiers; turbo-only +0): the maglev
+  tier gives a verdict only if the probe's Maglev trace names its callee twice.
+  Else NO-VERDICT, driver runs skipped: node 22 (the probe does not tier up),
+  node 24 and 27.0.0-alpha (the trace does not print non-small eager inlines;
+  REPORTED, probe cuts 2026-12-02); use `--tiers turbo` on those nodes. Node 26
+  passes. On node 24 the default tiers end exit 2 NO-VERDICT.
 - Tier: the verdict is STATISTICAL, the budget report is REPORTED. There is no
   live control in the test suite; only `--self-test` (canned trace text) is
   deterministic.

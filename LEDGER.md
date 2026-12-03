@@ -787,6 +787,31 @@ or every run of a ZERO / NONZERO verdict: count == a+b+c; the guard NO-VERDICT's
 able to say which check backed it; else print `?`. Tier: DETERMINISTIC (canned pins, no spawn). Evidence (local,
 untracked): `.handoff/archive/1.1.2/b101/GA-T-review/`, `GA-T-review-r2/`.
 
+**#173 F-V1 inlining-budget-diff maglev tier: SAME while blind (neon-fv1 + neon-fv1-verify, 2026-12-02;
+fixed in 1.3.2, fv1-132).** On V8 13.6 (node 24.22.3) and V8 15.6 (node 27.0.0-alpha.0.1.0)
+`--trace-maglev-inlining` prints no line for a non-small
+(30-99 B) eager Maglev inline under the shared default --no-maglev-non-eager-inlining; V8 14.6 (node 26) prints
+`== Inlining` for each. The 1.3.1 guard passed through the completed host compile, so --tiers maglev and the default
+both exited 0 SAME on a 2 -> 1 site change (fail-open). Separately, on V8 15.6 an anonymous callee's 30-space name
+column collapsed in NORMALIZE_AWK, so the reason's first word passed GUARD_AWK as `--fn` (fn=Small on an A/A pair: SAME
+where v26 is NO-VERDICT). Rulings: Q-FV1-HOW (a) (a per-binary probe), Q-FV1-PROBECONC (a), Q-FV1-ANON (a),
+Q-FV1-LONGNAME (a). Fix: B1 75320f3 reads the name from its fixed column (an unframed line or a name over 30 cols dies
+exit 2); B2 2ec09a1 runs one canned probe (a 52 B host calling an 84 B callee at 2 sites) before the maglev drivers:
+no verdict unless its Maglev trace names the callee exactly twice (node 22 notier, node 24 / 27.0.0-alpha blind, node
+26 ok; REPORTED, live probe cuts 2026-12-02). Lessons from the VERIFY: (1) a "known limit" for a newer format is not a
+fail-closed state -- the tool must refuse, not disclose; (2) a multiplicity driver must keep the host's own size class
+fixed (the verify's own pair crossed the 30 B eager line and read DIFF for the wrong reason); (3) a format signal fed by
+node's own startup units (normalizeString) detects the binary, not the driver. B1 lesson: review r1 REJECTED 1 LITERAL
+(the kind-width clause had no teeth); one fix round, r2 APPROVED. Program lessons: (i) the plan's pin census missed
+foreign count pins again (audit-g5 / nonpath-cr-refuse self-test counts) and the mocks per-tool README Expect column;
+(ii) run_trace passes a basename, so the probe argv's last word is `ibd-probe.mjs`, not `*/ibd-probe.mjs` (fakes
+match both); (iii) probe v1's host was exactly 30 B, the eager edge, so v2 pads it to 52 B (PLAN ADDENDA A3).
+Rule: a guard that passes on "the compile finished" proves the tier ran, not that its trace can see the decision --
+probe the binary's trace with a known answer before trusting a verdict. Tier: DETERMINISTIC (self-test 113 checks,
+test/ibd-fv1.test.mjs); the node results are REPORTED. Evidence (local, untracked): `.handoff/fv1-132/` (PLAN.md,
+PLAN-G2.md, STATE.md, REVIEW-*.md, evidence/), `.handoff/research/post-1.0/neon-fv1-verify/VERIFY-neon-fv1.md`,
+`.handoff/fv1-patch/RULINGS.md`.
+
 ---
 
 ## C. CI / platform lessons

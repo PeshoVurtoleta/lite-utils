@@ -216,8 +216,14 @@ inlining-budget-diff.sh [opts] --before FILE --after FILE             # lite-sig
 
 - **Driver mode** works on any project; name the functions with `--fn LIST` (default: `$ME`, else `m0`). The ref and
   file modes are lite-signal shaped: the driver imports `./Signal.js` and the tool stages `Signal.js` and `Watch.js`.
-- **Tiers.** `--tiers LIST` takes `turbo,maglev` (default both). On node 22 Maglev does not run by default, so the
-  maglev tier is `NO-VERDICT`; use `--tiers turbo`.
+- **Tiers.** `--tiers LIST` takes `turbo,maglev` (default both). With `maglev` in the list, one fixed probe script runs
+  first on the same node and `--v8-flags` (+1 node run per invocation; a `--tiers turbo` run costs +0), and the maglev
+  tier gives a verdict only when this V8's Maglev trace names the probe's callee exactly twice. Else it is
+  `NO-VERDICT` and its driver runs are skipped: on node 22 the probe does not tier up (Maglev is off by default); on
+  node 24 (V8 13.6) and node 27.0.0-alpha (V8 15.6) the trace does not print non-small eager inlines; node 26 passes
+  (REPORTED: live probe cuts 2026-12-02, macOS arm64, 5 runs per node, host PRELIMINARY). Use `--tiers turbo` on
+  node 22, 24 and 27.0.0-alpha. On node 24 the default tiers therefore end exit 2 `NO-VERDICT` (1.3.1 read `SAME` /
+  `DIFF` there while blind).
 - **Verdict (per tier).** Exit 0 `SAME`, 1 `DIFF`, 2 `NO-VERDICT`. A run with no decision line naming the function and
   no completed compile of it is `NO-VERDICT`, never "identical".
 - **Tier.** The verdict is STATISTICAL (inlining follows tier-up timing); the budget report is REPORTED and is never
@@ -523,7 +529,7 @@ Requirements:
 - bash >= 3.2 for the seven bash tools (CI exercises macOS `/bin/bash`); `alloc-per-op` needs only node.
 - A POSIX awk. CI runs the BSD awk of macOS and the awk of `ubuntu-latest`; no other awk is claimed.
 - node >= 22 (`engines.node`), with the caveats above: `ic-diff` ends `NO-VERDICT` on node 22 and 24, and the
-  maglev tier of `inlining-budget-diff` is `NO-VERDICT` on node 22.
+  maglev tier of `inlining-budget-diff` is `NO-VERDICT` on node 22, 24 and 27.0.0-alpha (use `--tiers turbo`).
 - git, for ref and file modes.
 - `sha256sum` or `shasum`.
 

@@ -18,8 +18,10 @@ b104-b120 code / docs, b117 real-code pass, b121 release; T-1 / T-2 deferred to 
 7dabf05: ic-diff IC state `H`, allocation-diff `(interleaved)` young GCs).
 1.3.0 RELEASED 2026-11-30: commit 7bbc65d, tag v1.3.0, npm latest 1.3.0 (code-size-diff, the csd-130 program,
 Q-REL-ORDER (a)).
-Next: the post-1.0 minors (section 3, "Post-1.0 minors"; D-5) in the Q-REL-ORDER (a) order: 1.3.1 class-window
-next (a research drop + recheck before any planner), then 1.4.0 import-audit. The guard fix F-H1 is PARKED
+1.3.1 RELEASED 2026-12-02: commit ef7e500, tag v1.3.1, npm latest 1.3.1 (shape-diff class-window T-1, the cw-131
+program, Q-REL-ORDER (a)).
+Next: 1.3.2 (the F-V1 patch; code committed 75320f3 + 2ec09a1, release step next), then 1.4.0 import-audit
+(planned in .handoff/ia-140/), then the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED
 per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
@@ -262,12 +264,14 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.3.1 class-window (was "1.2.1": class identity for T-1 / T-2 from V8 source spans; intake
      .handoff/research/post-1.0/class-window/INTAKE-1.2.1.md): research drop + recheck before any planner; after
      1.3.0 (Q-CW-SLOT (a), renumbered by Q-REL-ORDER (a)).
-     1.3.1 release step prepared 2026-12-02 (gate 4991 tests, 4973 pass, 0 fail, 18 skip; mocks corpus 158/158);
-     tag / push / publish by the maintainer.
+     1.3.1 RELEASED 2026-12-02 (commit ef7e500, tag v1.3.1, npm 1.3.1; gate 4991 tests, 4973 pass, 0 fail, 18 skip;
+     mocks corpus 158/158).
      Status (cw-131): T-1 only. The 1.3.1 engine ports prototype 35402176 (R3 re-closed after the cw-r3f fix round,
      LEDGER #172; the shipped paragraph is in README / llms.txt / CHANGELOG [1.3.1]). T-2 (the forged
      location, a NON-target class with fields) is declined for 1.3.1 (LEDGER #171) and goes to research cw-r4.
      Research drop research/class-window/ (RESEARCH.md section 12 is binding; LEDGER #170).
+     1.3.2 F-V1 patch (fv1-132; inlining-budget-diff maglev probe + anon callee column, LEDGER #173): code committed
+     (B1 75320f3, B2 2ec09a1); release step pending.
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
@@ -406,9 +410,11 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   v26 / v27a (v22 has no such flag); under `--turbolev` the TurboFan inliner lines vanish and inlining prints as
   Maglev-style `greedy inlining` inside the `(target TURBOFAN_JS)` compile (the code-kind label is shared);
   `--max-turbolev-*` flags exist on v26 / v27a. Not probed: whether `--log-code` tags Turbolev code differently.
-  F-V1 (lead for the node-latest leg once node 27 ships, not a 1.3.1 item): on v27a `--trace-maglev-inlining` prints
-  ANSI colour escapes and a non-ASCII glyph even to a file, with `[ML:<id>]` / `[TLV:<id>]` prefixes, without
-  `--turbolev`; what ibd's maglev tier does on it is UNVERIFIED.
+  F-V1 (FIXED in 1.3.2, fv1-132: B1 75320f3 anon callee column, B2 2ec09a1 per-binary Maglev probe; Q-FV1-HOW /
+  -ANON / -PROBECONC / -LONGNAME; LEDGER #173): on v27a `--trace-maglev-inlining` prints ANSI colour escapes and a
+  non-ASCII glyph even to a file, with `[ML:<id>]` / `[TLV:<id>]` prefixes, without `--turbolev`. On v24 (V8 13.6) and
+  v27a (V8 15.6) it prints no line for a non-small eager inline, so the maglev tier read SAME while blind; now the
+  probe makes it NO-VERDICT (use `--tiers turbo`).
 - L8 ir-diff (folded into the 1.3.0 code-size-diff research, maintainer 2026-11-27): the final Turboshaft IR of a target
   fn (`--trace-turbo-graph --trace-turbo-filter=<fn>`, stdout, works on stock node 22 and 26) as a multiset of
   Allocate, DeoptimizeIf[reason], Call[target] and write barriers, BEFORE vs AFTER. REPORTED (2026-11-27, untimed,

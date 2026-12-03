@@ -5,6 +5,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+Patch: the maglev tier of inlining-budget-diff no longer reads SAME while blind (F-V1). The CLI and the meaning of the
+exit codes are unchanged.
+
+### Changed
+
+- inlining-budget-diff: `-h` is rewritten for the Maglev probe; `--self-test` runs 113 checks (was 92); with `maglev`
+  in `--tiers` the tool spawns one more node run per invocation (the probe; a `--tiers turbo` run spawns none more).
+- Consequence on node 24: the DEFAULT tiers (`turbo,maglev`) now end exit 2 `NO-VERDICT` there (the maglev
+  `NO-VERDICT` outranks the turbo verdict); 1.3.1 read `SAME` / `DIFF` on node 24 while the maglev tier was blind
+  (a fail-open). Use `--tiers turbo` on node 22, 24 and 27.0.0-alpha.
+
+### Fixed
+
+- inlining-budget-diff: the maglev tier read `SAME` while blind. On node 24 (V8 13.6) and node 27.0.0-alpha (V8 15.6)
+  `--trace-maglev-inlining` prints no line for a non-small eager inline, so a 2 -> 1 site change was invisible. Before
+  its driver runs, the maglev tier now runs one fixed probe on the same node and `--v8-flags` (a 52 B host calling an
+  84 B callee at 2 sites; Q-FV1-HOW (a)), never concurrent (Q-FV1-PROBECONC (a)). The tier gives a verdict only when
+  the probe's Maglev trace names the callee exactly twice, else it is `NO-VERDICT` and its driver runs are skipped:
+  "the Maglev probe did not tier up" (node 22) or "this V8's Maglev trace does not print non-small eager inlines"
+  (node 24, node 27.0.0-alpha); node 26 (V8 14.6) passes and prints a `maglev probe ok` line. REPORTED (live probe
+  cuts 2026-12-02, macOS arm64, 5 runs per node, host PRELIMINARY).
+- inlining-budget-diff: the anonymous callee column on V8 15.6. The name was read after the spaces collapsed, so the
+  reason's first word could pass the `--fn` guard (Q-FV1-ANON (a)). The name is now read from its fixed column; an
+  unframed INLINE / SKIP line, or a name longer than the 30-column field, dies exit 2 (Q-FV1-LONGNAME (a)); such a line
+  used to count as a decision.
+
+### Tests and corpus
+
+- `test/ibd-fv1.test.mjs` (gate rows from the plan assertions, 22 tests, including the qa rows) and fixtures in
+  `test/fixtures/inlining-budget-diff/fv1/`; mocks: `by_major` 24 / 27 added for 6 inlining-budget-diff cases.
+
 ## [1.3.1] - 2026-12-02
 
 Patch release: shape-diff `--fn <Class>` on a class with fields can now read as one target (class-window T-1), and
