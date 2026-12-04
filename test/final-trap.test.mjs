@@ -16,9 +16,9 @@
 // no G-SIG-1 trap line, no LC_ALL anchor (a bare `export LC_ALL=C`), as the sd one. Its last line is `fi` (A16-2) and its
 // self-test pass has no `then FINAL=1; exit 0;` (A16-3): its A3 last-line check and must-fails have their own forms.
 // 1.4.0 (ia-140 G2 B2, PLAN-G2-refusal T6): import-audit (ia) is the 8th root (census by hand at import-audit.sh
-// d9842768: sites :1448 `    FINAL=1; exit 0` the self-test pass (its own line, as csd: OWN_PASS) and :1735 the
-// verdict case; raw 13 = comment :23, quoted :922-:926 (FD3_CHECK_AWK), STUBEOF heredoc :1112 :1117 :1142 :1146
-// :1167, code :1448 / :1735; its FINAL guard: the prologue trap :144 (P:38), the chained EXIT trap ia_exit_chain
+// 6f63700b: sites :1572 `    FINAL=1; exit 0` the self-test pass (its own line, as csd: OWN_PASS) and :1863 the
+// verdict case; raw 13 = comment :23, quoted :922-:926 (FD3_CHECK_AWK), STUBEOF heredoc :1123 :1128 :1161 :1165
+// :1186, code :1572 / :1863; its FINAL guard: the prologue trap :144 (P:38), the chained EXIT trap ia_exit_chain
 // (P:47)). No A0 twin: its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every
 // root.
 // Teeth: every A1 / A2 / stderr-closed row has a must-fail twin = the same mutant of a copy of the live root with the
@@ -66,8 +66,8 @@ const TOOLS = {
     // csd-130f census (header): sites :1634 / :1954 / :1981; comment :5 :23 :39 :822 :1609; heredoc (STUBEOF) :1051
     // :1068 :1082 :1099 (root fc749431)
     'code-size-diff': [3, 12, { comment: 5, quoted: 0, heredoc: 4, code: 3 }],
-    // ia-140 G2 B2 census (header): sites :1448 / :1735; comment :23; quoted :922-:926; heredoc (STUBEOF) :1112 :1117
-    // :1142 :1146 :1167 (root d9842768)
+    // ia-140 G2 B2 census (header): sites :1572 / :1863; comment :23; quoted :922-:926; heredoc (STUBEOF) :1123 :1128
+    // :1161 :1165 :1186 (root 6f63700b)
     'import-audit': [2, 13, { comment: 1, quoted: 5, heredoc: 5, code: 2 }],
 };
 // the G-SIG-1 trap line (b70), the 465881b one (G-FINAL, silent on any rc 2) and the literal pre-G-FINAL one (each root

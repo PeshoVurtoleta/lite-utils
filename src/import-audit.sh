@@ -29,7 +29,7 @@
 #                    0 V8 protector cells invalidated, 0 env / listener / Error ctor / builtin export records,
 #                    0 global static changes: no G / H / E / L / M / P record at all, identical across all runs
 #   1 DIRTY          >= 1 deterministic finding (printed as `  <record> x<n>`), identical across runs
-#   2 NO-VERDICT     refusal, driver throw/exit, timeout, protector liveness canary failure,
+#   2 NO-VERDICT     refusal, driver throw/exit, timeout, watchdog failure, protector liveness canary failure,
 #                    missing/malformed markers or fd-3 baseline, raw NUL in fd-3, null-control drift, or
 #                    fd 1/3 held open by a descendant past --timeout (e.g. a detached child inheriting stdout),
 #                    or Timeout internal field drift (_destroyed or hasRef() not a boolean on a kept Timeout),
@@ -714,14 +714,16 @@ PROBE_ENV=(env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE
 
 RUN_RC=0
 RUN_TIMED_OUT=0
+RUN_WDOG=""
 run_one_audit() { # k raw_dir driver_js_path mod_abs
   local k="$1" raw="$2" drv="$3" mabs="$4"
   local tflag="$TMP_DIR/timeout.$k" rcwd="$TMP_DIR/cwd.$k" wpid=""
   local p1="$TMP_DIR/p1.$k" p3="$TMP_DIR/p3.$k" c1pid="" c3pid=""
-  rm -f "$tflag" "$p1" "$p3"
+  local wfail="$TMP_DIR/wdog.$k"
+  rm -f "$tflag" "$p1" "$p3" "$wfail"
   mkdir -p "$rcwd"
   mkfifo "$p1" "$p3"
-  RUN_RC=0; RUN_TIMED_OUT=0; RUN_DRAIN=""
+  RUN_RC=0; RUN_TIMED_OUT=0; RUN_DRAIN=""; RUN_WDOG=""
 
   # Drain fd 1 and fd 3 through OS pipes (Q-IA-TRUST: prevents in-place ftruncate/overwrite)
   cat < "$p1" > "$raw/run.$k.out" &
@@ -742,9 +744,11 @@ run_one_audit() { # k raw_dir driver_js_path mod_abs
 
   # Watchdog in its own process group so killing -$SIG_WPID terminates sleep cleanly (0 orphans).
   # It also bounds the fd 1/3 drain (Q-IA-DRAIN): on expiry it kills the two drain cats this run started, by PID.
+  # C-ROOTSLEEP: a failing sleep (exit 1, 127, a signal) records its rc in $wfail and still fires the bound; under
+  # errexit a bare failing sleep left the drain unbounded and a held fd 1/3 read CLEAN.
   (
-    sleep "$TIMEOUT"
-    printf '1\n' > "$tflag"
+    sleep "$TIMEOUT" || printf '%s\n' "$?" > "$wfail" || true
+    printf '1\n' > "$tflag" || true
     kill -KILL -- -"$SIG_PGID" 2>/dev/null || true
     kill -KILL "$c1pid" "$c3pid" 2>/dev/null || true
   ) >/dev/null 2>&1 &
@@ -760,6 +764,13 @@ run_one_audit() { # k raw_dir driver_js_path mod_abs
   local c1rc=0 c3rc=0
   wait "$c1pid" 2>/dev/null || c1rc=$?
   wait "$c3pid" 2>/dev/null || c3rc=$?
+  # C-ROOTSLEEP: $wfail exists (even empty / partial) = the watchdog sleep failed; the rc is read with no spawn
+  if [[ -e "$wfail" ]]; then
+    local wrc=""
+    IFS= read -r wrc 2>/dev/null < "$wfail" || true
+    case "$wrc" in ''|*[!0-9]*) wrc='?' ;; esac
+    RUN_WDOG="watchdog failed (sleep exit $wrc)"
+  fi
   kill -KILL -- -"$wpid" 2>/dev/null || true
   kill -KILL "$wpid" 2>/dev/null || true
   wait "$wpid" 2>/dev/null || true
@@ -902,6 +913,14 @@ if [[ "${IA_STUB_CHECK_PIPES:-0}" == "1" ]]; then
   fi
 fi
 if [[ "${IA_MODULE_PATH:-}" == */canary.mjs ]]; then
+  if [[ "${IA_STUB_CANARY_SLEEP:-0}" != "0" ]]; then sleep "$IA_STUB_CANARY_SLEEP"; fi
+  if [[ -n "${IA_STUB_CANARY_DETACH:-}" ]]; then
+    set -m
+    ( exec /bin/sleep "$IA_STUB_CANARY_DETACH" ) &
+    printf '%s\n' "$!" > "${IA_STUB_DETACH_PID:?}"
+    if [[ -n "${IA_STUB_DETACH_LEDGER:-}" ]]; then printf '%s\n' "$!" >> "$IA_STUB_DETACH_LEDGER"; fi
+    set +m
+  fi
   if [[ "${IA_STUB_PH:-}" == "canary" ]]; then printf 'Invalidating protector cell PromiseHook\n'; fi
   if [[ -n "${IA_STUB_CANARY_PRECELL:-}" ]]; then printf 'Invalidating protector cell %s\n' "$IA_STUB_CANARY_PRECELL"; fi
   printf '@@LITE-MARK start\n'
@@ -1003,6 +1022,111 @@ STUBEOF
   msg=$(IA_STUB_LOG="$scnt" IA_STUB_SLEEP=10 /bin/bash "$SELF" --node "$stub" --timeout 1 --runs 2 "$dummy" 2>&1) || rc=$?
   h=0; case "$msg" in *"timed out after 1s"*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "A6: hanging run killed by process-group timeout -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
+
+  # C-ROOTSLEEP (ia-140 A18): a watchdog sleep that fails (exit 1, exit 127 = ENOENT, SIGTERM = 143) still bounds the
+  # drain. The canary stub leaves a detached /bin/sleep 5 holding fd 1/3 (IA_STUB_CANARY_DETACH); a PATH shim stands
+  # for sleep and fails once that descendant exists. Want: rc 2, exactly one named canary line, last line VERDICT
+  # NO-VERDICT, 0 module runs, the descendant still alive at return (then killed here by its recorded PID).
+  local wdrc wdd wdp wdpid alive wl wline mruns
+  for wdrc in 1 127 143; do
+    wdd="$ST_D/wd$wdrc"; wdp="$wdd/pid"
+    mkdir -p "$wdd"
+    {
+      printf '%s\n' '#!/bin/sh' 'i=1'
+      printf '%s\n' 'while [ ! -s "${IA_STUB_DETACH_PID:-}" ] && [ "$i" -lt 200 ]; do' \
+        '  /bin/sleep 0.05; i=$((i + 1))' 'done'
+      case "$wdrc" in 143) printf '%s\n' 'kill -TERM $$' ;; *) printf 'exit %s\n' "$wdrc" ;; esac
+    } > "$wdd/sleep"
+    chmod +x "$wdd/sleep"
+    : >"$scnt"; rm -f "$srun"; rc=0
+    msg=$(PATH="$wdd:$PATH" IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_DETACH=5 IA_STUB_DETACH_PID="$wdp" \
+      /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+    wl=0
+    while IFS= read -r wline; do
+      [[ "$wline" != "  NO-VERDICT -- protector liveness canary failed (watchdog failed (sleep exit $wdrc))" ]] \
+        || wl=$((wl + 1))
+    done <<< "$msg"
+    h=0; [[ $wl -ne 1 || "${msg##*$'\n'}" != "VERDICT NO-VERDICT" ]] || h=1
+    mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+    wdpid=""; [[ ! -f "$wdp" ]] || IFS= read -r wdpid < "$wdp" || true
+    alive=0
+    case "$wdpid" in
+      ''|*[!0-9]*) ;;
+      *) if kill -0 "$wdpid" 2>/dev/null; then alive=1; kill -KILL "$wdpid" 2>/dev/null || true; fi ;;
+    esac
+    check "RS-selftest-wdog-$wdrc: watchdog sleep fails with rc $wdrc -> canary NO-VERDICT names it, 0 module runs" \
+      "$rc:$h:$mruns:$alive" "2:1:0:1"
+  done
+
+  # C-ROOTSLEEP (ia-140 A20): the named reason comes before `timed out` while node still runs (run chain: run 1 holds
+  # IA_STUB_SLEEP; canary chain: the canary holds IA_STUB_CANARY_SLEEP; the PATH shim fails once the hold has begun),
+  # and the bound still fires when wdog.canary / timeout.canary cannot be written (planted as directories).
+  wdd="$ST_D/wdrun"
+  mkdir -p "$wdd"
+  printf '%s\n' '#!/bin/sh' 'if [ "$1" = "9" ]; then' \
+    '  i=0; while [ ! -f "$IA_ST_WDRUN/inrun" ] && [ "$i" -lt 200 ]; do /bin/sleep 0.05; i=$((i + 1)); done' \
+    '  if [ -f "$IA_ST_WDRUN/inrun" ]; then exit 1; fi' '  exec /bin/sleep 9' 'fi' \
+    ': > "$IA_ST_WDRUN/inrun"' 'exec /bin/sleep "$@"' > "$wdd/sleep"
+  chmod +x "$wdd/sleep"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(PATH="$wdd:$PATH" IA_ST_WDRUN="$wdd" IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_SLEEP=5 \
+    /bin/bash "$SELF" --node "$stub" --timeout 9 --runs 2 "$dummy" 2>&1) || rc=$?
+  wl=0
+  while IFS= read -r wline; do
+    [[ "$wline" != "  NO-VERDICT -- watchdog failed (sleep exit 1) in run 1" ]] || wl=$((wl + 1))
+  done <<< "$msg"
+  h=0; [[ $wl -ne 1 || "${msg##*$'\n'}" != "VERDICT NO-VERDICT" ]] || h=1
+  check "RS-selftest-wdog-run: run 1 watchdog sleep fails while node runs -> run chain names it before timed out" \
+    "$rc:$h" "2:1"
+
+  wdd="$ST_D/wdcan"
+  mkdir -p "$wdd"
+  printf '%s\n' '#!/bin/sh' 'if [ "$1" = "9" ]; then' \
+    '  i=0; while [ ! -f "$IA_ST_WDRUN/inrun" ] && [ "$i" -lt 200 ]; do /bin/sleep 0.05; i=$((i + 1)); done' \
+    '  if [ -f "$IA_ST_WDRUN/inrun" ]; then exit 127; fi' '  exec /bin/sleep 9' 'fi' \
+    ': > "$IA_ST_WDRUN/inrun"' 'exec /bin/sleep "$@"' > "$wdd/sleep"
+  chmod +x "$wdd/sleep"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(PATH="$wdd:$PATH" IA_ST_WDRUN="$wdd" IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_SLEEP=5 \
+    /bin/bash "$SELF" --node "$stub" --timeout 9 --runs 2 "$dummy" 2>&1) || rc=$?
+  wl=0
+  while IFS= read -r wline; do
+    [[ "$wline" != "  NO-VERDICT -- protector liveness canary failed (watchdog failed (sleep exit 127))" ]] \
+      || wl=$((wl + 1))
+  done <<< "$msg"
+  h=0; [[ $wl -ne 1 || "${msg##*$'\n'}" != "VERDICT NO-VERDICT" ]] || h=1
+  mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  check "RS-selftest-wdog-canary: canary node alive, sleep exits 127 -> canary chain names it before timed out" \
+    "$rc:$h:$mruns" "2:1:0"
+
+  wdd="$ST_D/wdplant"; wdp="$wdd/pid"
+  mkdir -p "$wdd/t"
+  {
+    printf '%s\n' '#!/bin/sh' 'i=1'
+    printf '%s\n' 'while [ ! -s "${IA_STUB_DETACH_PID:-}" ] && [ "$i" -lt 200 ]; do' \
+      '  /bin/sleep 0.05; i=$((i + 1))' 'done'
+    printf '%s\n' 'for d in "$IA_ST_T"/import-audit.*; do /bin/mkdir "$d/wdog.canary" "$d/timeout.canary"; done' \
+      'exit 1'
+  } > "$wdd/sleep"
+  chmod +x "$wdd/sleep"
+  : >"$scnt"; rm -f "$srun"; rc=0
+  msg=$(PATH="$wdd:$PATH" TMPDIR="$wdd/t" IA_ST_T="$wdd/t" IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" \
+    IA_STUB_CANARY_DETACH=5 IA_STUB_DETACH_PID="$wdp" /bin/bash "$SELF" --node "$stub" --runs 2 "$dummy" 2>&1) || rc=$?
+  wl=0
+  while IFS= read -r wline; do
+    [[ "$wline" != "  NO-VERDICT -- protector liveness canary failed (watchdog failed (sleep exit ?))" ]] \
+      || wl=$((wl + 1))
+  done <<< "$msg"
+  h=0; [[ $wl -ne 1 || "${msg##*$'\n'}" != "VERDICT NO-VERDICT" ]] || h=1
+  mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
+  wdpid=""; [[ ! -f "$wdp" ]] || IFS= read -r wdpid < "$wdp" || true
+  alive=0
+  case "$wdpid" in
+    ''|*[!0-9]*) ;;
+    *) if kill -0 "$wdpid" 2>/dev/null; then alive=1; kill -KILL "$wdpid" 2>/dev/null || true; fi ;;
+  esac
+  check "RS-selftest-wdog-plant: wdog + timeout files unwritable -> kills still fire, reason reads sleep exit ?" \
+    "$rc:$h:$mruns:$alive" "2:1:0:1"
 
   # Null control: 3-run drift on run 3 caught -> NO-VERDICT
   : >"$scnt"; rm -f "$srun"; rc=0
@@ -1404,7 +1528,9 @@ CANARY_RAW="$TMP_DIR/canary_raw"
 mkdir -p "$CANARY_RAW"
 run_one_audit "canary" "$CANARY_RAW" "$TMP_DIR/audit.mjs" "$TMP_DIR/canary.mjs"
 cwhy=""
-if [[ $RUN_TIMED_OUT -eq 1 ]]; then
+if [[ -n "$RUN_WDOG" ]]; then
+  cwhy="$RUN_WDOG"
+elif [[ $RUN_TIMED_OUT -eq 1 ]]; then
   cwhy="timed out after ${TIMEOUT}s"
 elif [[ -n "$RUN_DRAIN" ]]; then
   cwhy="fd 1/3 held open by a descendant ($RUN_DRAIN)"
@@ -1445,7 +1571,9 @@ if [[ "$VERDICT" != "NO-VERDICT" ]]; then
 for k in $(seq 1 "$RUNS"); do
   run_one_audit "$k" "$RAW" "$TMP_DIR/audit.mjs" "$MOD_ABS"
   why=""
-  if [[ $RUN_TIMED_OUT -eq 1 ]]; then
+  if [[ -n "$RUN_WDOG" ]]; then
+    why="$RUN_WDOG in run $k"
+  elif [[ $RUN_TIMED_OUT -eq 1 ]]; then
     why="timed out after ${TIMEOUT}s in run $k"
   elif [[ -n "$RUN_DRAIN" ]]; then
     why="fd 1/3 held open by a descendant ($RUN_DRAIN) in run $k"

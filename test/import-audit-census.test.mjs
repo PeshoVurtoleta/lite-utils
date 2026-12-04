@@ -812,10 +812,12 @@ describe('helper self rows', () => {
     });
     // A5: the watchdog's sleep logs 3 s late; the cat-side gate holds the drain cats until it has, so the run cannot
     // end (and kill its watchdog) before the ledger holds a sleep line
+    // the watchdog sleep line of the root (C-ROOTSLEEP RS-2: a failing sleep records its rc)
+    const WDOG_LINE = '    sleep "$TIMEOUT" || printf \'%s\\n\' "$?" > "$wfail" || true\n';
     test('[NBW-delay] watchdog sleep 3 s late: watchdogRow passes (the cat-side gate waits for it)', () => {
         const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
         try {
-            const dst = rootCopy(d, 'nbw-delay.sh', '    sleep "$TIMEOUT"\n', '    /bin/sleep 3; sleep "$TIMEOUT"\n');
+            const dst = rootCopy(d, 'nbw-delay.sh', WDOG_LINE, `    /bin/sleep 3; ${WDOG_LINE.trimStart()}`);
             const b = H.watchdogRow(dst);
             if (IA_REFUSED) assert.equal(b.res, 'refused', b.reading);
             else assert.ok(b.res === 'pass', `want res pass, got res=${b.res} reading=${b.reading}`);
