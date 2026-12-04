@@ -7,6 +7,11 @@
 // 208 rows = lanes 12 / 73 / 82 / 10 / 31, the sorted id list (8 research ids name 2 rows each) hashes to ID_SHA both
 // from the static text of run-probes.sh at 84fad57 and from the PASS lines of the F2 D1 v26.8.2 log; 17 / 14 rows;
 // 99 byte copies + 2 port-new files. The row files of B2 / B3 bind here through ROW_FILE / declaredFor (row C6).
+// G3-LEDGER2 B2a (C-PPID1SCOPE A16): rows [PC-own-stub], [PC-foreign], [C1-canary-held], [GATE-shim] and the [H9] env /
+// no-root literals (FILLER 352 / 353) -> 34 tests. Every pid a row plants goes into PLANTED, is SIGKILLed by PID in
+// that row's finally, and [H7] (kept last) asserts every PLANTED pid is gone.
+// G3-LEDGER2 B2b (A16 watchdogRow + gate): rows [NBW-own], [NBW-foreign], [NBW-vacuous], [NBW-delay], [GATE-delay]
+// (D-A6 cases a + b) and [NBW-retention] (A10) -> 40 tests; [H7]'s PLANTED floor 5 -> 9 (6 on a refusal leg).
 import test, { describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -401,6 +406,43 @@ function aliveAfterKill(pids) {
         pausePlant(100);
     }
 }
+// every pid a census row plants (stub hang nodes, the PC-foreign node, ...): each row SIGKILLs its own by PID in its
+// finally; [H7] asserts none is alive. Later rows append here.
+const PLANTED = [];
+// [PC-own-stub]: the stub's plant (argv = node + the stub's premiseRun args) and its two fired-cap answers
+const STUB_PLANT = '( exec </dev/null >/dev/null 2>&1; exec "$0" -e "setTimeout(()=>{},30000)" "$@" ) & echo $!';
+const STUB_CHILD = 'PREMISE FAIL [__hang_child]: premise timed out after 2s (child cap)\n'
+    + 'PREMISE: [__hang_child] premise timed out after 2s (child cap)';
+const STUB_OUTER = 'premise __hang_self timed out after 3000 ms (killed by SIGKILL)';
+// [PC-foreign]: PPID 1 at once (the bash parent exits), exec-ed as `<node> -e .. __hang_self <dir>/x` 1 s later
+const PCF_PLANT = '( exec </dev/null >/dev/null 2>&1; /bin/sleep 1; exec "$0" -e "setTimeout(()=>{},30000)" '
+    + '"$IA_PCF_ARG" "$1/x" ) & echo $!';
+const killPids = (pids) => {
+    for (const p of pids) {
+        const pid = Number(p);
+        if (!(Number.isInteger(pid) && pid > 1)) continue;
+        try { process.kill(pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
+    }
+};
+// G3-LEDGER2 B2b: [NBW-foreign]'s plant, PPID 1 at once, exec-ed as a bare `sleep 37` that no ledger logged
+const NBW_PLANT = '( exec </dev/null >/dev/null 2>&1; exec -a sleep /bin/sleep 37 ) & echo $!';
+const IA_REFUSED = iaRefusal(IA_MAJOR) !== null;
+// a private root copy with exactly one anchor replaced (H.inject rc 0, else red)
+const rootCopy = (d, name, old, neu) => {
+    const dst = join(d, name);
+    const inj = H.inject(ROOT, dst, old, neu);
+    assert.equal(inj.rc, 0, `${name}: ${inj.why}`);
+    return dst;
+};
+// the ps rows (any argv) of these pids still listed after a bounded 5 s wait
+function livePids(pids) {
+    const end = Date.now() + 5000;
+    for (;;) {
+        const left = H.psRows().filter((f) => pids.includes(f[0])).map((f) => f.join(' '));
+        if (left.length === 0 || Date.now() > end) return left;
+        pausePlant(100);
+    }
+}
 describe('helper self rows', () => {
     test('[H1] the 16 meta rows pass; a lanesOk mutant in a private copy fails lane-zero-reject[0]', async () => {
         for (const id of H.META_IDS) {
@@ -575,6 +617,264 @@ describe('helper self rows', () => {
             rmSync(d, { recursive: true, force: true });
         }
     });
+    // A7: a stub premise module (FIX = H.FIX, premiseRun only) plants one PPID-1 node naming its args (so the row's
+    // workDir), then answers like a fired cap (both child-cap texts rc 1 / the C-PREMCAP throw): each PC row must read
+    // exactly its leftover detail. Stub pids -> PLANTED, SIGKILLed by PID below.
+    test('[PC-own-stub] a PPID-1 hang node naming the row workDir fails PC-cap-inner / -outer by name', async () => {
+        for (const bad of [[''], ['rel'], []]) {
+            assert.throws(() => H.ppid1Hang(bad), TypeError, `ppid1Hang(${JSON.stringify(bad)}) must throw`);
+        }
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        const pidFile = join(d, 'stub.pids');
+        const pids = [];
+        try {
+            const url = (f) => JSON.stringify(pathToFileURL(join(HERE, f)).href);
+            const stub = join(d, 'stub.mjs');
+            writeFileSync(stub, ["import { appendFileSync } from 'node:fs';",
+                `import { capSync } from ${url('spawn-cap.mjs')};`,
+                `export { FIX } from ${url('import-audit-rows.mjs')};`,
+                `const PLANT = ${JSON.stringify(STUB_PLANT)};`,
+                'export function premiseRun(script, args) {',
+                "    const r = capSync('/bin/bash', ['-c', PLANT, process.execPath, ...args],",
+                "        { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }, 30000, 'stub: plant a hang node');",
+                `    appendFileSync(${JSON.stringify(pidFile)}, String(r.stdout).trim() + '\\n');`,
+                "    if (r.status !== 0) throw new Error('stub plant rc ' + r.status + ': ' + r.stderr);",
+                `    if (args[0] === '__hang_child') return { rc: 1, out: ${JSON.stringify(STUB_CHILD)} };`,
+                `    throw new Error(${JSON.stringify(STUB_OUTER)});`, '}', ''].join('\n'));
+            for (const id of ['PC-cap-inner', 'PC-cap-outer']) {
+                const r = await H.teethRow(id, pathToFileURL(stub).href, { root: ROOT });
+                const got = rawLedger(pidFile).filter((p) => !pids.includes(p));
+                pids.push(...got);
+                PLANTED.push(...got);
+                assert.equal(got.length, 2, `[${id}] stub pids [${got}]: want one plant per case`);
+                assert.deepEqual(r, { pass: false, detail: `${id} left a PPID-1 hang node` }, `[${id}]`);
+                killPids(got);
+            }
+        } finally {
+            killPids(rawLedger(pidFile));
+            rmSync(d, { recursive: true, force: true });
+        }
+        assert.deepEqual(livePids(pids), [], 'stub pids alive after the kill by PID');
+    });
+    // A6: a foreign PPID-1 node `<node> -e .. __hang_self <sibling dir>/x` exec-ed 1 s into PC-cap-outer is not the
+    // row's leftover. The __hang_self token reaches argv only at that exec (an env var), so a pre-B1 `before` count
+    // taken at the row's start cannot absorb it (838848d reads `PC-cap-outer left a PPID-1 hang node`).
+    test('[PC-foreign] a foreign PPID-1 __hang_self node outside the workDir leaves PC-cap-outer green', async () => {
+        const sib = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        let pid = '';
+        try {
+            const r = capSync('/bin/bash', ['-c', PCF_PLANT, process.execPath, sib], { env: { ...process.env,
+                IA_PCF_ARG: '__hang_self' }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }, 30000,
+            'plant a foreign __hang_self node exec-ed 1 s later');
+            assert.equal(r.status, 0, `plant rc ${r.status}: ${r.stderr}`);
+            pid = String(r.stdout).trim();
+            assert.match(pid, /^[1-9][0-9]*$/);
+            PLANTED.push(pid);
+            const t = await H.teethRow('PC-cap-outer');
+            const row = H.psRows().find((f) => f[0] === pid);
+            const a = row === undefined ? '' : row.slice(2).join(' ');
+            assert.deepEqual(t, { pass: true,
+                detail: 'the outer cap fired in both premise scripts; 0 PPID-1 leftovers' });
+            assert.ok(row !== undefined && row[1] === '1' && a.includes(`__hang_self ${sib}/x`),
+                `non-vacuity: the plant ${pid} is no live PPID-1 __hang_self row at the row's end: [${row}]`);
+        } finally {
+            killPids([pid]);
+            rmSync(sib, { recursive: true, force: true });
+        }
+        assert.deepEqual(livePids([pid]), [], 'the foreign plant alive after the kill by PID');
+    });
+    // D-A1: the canary itself made to hold fd 1 (detached-inherit appended by the absolute /bin/cat, so no ledger
+    // line): C1 must fail on the canary, never pass on its NO-VERDICT text (838848d passes it)
+    test('[C1-canary-held] a canary that holds fd 1 fails C1 with `protector liveness canary failed`', () => {
+        assert.ok(!H.FIX.includes("'"), `FIX holds a ': ${H.FIX}`);
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            const old = 'printf \'Object.defineProperty(Array, Symbol.species, { configurable: true, get() { return '
+                + 'Array; } });\\n\' > "$TMP_DIR/canary.mjs"\n';
+            const neu = `${old}/bin/cat '${join(H.FIX, 'detached-inherit.mjs')}' >> "$TMP_DIR/canary.mjs"\n`;
+            const dst = join(d, 'canary-held.sh');
+            const inj = H.inject(ROOT, dst, old, neu);
+            assert.equal(inj.rc, 0, inj.why);
+            const b = H.bespokeRow(dst, 'C1-detached-inherit');
+            if (iaRefusal(IA_MAJOR) !== null) {
+                assert.equal(b.res, 'refused', b.reading);
+                return;
+            }
+            assert.ok(b.res === 'fail' && b.reading.includes('protector liveness canary failed'),
+                `want res fail on the canary, got res=${b.res} reading=${b.reading}`);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    // D-A5 (D-A3 / D-A4 teeth, no root): a gated sleep that never sees its 2 cats gives up after 3 polls and still
+    // execs (rc 0); a gated cat reads the ledger by redirection only, so its stdin reaches the real cat whole
+    test('[GATE-shim] pidShim gate 3: the give-up path still execs; a gated cat passes its stdin through', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            const s = H.pidShim(join(d, 'G'), process.env.PATH, { gate: 3 });
+            const t0 = Date.now();
+            const r1 = capSync(join(s.bin, 'sleep'), ['0'], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'latin1' },
+                30000, 'gated shim sleep 0');
+            const el = Date.now() - t0;
+            const l1 = rawLedger(s.ledger);
+            assert.equal(r1.status, 0, `(i) the give-up path did not exec: rc ${r1.status} ${r1.stderr}`);
+            assert.ok(l1.length === 1 && /^[1-9][0-9]* sleep$/.test(l1[0]), `(i) ledger [${l1}]`);
+            assert.ok(el >= 300, `(i) elapsed ${el} ms < 300: the 3 polls did not run`);
+            // D-A3: the give-up path must exec the REAL binary (an `exit 0` there reads like `sleep 0`): a gated cat
+            // on a fresh ledger (no sleep line) gives up after 3 polls and must still pass its stdin through
+            const g0 = H.pidShim(join(d, 'G0'), process.env.PATH, { gate: 3 });
+            const r0 = capSync(join(g0.bin, 'cat'), [], { input: 'give-up\n', encoding: 'latin1' }, 30000,
+                'gated shim cat, give-up path');
+            assert.ok(r0.status === 0 && r0.stdout === 'give-up\n',
+                `(i) the give-up path did not exec the real cat: rc ${r0.status} [${r0.stdout}]`);
+            const input = Array.from({ length: 2000 }, (_, k) => `line ${k} known text`).join('\n') + '\n';
+            const r2 = capSync(join(s.bin, 'cat'), [], { input, encoding: 'latin1' }, 30000, 'gated shim cat');
+            const l2 = rawLedger(s.ledger);
+            assert.equal(r2.status, 0, `(ii) rc ${r2.status} ${r2.stderr}`);
+            assert.ok(r2.stdout === input, `(ii) stdout ${r2.stdout.length} B != the ${input.length} B input`);
+            assert.ok(l2.length === 2 && / sleep$/.test(l2[0]) && /^[1-9][0-9]* cat$/.test(l2[1]),
+                `(ii) ledger [${l2}]`);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    // A3: a root copy whose every run_one_audit (canary + 2 runs) orphans one PATH `sleep "$TIMEOUT"` (a shim pid, so
+    // the row's own ledger logs it): watchdogRow must read it as left over, and its finally must SIGKILL it (PPID 1)
+    test('[NBW-own] a root that orphans its own watchdog `sleep 37`: fail sleep_left>=1, every plant dead', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        const pf = join(d, 'nbw.pids');
+        try {
+            assert.ok(!pf.includes("'"), `a ' in ${pf}`);
+            const rm = '  rm -f "$p1" "$p3"\n';
+            const dst = rootCopy(d, 'nbw-own.sh', rm,
+                `${rm}  ( exec </dev/null >/dev/null 2>&1; sleep "$TIMEOUT" & echo $! >> '${pf}' )\n`);
+            const b = H.watchdogRow(dst);
+            const pids = rawLedger(pf);
+            PLANTED.push(...pids);
+            if (IA_REFUSED) {
+                assert.equal(b.res, 'refused', b.reading);
+                return;
+            }
+            assert.ok(b.res === 'fail' && /sleep_left=[1-9]/.test(b.reading),
+                `want res fail with sleep_left>=1 (own orphans), got res=${b.res} reading=${b.reading}`);
+            assert.equal(pids.length, 3, `nbw.pids [${pids}]: want one plant per run_one_audit (canary + 2 runs)`);
+            assert.deepEqual(livePids(pids), [], 'nbw.pids alive after watchdogRow returned (its PPID-1 kill)');
+        } finally {
+            killPids(rawLedger(pf));
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    // A2: a foreign PPID-1 `sleep 37` that no ledger logged is not the row's leftover (the 838848d probes-core NB body
+    // counted it host-wide: sleep_left=1); non-vacuity: the plant is still a live PPID-1 `sleep 37` afterwards
+    test('[NBW-foreign] a foreign PPID-1 `sleep 37` leaves watchdogRow(ROOT) green and stays alive', () => {
+        let pid = '';
+        const isPlant = () => {
+            const f = H.psRows().find((g) => g[0] === pid);
+            return f !== undefined && f.length === 4 && f[1] === '1' && f[2] === 'sleep' && f[3] === '37';
+        };
+        try {
+            const r = capSync('/bin/bash', ['-c', NBW_PLANT], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' },
+                30000, 'plant a foreign PPID-1 sleep 37');
+            assert.equal(r.status, 0, `plant rc ${r.status}: ${r.stderr}`);
+            pid = String(r.stdout).trim();
+            assert.match(pid, /^[1-9][0-9]*$/);
+            PLANTED.push(pid);
+            const end = Date.now() + 10000;
+            while (!isPlant()) {
+                assert.ok(Date.now() < end, `the plant ${pid} is no PPID-1 \`sleep 37\` within 10 s`);
+                pausePlant(100);
+            }
+            const b = H.watchdogRow(ROOT);
+            if (IA_REFUSED) assert.equal(b.res, 'refused', b.reading);
+            else assert.ok(b.res === 'pass', `want res pass (a foreign sleep), got res=${b.res} reading=${b.reading}`);
+            assert.ok(isPlant(), `non-vacuity: the plant ${pid} is no live PPID-1 \`sleep 37\` after watchdogRow`);
+        } finally {
+            killPids([pid]);
+        }
+        assert.deepEqual(livePids([pid]), [], 'the foreign plant alive after the kill by PID');
+    });
+    // A4: the [SCOPE-vacuous] PATH-reset copy bypasses the shims, so the own ledger logs no sleep: fail closed
+    test('[NBW-vacuous] watchdogRow on the PATH-reset root copy: fail, ledger_sleeps=0', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            const dst = rootCopy(d, 'path-reset.sh', 'RUN_RC=0\nRUN_TIMED_OUT=0',
+                'RUN_RC=0\nPATH=/usr/bin:/bin\nRUN_TIMED_OUT=0');
+            const b = H.watchdogRow(dst);
+            if (IA_REFUSED) {
+                assert.equal(b.res, 'refused', b.reading);
+                return;
+            }
+            assert.ok(b.res === 'fail' && b.reading.includes(' ledger_sleeps=0 '),
+                `want res fail with ledger_sleeps=0 (the shim was bypassed), got res=${b.res} reading=${b.reading}`);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    // A5: the watchdog's sleep logs 3 s late; the cat-side gate holds the drain cats until it has, so the run cannot
+    // end (and kill its watchdog) before the ledger holds a sleep line
+    test('[NBW-delay] watchdog sleep 3 s late: watchdogRow passes (the cat-side gate waits for it)', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            const dst = rootCopy(d, 'nbw-delay.sh', '    sleep "$TIMEOUT"\n', '    /bin/sleep 3; sleep "$TIMEOUT"\n');
+            const b = H.watchdogRow(dst);
+            if (IA_REFUSED) assert.equal(b.res, 'refused', b.reading);
+            else assert.ok(b.res === 'pass', `want res pass, got res=${b.res} reading=${b.reading}`);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    // A1 / D-A6: drain cats that exec 3 s late; the sleep-side gate holds the canary watchdog until both canary cats
+    // logged. (a) both cats late (838848d: canary 137/137, ledger_cats=0); (b) only the fd-3 cat late (a sleep
+    // threshold of 1 lets the canary watchdog start after the fd-1 cat: `drain cat exit 0/137`, red by D-A1). Both
+    // cases run.
+    test('[GATE-delay] drain cats 3 s late: C1 passes with (a) both cats late and (b) the fd-3 cat late', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        try {
+            const cats = '  cat < "$p1" > "$raw/run.$k.out" &\n  c1pid=$!\n  cat < "$p3" > "$raw/run.$k.fd3" &';
+            const dl = '{ /bin/sleep 3; exec cat; }';
+            const cases = [['a', cats, cats.split('cat <').join(`${dl} <`)],
+                ['b', '  cat < "$p3" > "$raw/run.$k.fd3" &', `  ${dl} < "$p3" > "$raw/run.$k.fd3" &`]];
+            const bad = [];
+            for (const [k, old, neu] of cases) {
+                const b = H.bespokeRow(rootCopy(d, `gate-delay-${k}.sh`, old, neu), 'C1-detached-inherit');
+                if (b.res !== (IA_REFUSED ? 'refused' : 'pass')) bad.push(`(${k}) res=${b.res} reading=${b.reading}`);
+            }
+            assert.deepEqual(bad, [], `want ${IA_REFUSED ? 'refused' : 'pass'} in both cases`);
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
+    // A10: an outer, ungated census shim first on PATH is what pidShim inside watchdogRow takes as the real cat /
+    // sleep, so every pid the row's own ledger logs that reached its exec is logged again here under the same pid (an
+    // independent copy of the own ledger); after each of 3 runs none of those pids is alive
+    test('[NBW-retention] three watchdogRow(ROOT) runs each leave 0 own ledger pids alive', () => {
+        const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
+        const sv = process.env.PATH;
+        const ledgers = [];
+        try {
+            assert.equal(typeof sv, 'string', 'PATH is unset');
+            for (let k = 1; k <= 3; k++) {
+                const o = H.pidShim(join(d, `O${k}`), sv);
+                ledgers.push(o.ledger);
+                let b;
+                process.env.PATH = `${o.bin}:${sv}`;
+                try { b = H.watchdogRow(ROOT); } finally { process.env.PATH = sv; }
+                if (IA_REFUSED) {
+                    assert.equal(b.res, 'refused', b.reading);
+                    continue;
+                }
+                const l = rawLedger(o.ledger);
+                assert.ok(l.some((x) => / sleep$/.test(x)) && l.some((x) => / cat$/.test(x)),
+                    `run ${k}: the outer ledger saw no sleep / cat line [${l}] (vacuous)`);
+                assert.deepEqual(livePids(l.map((x) => x.split(' ')[0])), [], `run ${k}: own ledger pids alive`);
+                assert.ok(b.res === 'pass', `run ${k}: want res pass, got res=${b.res} reading=${b.reading}`);
+            }
+        } finally {
+            process.env.PATH = sv;
+            sweep(ledgers);
+            rmSync(d, { recursive: true, force: true });
+        }
+    });
     // G3-TEETH (DELTA-B3 R1-5): TEETH_IDS in ia-mutants-lib TEETH_KILLERS order; the 7 rows pass on the live helper and
     // no pass detail holds a MAP token; the R1-3 meta details say `accepted` only on a fail. A planted copy (helper +
     // spawn-cap + ia-live, fixtures linked) with lanesOk -> true, the statics floor dropped and checkNode's isAbsolute
@@ -589,13 +889,18 @@ describe('helper self rows', () => {
             'premise cp timed out after 13000 ms (killed by SIGKILL)',
             'premise ap timed out after 13000 ms (killed by SIGKILL)', 'check-premises.mjs: the outer cap never fired',
             'assert/premises.mjs: the outer cap never fired'];
+        const env0 = [process.env.IA_PREM_RUNNER_CAP_S, process.env.TMPDIR];
         for (const id of H.TEETH_IDS) {
             assert.ok(!H.META_IDS.includes(id), `${id} is a META_IDS id`);
             const r = await H.teethRow(id);
+            // per row too: a leaked TMPDIR breaks the next row's workDir() first (ENOENT, a wrong-reason red)
+            assert.deepEqual([process.env.IA_PREM_RUNNER_CAP_S, process.env.TMPDIR], env0,
+                `[${id}] a teeth row leaked env`);
             assert.equal(r.pass, true, `[${id}] ${r.detail}`);
             assert.equal(typeof r.detail, 'string');
             assert.deepEqual(tokens.filter((t) => r.detail.includes(t)), [], `[${id}] pass detail ${r.detail}`);
         }
+        assert.deepEqual([process.env.IA_PREM_RUNNER_CAP_S, process.env.TMPDIR], env0, 'a teeth row leaked env');
         const r13 = ['lane-zero-reject[0]', 'lane-zero-reject[1]', 'lane-zero-reject[2]', 'lane-zero-reject[3]',
             'lane-zero-reject[4]', 'lane-fail-reject', 'statics-floor-reject'];
         for (const id of r13) {
@@ -633,10 +938,19 @@ describe('helper self rows', () => {
             + 'teeth rows' });
         await assert.rejects(H.teethRow('PC-cap-inner', undefined, { cap: 1 }),
             { name: 'TypeError', message: 'teethRow: unknown option cap (root)' });
+        await assert.rejects(H.teethRow('pty-unavailable-fails', undefined, { root:
+            '/nonexistent/ia/import-audit.sh' }), { message: 'teethRow: no root at /nonexistent/ia/import-audit.sh' });
     });
-    test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR', () => {
+    test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR; every PLANTED pid is gone', () => {
         assert.equal(tmpdir(), CENSUS_TMP, 'the census TMPDIR redirect is live');
         const left = readdirSync(CENSUS_TMP).filter((n) => n.startsWith('ia-row-') || n.startsWith('ia-census-'));
         assert.deepEqual(left, []);
+        assert.ok(PLANTED.every((p) => /^[1-9][0-9]*$/.test(p)), `PLANTED [${PLANTED}]`);
+        // floor: 4 stub + 1 PC-foreign + 1 NBW-foreign pids, + 3 NBW-own pids on a measured leg (canary + 2 runs; a
+        // refusal leg runs no run_one_audit): 9 / 6
+        const floor = IA_REFUSED ? 6 : 9;
+        assert.ok(PLANTED.length >= floor, `PLANTED [${PLANTED}]: want >= ${floor} (4 stub + 1 PC-foreign + 1 `
+            + `NBW-foreign${IA_REFUSED ? '' : ' + 3 NBW-own'} pids)`);
+        assert.deepEqual(livePids(PLANTED), [], `PLANTED pids alive [${PLANTED}]`);
     });
 });
