@@ -830,6 +830,25 @@ test in npm test). Evidence (local, untracked): `.handoff/ia-140/g3/ledger2/EVID
 `.handoff/ia-140/rootsleep/` (DELTA-ROOTSLEEP.md + DELTA-ROOTSLEEP-A1.md, REVIEW-RS-R1.md, REVIEW-RS-R2.md,
 CODER-R2.md). Root sha d9842768 -> 6f63700b (src 5a11de3d -> e21c611b). Units ia-140-s9 (found), s11 (r1), s12 (r2).
 
+**#177 import-audit: an ESM named import of node:fs / node:url / node:async_hooks left patched by
+syncBuiltinESMExports() after the CommonJS property was restored read CLEAN (FAIL-OPEN; ia-140 C-FSVIEW).** The
+driver snapshotted only the CommonJS export objects of node:fs / node:url / node:async_hooks. A module that patched an
+export, called module.syncBuiltinESMExports(), then restored the CommonJS property left later ESM named imports
+patched (until the next syncBuiltinESMExports()) while the audit read `VERDICT CLEAN` rc 0 (reproduced on the frozen
+root 6f63700b for all 3 builtins on v24.22.3 / v26.3.1 / v26.8.2 / v27-alpha, REVIEW-B1-R1). Fix: an
+own-descriptor snapshot of each ESM namespace beside the CommonJS one, diffed after the window as one merged
+`M <builtin>.<key> [kind]` record per key, CommonJS kind first (a key both views change prints once; an ESM-only change
+reads [changed]). The @@LITE-MARK window has 0 changed bytes; 28 golden pairs are byte-equal; self-test 80 -> 81
+(FSVIEW-selftest-wiring). Known limit, stated: the view covers these 3 builtins only; the -h "Not detected" list keeps
+"exports (CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks". Rule: snapshot every view a
+later importer reads (the CommonJS object is not the only view of a builtin). Tier: DETERMINISTIC
+(test/import-audit-fsview.test.mjs, 18 tests incl. mutants FV-M1..M6, on every npm test; the mocks cases t14d / t14g
+run under mocks/run.mjs, not npm test). REPORTED (untimed A/A census, TASK 0b, one run per node, darwin-arm64,
+2026-12-04, v24.22.3 / v26.3.1 / v26.8.2 / v27.0.0-alpha.0.1.0): 0 non-identical bindings after require x2 +
+syncBuiltinESMExports(); a later createRequire("node:fs") does not re-sync. Evidence (local, untracked):
+`.handoff/ia-140/fsview/` (PLAN-FSVIEW.md, CODER-B1.md, REVIEW-B1-R1.md, CODER-B2.md, LANE-B3.md). Root sha 6f63700b ->
+2152dacf (src e21c611b -> 86127529). Unit ia-140-s14.
+
 ---
 
 ## C. CI / platform lessons
