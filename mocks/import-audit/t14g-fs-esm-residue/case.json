@@ -1,0 +1,59 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "T14 / Q-G6-FSVIEW ESM node:fs.readFileSync left patched after the CommonJS restore reads DIRTY M",
+  "kind": "change",
+  "claim": "C-FSVIEW: patch, syncBuiltinESMExports(), restore the CommonJS property -> ESM view reads M [changed] x1",
+  "files": {
+    "module": {
+      "src": "fs-esm-residue.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  M node:fs.readFileSync [changed] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  P ",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}
