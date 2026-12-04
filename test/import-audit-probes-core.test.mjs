@@ -5,7 +5,9 @@
 //                built root, and 14 bespoke rows ported from research/import-audit/probes/run-probes.sh (the 8 that
 //                kill root mutants run as H.bespokeRow(ROOT, id), C-G4BESPOKE; 6 of them inject one anchor into a
 //                private root copy; NB-runner-no-node is a helper self-row: the helper refuses a non-absolute /
-//                non-executable node before any spawn, run as H.teethRow, G3-TEETH);
+//                non-executable node before any spawn, run as H.teethRow, G3-TEETH; NB-watchdog-no-orphan runs as
+//                H.watchdogRow(ROOT), counting only `sleep 37` pids of its own gated PATH-shim ledger, C-PPID1SCOPE
+//                A16);
 //   port-new (1) real-node-fd1-writesync (G1 RISK FILLER): MODULE `fs.writeSync(1,'x')` reads CLEAN on the port root.
 // The file starts with the anchor census (each of the 6 inject anchors matches exactly once in the built root; its
 // subtest runs bespokeRow on a private root copy and checks it refuses a data id / an unknown id by name) and
@@ -83,12 +85,10 @@ const BESPOKE = {
         assert.ok(ok, toolFail('B2-stdin-pipe-vs-null', `rc_null=${a.rc} rc_pipe=${b.rc} err=[${b.err}]`,
             `--- stdin null\n${a.out}\n--- stdin pipe\n${b.out}`));
     }],
+    // C-PPID1SCOPE A16: the body is H.watchdogRow(ROOT) (own-ledger `sleep 37` count); asserted as bespoke() asserts
     'NB-watchdog-no-orphan': ['--runs 2 --timeout 37 on empty.mjs: CLEAN, 0 `sleep 37` left', () => {
-        const t = run('NB-watchdog-no-orphan', { args: ['--runs', '2', '--timeout', '37', fx('empty.mjs')] });
-        if (t.refused) return;
-        const left = H.psRows().filter((f) => f[2] === 'sleep' && f[3] === '37').length;
-        assert.ok(H.verifyOutput(t.rc, 0, t.out, 'CLEAN', ['']) && left === 0,
-            toolFail('NB-watchdog-no-orphan', `rc=${t.rc} sleep_left=${left}`, t.out));
+        const res = H.watchdogRow(ROOT);
+        assert.ok(res.res === 'pass' || (res.res === 'refused' && REFUSAL), res.reading || `res=${res.res}`);
     }],
     'C1-detached-inherit': ['detached grandchild holding fd 1: NO-VERDICT in < 9 s, no PPID-1 cat / sleep left', () =>
         bespoke('C1-detached-inherit')],

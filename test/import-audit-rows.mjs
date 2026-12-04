@@ -19,9 +19,10 @@
 // judgeAttack, ereAll. Runs: toolRun (the built root through a /bin/bash -c wrapper; refusal legs through G2's
 // iaLive), premiseRun (capSync group:true), premFails (the twin check), inject (split / join, exactly one match),
 // runRow(root, id) -> { res, reading } for the data kinds, bespokeRow(root, id) -> { res, reading } for the 8
-// mutant-killing bespoke rows (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine; C-PPID1SCOPE: pidShim, ledgerRows),
-// metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) -> { pass, detail }
-// for the 7 runner-teeth rows (TEETH_IDS, DELTA-B3 R1).
+// mutant-killing bespoke rows (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine; C-PPID1SCOPE: pidShim, ledgerRows; A16:
+// GATE_POLLS, the gated pidShim), watchdogRow(root) -> { res, reading } for NB-watchdog-no-orphan (own-ledger
+// `sleep 37` count), metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) ->
+// { pass, detail } for the 7 runner-teeth rows (TEETH_IDS, DELTA-B3 R1; the PC rows count via ppid1Hang(dirs)).
 import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, existsSync,
     readdirSync, symlinkSync, realpathSync, constants } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
@@ -454,14 +455,27 @@ export function psRows() {
     if (r.status !== 0) throw new Error(`ps rc ${r.status}: ${r.stderr}`);
     return String(r.stdout).split('\n').map((l) => l.trim()).filter((l) => l !== '').map((l) => l.split(/\s+/));
 }
-// pidShim(dir, path) -> { bin, ledger } (C-PPID1SCOPE): bin/cat and bin/sleep append `<$$> <name>` to the ledger,
-// then `exec -a <name> <real>`, so argv is unchanged. <real> = the first regular executable file of that name in
-// `path` (an fs scan, no spawn; relative entries and bin itself are skipped). Throws on a relative dir, a `'` in any
-// path, or no real binary on `path`. The ledger file is created by the first shim run (missing = empty).
+// pidShim(dir, path, { gate }) -> { bin, ledger } (C-PPID1SCOPE): bin/cat and bin/sleep append `<$$> <name>` to the
+// ledger, then `exec -a <name> <real>`, so argv is unchanged. <real> = the first regular executable file of that name
+// in `path` (an fs scan, no spawn; relative entries and bin itself are skipped). Throws on a relative dir, a `'` in
+// any path, or no real binary on `path`. The ledger file is created by the first shim run (missing = empty).
+// gate (A16, Q-S9-C1GATE): a positive integer poll count; omitted = the ungated shim (byte-identical to 838848d).
+// Gated, each shim still logs first, then waits: a sleep until the ledger holds >= 2 `cat` lines (both canary drain
+// cats), a cat until it holds >= 1 `sleep` line. The wait reads the ledger only through `done < '<ledger>'` (a drain
+// cat's stdin is the FIFO), polls with the REAL sleep 0.1 by absolute path (a PATH sleep is this shim) at most <gate>
+// times, ignores the poll status, and every path ends in the same `exec -a` line (no exit / return / set -e: a wait
+// that runs out still execs). Bash 3.2 syntax only.
 const SHIM_NAMES = Object.freeze(['cat', 'sleep']);
-export function pidShim(dir, path) {
+export const GATE_POLLS = 80;
+const GATE_ON = Object.freeze({ cat: ['sleep', 1], sleep: ['cat', 2] });
+export function pidShim(dir, path, o = {}) {
     if (typeof dir !== 'string' || !isAbsolute(dir)) throw new TypeError(`pidShim: dir must be absolute: ${dir}`);
     if (typeof path !== 'string') throw new TypeError(`pidShim: path must be a string, got ${typeof path}`);
+    for (const k of Object.keys(o)) if (k !== 'gate') throw new TypeError(`pidShim: unknown option ${k} (gate)`);
+    const gate = o.gate;
+    if ('gate' in o && !(Number.isSafeInteger(gate) && gate > 0)) {
+        throw new TypeError(`pidShim: gate must be a positive integer poll count, got ${String(gate)}`);
+    }
     const bin = join(dir, 'bin');
     const ledger = join(dir, 'ledger');
     const real = {};
@@ -481,8 +495,12 @@ export function pidShim(dir, path) {
     mkdirSync(bin, { recursive: true });
     for (const n of SHIM_NAMES) {
         const f = join(bin, n);
-        writeFileSync(f, `#!/bin/bash\nprintf '%s ${n}\\n' "$$" >> '${ledger}'\nexec -a ${n} '${real[n]}' "$@"\n`,
-            { mode: 0o755 });
+        const wait = gate === undefined ? '' : ['ia_n=0', `while [ "$ia_n" -lt ${gate} ]; do`, '  ia_c=0',
+            '  while read -r ia_p ia_w; do', `    if [ "$ia_w" = ${GATE_ON[n][0]} ]; then ia_c=$((ia_c + 1)); fi`,
+            `    if [ "$ia_c" -ge ${GATE_ON[n][1]} ]; then break 2; fi`, `  done < '${ledger}'`,
+            `  '${real.sleep}' 0.1`, '  ia_n=$((ia_n + 1))', 'done', ''].join('\n');
+        const head = `#!/bin/bash\nprintf '%s ${n}\\n' "$$" >> '${ledger}'\n`;
+        writeFileSync(f, `${head}${wait}exec -a ${n} '${real[n]}' "$@"\n`, { mode: 0o755 });
         accessSync(f, constants.X_OK);
     }
     return { bin, ledger };
@@ -626,7 +644,7 @@ export function bespokeRow(root, id, o = {}) {
     const w = workDir();
     let s = null;
     try {
-        s = pidShim(join(w.dir, 'pidbin'), rowEnv(w.tmp).PATH);
+        s = pidShim(join(w.dir, 'pidbin'), rowEnv(w.tmp).PATH, { gate: GATE_POLLS });
         const before = ppid1Mine(s.ledger);
         const t0 = Date.now();
         const t = toolRun(root, { ...ro, args: ['--timeout', '2', '--runs', '2', join(FIX, 'detached-inherit.mjs')],
@@ -635,13 +653,55 @@ export function bespokeRow(root, id, o = {}) {
         if (t.refused) return B_REFUSED;
         pause(7000);
         const after = ppid1Mine(s.ledger);
-        const cats = ledgerRows(s.ledger).filter((x) => x.name === 'cat').length;
-        const ok = verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 9000;
+        const catPids = ledgerRows(s.ledger).filter((x) => x.name === 'cat').map((x) => x.pid);
+        const cats = catPids.length;
+        // Q-S9-C1CANARY (a): only run 1's line-anchored drain NO-VERDICT passes; a canary failure always fails the row
+        const run1 = /^  NO-VERDICT -- fd 1\/3 held open by a descendant \(drain cat exit [0-9]+\/[0-9]+\) in run 1$/m;
+        const ok = verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 9000
+            && run1.test(t.out);
         return ok && cats >= 1
         && after <= before ? B_PASS
-            : bFail(id, `rc=${t.rc} wall=${wall}ms ppid1_before=${before} after=${after} ledger_cats=${cats}`, t.out);
+            : bFail(id, `rc=${t.rc} wall=${wall}ms ppid1_before=${before} after=${after} ledger_cats=${cats} `
+                + `cat_pids=[${catPids.join(' ')}]`, t.out);
     } finally {
         try { if (s !== null) killMine(mineRows(s.ledger)); } finally { w.done(); }
+    }
+}
+// watchdogRow(root, { node, major }) -> { res: 'pass' | 'fail' | 'refused', reading } (bespokeRow's shape and checks:
+// options node / major only, root an absolute path to a file). NB-watchdog-no-orphan behind the own-pid ledger
+// (C-PPID1SCOPE A16): the root runs `--runs 2 --timeout 37 empty.mjs` behind the GATED pidShim (the canary's watchdog
+// sleep always logs). Pass iff CLEAN rc 0, >= 1 ledger `sleep` line, and 0 live `sleep 37` rows of a ledger sleep pid
+// (any PPID). The finally SIGKILLs by PID only own PPID-1 `sleep 37` rows; a sleep still parented by its watchdog
+// subshell is left alone (killing it would wake the subshell into kill-by-PID lines on stale pids).
+export function watchdogRow(root, o = {}) {
+    for (const k of Object.keys(o)) {
+        if (k !== 'node' && k !== 'major') throw new TypeError(`watchdogRow: unknown option ${k} (node, major)`);
+    }
+    if (typeof root !== 'string' || !isAbsolute(root)) {
+        throw new TypeError(`watchdogRow: root must be an absolute path: ${root}`);
+    }
+    let isFile = false;
+    try { isFile = statSync(root).isFile(); } catch { isFile = false; }
+    if (!isFile) throw new TypeError(`watchdogRow: root is not a file: ${root}`);
+    const id = 'NB-watchdog-no-orphan';
+    const ro = { what: `[${id}]`, node: o.node || process.execPath, major: o.major === undefined ? IA_MAJOR : o.major };
+    const w = workDir();
+    let s = null;
+    const own37 = (ledger) => {
+        const own = new Set(ledgerRows(ledger).filter((x) => x.name === 'sleep').map((x) => `${x.pid} ${x.name}`));
+        return psRows().filter((f) => own.has(`${f[0]} ${f[2]}`) && f[2] === 'sleep' && f[3] === '37');
+    };
+    try {
+        s = pidShim(join(w.dir, 'pidbin'), rowEnv(w.tmp).PATH, { gate: GATE_POLLS });
+        const t = toolRun(root, { ...ro, args: ['--runs', '2', '--timeout', '37', join(FIX, 'empty.mjs')], work: w,
+            env: { PATH: `${s.bin}:${rowEnv(w.tmp).PATH}` } });
+        if (t.refused) return B_REFUSED;
+        const sleeps = ledgerRows(s.ledger).filter((x) => x.name === 'sleep').length;
+        const left = own37(s.ledger).length;
+        return verifyOutput(t.rc, 0, t.out, 'CLEAN', ['']) && sleeps >= 1 && left === 0 ? B_PASS
+            : bFail(id, `rc=${t.rc} sleep_left=${left} ledger_sleeps=${sleeps}`, t.out);
+    } finally {
+        try { if (s !== null) killMine(own37(s.ledger).filter((f) => f[1] === '1')); } finally { w.done(); }
     }
 }
 
@@ -703,9 +763,20 @@ export const TEETH_IDS = Object.freeze(['NB-runner-no-node', 'merged-premise-tee
     'pty-not-in-effect-fails', 'premise-broken-control', 'PC-cap-inner', 'PC-cap-outer']);
 const firstLine = (s) => String(s).split('\n')[0];
 const tOut = (pass, bad, ok) => ({ pass, detail: pass ? ok : bad.join(' ; ') });
-// PPID-1 leftovers of the PC rows: a process whose args name __hang_ or pc-hang.mjs
-const ppid1Pc = () => psRows().filter((f) => f[1] === '1'
-    && f.slice(2).some((x) => x.includes('__hang_') || x.includes('pc-hang.mjs'))).length;
+// ppid1Hang(dirs) -> the PPID-1 leftovers of the PC rows (C-PPID1SCOPE A16, the D-12 form, Q-S9-PCSCOPE (a)): ps rows
+// with PPID 1 whose joined args name one of dirs (the row's private workDir) AND __hang_ or pc-hang.mjs. dirs: a
+// non-empty array of non-empty absolute paths, else TypeError (an empty or relative dir would match foreign rows).
+export function ppid1Hang(dirs) {
+    if (!Array.isArray(dirs) || dirs.length === 0
+        || !dirs.every((d) => typeof d === 'string' && d !== '' && isAbsolute(d))) {
+        throw new TypeError('ppid1Hang: dirs must be a non-empty array of non-empty absolute paths');
+    }
+    return psRows().filter((f) => {
+        if (f[1] !== '1') return false;
+        const a = f.slice(2).join(' ');
+        return dirs.some((d) => a.includes(d)) && (a.includes('__hang_') || a.includes('pc-hang.mjs'));
+    }).length;
+}
 const refusing = () => iaRefusal(IA_MAJOR) !== null;
 // the pty rows: C5-limit-worker-pty through m.runRow with scriptBin; it must FAIL with `want`, never pass or skip
 function ptyTeeth(m, root, scriptBin, passed, want) {
@@ -820,7 +891,6 @@ const TEETH = {
     // the premise child cap (2 s) fires in both premise scripts: rc 1, the child-cap reason, 0 PPID-1 leftovers
     'PC-cap-inner': async (m) => {
         const bad = [];
-        const before = ppid1Pc();
         const w = workDir();
         try {
             const hang = join(w.dir, 'pc-hang.mjs');
@@ -839,42 +909,47 @@ const TEETH = {
                 }
             }
         } finally { w.done(); }
-        if (ppid1Pc() > before) bad.push('PC-cap-inner left a PPID-1 hang node');
+        if (ppid1Hang([w.dir]) > 0) bad.push('PC-cap-inner left a PPID-1 hang node');
         return tOut(bad.length === 0, bad, 'the child cap fired in cp and ap; 0 PPID-1 leftovers');
     },
     // capSync group:true kills a hung premise script with the C-PREMCAP text, no "(child cap)". Case 1 passes the
     // row's cap (o.cap 3000, IA_PREM_RUNNER_CAP_S unset); case 2 passes no o.cap and runs through
     // IA_PREM_RUNNER_CAP_S=3 (the asrt rows' path). The env is restored after each case; every case's defect is kept.
+    // Both cases name the row's private workDir (an empty.mjs copy; case 2's trailing `<w>/own` is an argument
+    // premises.mjs ignores for __hang_self), so ppid1Hang([w.dir]) counts only this row's hang nodes.
     'PC-cap-outer': async (m) => {
         const bad = [];
-        const before = ppid1Pc();
         const K = 'IA_PREM_RUNNER_CAP_S';
-        const cases = [['check-premises.mjs', ['__hang_self', join(m.FIX, 'empty.mjs')], { cap: 3000 }, undefined],
-            [join('assert', 'premises.mjs'), ['__hang_self'], {}, '3']];
-        for (const [script, args, ro, env] of cases) {
-            const sv = process.env[K];
-            let p = null;
-            let msg = null;
-            try {
-                if (env === undefined) delete process.env[K];
-                else process.env[K] = env;
-                p = m.premiseRun(join(m.FIX, script), args, ro);
-            } catch (e) {
-                msg = String(e && e.message);
-            } finally {
-                if (sv === undefined) delete process.env[K];
-                else process.env[K] = sv;
+        const w = workDir();
+        try {
+            copyFileSync(join(m.FIX, 'empty.mjs'), join(w.dir, 'empty.mjs'));
+            const cases = [['check-premises.mjs', ['__hang_self', join(w.dir, 'empty.mjs')], { cap: 3000 }, undefined],
+                [join('assert', 'premises.mjs'), ['__hang_self', join(w.dir, 'own')], {}, '3']];
+            for (const [script, args, ro, env] of cases) {
+                const sv = process.env[K];
+                let p = null;
+                let msg = null;
+                try {
+                    if (env === undefined) delete process.env[K];
+                    else process.env[K] = env;
+                    p = m.premiseRun(join(m.FIX, script), args, ro);
+                } catch (e) {
+                    msg = String(e && e.message);
+                } finally {
+                    if (sv === undefined) delete process.env[K];
+                    else process.env[K] = sv;
+                }
+                if (msg === null) {
+                    bad.push(`${script}: the outer cap never fired (rc=${p.rc} ${flat(p.out).slice(0, 160)})`);
+                    continue;
+                }
+                if (!msg.startsWith('premise __hang_self timed out after 3000 ms (killed by SIGKILL)')) {
+                    bad.push(`${script}: want the C-PREMCAP text, got [${flat(msg).slice(0, 240)}]`);
+                }
+                if (msg.includes('(child cap)')) bad.push(`${script}: the child cap masked the outer cap`);
             }
-            if (msg === null) {
-                bad.push(`${script}: the outer cap never fired (rc=${p.rc} ${flat(p.out).slice(0, 160)})`);
-                continue;
-            }
-            if (!msg.startsWith('premise __hang_self timed out after 3000 ms (killed by SIGKILL)')) {
-                bad.push(`${script}: want the C-PREMCAP text, got [${flat(msg).slice(0, 240)}]`);
-            }
-            if (msg.includes('(child cap)')) bad.push(`${script}: the child cap masked the outer cap`);
-        }
-        if (ppid1Pc() > before) bad.push('PC-cap-outer left a PPID-1 hang node');
+        } finally { w.done(); }
+        if (ppid1Hang([w.dir]) > 0) bad.push('PC-cap-outer left a PPID-1 hang node');
         return tOut(bad.length === 0, bad, 'the outer cap fired in both premise scripts; 0 PPID-1 leftovers');
     },
 };
@@ -885,5 +960,6 @@ export async function teethRow(id, modPath = import.meta.url, o = {}) {
     const root = o.root !== undefined ? o.root
         : join(dirname(realpathSync(join(m.FIX, 'MANIFEST.sha256'))), '..', '..', '..', 'import-audit.sh');
     if (typeof root !== 'string' || !isAbsolute(root)) throw new TypeError(`teethRow: root must be absolute: ${root}`);
+    if (!existsSync(root)) throw new Error(`teethRow: no root at ${root}`);
     return TEETH[id](m, root, modPath);
 }
