@@ -812,6 +812,24 @@ test/ibd-fv1.test.mjs); the node results are REPORTED. Evidence (local, untracke
 PLAN-G2.md, STATE.md, REVIEW-*.md, evidence/), `.handoff/research/post-1.0/neon-fv1-verify/VERIFY-neon-fv1.md`,
 `.handoff/fv1-patch/RULINGS.md`.
 
+**#174 import-audit: a failing watchdog sleep read CLEAN (FAIL-OPEN; ia-140 C-ROOTSLEEP).** In run_one_audit the
+watchdog subshell runs under errexit; a `sleep "$TIMEOUT"` that fails (exit 1, ENOENT 127, a signal 143) exited the
+watchdog before it wrote tflag and killed the node pgroup and the two drain cats, so the fd 1/3 drain bound was lost
+and a descendant holding fd 1/3 (detached-inherit) let the run read `VERDICT CLEAN` rc 0. Fix: the sleep records its
+rc (`|| printf rc > wfail || true`) and the tflag write is `|| true`, so the bound still fires; the run reads
+NO-VERDICT with the new named reason `watchdog failed (sleep exit <rc>)` (`?` when the rc file is empty, unreadable
+or not a number), FIRST in the canary and run reason chains (before `timed out`, Q-RS-REASON (a)); the -h
+NO-VERDICT list gains "watchdog failure". Gate: 6 self-test checks
+(RS-selftest-wdog-1 / -127 / -143 / -run / -canary / -plant), self-test 74 -> 80;
+test/import-audit-rootsleep.test.mjs (live 6 ok, RS-2-reverted twin 6 FAIL, ledger-scoped retention). Review history:
+r1 REJECTED DESIGN (the reason's precedence over `timed out` and the run chain untested: mutants M1 / M2 / M9
+survived), r2 closed it (M1 / M2 / M9 / M5 / M6 / M10 red by label; M4 / M7 recorded equivalent / unreachable). Rule:
+a watchdog's every step before its kills must be unable to exit it (no errexit exit path before the bound fires); a
+precedence ruling needs a check that reaches both reasons at once. Tier: DETERMINISTIC (`--self-test` + the rootsleep
+test in npm test). Evidence (local, untracked): `.handoff/ia-140/g3/ledger2/EVIDENCE-T0.md` (SURPRISES 1),
+`.handoff/ia-140/rootsleep/` (DELTA-ROOTSLEEP.md + DELTA-ROOTSLEEP-A1.md, REVIEW-RS-R1.md, REVIEW-RS-R2.md,
+CODER-R2.md). Root sha d9842768 -> 6f63700b (src 5a11de3d -> e21c611b). Units ia-140-s9 (found), s11 (r1), s12 (r2).
+
 ---
 
 ## C. CI / platform lessons
@@ -1459,6 +1477,15 @@ untracked): d0e38d6, `.handoff/b108/RULINGS-b108.md`.
 **#162 csd-130b G1-B1 review r1 (REJECTED, not landed): narrowing an option check opened a fail-open path, and new fail-closed code shipped with no gate.** Promoting code-size-diff (G1 TASK 2) limited the prelude's empty-`=value` check to the six value options; `--=` (and `--=x`) then fell through to the `--)` end-of-options arm and reached the version probe (`2:1:... cannot probe`), where the frozen prototype and shape-diff refuse `--=` with 0 spawns. Separately, the new chained EXIT trap (hand-off to the prologue trap, signal re-arm after mktemp) passed --self-test 45 / 45 under two reviewer mutants: `CSD_OLD=${3:-}` -> `CSD_OLD=` (an unplanned error then exits 1 = DIFF) and `sig_arm` -> `:` (a SIGTERM is noted, then the run goes on to a verdict); test/audit-sig.test.mjs SIG_NAMES lists the six roots only and no plan task added the seventh. Rule: a refusal that is narrowed keeps a row for every token it stops refusing (`--=` joins P1); a new trap / signal path lands with the batch that owns its must-fail rows, named in the plan, never "the existing gate" when that gate does not list the root. Evidence (local, untracked): `.handoff/csd-130/REVIEW-g1b1-r1.md`, `.handoff/rejected/csd130b-g1b1/`.
 
 **#164 csd-130c G1-B2 r1 and csd-130d G2-B1 r1 (both REJECTED LITERAL, fixed before landing): fail-closed code was added with no row of its own, and the existing rows passed with the arm deleted.** G1-B2 r1: the --fn suffix refusals for `\` and TAB and the suffixed-then-bare duplicate (Q-CSD130-SUFFIX / FNDUP (a)) had no P8 case (mutants RBS / RTAB / RSB survived, B1); the version-probe parser had no garbage control (RPV8 survived, B2); and a `--maglev (` stanza with no default line must read `?` but no case tested it (RNOD survived: it read absent, tiers silently turbo, B3). G2-B1 r1: the `\\` decode and "pctdec never runs on a raw CJS path" had no row (R-BS, R-PCJS survived, B2); the CSD_DBASE `.` / `..`, CSD_DDIR `..` and DEL 0x7F arms had none (R-DBDOT, R-DDOT, R-DEL, B3); and side_check had no fail-closed arm for an unreadable identity result: it took ANY identity-awk output, empty included, as OK (B4, a missing arm, hidden only by a stopgap the next rung deletes). Rule (with #162): every refusal arm, decode arm and fail-closed default lands with its OWN row, proven by a delete-the-arm mutant that turns only that row red; a reviewer hunts for arms with no row, and for inputs with no arm, before judging the rows that exist. Evidence (local, untracked): `.handoff/csd-130/REVIEW-g1b2-r1.md`, `.handoff/csd-130/REVIEW-g2b1-r1.md`; landed in b15ef19 and b88606f.
+
+**#176 A root-change pin sweep that looks only for sha / blob / line-count pins reads "none found" while test TEXT
+anchors still pin the root.** ia-140-s11: the C-ROOTSLEEP sweep found no sha or line-count pin, yet census
+`[NBW-delay]` (test/import-audit-census.test.mjs) anchored the root's bare watchdog line `    sleep "$TIMEOUT"\n`
+through rootCopy, and went red (`anchor matched 0 times, want 1`) when RS-2 rewrote that line; fixed in-unit
+(WDOG_LINE constant). Rule: a root change sweeps every test literal that must equal a substring of a CHANGED root line
+(rootCopy / mutant old texts / root.tsv), not only sha / blob / count pins; s12 ran it as RS-0e (pattern list +
+counts). Tier: process / DETERMINISTIC gate. Evidence (local, untracked): `.handoff/ia-140/rootsleep/CODER-R1.md`,
+`.handoff/ia-140/rootsleep/evidence/logs/rs-a1-pins.txt`.
 
 ---
 
@@ -2211,3 +2238,11 @@ bddbaa9 root vs new c028237 root; logs 12-16 MB): v22.23.5 LiteSignal `--fn Reac
 build; output byte-identical) median 0.2532 s -> 0.2533 s (1.000x); v26.8.2 LiteYggdrasil `--fn SumSequence` (old
 ambiguous, new one target) 0.2091 s -> 0.4153 s (1.986x); v26.8.2 LiteFastBit32 `--fn FastBit1024` (same) 0.2062 s ->
 0.3345 s (1.622x). Full numbers: `.handoff/cw-131/evidence/g4r-ql-HANDBACK.md`.
+
+**#175 import-audit: an outside SIGKILL of the watchdog shell itself is not detected (Q-RS-WDKILL (a)).** The
+C-ROOTSLEEP fix (#174) covers a failing sleep inside the watchdog; if something outside kills the watchdog subshell
+with SIGKILL, no step of it runs, so the drain bound is lost as before. A parent-side alive check was declined: its
+zombie / reap semantics differ between bash 3.2 and bash 5 (Q-RS-WDKILL (b)). Ruled (a) "Known limit, LEDGER F"
+(2026-12-04, ia-140-s11). Re-open only with a new mechanism (law: nothing re-litigated without one). Tier: design
+(no gate, not probed). Evidence (local, untracked): `.handoff/ia-140/rootsleep/DELTA-ROOTSLEEP.md` Q-IDS,
+SPEC A18.
