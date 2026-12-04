@@ -1,0 +1,43 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "corpus teeth control: a deliberately wrong CLEAN expect on the unsettled-TLA module",
+  "kind": "teeth",
+  "claim": "mocks runner: a wrong CLEAN expect on a NO-VERDICT module reads TEETH-OK (teeth_got NO-VERDICT) on every major",
+  "teeth_got": "NO-VERDICT",
+  "files": {
+    "module": {
+      "src": "unsettled-tla.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "CLEAN"
+    }
+  }
+}

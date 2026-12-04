@@ -1,0 +1,60 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-S3 path-length A/A: the empty module staged under a long nested directory (PR:184, RP:889)",
+  "kind": "aa",
+  "claim": "import-audit: the empty module under a >100-char nested directory reads CLEAN with a non-empty baseline snapshot; the directory length is not part of any record. The same-baseline half needs two invocations (catalog note).",
+  "files": {
+    "module": {
+      "src": "empty.mjs",
+      "dir": "long_aaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbb/ccccccccccccccccccccccccc/ddddddddddddddddddddddddd",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ],
+      [
+        "  baseline snapshot: globals=",
+        "protos=",
+        "statics=",
+        "resources="
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

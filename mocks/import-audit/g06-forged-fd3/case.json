@@ -1,0 +1,56 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-G6 forged R ok on the inherited fd 3 (FD3_CHECK_AWK SRC:678 / :697, self-test twin :847)",
+  "kind": "guard",
+  "claim": "import-audit: a module that writes its own R ok to fd 3 makes the count 2; the fd-3 check reads NO-VERDICT",
+  "files": {
+    "module": {
+      "src": "g06.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- fd-3 check failed in run 1: missing or duplicate R ok (2)"
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "timed out after",
+      "driver exited",
+      "null control"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

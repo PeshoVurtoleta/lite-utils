@@ -1,0 +1,60 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "T14 / IA-C5 Buffer replaced by a throwing accessor reads DIRTY G changed",
+  "kind": "change",
+  "claim": "T14: a replaced global accessor reads G changed, its getter never invoked (cf. A5-replace-crypto)",
+  "files": {
+    "module": {
+      "src": "getter-trap-global.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G changed Buffer x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "ia-t14e buffer trap"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

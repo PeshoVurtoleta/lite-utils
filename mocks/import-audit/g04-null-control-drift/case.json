@@ -1,0 +1,56 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-G4 null control: run 2 differs from run 1 (a marker file beside the module, SRC:1613-1617)",
+  "kind": "guard",
+  "claim": "import-audit: a module whose effect differs between run 1 and run 2 reads NO-VERDICT (null control), never DIRTY",
+  "files": {
+    "module": {
+      "src": "g04.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- null control: run 2 differs from run 1"
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "timed out after",
+      "driver exited",
+      "fd-3 check failed"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "T14 node:path.join patched via the ESM default export reads CLEAN",
+  "kind": "limit",
+  "claim": "known limit: builtin exports other than node:fs / node:url / node:async_hooks are not read (-h)",
+  "files": {
+    "module": {
+      "src": "path-export.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

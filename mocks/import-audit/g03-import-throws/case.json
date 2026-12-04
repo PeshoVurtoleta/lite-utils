@@ -1,0 +1,57 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-G3 module throws at import: no R ok on fd 3 (PR:113, SRC:697 / :1594)",
+  "kind": "guard",
+  "claim": "import-audit: a module that throws during import leaves no R ok line; the fd-3 check reads NO-VERDICT",
+  "files": {
+    "module": {
+      "src": "throws.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- fd-3 check failed in run 1: missing or duplicate R ok ("
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "timed out after",
+      "driver exited",
+      "null control",
+      "R ok (2)"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-G1 top-level await held by a ref'd handle, killed by --timeout 1 (PR:111)",
+  "kind": "guard",
+  "claim": "import-audit: a module whose top-level await never settles reads NO-VERDICT (timed out after 1s in run 1), never CLEAN",
+  "files": {
+    "module": {
+      "src": "hang-tla.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--timeout",
+    "1",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- timed out after 1s in run 1"
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "driver exited",
+      "fd-3 check failed",
+      "null control"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

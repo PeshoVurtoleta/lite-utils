@@ -1,0 +1,63 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "T14 throwing Error.prepareStackTrace reads DIRTY G ctor, trap never fires",
+  "kind": "change",
+  "claim": "T14: a throwing prepareStackTrace is recorded, never called (twin of PROBE-ROWS C5-error-ctor)",
+  "files": {
+    "module": {
+      "src": "pst-throwing.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G ctor Error.prepareStackTrace [changed] x1"
+      ],
+      [
+        "  G ctor Error.stackTraceLimit [changed] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "ia-t14a pst trap"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

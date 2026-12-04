@@ -1,0 +1,57 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-G5 --runs 1 refused before any spawn (SRC:1408; Q-G6-MOCKS22 (a): the \"22\" entry is the same refusal)",
+  "kind": "guard",
+  "claim": "import-audit: --runs 1 is refused with NO-VERDICT before the --version spawn, on every major (Node 22 included)",
+  "files": {
+    "module": {
+      "src": "empty.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--runs",
+    "1",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "--runs must be 2..20, got '1'"
+        ]
+      }
+    ],
+    "forbid": [
+      "import-audit  node ",
+      "Node 22:",
+      "VERDICT CLEAN",
+      "VERDICT DIRTY"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "--runs must be 2..20, got '1'"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "Node 22:",
+        "VERDICT CLEAN",
+        "VERDICT DIRTY"
+      ]
+    }
+  }
+}

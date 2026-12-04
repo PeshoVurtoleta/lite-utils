@@ -1,0 +1,64 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-C11 transitive ESM dependency dirty (R 3.6)",
+  "kind": "change",
+  "claim": "IA-C11: DIRTY with the record(s) below; every absent record prefix forbidden (PR:114)",
+  "files": {
+    "module": {
+      "src": "transitive-parent.mjs",
+      "dir": "m",
+      "name": "transitive-parent.mjs"
+    },
+    "dep": {
+      "src": "transitive-dep.mjs",
+      "dir": "m",
+      "name": "transitive-dep.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G added __ia_transitive_global x1"
+      ]
+    ],
+    "forbid": [
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

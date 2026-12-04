@@ -1,0 +1,61 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-C10 protector invalidated (array iterator) (R 3.6)",
+  "kind": "change",
+  "claim": "IA-C10: DIRTY with the record(s) below; every absent record prefix forbidden (PR:110)",
+  "files": {
+    "module": {
+      "src": "protector-array-iter.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G proto Array.Symbol(Symbol.iterator) [changed] x1"
+      ],
+      [
+        "  P ArrayIteratorLookupChain x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

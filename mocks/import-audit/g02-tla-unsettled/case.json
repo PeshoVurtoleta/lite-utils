@@ -1,0 +1,56 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-G2 unsettled top-level await with no handle: the driver exits 13 (PR:112)",
+  "kind": "guard",
+  "claim": "import-audit: a top-level await that can never settle makes Node exit 13; the audit reads NO-VERDICT",
+  "files": {
+    "module": {
+      "src": "unsettled-tla.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- driver exited 13 in run 1"
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "timed out after",
+      "fd-3 check failed",
+      "null control"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

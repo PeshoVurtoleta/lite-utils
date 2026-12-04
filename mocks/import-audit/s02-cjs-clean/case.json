@@ -1,0 +1,54 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-S2 clean CommonJS module (PR:115)",
+  "kind": "same",
+  "claim": "import-audit: a CommonJS module that only sets module.exports reads CLEAN",
+  "files": {
+    "module": {
+      "src": "cjs-clean.cjs",
+      "dir": "m",
+      "name": "m.cjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

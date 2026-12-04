@@ -1,0 +1,60 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "IA-L3 unref'd interval left open reads DIRTY H Timeout(unref) (3.6: L to C)",
+  "kind": "change",
+  "claim": "an unref'd timer left open reads H Timeout(unref) (PROBE-ROWS C4-unref-timer exact)",
+  "files": {
+    "module": {
+      "src": "unref-timer.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  H Timeout(unref) x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "  H Timeout x1"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}
