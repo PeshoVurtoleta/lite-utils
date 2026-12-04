@@ -1,0 +1,32 @@
+# test/fixtures/ia-mutants/runner.tsv -- the 23 runner mutants of import-audit as npm test rows (ia-140 G4 B3 R3 T6a;
+# SPEC C-RUNMUT, C-G4PLAN A11; DELTA-B3 section 1 MAP). Parsed by test/ia-mutants-lib.mjs parseTable, run by
+# test/ia-mutants-runner.test.mjs (runRunnerMutant), pinned by test/ia-mutants-meta.test.mjs (the 103 pin).
+# id	target	old text	new text	killing row	kill-reason token (binding)
+# old / new escapes: \n = newline, \t = TAB, \\ = backslash (nothing else is special). An empty new text = delete.
+# Target: a MODULE_TARGETS path relative to test/. Killing row: a META_IDS / TEETH_IDS id of test/import-audit-rows.mjs.
+# SOURCE: research/import-audit/probes/mutants/MUTANTS.tsv sha8 61335c97 (23 runner rows; columns 2-4, 6 re-targeted per C-RUNMUT)
+# (research order :32, :34-44, :84-94; columns 1 and 5 byte copies; M_pc_inner_cp / M_pc_inner_ap keep columns 3 / 4
+# byte copies; the removed bash watchdogs map one-for-one to premiseRun's capSync cap, C-PREMCAP)
+M_refuse	import-audit-rows.mjs	typeof node !== 'string' || !isAbsolute(node)	typeof node !== 'string'	NB-runner-no-node	checkNode(node) threw [node not executable: node]
+M_mm_line	import-audit-rows.mjs	if (!`;${rs};`.includes(`;${req};`))	if (!rs.includes(req))	merged-line-exact-reject	merged matcher x10 for x1 ()
+M_mm_clean	import-audit-rows.mjs	if (wv === 'CLEAN' && rs !== '') return	if (false) return	merged-clean-record-reject	merged matcher CLEAN with a record ()
+M_mprem	import-audit-rows.mjs	if (!(p.rc === 0 && p.out.includes(`PREMISE OK [${c}]`))) {	if (false) {	merged-premise-teeth	the root ran after a failed premise
+M_pty_skip	import-audit-rows.mjs	{ res: 'fail', reading: `${readingHead(t.out)} mode=${mode} premise=${row.premise} ${t.err}` }	{ res: 'pass', reading: `${readingHead(t.out)} mode=${mode} premise=${row.premise} ${t.err}` }	pty-unavailable-fails	the pty row passed with no script binary
+M_pty_on	import-audit-rows.mjs	if (!out.includes('IA_PTY_ON')) err =	if (false) err =	pty-not-in-effect-fails	the pty row passed with no terminal
+M_broken	import-audit-rows.mjs	failedAsPremise: p.rc === 1 && p.out.includes(`PREMISE: [${arg}]`)	failedAsPremise: true	premise-broken-control	the twin check accepted a POSITIVE module: rc=0
+M_atk_exit	import-audit-rows.mjs	(ok ? 'PASS' : 'MISMATCH')	'PASS'	R-attacks-mismatch-exit	want_exit=1 tag=- -> PASS
+M_atk_xpass_exit	import-audit-rows.mjs	(ok ? 'XPASS' : 'TODO')	'TODO'	R-attacks-xpass	want_exit=0|1|2 tag=todo:IA -> TODO
+M_atk_xpass	import-audit-rows.mjs	(ok ? 'XPASS' : 'TODO')	(ok ? 'PASS' : 'TODO')	R-attacks-xpass	want_exit=0|1|2 tag=todo:IA -> PASS
+M_atk_todo	import-audit-rows.mjs	tag.startsWith('todo:') ?	tag.startsWith('todo:NEVER') ?	R-attacks-todo-red	want_exit=1 tag=todo:IA -> MISMATCH
+M_atk_tag	import-audit-rows.mjs	if (!(tag === '-' || tag === 'limit' || /^todo:./.test(tag))) {	if (false) {	R-attacks-bad-tag	threw []
+M_rt_lane0	import-audit-rows.mjs	a[0] > 0 && 		lane-zero-reject[0]	final accounting accepted lane0=0
+M_rt_lane1	import-audit-rows.mjs	a[1] > 0 && 		lane-zero-reject[1]	final accounting accepted lane1=0
+M_rt_lane2	import-audit-rows.mjs	a[2] > 0 && 		lane-zero-reject[2]	final accounting accepted lane2=0
+M_rt_lane3	import-audit-rows.mjs	a[3] > 0 && 		lane-zero-reject[3]	final accounting accepted lane3=0
+M_rt_lane4	import-audit-rows.mjs	a[4] > 0 && 		lane-zero-reject[4]	final accounting accepted lane4=0
+M_rt_fail	import-audit-rows.mjs	 && a[5] === 0;	;	lane-fail-reject	final accounting accepted FAIL=1
+M_st_floor_rp	import-audit-rows.mjs	 && s >= floor))	))	statics-floor-reject	verify_output accepted statics=0
+M_pc_inner_cp	fixtures/import-audit/check-premises.mjs	{ encoding: "utf8", env: process.env, timeout: CHILD_CAP_S * 1000, killSignal: "SIGKILL" });	{ encoding: "utf8", env: process.env });	PC-cap-inner	premise cp timed out after 13000 ms (killed by SIGKILL)
+M_pc_inner_ap	fixtures/import-audit/assert/premises.mjs	{ encoding: "utf8", env: process.env, timeout: CHILD_CAP_S * 1000, killSignal: "SIGKILL" });	{ encoding: "utf8", env: process.env });	PC-cap-inner	premise ap timed out after 13000 ms (killed by SIGKILL)
+M_pc_outer_rp	import-audit-rows.mjs	o.cap || premiseCap()	premiseCap()	PC-cap-outer	check-premises.mjs: the outer cap never fired
+M_pc_outer_ra	import-audit-rows.mjs	o.cap || premiseCap()	o.cap || PREM_CAP_MS	PC-cap-outer	assert/premises.mjs: the outer cap never fired

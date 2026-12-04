@@ -4,7 +4,7 @@
 // pinned), the built root and test/import-audit-cli.test.mjs; the rows that run a mutant to a kill verdict skip on a
 // refusal leg with the cli MUTSKIP reason (majorGate). Titles do not start with `[`: no id here is a ROW_FILE id (C8
 // binds those).
-// The 103 pin (root + runner) moves here with B3 (D-7); the 80 mutant runs themselves are B2a / B2b.
+// The 103 pin (80 root + 23 runner rows, B3 R3 T6c) is here; the mutant runs are B2a / B2b and ia-mutants-runner.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -210,6 +210,111 @@ test('A1 D-8 drift controls: a cli copy with a 5th PLAN_KILL key, an edited M-MA
     assert.equal(ev.length, 1, ev.join('\n'));
     assert.match(ev[0], /^cli T5 block does not evaluate: /);
 });
+
+// ---- the 103 pin (B3 R3 T6c; DELTA-B3 section 3, C-RUNMUT): runner.tsv beside root.tsv -----------------------------
+const RUNNER_TABLE = join(M.PKG, 'test', 'fixtures', 'ia-mutants', 'runner.tsv');
+const N_RUNNER = 23;
+const N_ALL = 103;
+const RUNNER_SOURCE = '# SOURCE: research/import-audit/probes/mutants/MUTANTS.tsv sha8 61335c97 (23 runner rows; '
+    + 'columns 2-4, 6 re-targeted per C-RUNMUT)';
+// the 2 PC-inner rows keep research columns 3 / 4 byte for byte (DELTA-B3 MAP)
+const RUNNER_VERBATIM = Object.freeze(['M_pc_inner_cp', 'M_pc_inner_ap']);
+// runner killers: in exactly one of META_IDS / TEETH_IDS, AND killerProblems (both lists are PROBE-ROWS ids, so the
+// ROW_FILE oracle applies: 1 file, rowsOf == 1, never a DUP_IDS id)
+function runnerKillerProblems(rows) {
+    const bad = [];
+    for (const r of rows) {
+        const n = [H.META_IDS.includes(r.row), H.TEETH_IDS.includes(r.row)].filter(Boolean).length;
+        if (n !== 1) bad.push(`${r.id}: killing row [${r.row}] is in ${n} of META_IDS / TEETH_IDS, want 1`);
+    }
+    return [...bad, ...killerProblems(rows)];
+}
+// runText: runner.tsv text; rootRows: root.tsv rows; researchText: the LIVE research table (raw, never the lib's parse)
+function pinProblems(runText, rootRows, researchText) {
+    let t;
+    try { t = M.tableOf(runText); } catch (e) { return [e.message]; }
+    const bad = [];
+    if (t.rows.length !== N_RUNNER) bad.push(`runner rows ${t.rows.length} != ${N_RUNNER}`);
+    if (rootRows.length + t.rows.length !== N_ALL) {
+        bad.push(`root ${rootRows.length} + runner ${t.rows.length} = ${rootRows.length + t.rows.length} != ${N_ALL}`);
+    }
+    if (t.source !== RUNNER_SOURCE) bad.push('runner.tsv: no single `# SOURCE:` line equal to the T6a header');
+    const rootIds = new Set(rootRows.map((r) => r.id));
+    for (const r of t.rows) {
+        if (rootIds.has(r.id)) bad.push(`${r.id}: runner id equals a root id`);
+        if (Object.hasOwn(M.CLI_MUTS, r.id)) bad.push(`${r.id}: the id is a cli mutant id (M.CLI_MUTS)`);
+    }
+    const res = researchText.split('\n').filter((l) => l !== '' && !l.startsWith('#')).map((l) => l.split('\t'))
+        .filter((c) => c[1] !== 'import-audit.prototype.sh');
+    if (t.rows.map((r) => r.id).join(',') !== res.map((c) => c[0]).join(',')) {
+        bad.push('runner.tsv ids (in order) != research non-prototype ids');
+    }
+    const byId = new Map(res.map((c) => [c[0], c]));
+    for (const r of t.rows) {
+        const c = byId.get(r.id);
+        if (c === undefined) { bad.push(`${r.id}: not a research row`); continue; }
+        if (r.row !== c[4]) bad.push(`${r.id} column 5 differs`);
+        if (RUNNER_VERBATIM.includes(r.id)) {
+            if (r.old !== c[2]) bad.push(`${r.id} column 3 differs`);
+            if (r.neu !== c[3]) bad.push(`${r.id} column 4 differs`);
+        }
+    }
+    bad.push(...runnerKillerProblems(t.rows));
+    for (const r of t.rows) {
+        if (!M.MODULE_TARGETS.includes(r.target)) {
+            bad.push(`${r.id}: target [${r.target}] not a MODULE_TARGETS path`);
+            continue;
+        }
+        if (r.old.includes('\\')) bad.push(`${r.id}: backslash in the old text`);
+        const n = rd(join(M.PKG, 'test', r.target)).split(M.decode(r.old)).length - 1;
+        if (n !== 1) bad.push(`${r.id}: old text matched ${n} times in ${r.target}, want 1`);
+    }
+    return bad;
+}
+const runText = () => rd(RUNNER_TABLE);
+test('103 pin: root.tsv 80 + runner.tsv 23 = 103 unique ids, parity, killers, each old text once in its target', () => {
+    const res = readFileSync(M.RESEARCH_TABLE);
+    assert.equal(sha8(res), M.RESEARCH_SHA8, 'the research mutant table moved (C-RESEARCH: never edited)');
+    assert.deepEqual(pinProblems(runText(), tbl().rows, res.toString('latin1')), []);
+    const all = [...tbl().rows, ...M.readTable(RUNNER_TABLE).rows].map((r) => r.id);
+    assert.equal(new Set(all).size, N_ALL);
+});
+test('103 pin controls: a 22-row copy, a runner id equal to a root id (MB2), id M-22, killer `throws` read red by name',
+    () => {
+        const text = runText();
+        const rootRows = tbl().rows;
+        const res = rd(M.RESEARCH_TABLE);
+        const R = M.readTable(RUNNER_TABLE).rows;
+        const a = R[0];
+        const last = rowLine(text, R[N_RUNNER - 1].id);
+        assert.deepEqual(pinProblems(plant(text, `${last}\n`, ''), rootRows, res), [`runner rows 22 != ${N_RUNNER}`,
+            `root ${N_ROOT} + runner 22 = 102 != ${N_ALL}`, 'runner.tsv ids (in order) != research non-prototype ids']);
+        const mb2 = pinProblems(plant(text, `\n${a.id}\t`, '\nMB2\t'), rootRows, res);
+        assert.deepEqual(mb2, ['MB2: runner id equals a root id',
+            'runner.tsv ids (in order) != research non-prototype ids', 'MB2: not a research row']);
+        const m22 = pinProblems(plant(text, `\n${a.id}\t`, '\nM-22\t'), rootRows, res);
+        assert.deepEqual(m22, ['M-22: the id is a cli mutant id (M.CLI_MUTS)',
+            'runner.tsv ids (in order) != research non-prototype ids', 'M-22: not a research row']);
+        const l = rowLine(text, a.id).split('\t');
+        const thr = pinProblems(plant(text, l.join('\t'), [...l.slice(0, 4), 'throws', l[5]].join('\t')), rootRows,
+            res);
+        assert.deepEqual(thr, [`${a.id} column 5 differs`,
+            `${a.id}: killing row [throws] is in 0 of META_IDS / TEETH_IDS, want 1`,
+            `${a.id}: killing row [throws] maps to 2 files`, `${a.id}: killing row [throws] names 2 rows (rowsOf)`,
+            `${a.id}: killing row [throws] is a DUP_IDS id`]);
+        const cp = rowLine(text, 'M_pc_inner_cp');
+        const c3 = cp.split('1000, killSignal').join('1000,  killSignal');
+        assert.deepEqual(pinProblems(plant(text, cp, c3), rootRows, res), ['M_pc_inner_cp column 3 differs',
+            'M_pc_inner_cp: old text matched 0 times in fixtures/import-audit/check-premises.mjs, want 1']);
+        const c4 = cp.split('process.env });').join('process.env  });');
+        assert.deepEqual(pinProblems(plant(text, cp, c4), rootRows, res), ['M_pc_inner_cp column 4 differs']);
+        assert.deepEqual(pinProblems(plant(text, RUNNER_SOURCE, `${RUNNER_SOURCE} `), rootRows, res),
+            ['runner.tsv: no single `# SOURCE:` line equal to the T6a header']);
+        const ml = 'M_mm_line\timport-audit-rows.mjs\t';
+        const bs = pinProblems(plant(text, `\n${ml}if`, `\n${ml}\\if`), rootRows, res);
+        assert.deepEqual(bs, ['M_mm_line: backslash in the old text',
+            'M_mm_line: old text matched 0 times in import-audit-rows.mjs, want 1']);
+    });
 
 // ---- majorGate (D-3), decode, selftestReading, classify (A4) -----------------------------------------------------
 test('majorGate: 24 / 26 / 27 run; 22 and any unmeasured major skip with the cli MUTSKIP text; bad one throws', () => {
