@@ -90,7 +90,7 @@ const BESPOKE = {
         const res = H.watchdogRow(ROOT);
         assert.ok(res.res === 'pass' || (res.res === 'refused' && REFUSAL), res.reading || `res=${res.res}`);
     }],
-    'C1-detached-inherit': ['detached grandchild holding fd 1: NO-VERDICT in < 9 s, no PPID-1 cat / sleep left', () =>
+    'C1-detached-inherit': ['detached grandchild holding fd 1: NO-VERDICT in < 15 s, no PPID-1 cat / sleep left', () =>
         bespoke('C1-detached-inherit')],
     'C2-plive-canary-isolated': ['empty.mjs CLEAN; the canary P ArraySpeciesLookupChain never leaks', () => {
         const t = run('C2-plive-canary-isolated', { args: [fx('empty.mjs')] });

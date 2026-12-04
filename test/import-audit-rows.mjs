@@ -522,12 +522,22 @@ export function ledgerRows(ledger) {
         return { pid: m[1], name: m[2] };
     });
 }
+// C1_TIMEOUT: bespokeRow C1's --timeout, in seconds (was 2 through 619e303; macOS CI read the canary and run 1 out
+// at 2 s, ia-140-s15 Unit 0). Each run_one_audit arms its watchdog `sleep $TIMEOUT` right after spawning node; at
+// expiry it kills the node group and both drain cats by PID. The fixture's detached `/bin/sleep 6` starts s >= 0
+// after run 1's node spawn and holds fd 1 until s + 6; the watchdog fires at g + TIMEOUT (g = its shim's start, the
+// gate already open in run 1: < s, node boots first). Run 1 reads `fd 1/3 held open by a descendant` only while
+// g + TIMEOUT < s + 6, so TIMEOUT stays <= 6 - 1: 5 keeps a 1 s margin to the fixture's sleep and gives the canary
+// and run 1 2.5x the old 2 s. The wall bound moves in step: 2 x TIMEOUT (canary + run 1) + the old 5 s slack.
+const C1_TIMEOUT = '5';
 // run-probes.sh ppid1_mine, scoped to OUR pids (C-PPID1SCOPE): ps rows of a ledger pid with PPID 1 and the argv of
-// its ledger name, `cat`, or `sleep 2` for a sleep line. The fixture's `/bin/sleep 6` exits by itself: not counted.
+// its ledger name, `cat`, or `sleep <C1_TIMEOUT>` (C1's watchdog, `sleep 5`) for a sleep line. The fixture's
+// `/bin/sleep 6` exits by itself: not counted.
 function mineRows(ledger) {
     const own = new Set(ledgerRows(ledger).map((x) => `${x.pid} ${x.name}`));
     if (own.size === 0) return [];
-    return psRows().filter((f) => f[1] === '1' && own.has(`${f[0]} ${f[2]}`) && (f[2] === 'cat' || f[3] === '2'));
+    return psRows().filter((f) => f[1] === '1' && own.has(`${f[0]} ${f[2]}`)
+        && (f[2] === 'cat' || f[3] === C1_TIMEOUT));
 }
 export const ppid1Mine = (ledger) => mineRows(ledger).length;
 // SIGKILL by PID (ESRCH ignored) the rows mineRows listed; never by pattern
@@ -638,7 +648,8 @@ export function bespokeRow(root, id, o = {}) {
             w.done();
         }
     }
-    // C1-detached-inherit: a detached grandchild holding fd 1 -> NO-VERDICT in < 9 s, no PPID-1 cat / sleep left.
+    // C1-detached-inherit: a detached grandchild holding fd 1 -> NO-VERDICT in < 15 s (C1_TIMEOUT 5), no PPID-1 cat /
+    // sleep left.
     // C-PPID1SCOPE: the root runs behind a private PATH shim; only ledger pids count, and are SIGKILLed by PID after.
     if (id !== 'C1-detached-inherit') throw new Error(`bespokeRow: [${id}] has no body`);
     const w = workDir();
@@ -647,8 +658,9 @@ export function bespokeRow(root, id, o = {}) {
         s = pidShim(join(w.dir, 'pidbin'), rowEnv(w.tmp).PATH, { gate: GATE_POLLS });
         const before = ppid1Mine(s.ledger);
         const t0 = Date.now();
-        const t = toolRun(root, { ...ro, args: ['--timeout', '2', '--runs', '2', join(FIX, 'detached-inherit.mjs')],
-            work: w, env: { PATH: `${s.bin}:${rowEnv(w.tmp).PATH}` } });
+        const t = toolRun(root, { ...ro,
+            args: ['--timeout', C1_TIMEOUT, '--runs', '2', join(FIX, 'detached-inherit.mjs')], work: w,
+            env: { PATH: `${s.bin}:${rowEnv(w.tmp).PATH}` } });
         const wall = Date.now() - t0;
         if (t.refused) return B_REFUSED;
         pause(7000);
@@ -657,7 +669,7 @@ export function bespokeRow(root, id, o = {}) {
         const cats = catPids.length;
         // Q-S9-C1CANARY (a): only run 1's line-anchored drain NO-VERDICT passes; a canary failure always fails the row
         const run1 = /^  NO-VERDICT -- fd 1\/3 held open by a descendant \(drain cat exit [0-9]+\/[0-9]+\) in run 1$/m;
-        const ok = verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 9000
+        const ok = verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 15000
             && run1.test(t.out);
         return ok && cats >= 1
         && after <= before ? B_PASS

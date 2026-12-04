@@ -3,7 +3,7 @@
 // import-audit.sh, ids `asrt:<case>:<mode>` as ROW_FILE has them.
 //   Each row: the premise first (premise column: pass = `premises.mjs <case>` exits 0; fail-on-broken = that AND
 //   `premises.mjs <case>.broken` exits 1; n/a = none; each under capSync group:true, C-PREMCAP), then one root run
-//   `--runs 2 --timeout 5 assert/<case>.mjs` in its stdout mode (file = a file, stdin /dev/null; pipe = `| cat`;
+//   `--runs 2 --timeout 15 assert/<case>.mjs` in its stdout mode (file = a file, stdin /dev/null; pipe = `| cat`;
 //   pty = script(1), IA_PTY_ON proves the terminal), then: exit == want, the LAST `VERDICT ` line == want, every `;;`
 //   ERE matches some line as a JS RegExp (no grep). A premise failure is red (PREMISE-FAIL), never a skip.
 //   Control (run-assert.sh CONTROL, pure, no extra spawn): the asrt:same-value-new-attrs:file output judged against
@@ -70,7 +70,10 @@ for (const r of ASSERT_ROWS) {
                     + flat(b.out).slice(0, 240));
             }
         }
-        const t = toolRun(ROOT, { args: ['--runs', '2', '--timeout', '5', join(FIX, 'assert', `${r.case}.mjs`)],
+        // --timeout 15 (was 5 through 619e303): macOS CI read 1-2 rows per leg out at 5 s (ia-140-s15 Unit 0); 3x
+        // headroom. Worst case if every run hangs to it: 14 rows x (canary + 2 runs) x 15 s = 630 s (was 210 s),
+        // far inside the 7200000 ms per-file --test-timeout (node 22 bounds a whole file) and TOOL_CAP 600 s per row.
+        const t = toolRun(ROOT, { args: ['--runs', '2', '--timeout', '15', join(FIX, 'assert', `${r.case}.mjs`)],
             mode: MODE[r.mode], what: `[${r.id}]` });
         if (t.refused) { assert.equal(REFUSE, true, 'refused on a measured major'); return; }
         assert.equal(t.err, '', `[${r.id}] mode ${r.mode}: ${t.err}\nREADING [${r.id}] ${flat(t.out)}`);

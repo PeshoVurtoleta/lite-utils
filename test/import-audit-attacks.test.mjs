@@ -2,7 +2,7 @@
 // C-HELPERS): the 17 reviewer-attack rows of ATTACK-EXPECT.tsv (run-attacks.sh port) on the built root import-audit.sh,
 // ids `atk:<case>:<mode>` as ROW_FILE has them, plus the run-attacks.sh must-fail control (lazy1 null demanding exit
 // 1 must MISMATCH).
-//   Each row: one root run `--runs 2 --timeout 5 attacks/<case>.mjs` in its stdin mode (null = /dev/null, file =
+//   Each row: one root run `--runs 2 --timeout 15 attacks/<case>.mjs` in its stdin mode (null = /dev/null, file =
 //   a file, pipe = `printf 'hi\n' |`) through toolRun, then judgeAttack (exit in the row's set, every `;;` ERE matches
 //   some line as a JS RegExp, no grep): PASS, or TODO for a todo:<item> row; MISMATCH / XPASS is red.
 //   The control is NOT a ROW_FILE id: it is titled [atk-control:lazy1:null], kept out of RAN (the lanes count stays
@@ -44,7 +44,10 @@ const flat = (s) => s.split('\n').join('|');
 // one attack run -> null on a refusal leg (toolRun asserted the exact refusal), else { out, rc }
 function attackRun(c, m, what) {
     assert.ok(m in MODE, `unknown stdin mode ${m}`);
-    const t = toolRun(ROOT, { args: ['--runs', '2', '--timeout', '5', join(FIX, 'attacks', `${c}.mjs`)], mode: MODE[m],
+    // --timeout 15 (was 5 through 619e303): macOS CI read 1-2 rows per leg out at 5 s (ia-140-s15 Unit 0); 3x
+    // headroom. Worst case if every run hangs to it: 18 runs (17 rows + the control) x (canary + 2 runs) x 15 s =
+    // 810 s (was 270 s), far inside the 7200000 ms per-file --test-timeout (node 22 bounds a whole file).
+    const t = toolRun(ROOT, { args: ['--runs', '2', '--timeout', '15', join(FIX, 'attacks', `${c}.mjs`)], mode: MODE[m],
         what });
     if (t.refused) { assert.equal(REFUSE, true, 'refused on a measured major'); return null; }
     assert.equal(t.err, '', `${what}: ${t.err}`);

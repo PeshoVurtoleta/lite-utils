@@ -552,7 +552,7 @@ describe('helper self rows', () => {
         assert.equal(H.verifyOutput(0, 0, `${bl}\nVERDICT CLEAN`, 'CLEAN', ['']), true);
         assert.equal(H.recsOf('  G added foo x1 tail\n  H Timeout x1'), 'H Timeout x1');
     });
-    test('[SCOPE-own] a shim-logged `sleep 9 | cat` orphan: ppid1Mine(L) 1 (sleep 9 is not `sleep 2`), then 0 alive',
+    test('[SCOPE-own] a shim-logged `sleep 9 | cat` orphan: ppid1Mine(L) 1 (sleep 9 is not `sleep 5`), then 0 alive',
         () => {
             for (const bad of [undefined, 'rel/ledger']) {
                 let tm = '';
