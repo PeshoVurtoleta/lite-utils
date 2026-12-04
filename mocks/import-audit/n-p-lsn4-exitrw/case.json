@@ -1,0 +1,69 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-L4 listeners read without EventEmitter methods: exitrw reads exactly 4 records, no [removed] noise",
+  "kind": "change",
+  "claim": "N-L4: DIRTY with the 4 records of RP:609 C5-exitrw-listener exact; [removed] forbidden",
+  "files": {
+    "module": {
+      "src": "exitrw.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G added __evil2 x1"
+      ],
+      [
+        "  G proto Array.Symbol(Symbol.iterator) [changed] x1"
+      ],
+      [
+        "  L exit [added] x1"
+      ],
+      [
+        "  P ArrayIteratorLookupChain x1"
+      ]
+    ],
+    "forbid": [
+      "  G changed ",
+      "  G deleted ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  M ",
+      "NO-VERDICT",
+      "[removed]",
+      "[deleted]",
+      "[extensible]",
+      "[prototype]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

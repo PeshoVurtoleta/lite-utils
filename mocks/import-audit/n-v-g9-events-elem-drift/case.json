@@ -1,0 +1,56 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-G9 internal field drift: process._events.__ia_drift[1] is number (fd-3 X line, FD3_CHECK_AWK)",
+  "kind": "guard",
+  "claim": "import-audit: process._events.__ia_drift[1] is number at window end reads NO-VERDICT (fd-3 check failed in run 1), never CLEAN (run-probes.sh C5-events-elem-drift)",
+  "files": {
+    "module": {
+      "src": "events-elem-drift.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- fd-3 check failed in run 1: internal field drift: process._events.__ia_drift[1] is number"
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "timed out after",
+      "driver exited",
+      "null control"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

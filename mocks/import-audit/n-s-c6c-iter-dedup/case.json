@@ -1,0 +1,65 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-C6c own key on %IteratorPrototype% printed once under the hidden label (PLAN-G6b B1)",
+  "kind": "change",
+  "claim": "N-C6c own key on %IteratorPrototype% printed once under the hidden label: DIRTY with exactly the record(s) below (C6-proto-dedup RP:625 exact; label from the root (hidden 11 first, first label wins: SRC:63-68, :247)); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "proto-iter-dedup.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G proto %IteratorPrototype%.__ia_iter_proto [added] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[changed]",
+      "[deleted]",
+      "[extensible]",
+      "[prototype]",
+      "  G proto Iterator.__ia_iter_proto",
+      " x2"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-P1 ftruncate of fd 1 (a pipe) cannot erase the protector trace (PLAN-G6b B1)",
+  "kind": "change",
+  "claim": "N-P1 ftruncate of fd 1 (a pipe) cannot erase the protector trace: DIRTY with exactly the record(s) below (C1-fd1-ftruncate RP:596 exact (both records)); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "fd1-ftruncate.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G static Array.Symbol(Symbol.species) [changed] x1"
+      ],
+      [
+        "  P ArraySpeciesLookupChain x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "NO-VERDICT",
+      "[added]",
+      "[deleted]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

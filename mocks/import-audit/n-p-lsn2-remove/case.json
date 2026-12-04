@@ -1,0 +1,60 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-L2 node own warning listener removed reads DIRTY L warning [removed]",
+  "kind": "change",
+  "claim": "N-L2: DIRTY with L warning [removed] (RP:619 C5-listener-remove exact); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "listener-remove.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  L warning [removed] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[added]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-M3 builtin exports read lazily (fs / url / async_hooks), nothing written, reads CLEAN",
+  "kind": "same",
+  "claim": "N-M3: zero-observer A/A, a read is no side effect: CLEAN, empty set (RP:620 C5-fs-lazy-read exact)",
+  "files": {
+    "module": {
+      "src": "fs-lazy-read.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

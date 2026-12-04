@@ -1,0 +1,54 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-T3 process.stdin touched at import, tool stdin /dev/null (null leg)",
+  "kind": "same",
+  "claim": "import-audit: a module that creates process.stdin reads CLEAN; the tool gives node stdin /dev/null (run-probes.sh B2-stdin-pipe-vs-null, null leg)",
+  "files": {
+    "module": {
+      "src": "stdin.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

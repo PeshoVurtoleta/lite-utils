@@ -1,0 +1,63 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-PS1 Object.prototype made non-extensible (PLAN-G6b B1)",
+  "kind": "change",
+  "claim": "N-PS1 Object.prototype made non-extensible: DIRTY with exactly the record(s) below (C3-prevent-ext-obj RP:600); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "prevent-ext-object-proto.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G proto Object [extensible] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[added]",
+      "[changed]",
+      "[deleted]",
+      "[prototype]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

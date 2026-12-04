@@ -1,0 +1,60 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-L1 process exit listener added at import reads DIRTY L exit [added]",
+  "kind": "change",
+  "claim": "N-L1: DIRTY with L exit [added] (RP:935 C5-exitcode-listener); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "exitcode.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  L exit [added] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[removed]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

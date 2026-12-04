@@ -1,0 +1,55 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-G2 canary protector record isolated from the module runs",
+  "kind": "same",
+  "claim": "import-audit: the canary's P ArraySpeciesLookupChain never leaks into an empty module's CLEAN output (run-probes.sh C2-plive-canary-isolated)",
+  "files": {
+    "module": {
+      "src": "empty.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "CLEAN",
+    "text": [
+      [
+        "  CLEAN -- no G / H / E / L / M / P record"
+      ]
+    ],
+    "forbid": [
+      "  G ",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "DIRTY --",
+      "ArraySpeciesLookupChain"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

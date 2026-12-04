@@ -1,0 +1,63 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-PS2a Map.prototype re-parented (PLAN-G6b B1)",
+  "kind": "change",
+  "claim": "N-PS2a Map.prototype re-parented: DIRTY with exactly the record(s) below (C3-setproto-map RP:602); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "setproto-map-proto.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G proto Map [prototype] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[added]",
+      "[changed]",
+      "[deleted]",
+      "[extensible]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

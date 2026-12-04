@@ -1,0 +1,62 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-H2 child process with piped stdio left running reads DIRTY H PipeWrap x3 + H ProcessWrap",
+  "kind": "change",
+  "claim": "N-H2: DIRTY with exactly these H records (RP:597 C1-module-pipe exact); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "module-pipe.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  H PipeWrap x3"
+      ],
+      [
+        "  H ProcessWrap x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

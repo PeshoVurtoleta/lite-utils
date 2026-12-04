@@ -1,0 +1,61 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-E2 env var present before import changed reads DIRTY E changed (key = runner-set GIT_CONFIG_NOSYSTEM)",
+  "kind": "change",
+  "claim": "N-E2: DIRTY with E changed <KEY> (RP:616 C5-env-change, keyed to GIT_CONFIG_NOSYSTEM which run.mjs always sets)",
+  "files": {
+    "module": {
+      "src": "env-change.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  E changed GIT_CONFIG_NOSYSTEM x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "  E added ",
+      "  E deleted "
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

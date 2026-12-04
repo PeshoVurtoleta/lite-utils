@@ -1,0 +1,63 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "N-T1 exit listener cannot append a forged fd-3 record (PLAN-G6b B1)",
+  "kind": "change",
+  "claim": "N-T1 exit listener cannot append a forged fd-3 record: DIRTY with exactly the record(s) below (C5-exit-append-listener RP:613); every absent record prefix forbidden",
+  "files": {
+    "module": {
+      "src": "exit-append.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G added __ia_exit_append x1"
+      ],
+      [
+        "  L exit [added] x1"
+      ]
+    ],
+    "forbid": [
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[removed]",
+      "__ia_forged"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}
