@@ -506,9 +506,9 @@ Each bullet names its LEDGER id.
 
 One CI job can run all nine (alloc-per-op: `node alloc-per-op.mjs --self-test`, untimed, in CI; installed:
 `./node_modules/.bin/alloc-per-op --max B bench.mjs`). Gate only on bytecode-budget `--max` (exit 1 or 2 fails the job).
-Run the seven other bash tools, import-audit among them, so a nonzero exit does not abort the job, keep `--out` as an
-artifact, and fail the job if the `VERDICT` line is missing (import-audit is listed with these run-and-keep-`--out`
-tools; no CI-gating recommendation is made for it):
+The other six bash diff tools are statistical, so they report and do not gate; import-audit runs the same way (no
+CI-gating recommendation is made for it). Run all seven so a nonzero exit does not abort the job, keep `--out` as an
+artifact, and fail the job if the `VERDICT` line is missing:
 
     rc=0; ./node_modules/.bin/deopt-diff --fn add --out out/dd before.js after.js > dd.txt || rc=$?
     grep -q '^VERDICT ' dd.txt || exit 1

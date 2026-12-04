@@ -118,6 +118,31 @@ function checkTier(span) {
 function checkSweep(text) {
     const hits = text.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => SWEEP.test(l)).map(([n]) => n);
     assert.deepEqual(hits, [], `stale tool-count phrasing on lines ${hits.join(', ')}`);
+    // F408: a phrase wrapped across lines only shows in the collapsed text.
+    const wrapped = collapse(text).match(new RegExp(SWEEP.source, 'g')) || [];
+    assert.deepEqual(wrapped, [], `stale tool-count phrasing (wrapped) : ${wrapped.join(' | ')}`);
+}
+// F409: the watched-prototype wording in the README import-audit span.
+function checkProtoWording(span) {
+    const c = collapse(span);
+    assert.ok(c.includes('every data-property global function that has one'), 'missing "every data-property global"');
+    assert.ok(c.includes('not an accessor global such as `Buffer`'), 'missing "not an accessor global such as Buffer"');
+}
+// F411: the import-audit bullet is the top-level bullet right after the LAST code-size-diff bullet.
+function checkPlacement(doc, kind) {
+    const L = doc.split('\n');
+    const s = L.findIndex((l) => l === '## Known limits');
+    if (s < 0) throw new Error('no "## Known limits" section');
+    let e = s + 1;
+    while (e < L.length && !L[e].startsWith('## ')) e++;
+    const bullets = L.slice(s, e).filter((l) => l.startsWith('- '));
+    const csd = (l) => (kind === 'readme' ? l.startsWith('- `code-size-diff`')
+        : l.startsWith('- #') && l.slice(0, 30).includes(': code-size-diff:'));
+    let last = -1, ia = -1;
+    bullets.forEach((l, i) => { if (csd(l)) last = i; if (l.startsWith(KIND[kind])) ia = i; });
+    assert.ok(last >= 0, 'no code-size-diff bullet in Known limits');
+    assert.ok(ia >= 0, 'no import-audit bullet in Known limits');
+    assert.equal(ia, last + 1, 'import-audit bullet is not right after the last code-size-diff bullet');
 }
 function paragraph(text, startsWith) {
     const L = text.split('\n');
@@ -231,10 +256,50 @@ test('A4 live: llms.txt "After an npm install the commands are in" block names `
 });
 test('A4 control: clean text passes; planted stale phrases fail; unnamed paragraph fails', () => {
     checkSweep('nine tools\n');
+    for (const p of ['six other\nbash', 'all\n  eight']) {
+        assert.ok(throwsOrFalse(() => checkSweep(`ok\nthe ${p} here\n`)), JSON.stringify(p));
+    }
     for (const p of ['eight tools', 'all eight', 'seven bash', 'Eight standalone', 'The eighth', 'seven of the eight',
         'six other bash', 'eight commands', 'eight standalone']) {
         assert.ok(throwsOrFalse(() => checkSweep(`ok\nthe ${p} here\n`)), p);
     }
     checkNamed('x `import-audit` y');
     assert.ok(throwsOrFalse(() => checkNamed('x `deopt-diff` y')));
+});
+
+test('F409 live: README import-audit span says every data-property global function; not an accessor global',
+    () => { checkProtoWording(readmeSpan(rd('README.md'))); });
+test('F409 live: -h says the watched prototypes come from a globalThis data property', { skip }, () => {
+    assert.ok(collapse(help()).includes('`.prototype` of every globalThis data property whose value is a function'));
+});
+test('F409 control: old wording fails; wrapped new wording passes', () => {
+    const neu = 'x (the 11 hidden intrinsics, and the `.prototype` of every data-property global function\n' +
+        '  that has one; not an accessor global such as\n  `Buffer`) y';
+    checkProtoWording(neu);
+    const old = 'x (the 11 hidden intrinsics, and the `.prototype` of every global function that has one) y';
+    assert.ok(throwsOrFalse(() => checkProtoWording(old)));
+    assert.ok(throwsOrFalse(() => checkProtoWording(neu.replace('data-property ', ''))), 'data-property');
+    assert.ok(throwsOrFalse(() => checkProtoWording(neu.replace('not an accessor', 'not a'))), 'Buffer clause');
+});
+
+test('F411 live: README import-audit bullet follows the last code-size-diff bullet', () => {
+    checkPlacement(rd('README.md'), 'readme');
+});
+test('F411 live: llms.txt import-audit bullet follows the last code-size-diff bullet', () => {
+    checkPlacement(rd('llms.txt'), 'llms');
+});
+test('F411 control: right order passes; ia before csd fails; another bullet between fails', () => {
+    for (const kind of ['readme', 'llms']) {
+        const csd = kind === 'readme' ? '- `code-size-diff`: a\n  cont' : '- #160: code-size-diff: a\n  cont';
+        const ia = KIND[kind] + 'body';
+        const mk = (...b) => '# T\n\n## Known limits\n\n- first\n' + b.join('\n') + '\n\n## End\n';
+        checkPlacement(mk(csd, ia, '- tail'), kind);
+        checkPlacement(mk(csd, csd, ia), kind);
+        assert.ok(throwsOrFalse(() => checkPlacement(mk(ia, csd, '- tail'), kind)), kind + ' ia before csd');
+        assert.ok(throwsOrFalse(() => checkPlacement(mk(csd, '- other', ia), kind)), kind + ' bullet between');
+        assert.ok(throwsOrFalse(() => checkPlacement(mk('- x', ia), kind)), kind + ' no csd');
+        assert.ok(throwsOrFalse(() => checkPlacement(mk(csd, '- x'), kind)), kind + ' no ia');
+        const lone = '# T\n\n## Known limits\n\n' + ia + '\n';
+        assert.ok(throwsOrFalse(() => checkPlacement(lone, kind)), kind + ' ia first, no csd');
+    }
 });
