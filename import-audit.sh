@@ -56,7 +56,8 @@
 #   process listeners, read from process._events by own descriptors + index loops (no EventEmitter method, no
 #   iterator), compared by identity: `L <event> [added|removed]` (one per listener);
 #   Error constructor own descriptors: `G ctor Error.<key> [added|changed|deleted]`;
-#   export descriptors of node:fs, node:url, node:async_hooks only: `M <builtin>.<key> [added|changed|deleted]`.
+#   export descriptors of node:fs, node:url, node:async_hooks only, and their ESM namespace bindings (one record per
+#   key; the CommonJS kind wins, an ESM-only change reads [changed]): `M <builtin>.<key> [added|changed|deleted]`.
 #
 # Watched prototypes, snapshotted by descriptor before and after import:
 #   the 11 hidden intrinsics first, labelled by name: %TypedArray%, %IteratorPrototype%, %AsyncIteratorPrototype%,
@@ -98,8 +99,8 @@
 #   flag or [[Prototype]] of a statics object; a reorder of existing process listeners (they are compared as a
 #   multiset by identity); worker threads; post-window microtasks / timers scheduled after end; an unref'd Immediate or
 #   any other unref'd non-Timeout resource; a timer made before import() and unref'd during it; an unhandled
-#   rejection at import; process.exitCode set during import; a Worker left running; exports of any builtin other
-#   than node:fs, node:url, node:async_hooks (node:module, node:path, node:events, ...).
+#   rejection at import; process.exitCode set during import; a Worker left running; exports (CommonJS or ESM) of
+#   any builtin other than node:fs, node:url, node:async_hooks (node:module, node:path, node:events, ...).
 
 # import-audit.sh -- what importing MODULE does to everyone else:
 #   - globals added / changed / deleted on globalThis (by Reflect.ownKeys + full property descriptors;
@@ -109,7 +110,8 @@
 #   - open libuv handles / active resources left after import (process.getActiveResourcesInfo multiset)
 #     plus live unref'd Timeouts MODULE made during import (async_hooks init hook; `H Timeout(unref)`)
 #   - process.env keys added / changed / deleted (KEY only, never a value), process listeners added / removed (by
-#     identity), Error constructor own descriptors, node:fs / node:url / node:async_hooks export descriptors
+#     identity), Error constructor own descriptors, node:fs / node:url / node:async_hooks export descriptors and ESM
+#     namespace bindings
 #   - V8 protector cells invalidated between @@LITE-MARK start and end (--trace-protector-invalidation)
 #   - young GCs during the import (--trace-gc, 1 MB semi-spaces): REPORTED only, never gated (S-5, Q-IA-GCTIER)
 # Requires Node 24, 26 or 27 (Q-IA-MAJORS (a), SPEC C-MAJORS): any other major is refused exit 2 right after the
@@ -127,7 +129,8 @@
 # Ruling trail of the -h text (kept out of it, D-5): unref'd timers Q-IA-HANDLES; scope snapshots Q-IA-SCOPE;
 #   watched prototypes Q-IA-PROTOS; global statics Q-IA-STATICS, the two accessor globals Q-IA-STATICS-ACCESSOR and
 #   Q-IA-STATICS-PROCESS, the three excluded process members Q-IA-STATICS-PROCESS-EXCL; the REPORTED tier
-#   Q-IA-GCTIER; the majors 24, 26, 27 Q-IA-MAJORS (a) and Q-IA-NF1SPAWN (a).
+#   Q-IA-GCTIER; the majors 24, 26, 27 Q-IA-MAJORS (a) and Q-IA-NF1SPAWN (a); the ESM view C-FSVIEW
+#   (Q-G6-FSVIEW (a)).
 
 unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS
 unset CDPATH
@@ -405,6 +408,9 @@ import { createHook } from "node:async_hooks";
 import _fsMod from "node:fs";
 import _urlMod from "node:url";
 import _ahMod from "node:async_hooks";
+import * as _fsNs from "node:fs";
+import * as _urlNs from "node:url";
+import * as _ahNs from "node:async_hooks";
 
 // Capture primordials BEFORE import() so prototype tampering cannot blind or crash the audit
 const _uncurry = Function.prototype.bind.bind(Function.prototype.call);
@@ -484,9 +490,9 @@ const _env = process.env;
 const _isArray = Array.isArray;
 const _ErrorCtor = Error;
 const BUILTINS = [
-  ["node:fs", _fsMod],
-  ["node:url", _urlMod],
-  ["node:async_hooks", _ahMod],
+  ["node:fs", _fsMod, _fsNs],
+  ["node:url", _urlMod, _urlNs],
+  ["node:async_hooks", _ahMod, _ahNs],
 ];
 
 function fmtKey(k) {
@@ -538,6 +544,14 @@ function diffSnap(s0, s1, line) {
     if (!_mapHas(s1.map, k)) s += line("deleted", k);
   }
   return s;
+}
+// C-FSVIEW: true when the CommonJS snapshots a / b differ on key k (the CommonJS kind wins; one M record per key).
+// Reads the two snapshots only, never the CommonJS diff output.
+function _cjsHit(a, b, k) {
+  const ha = _mapHas(a.map, k);
+  const hb = _mapHas(b.map, k);
+  if (ha !== hb) return true;
+  return ha && !descEq(_mapGet(a.map, k), _mapGet(b.map, k));
 }
 function envLine(kind, k) { return "E " + kind + " " + fmtKey(k) + "\n"; }
 function ctorLine(kind, k) { return "G ctor Error." + fmtKey(k) + " [" + kind + "]\n"; }
@@ -720,6 +734,8 @@ const l0 = lsnSnap();
 const c0 = snapDesc(_ErrorCtor);
 const m0 = [];
 for (let i = 0; i < BUILTINS.length; i++) m0[i] = snapDesc(BUILTINS[i][1]);
+const n0 = [];
+for (let i = 0; i < BUILTINS.length; i++) n0[i] = snapDesc(BUILTINS[i][2]);
 
 const modUrl = process.env.IA_MODULE_PATH
   ? pathToFileURL(process.env.IA_MODULE_PATH).href
@@ -807,6 +823,9 @@ if (ok) {
     const bn = BUILTINS[bi][0];
     const s1 = snapDesc(BUILTINS[bi][1]);
     out += diffSnap(m0[bi], s1, (kind, k) => "M " + bn + "." + fmtKey(k) + " [" + kind + "]\n");
+    const n1 = snapDesc(BUILTINS[bi][2]);
+    out += diffSnap(n0[bi], n1, (kind, k) => _cjsHit(m0[bi], s1, k) ? ""
+      : "M " + bn + "." + fmtKey(k) + " [" + kind + "]\n");
   }
 
   // Diff active handles / resources as a multiset
@@ -1097,6 +1116,18 @@ self_test() {
   check "ST-selftest-oldB: a B line without statics= is malformed (refused)" \
     "$(printf '%s\n' 'B globals=143 protos=1034 resources=2' 'R ok' | awk "$FD3_CHECK_AWK")" \
     "ERR empty or malformed baseline snapshot (b=0 g=0 p=0 s=0)"
+  # C-FSVIEW: the ESM namespace view, counted in $DRIVER_JS (3 imports, 3 paired BUILTINS rows, 1 n0 loop, 1 diff)
+  local fv_i fv_r fv_0 fv_d
+  local fv_ie='^import \* as _(fs|url|ah)Ns from "node:(fs|url|async_hooks)";$'
+  local fv_re='^  \[("node:fs", _fsMod, _fsNs|"node:url", _urlMod, _urlNs|"node:async_hooks", _ahMod, _ahNs)\],$'
+  local fv_0e='^for \(let i = 0; i < BUILTINS\.length; i\+\+\) n0\[i\] = snapDesc\(BUILTINS\[i\]\[2\]\);$'
+  fv_i=$(printf '%s\n' "$DRIVER_JS" | grep -c -E "$fv_ie" || true)
+  fv_r=$(printf '%s\n' "$DRIVER_JS" | grep -c -E "$fv_re" || true)
+  fv_0=$(printf '%s\n' "$DRIVER_JS" | grep -c -E "$fv_0e" || true)
+  fv_d=$(printf '%s\n' "$DRIVER_JS" | grep -c -E '^    out \+= diffSnap\(n0\[bi\], n1, ' || true)
+  local fv_n="FSVIEW-selftest-wiring: DRIVER_JS imports 3 ESM namespaces, pairs each in BUILTINS,"
+  check "$fv_n snapshots n0 and diffs once" \
+    "$fv_i:$fv_r:$fv_0:$fv_d" "3:3:1:1"
 
   # Verbatim lib/v8flags.sh v8fl_ok unit check (A3)
   V8FL_TAB=$'\nallow-natives-syntax bool\nmax-inlined-bytecode-size int\nlog-all bool\nprof bool\nsparkplug-filter string\n'

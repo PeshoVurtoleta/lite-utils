@@ -105,12 +105,12 @@ for (const label of LABELS) {
         assert.equal(s.res, 'pass', `res ${s.res} (${s.why || s.reading}); self-test rc ${c.status}`);
     });
 }
-test('A4\' live: --self-test rc 0, 0 FAIL lines, last line "self-test: 80 check(s) ok" (N0 74 + 6)', () => {
+test('A4\' live: --self-test rc 0, 0 FAIL lines, last line "self-test: 81 check(s) ok" (N0 74 + 6 + 1)', () => {
     const c = liveRun();
     const ls = c.stdout.replace(/\n$/, '').split('\n');
     assert.equal(c.status, 0, c.stdout.slice(-2000));
     assert.equal(ls.filter((l) => l.startsWith('FAIL ')).length, 0);
-    assert.equal(ls[ls.length - 1], 'self-test: 80 check(s) ok');
+    assert.equal(ls[ls.length - 1], 'self-test: 81 check(s) ok');
 });
 test('A5\' live: the ledger holds exactly 4 descendant PIDs, none alive; the private TMPDIR empty', () => {
     const c = liveRun();
