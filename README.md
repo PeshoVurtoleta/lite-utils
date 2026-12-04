@@ -1,7 +1,8 @@
 # @zakkster/lite-utils
 
-> Eight standalone CLIs for V8 diagnostics: seven bash tools that compare two JS builds through V8's own traces --
-> bytecode length, deopts, inline caches, inlining decisions, young-GC counts, object shapes, compiled code size -- and one node tool that measures
+> Nine standalone CLIs for V8 diagnostics: seven of them bash tools that compare two JS builds through V8's own
+> traces -- bytecode length, deopts, inline caches, inlining decisions, young-GC counts, object shapes, compiled code
+> size -- one bash tool that audits what importing a module does to the process, and one node tool that measures
 > steady-state on-heap bytes per op. Every verdict fails closed.
 
 [![npm version](https://img.shields.io/npm/v/@zakkster/lite-utils.svg?style=for-the-badge&color=latest)](https://www.npmjs.com/package/@zakkster/lite-utils)
@@ -19,10 +20,11 @@ You changed a hot function. Did its bytecode grow? Did it start to deopt? Did an
 TurboFan stop inlining a callee? Did it start to trigger young-generation GCs? Did an object's shape or elements kind start to change? Did its compiled machine code grow? Each of these is a question V8 will
 answer in its own trace output, but reading two traces by eye does not scale and a flaky comparison is worse than none.
 
-`lite-utils` is eight self-contained command-line tools, one per question: seven bash scripts and one node script
-(`alloc-per-op`, described in its own section). Each bash tool runs your driver file on ONE node binary, under V8 trace
-flags, reduces the trace to a normalized multiset, compares it between two builds, and ends with a `VERDICT` line and
-an exit code. Anything it cannot establish is `NO-VERDICT` (exit 2), never a guess.
+`lite-utils` is nine self-contained command-line tools, one per question: eight bash scripts and one node script
+(`alloc-per-op`, described in its own section). Seven of the bash tools run your driver file on ONE node binary, under
+V8 trace flags, reduce the trace to a normalized multiset, compare it between two builds, and end with a `VERDICT`
+line and an exit code. One more bash tool, `import-audit`, audits ONE module instead (CLEAN / DIRTY / NO-VERDICT).
+Anything a tool cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
 Install (version 1.3.2), three ways:
 
@@ -37,8 +39,9 @@ npm i -D git+https://github.com/PeshoVurtoleta/lite-utils.git
 cp node_modules/@zakkster/lite-utils/bytecode-budget.sh tools/ && bash tools/bytecode-budget.sh -h
 ```
 
-After an npm install the eight commands are `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`, `deopt-diff`,
-`ic-diff`, `inlining-budget-diff` and `shape-diff`, run as `./node_modules/.bin/<name>` or `npx <name>`.
+After an npm install the nine commands are `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`,
+`deopt-diff`, `ic-diff`, `import-audit`, `inlining-budget-diff` and `shape-diff`, run as `./node_modules/.bin/<name>`
+or `npx <name>`.
 
 Quick-start: report the bytecode length of one function. Save this as `driver.mjs`:
 
@@ -83,6 +86,7 @@ Report mode ends `VERDICT REPORTED` (exit 0) when it could read the length, `VER
 - [allocation-diff](#allocation-diff)
 - [shape-diff](#shape-diff)
 - [code-size-diff](#code-size-diff)
+- [import-audit](#import-audit)
 - [alloc-per-op](#alloc-per-op)
 - [CLI reference](#cli-reference)
 - [Composability](#composability)
@@ -121,14 +125,16 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 | `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
 | `shape-diff` | Did the shapes, elements kinds or field representations of these functions' objects change, before vs after? | driver, `--self-test` | SAME / DIFF / NO-VERDICT | `--self-test` DETERMINISTIC; a verdict on a user driver STATISTICAL, REPORTED only |
 | `code-size-diff` | How many bytes of native code did V8 compile for these functions, per tier, before vs after? | diff (default), `--report`, `--self-test` | SAME / DIFF / NO-VERDICT; OK / NO-VERDICT (report) | fixtures and `--self-test` DETERMINISTIC; live lanes EXACT (DETERMINISTIC) on the repro-table nodes; a verdict on a user driver STATISTICAL; sizes REPORTED |
+| `import-audit` | What does importing this one module do to the process: globals, prototypes, handles, listeners, env? | one module, `--self-test` | CLEAN / DIRTY / NO-VERDICT | verdict DETERMINISTIC; young GCs REPORTED only |
 | `alloc-per-op` | How many on-heap bytes does one op of this lane allocate, steady state? | table, gate (`--max`), A/B (`--tol`), `--self-test` | PASS / FAIL; SAME / DIFF; NO VERDICT | `--self-test` DETERMINISTIC; a verdict on a user lane STATISTICAL |
 
 The tiers are the suite's verification tiers. DETERMINISTIC: the result does not depend on timing and is gated in
 `npm test`. STATISTICAL: the result follows tier-up and GC timing, so a comparison on your driver is never gated here
 and should be run on a quiet host. REPORTED: a table the tool prints, a measurement and not a law.
 
-Every run of the seven bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
-WITHIN / REPORTED / ZERO / OK (code-size-diff report), 1 = DIFF / OVER / NONZERO, 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
+Every run of the eight bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
+WITHIN / REPORTED / ZERO / OK (code-size-diff report) / CLEAN (import-audit), 1 = DIFF / OVER / NONZERO / DIRTY
+(import-audit), 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
 verdict words and exit codes (its section below).
 
 ---
@@ -428,6 +434,52 @@ calls the function `hot` enough times to compile it (name the functions to compa
 
 ---
 
+## import-audit
+
+What importing ONE module does to the process that imports it, which `sideEffects: false` forbids. It audits a single
+module (it does not compare two builds): the tool imports MODULE inside a driver on one node binary, snapshots the
+process by descriptor before and after, and reports whatever the import left behind.
+
+```bash
+import-audit.sh [opts] MODULE
+import-audit.sh --self-test
+import-audit.sh -h | --help
+```
+
+Installed, the same call is `./node_modules/.bin/import-audit ./node_modules/some-lib/index.mjs`.
+
+- **What it catches.** An import that touches the process: a global added, changed or deleted (by descriptor), a
+  mutated watched prototype (the 11 hidden intrinsics, and the `.prototype` of every data-property global function
+  that has one; not an accessor global such as `Buffer`), a
+  changed static member of a global (e.g. `Array.from`, `Math.random`, `console.log`), a handle left open (a timer, a
+  pipe), a V8 protector cell invalidated, a changed `process.env` key, an added or removed process listener, a changed
+  `Error` constructor key, and a changed export of `node:fs`, `node:url` or `node:async_hooks` (CommonJS and ESM
+  views).
+- **Verdict words.** `CLEAN` (exit 0): a non-empty baseline snapshot and no finding at all, identical across all runs.
+  `DIRTY` (exit 1): at least one finding, identical across runs, printed as `  <record> x<n>`. `NO-VERDICT` (exit 2):
+  a refusal, a driver throw or exit, a timeout, a watchdog failure, a failed protector liveness canary, null-control
+  drift, or a baseline the tool cannot trust. Every run that reaches a verdict ends in a `VERDICT <v>` line.
+- **Record kinds.** `G` (globals, watched prototypes, `Error` constructor keys, global statics), `H` (handles, e.g. `H
+  Timeout(unref)`), `E` (`process.env` keys; never a value), `L` (process listeners), `M` (exports of `node:fs`,
+  `node:url`, `node:async_hooks`), `P` (V8 protector cells). `CLEAN` means no `G` / `H` / `E` / `L` / `M` / `P` record
+  at all.
+- **`--runs N`.** 2..20, default 2. Run 1 vs runs 2..N is the null control: a finding that does not repeat is
+  `NO-VERDICT`, never `DIRTY`.
+- **`--timeout SEC`.** 1..300, default 15, per run; a timeout kills the process group and ends `NO-VERDICT`.
+- **`--node BIN`, `--v8-flags STR`, `--out DIR`.** As in the other tools: the node binary is resolved once to an
+  absolute path, the flags are checked against the `node --v8-options` allowlist, and `--out DIR` keeps
+  `DIR/report.txt` and `DIR/raw/run.<k>.{out,err,fd3}`; an `--out` refusal exits 2 before any spawn or write.
+- **Accepted nodes.** Majors 24, 26 and 27. Any other major is refused exit 2 right after `node --version`, before any
+  audit, with `NO-VERDICT`: `Node 22: trackPromises unsupported, the PromiseHook guard cannot hold` for node 22, and
+  `Node <N>: not a measured major for import-audit (24, 26, 27)` for every other major.
+- **Tier.** The verdict is DETERMINISTIC. The young GCs during import are counted per run, and young GCs are REPORTED
+  only and never change the verdict.
+- **Threat model:** accidental side effects only; a hostile in-process module can always forge its own audit.
+- **Not detected.** A global added then restored during import, a handle closed before the end, prototypes and builtin
+  exports outside the watched sets, and more: see Known limits.
+
+---
+
 ## alloc-per-op
 
 Steady-state ON-HEAP BYTES per op of a synchronous lane, in the main isolate, for one bench file (a table, or a gate)
@@ -491,19 +543,20 @@ alloc-per-op --self-test [--json]                # the engine controls and the s
 
 ## CLI reference
 
-Flags shared by the seven bash tools (each tool's section above shows its own usage lines; `bash <tool>.sh -h` prints the
-full text; `alloc-per-op` has its own flags, in its section above and in `alloc-per-op -h`):
+Flags shared by the eight bash tools (each tool's section above shows its own usage lines; `bash <tool>.sh -h`
+prints the full text; `alloc-per-op` has its own flags, in its section above and in `alloc-per-op -h`):
 
 | Flag | Meaning |
 |------|---------|
 | `--node BIN` | node binary (default `$NODE`, else `node`), resolved ONCE to an absolute path; refused before any spawn if it is not an executable file |
 | `--v8-flags STR` | extra V8 flags for every run; a runtime allowlist (V8 flags the node lists in `--v8-options`, minus log / trace / print / prof / perf / dump / snapshot / file flags); node options and the tool's own flags are refused |
 | `--out DIR` | keep the report and the raw per-run outputs in DIR |
-| `--runs N` | runs per side; run 1 vs runs 2..N is the null control (with `--zero`: young 0 vs young >= 1 per run) |
+| `--runs N` | runs per side (import-audit: runs per audit, 2..20); run 1 vs runs 2..N is the null control (with `--zero`: young 0 vs young >= 1 per run) |
 | `--self-test` | canned checks (a fake node or canned text) |
 | `-h`, `--help` | print the header text and exit 2 |
 
-`-h` exits 2 on all eight tools. For `allocation-diff`, `bytecode-budget`, `code-size-diff`, `deopt-diff`, `ic-diff` and `shape-diff`, `--self-test`
+`-h` exits 2 on all nine tools. For `allocation-diff`, `bytecode-budget`, `code-size-diff`, `deopt-diff`, `ic-diff`,
+`import-audit` and `shape-diff`, `--self-test`
 exits 0 when every check is ok and 1 when a check prints a `FAIL` line; that 1 is a failed check and not a `DIFF`.
 `alloc-per-op --self-test` exits 0 when every row is ok, 1 when a row misses and 2 when its selfCheck misses.
 
@@ -517,19 +570,25 @@ Defaults and limits:
 | `ic-diff` | 3 | 2..20 | |
 | `code-size-diff` | 3 | 2..20 | `--fn LIST` is required; `--tiers` default `turbo,maglev` where Maglev is on by default, else `turbo`; `--v8-flags` also refuses `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and any `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag |
 | `shape-diff` | 3 | 2..20 | `--fn LIST` is required; transitions REPORTED only unless `--include-transitions`; `--v8-flags` also refuses any `*sparkplug*` flag |
+| `import-audit` | 2 | 2..20 | `--timeout` is 15 s, range 1..300; majors 24, 26 and 27 only (any other major is refused exit 2 right after `node --version`) |
 | `inlining-budget-diff` | 3 | 2..50 | `--tiers turbo,maglev`; `--fn` `$ME`, else `m0`; `--out` `$OUTDIR`, else `$TMPDIR/inl-diff-<timestamp>` |
 
 `alloc-per-op` has `--windows` (default 5, 3..50), `--n` (default 1000000), `--warm` (default 200000) and `--sub`
 (default 10000) instead of `--runs`; see its section.
 
-Every bash-tool spawn runs with `NODE_OPTIONS`, `NODE_V8_COVERAGE`, `NODE_COMPILE_CACHE` and `NODE_REDIRECT_WARNINGS` stripped.
+Every bash-tool spawn (`import-audit` included) runs with `NODE_OPTIONS`, `NODE_V8_COVERAGE`, `NODE_COMPILE_CACHE` and
+`NODE_REDIRECT_WARNINGS` stripped.
 
 Requirements:
 
-- bash >= 3.2 for the seven bash tools (CI exercises macOS `/bin/bash`); `alloc-per-op` needs only node.
+- bash >= 3.2 for the eight bash tools (CI exercises macOS `/bin/bash`); `alloc-per-op` needs only node.
 - A POSIX awk. CI runs the BSD awk of macOS and the awk of `ubuntu-latest`; no other awk is claimed.
-- node >= 22 (`engines.node`), with the caveats above: `ic-diff` ends `NO-VERDICT` on node 22 and 24, and the
-  maglev tier of `inlining-budget-diff` is `NO-VERDICT` on node 22, 24 and 27.0.0-alpha (use `--tiers turbo`).
+- `import-audit` accepts node majors 24, 26 and 27 only. Node 22 is refused by name, exit 2: `Node 22: trackPromises
+  unsupported, the PromiseHook guard cannot hold`; any other major is refused exit 2 with
+  `Node <N>: not a measured major for import-audit (24, 26, 27)`.
+- node >= 22 (`engines.node`) for the other tools, with the caveats above: `ic-diff` ends `NO-VERDICT` on node 22 and
+  24, and the maglev tier of `inlining-budget-diff` is `NO-VERDICT` on node 22, 24 and 27.0.0-alpha (use `--tiers
+  turbo`).
 - git, for ref and file modes.
 - `sha256sum` or `shasum`.
 
@@ -537,11 +596,12 @@ Requirements:
 
 ## Composability
 
-One CI job, all eight tools (seven bash + one node tool; CI runs `node alloc-per-op.mjs --self-test`, untimed; installed,
+One CI job, all nine tools (eight bash + one node tool; CI runs `node alloc-per-op.mjs --self-test`, untimed; installed,
 the `--max` run below (a report here) is `./node_modules/.bin/alloc-per-op --max B bench.mjs`). Only
-`bytecode-budget --max` is a gate here: its exit 1 (OVER) or 2 (NO-VERDICT) fails the job. The six other bash tools are
-statistical, so they report and do not gate: run them with `rc=0; ... || rc=$?`, keep `--out` as a build artifact, and
-fail the job only when the `VERDICT` line is missing.
+`bytecode-budget --max` is a gate here: its exit 1 (OVER) or 2 (NO-VERDICT) fails the job. The other six bash
+diff tools are statistical, so they report and do not gate; `import-audit` runs the same way (no CI-gating
+recommendation): run them with `rc=0; ... || rc=$?`, keep `--out` as a build artifact, and fail the job only when the
+`VERDICT` line is missing.
 
 ```bash
 set -eu
@@ -570,6 +630,10 @@ ME=add "$B/inlining-budget-diff" --out artifacts/inlining bench/before.mjs bench
   > artifacts/inlining.txt 2>&1 || rc=$?
 grep -q '^VERDICT ' artifacts/inlining.txt || { echo "inlining-budget-diff: no VERDICT line"; exit 1; }
 ```
+
+`import-audit` takes one module instead of two drivers; run it the same way (`rc=0; "$B/import-audit" --out
+artifacts/ia ./dist/index.mjs > artifacts/ia.txt 2>&1 || rc=$?`, then require the `VERDICT` line) and keep `--out` as
+an artifact. This kit does not recommend gating a CI job on its exit.
 
 `alloc-per-op` takes a bench file instead of a driver. Save this as `bench/alloc.mjs` (the lane STORES what it
 allocates):
@@ -606,7 +670,8 @@ holds only for the build it was measured on.
 - **Fail closed.** An EXIT trap maps any unplanned exit to exit 2 `NO-VERDICT`, never 1. Signals (SIGINT, SIGTERM,
   SIGHUP) end exit 2 `NO-VERDICT` after killing the running child.
 - **Refuse before spawn.** An invalid argument exits 2 before any node is spawned or any file is written. Named
-  exceptions: a `--v8-flags` value outside the allowlist is refused after one `--v8-options` read, and some
+  exceptions: a `--v8-flags` value outside the allowlist is refused after one `--v8-options` read, `import-audit`
+  refuses a node major other than 24, 26, 27 after its one `node --version` read (no other spawn, no write), and some
   `inlining-budget-diff` ref / file refusals come after node spawns (LEDGER #76).
 - **Allowlist, not denylist.** A V8 flag is accepted only if the node binary lists it, and never if it writes logs,
   traces, profiles or files, or would load code into the measured process.
@@ -661,7 +726,18 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
-Scripts: `npm test`, `npm run build` (regenerate the seven bash roots from `src/` and `lib/`, and copy `alloc-per-op.mjs` from `src/`).
+Test files of import-audit (new in the next minor; repo-only, counted in the total only once the total is re-measured):
+
+- `test/import-audit-assert.test.mjs`, `test/import-audit-cli.test.mjs` and `test/import-audit-attacks.test.mjs`: the
+  verdict and record assertions, the CLI refusals (flags, `--out`, node majors) and the forgery / attack rows.
+- `test/import-audit-probes-core.test.mjs`, `test/import-audit-probes-merged.test.mjs` and
+  `test/import-audit-probes-premise.test.mjs`: the probe rows of the audited surfaces and their premise checks, with the
+  shared rows in `test/import-audit-rows.mjs`.
+- `test/import-audit-fsview.test.mjs`, `test/import-audit-rootsleep.test.mjs` and `test/import-audit-census.test.mjs`:
+  the ESM view of `node:fs` / `node:url` / `node:async_hooks`, the watchdog, and the census of the row tables.
+
+Scripts: `npm test`, `npm run build` (regenerate the eight bash roots from `src/` and `lib/`, and copy
+`alloc-per-op.mjs` from `src/`).
 
 The CI workflow is configured for a matrix of ubuntu-latest and macos-latest on node 22, 24 and 26, plus node 26.8.2
 on both. LiteUtils is exempt from the suite's `test/torture.mjs` law (ROADMAP S-12; `alloc-per-op.mjs` included); its gates are each
@@ -762,6 +838,20 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   that. The live lanes' native list is illustrative: the MG lane forces Maglev with `%OptimizeMaglevOnNextCall`. In
   report mode the `NO-VERDICT` for a listed tier that was not reached says `not reached in run 1`; diff mode says `not
   reached on either side in run 1`.
+- `import-audit` does not detect (LEDGER #182): a global added then restored during import; a handle closed before
+  end; prototypes outside the watched set (an accessor global or one created during import, constructors inside
+  namespace objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden
+  objects not in the 11, module-private classes); the inner constructors' prototypes of namespace objects (e.g.
+  Intl.Collator.prototype) are not descended; statics of any accessor global other than Buffer and process (only their
+  statics are read, through their getters; e.g. a member of navigator is not seen); a direct write by MODULE to
+  process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); statics of a global
+  created during import, members below the first level of a statics object (e.g.
+  Intl.DateTimeFormat.supportedLocalesOf), and the extensible flag or [[Prototype]] of a statics object; a reorder of
+  existing process listeners (they are compared as a multiset by identity); worker threads; post-window microtasks /
+  timers scheduled after end; an unref'd Immediate or any other unref'd non-Timeout resource; a timer made before
+  import() and unref'd during it; an unhandled rejection at import; process.exitCode set during import; a Worker left
+  running; exports (CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks (node:module,
+  node:path, node:events, ...).
 - `shape-diff` LEAD (LEDGER #147): the filter that dropped a `(+N maps)` generalization with identical representations
   is closed by M2a (such a line is no longer a no-op) and a target `[reconfiguring]` line is a `RECONF` verdict record.
   A back-pointer-less attribute reconfigure normalizes (`MAP_NORMALIZE`, `NO-VERDICT`, fail-closed); that path stays
@@ -772,13 +862,16 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 
 ## What this is not
 
-- Not a JavaScript API: the supported surface is the eight commands; `alloc-per-op.mjs`'s ES exports serve its own tests
-  and carry no API contract. These are command-line scripts (seven bash, one node).
+- Not a JavaScript API: the supported surface is the nine commands; `alloc-per-op.mjs`'s ES exports serve its own tests
+  and carry no API contract. These are command-line scripts (eight bash, one node).
 - Not a benchmark or a timing tool: no wall-clock claim, no ops per second.
 - Not a byte counter in `allocation-diff`: it reports young-GC event counts, never allocated bytes. `alloc-per-op` counts
   on-heap bytes of one synchronous lane in the main isolate, and nothing off-heap.
-- Not a Windows tool: seven of the eight need bash and a POSIX userland (`alloc-per-op` needs node >= 22 only; CI does not run Windows).
+- Not a Windows tool: eight of the nine need bash and a POSIX userland (`alloc-per-op` needs node >= 22 only; CI does
+  not run Windows).
 - Not a security boundary: the driver runs with your privileges.
+- `import-audit` is not a security tool (accidental side effects only), not a bundler `sideEffects` analyzer, and not an
+  import-time allocation profiler.
 
 ---
 

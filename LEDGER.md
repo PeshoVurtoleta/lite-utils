@@ -23,7 +23,8 @@ carry their tier: all CI timings below are REPORTED (hosted CI, one run each, as
    benign only with a numeric exit and no timeout. *(#45, #49, #50, #51)*
 3. **Refuse before the first spawn or write.** Every unverified input (node binary, `--out`, symlinks, hard links)
    is refused exit 2 with 0 spawns; accepting it and failing later is a fail-open. A `--v8-flags` refusal comes at
-   the latest after one `--v8-options` read (#10, #33; gap #66). *(#2, #3, #21, #22,
+   the latest after one `--v8-options` read (#10, #33; gap #66); import-audit's node-major refusal comes right
+   after its one `node --version` read, with no other spawn and no write (#179). *(#2, #3, #21, #22,
    #24, #26, #27, #29, #31, #93, #99, #107; gap #109 d)*
 4. **Allowlist, never denylist.** A denylist of dangerous flags missed one (`--run`, `--prof`, `--report-*`,
    `--require-module`); the runtime V8 allowlist is the winner, and its one known gap is recorded, not hidden.
@@ -262,6 +263,22 @@ test over V8-printed details, and the prototype 9648ef9e :73 shares it. Law cand
 prints from user-chosen names (function names, keys) is never a proof of origin. Evidence (local, untracked):
 `.handoff/cw-131/PLAN.md` (A-9, C-12), `.handoff/NEXT.md` FILLER 263;
 `.handoff/cw-131/REVIEW-G2-B5.md`. Unit cw-131.
+
+**#179 import-audit accepts only the D1-measured node majors 24, 26, 27; the version read is its one spawn before
+the refusal (Q-IA-MAJORS (a), Q-IA-NF1SPAWN (a); ia-140 C-MAJORS).**
+The prototype accepted every major >= 24 (P:1424-:1425), so a never-run major (25, 28 and later) could give a verdict,
+CLEAN included: the runtime guards name specific internal fields, and a major that changes an unguarded one (e.g. what
+`getActiveResourcesInfo()` lists) could read a false CLEAN (INFERRED, not measured). Ruled (a) "D1-measured majors
+only": the root accepts 24, 26, 27 (the majors whose D1 matrix passed at the shipped sha); right after the one
+`node --version` read (no other spawn, no write) exit 2, `Node 22: trackPromises unsupported, the PromiseHook guard
+cannot hold` for 22 and `Node <N>: not a measured major for import-audit (24, 26, 27)` for any other major (each
+printed as `import-audit: <msg>` then `VERDICT NO-VERDICT` on stderr); a new major joins once D1 passes on it. This
+narrows Q-IA-NODEFLOOR-R2 (a) (Node >= 24). Q-IA-NF1SPAWN (a) amended the ruling text "before any spawn": the major
+cannot be known for an arbitrary `--node` binary without running it, and the read writes nothing, so it joins law 3's
+named read-before-refusal exceptions (law 3 above; llms.txt "Rules for a caller"). `-h` and `--self-test` dispatch
+before the version read (C-HELP). Gates that fail on the accept-every->=24 prototype: G1 self-test (v25 / v28), G2 V-25
+/ V-28 + M-MAJ (SPEC C-MAJORS). Tier: DETERMINISTIC. Evidence (local, untracked): `.handoff/ia-140/SPEC.md` (C-MAJORS,
+C-HELP, section 3 Q-IA-MAJORS / Q-IA-NF1SPAWN). Root 2152dacf at b7115c3.
 
 ---
 
@@ -1099,6 +1116,17 @@ CALL SITE, not only the helper. Evidence (local, untracked): `.handoff/b108/RULI
 
 **#163 csd-130d G2-B1 review r1 B1 (REJECTED, fixed before landing): macOS awk returns 1 for `index(s, "")`, so a hex lookup past the end of a string reads digit 0.** /usr/bin/awk on macOS (BWK 20200816) returns 1 for `index(s, "")`; mawk / gawk / uutils were not probed (none installed; the reviewer's static read gives 0 there). code-size-diff's pctdec looked up each hex digit as `index(HX, tolower(substr(s, i + 1, 1)))`; at the end of a file:/// path `substr` is empty, so on macOS a truncated `%X` decoded to a guessed byte (`file:///w/drv.mj%4` -> npath `drv.mj@`, `file:///w/a%2` -> `a `) instead of NO-VERDICT, and a bare trailing `%` (decoded 0x00) was refused with the wrong reason (control byte) -- a fail-open seen on macOS /usr/bin/awk. The fix tests the position (`i + 2 > n`) before it trusts either looked-up digit, with a case per truncation form (`%2` and `%` at the end) added to the bad-percent row. Rule: bound-check the position before trusting any index()-as-lookup result, and give every truncation form its own case; law 7 is written for oracles; the same userland split reaches the tool's own awk, where the fix is a guard that does not depend on a builtin's edge-case answer. Evidence (local, untracked): `.handoff/csd-130/REVIEW-g2b1-r1.md` B1, `.handoff/csd-130/REVIEW-g2b1-r2.md` (B1-REV caught; B1 on mawk / gawk / uutils UNVERIFIED); landed in b88606f.
 
+**#180 import-audit on node 22 and on every unmeasured major: every live row expects the exact refusal
+(Q-IA-CI22SHIP (a); ia-140 C-REFUSELEG).**
+The shipped CI has node-22 legs. Ruled (a) "Refusal rows on 22": `--self-test` runs on every leg; on a node-22 leg every
+live row expects the exact refusal (exit 2, the named stderr line, `VERDICT NO-VERDICT`, one node spawn), while the
+verdict rows run on the measured majors. C-REFUSELEG widened it: EVERY major outside {24, 26, 27} (node 22, a nightly
+'latest' not yet measured) is a refusal leg: live rows expect that major's exact refusal, mutant rows SKIP with a named
+reason, `--self-test` runs; the mutant-gate majorGate treats 22 or any unmeasured major as skip, never
+fail (Q-IA-GATETIER (a): mutant rows run on 24+ legs only). Tier: DETERMINISTIC.
+Evidence (local, untracked): `.handoff/ia-140/SPEC.md` (C-REFUSELEG, section 3 Q-IA-CI22SHIP, Q-IA-GATETIER).
+Root 2152dacf at b7115c3.
+
 ---
 
 ## D. Test-gate lessons
@@ -1505,6 +1533,16 @@ through rootCopy, and went red (`anchor matched 0 times, want 1`) when RS-2 rewr
 (rootCopy / mutant old texts / root.tsv), not only sha / blob / count pins; s12 ran it as RS-0e (pattern list +
 counts). Tier: process / DETERMINISTIC gate. Evidence (local, untracked): `.handoff/ia-140/rootsleep/CODER-R1.md`,
 `.handoff/ia-140/rootsleep/evidence/logs/rs-a1-pins.txt`.
+
+**#181 import-audit mutant runner: a `driver exited 1` kill token a JS syntax break also gives (Q-IA-FM2 (a);
+RECHECK2 R1 NIT 1, F-M2).**
+Five mutants (M_walk_gget, M_walk_pget, M_walk_g1obs, M_observer, M_events_type) died with a token that a syntax error
+in the mutated DRIVER_JS also produces, so the kill could be a broken driver, not the mutant's effect (a toothless
+kill). Ruled (a) "Check the driver in the mutant runner": before a mutant's killing row runs, the runner extracts the
+mutated copy's DRIVER_JS and runs `node --check` on it; a syntax error is an ERROR that fails the run, so `driver
+exited 1` can only be the mutant's effect. The tool's output does not change; the gap is closed in the test, where it
+is. Rule: a kill token must be unable to come from a broken mutant (law 6). Tier: DETERMINISTIC (test gate). Evidence
+(local, untracked): `.handoff/ia-140/SPEC.md` section 3 Q-IA-FM2. Root 2152dacf at b7115c3.
 
 ---
 
@@ -2265,3 +2303,26 @@ zombie / reap semantics differ between bash 3.2 and bash 5 (Q-RS-WDKILL (b)). Ru
 (2026-12-04, ia-140-s11). Re-open only with a new mechanism (law: nothing re-litigated without one). Tier: design
 (no gate, not probed). Evidence (local, untracked): `.handoff/ia-140/rootsleep/DELTA-ROOTSLEEP.md` Q-IDS,
 SPEC A18.
+
+**#182 import-audit known limits (ia-140; the -h "Not detected (known limits)" list, copied into README and
+llms.txt).**
+Each is stated in the README and llms.txt (the one Known limits bullet carries the whole -h list); none is probed
+here. Not detected: (1) a global
+added then restored during import; a handle closed before end; (2) prototypes outside the watched set (an accessor
+global or one created during import, constructors inside namespace objects such as Intl.* or WebAssembly.*,
+%GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden objects not in the 11, module-private classes), and
+the inner constructors' prototypes of namespace objects (not descended); (3) statics of any accessor global other than
+Buffer and process, and statics of a global created during import, members below the first level of a statics object,
+and the extensible flag or [[Prototype]] of a statics object; (4) a direct write by MODULE to process._events,
+process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); (5) a reorder of existing process
+listeners (compared as a multiset by identity); (6) worker threads, a Worker left running, post-window microtasks /
+timers scheduled after end; (7) an unref'd Immediate or any other unref'd non-Timeout resource, and a timer made before
+import() and unref'd during it; (8) an unhandled rejection at import; process.exitCode set during import; (9) exports
+(CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks (#177 covers these three).
+Related: #175 (an outside SIGKILL of the watchdog shell is not detected, Q-RS-WDKILL (a)); #179 (only majors 24, 26, 27
+give a verdict); #174 (a failing watchdog sleep is NO-VERDICT). Threat model (stated beside the list, not inside it):
+accidental side effects only; a hostile in-process module can always forge its own audit. Tier: design (no gate; the
+doc test checks that README and llms.txt carry the -h list, whitespace-collapsed, whole). Evidence (local, untracked):
+`.handoff/ia-140/SPEC.md` (C-HELP, C-DOCS: Known limits text = the approved root's -h),
+`.handoff/ia-140/G7/s17/CONTRACT.md`.
+Root 2152dacf at b7115c3.

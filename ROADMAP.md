@@ -359,8 +359,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   not probed.
 - L1 import-audit.sh (top pick on 2026-11-03; 1.4.0 per Q-M-ORDER2 (a)): what importing a module does to everyone
   else -- globals changed, open timers / handles, import-time allocation, V8 protector cells invalidated. Checks the
-  `sideEffects: false` law; expected DETERMINISTIC except import-time allocation, which reuses
-  allocation-diff machinery and so is STATISTICAL, REPORTED only (S-5); light on V8 internals.
+  `sideEffects: false` law; the verdict is DETERMINISTIC; young GCs are REPORTED only and never change the verdict
+  (GCTIER); light on V8 internals.
 - L2 shape-diff.sh: per-site elements-kind and field-representation stability, dictionary-mode
   objects (three sources: `--trace-elements-transitions`, `--trace-generalization`, `--log-maps`; shape-diff owns
   --log-maps (Q-SD-ICDIFF (a); ic-diff never parsed it)). Hard part is attribution (`<unknown>:<unknown>`,

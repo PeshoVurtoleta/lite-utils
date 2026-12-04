@@ -5,6 +5,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- import-audit (`import-audit.sh`, `bin: import-audit`, the ninth tool and the eighth bash root): what importing ONE
+  module does to the process that `sideEffects: false` forbids; it audits one module and compares no two builds.
+  `import-audit.sh [opts] MODULE`; `--self-test` runs canned, stub-node and CLI-refusal checks and takes no other
+  argument; `-h` prints to stdout and exits 2. Exits: 0 `CLEAN`, 1 `DIRTY`, 2 `NO-VERDICT` (a refusal or a bad state;
+  every run that reaches a verdict ends in a `VERDICT <v>` line). `CLEAN` is a non-empty baseline snapshot and no `G`
+  / `H` / `E` / `L` / `M` / `P` record, identical across all runs; `DIRTY` prints each finding as `  <record> x<n>`.
+  Record kinds: `G` (globals, watched prototypes, `Error` constructor keys, global statics), `H` (handles, e.g. `H
+  Timeout(unref)`), `E` (`process.env` keys, never a value), `L` (process listeners), `M` (exports of `node:fs`,
+  `node:url`, `node:async_hooks`), `P` (V8 protector cells). Flags: `--node BIN`, `--runs N` (2..20, default 2; run 1
+  vs runs 2..N is the null control), `--timeout SEC` (1..300, default 15; a timeout kills the process group,
+  NO-VERDICT), `--v8-flags STR` (the allowlist), `--out DIR` (keeps `DIR/report.txt` and
+  `DIR/raw/run.<k>.{out,err,fd3}`). Accepted node majors: 24, 26 and 27. Any other major is refused exit 2 right after
+  `node --version`, before any audit, `NO-VERDICT` with one of two exact strings: `Node 22: trackPromises unsupported,
+  the PromiseHook guard cannot hold` or `Node <N>: not a measured major for import-audit (24, 26, 27)`. `NO-VERDICT`
+  also covers a driver throw or exit, a timeout, a watchdog failure (a failing watchdog `sleep` reads NO-VERDICT,
+  never `CLEAN`, even if a detached child holds fd 1 / 3; C-ROOTSLEEP), a failed protector liveness canary, a protector
+  cell spent before the window, null-control drift, missing or malformed markers or baseline, and fd 1 / 3 held open
+  past `--timeout`. The ESM namespace bindings of `node:fs`, `node:url` and `node:async_hooks` are read as well as
+  their CommonJS exports (C-FSVIEW; an ESM-only change reads `[changed]`). Tiers: the verdict is DETERMINISTIC; young
+  GCs are REPORTED only and never change the verdict. Threat model: accidental side effects only. See README Known
+  limits (LEDGER #182) for what it does not detect.
+
 ## [1.3.2] - 2026-12-03
 
 Patch: the maglev tier of inlining-budget-diff no longer reads SAME while blind (F-V1). The CLI and the meaning of the
