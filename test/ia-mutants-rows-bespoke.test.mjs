@@ -1,6 +1,7 @@
-// test/ia-mutants-rows-bespoke.test.mjs -- the 11 root mutants killed by a bespoke row (ia-140 G4 B2b-r2; SPEC
-// C-G4BESPOKE, C-G4PLAN (A10 + A12), C-PPID1SCOPE, C-REFUSELEG, C-S5, C-TIMEOUT; PLAN-G4 as amended by
-// g4/b0/DELTA-B0.md D-6, D-9, D-13, D-14, D-15 and g4/s6/DELTA-B2b.md, which replaces D-12 and D-14's B2b line).
+// test/ia-mutants-rows-bespoke.test.mjs -- the 11 root mutants killed by a bespoke row (ia-140 G3-LEDGER2 B3; SPEC
+// C-G4BESPOKE, C-G4PLAN (A10 + A12 + A14, FILLER 349), C-PPID1SCOPE (A16), C-REFUSELEG, C-S5, C-TIMEOUT; PLAN-G4 as
+// amended by g4/b0/DELTA-B0.md D-6, D-9, D-13, D-14, D-15, g4/s6/DELTA-B2b.md (replaces D-12 and D-14's B2b line)
+// and g3/ledger2/DELTA-LEDGER2.md T7 + D-A10: the A14 subset check (C1 planted, below) and the symlinked TMPDIR.
 // The lib's kill() routes a bespoke id to H.runRow, which throws (D-6), so each mutant row composes M.mutate ->
 // M.driverCheck -> H.bespokeRow(copy, id) -> M.classify itself and must read KILLED. A WRONG-REASON is a finding
 // (D-15): its reading is reported verbatim, the token is never changed here.
@@ -8,15 +9,18 @@
 //   A5 before   the ia-mut- / ia-row- entries of this file's private TMPDIR (the after side is the last row);
 //   pins        the 11 bespoke-killed mutants and the 7 (mutant, inject row) pairs, read from root.tsv; the two
 //               planted mutants are not root.tsv rows;
-//   D-12 ctl    D-12-own: one planted PPID-1 process naming the private TMPDIR is listed (1 row); D-12-foreign: one
-//               naming a sibling mkdtemp outside it is not (0 rows); each pid is recorded at spawn, SIGKILLed by PID;
+//   D-12 ctl    D-12-own: one planted PPID-1 process naming the private TMPDIR is listed (1 row), then a second one
+//               naming only its realpath is listed too (the realpath arm's teeth, D-A10); D-12-foreign: one naming a
+//               sibling mkdtemp outside it is not (0 rows); each pid is recorded at spawn, SIGKILLed by PID;
 //   controls    H.bespokeRow(unmutated copy, id) reads pass for each of the 8 BESPOKE_IDS (C1 before M_drain, D-12);
 //   D-13        each inject anchor occurs exactly once in its mutated copy; a planted mutant that edits the
 //               C6-walk-no-getter anchor reads ERROR (bespokeRow's inject throws), never KILLED;
 //   C1 planted  control C1-orphan-planted: a root copy leaving `sleep 12 | cat` past the pause reads KILLED by
 //               `ppid1_before=0 after=[1-9]` (the teeth of MG: bespokeRow C1 `after <= before` -> `true`); the
-//               planted subshell appends the cat's pid ($!) to <BESP_TMP>/planted-c1.pids, and once runBespoke
-//               returns none of those pids may be a live PPID-1 `cat` (the teeth of bespokeRow C1's killMine);
+//               planted subshell appends the cat's pid ($!) to <BESP_TMP>/planted-c1.pids; that pid set must be a
+//               non-empty subset of the reading's ` cat_pids=[..]` (A14 / A8: the plant ran through C1's own ledger;
+//               no field fails closed), and once runBespoke returns none of those pids may be a live PPID-1 `cat`
+//               (the teeth of bespokeRow C1's killMine); the finally SIGKILLs every planted pid by PID;
 //   mutants     `[<mutant id>]` rows, root.tsv order; M_drain asserts the C1 control already ran (D-12 order);
 //   final       executed controls == the 8 BESPOKE_IDS (D-9; the D-12 and planted controls are not counted; both
 //               planted controls must have run); settle 10 s, then 0 PPID-1 processes whose args name the private
@@ -25,23 +29,33 @@
 // reason (M.majorGate, D-3). Spawns only through capSync (C-S5): the D-12 plants here, everything else in the helpers.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, mkdirSync, rmSync, readdirSync, copyFileSync, realpathSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, mkdtempSync, mkdirSync, rmSync, readdirSync, copyFileSync, realpathSync, symlinkSync }
+    from 'node:fs';
+import { join, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import * as H from './import-audit-rows.mjs';
 import * as M from './ia-mutants-lib.mjs';
 import { capSync } from './spawn-cap.mjs';
 
-// a private TMPDIR: under npm test the files run concurrently in the shared TMPDIR (ia-mut- / ia-row- dir sets)
+// a private TMPDIR: under npm test the files run concurrently in the shared TMPDIR (ia-mut- / ia-row- dir sets).
+// D-A10 (Q-S9-REALPATH (a)): BESP_TMP is a symlink <TMP_ROOT>/ia-mutbesp-top-<rand> to a mkdtemp real dir
+// <TMP_ROOT>/ia-mutbesp-real-<rand>, so BESP_REAL (its realpath) does not contain BESP_TMP on any host (macOS
+// /var -> /private/var, Linux /tmp alike) and the D-12 realpath arm has teeth; after() removes link and real dir
 const TMP_SAVED = process.env.TMPDIR;
 const TMP_ROOT = tmpdir();
-const BESP_TMP = mkdtempSync(join(TMP_ROOT, 'ia-mutbesp-top-'));
-const BESP_REAL = realpathSync(BESP_TMP);
+const BESP_DIR = mkdtempSync(join(TMP_ROOT, 'ia-mutbesp-real-'));
+const BESP_TMP = join(TMP_ROOT, 'ia-mutbesp-top-' + basename(BESP_DIR).slice('ia-mutbesp-real-'.length));
+try { symlinkSync(BESP_DIR, BESP_TMP, 'dir'); } catch (e) {
+    rmSync(BESP_DIR, { recursive: true, force: true });
+    throw e;
+}
+const BESP_REAL = realpathSync(BESP_DIR);
 process.env.TMPDIR = BESP_TMP;
 after(() => {
     if (TMP_SAVED === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = TMP_SAVED;
-    rmSync(BESP_TMP, { recursive: true, force: true });
+    rmSync(BESP_TMP, { force: true });
+    rmSync(BESP_DIR, { recursive: true, force: true });
 });
 
 const MUTSKIP = M.majorGate();
@@ -60,8 +74,9 @@ const PLANTED = Object.freeze({ id: 'M_planted_g0', target: 'import-audit.sh', o
 // MG teeth (Q-S6-MGTEETH (a)): not a root.tsv row; run_one_audit leaves `sleep 12 | cat` behind (the cat through the
 // row's PATH shim), so bespokeRow C1 counts it past the 7 s pause and must read fail with `ppid1_before=0 after=`.
 // A14 (Q-S7-KILLMINE (a)): the planted subshell also appends the cat's pid ($! of the background pipeline) to
-// PLANTED_PIDS, so the row can check that bespokeRow C1's killMine left none of them a live PPID-1 `cat`. The path is
-// pasted inside '...' (the D-13 pin asserts BESP_TMP holds no ' and no backslash: fail closed)
+// PLANTED_PIDS, so the row can check that each is one of C1's ledger cats (A14 subset) and that bespokeRow C1's
+// killMine left none of them a live PPID-1 `cat`. The path is pasted inside '...' (the D-13 pin asserts BESP_TMP and
+// BESP_REAL hold no ' and no backslash: fail closed)
 const PLANTED_PIDS = join(BESP_TMP, 'planted-c1.pids');
 const PLANTED_C1 = Object.freeze({ id: 'M_planted_c1', target: 'import-audit.sh', old: '  rm -f "$p1" "$p3"\n',
     neu: '  rm -f "$p1" "$p3"\n  ( exec </dev/null >/dev/null 2>&1; sleep 12 | cat & echo $! >> \'' + PLANTED_PIDS
@@ -86,6 +101,7 @@ const ours = () => readdirSync(tmpdir()).filter((n) => n.startsWith('ia-mut-') |
 const anchorCount = (copy, id) => readFileSync(copy, 'latin1').split(H.ANCHORS[id][0]).length - 1;
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 // D-12 (C-PPID1SCOPE): PPID-1 rows whose joined args name this file's private TMPDIR or its realpath, any binary
+// (D-A10: neither path contains the other, so each arm is tested on its own by D-12-own)
 const named = (f) => f.slice(2).join(' ').includes(BESP_TMP) || f.slice(2).join(' ').includes(BESP_REAL);
 const orphans = () => H.psRows().filter((f) => f[1] === '1' && f.length > 2 && named(f));
 // D-12 controls: plant ONE PPID-1 process. The background subshell drops its fds, then execs /bin/sleep 30 under
@@ -166,19 +182,32 @@ test('D-13 pin: the 7 (mutant, inject row) pairs, derived from root.tsv and H.AN
     assert.deepEqual(got, PAIRS.map((p) => [...p]));
     assert.ok(!tbl().rows.some((r) => r.id === PLANTED.id), `${PLANTED.id} must not be a root.tsv row`);
     assert.ok(!tbl().rows.some((r) => r.id === PLANTED_C1.id), `${PLANTED_C1.id} must not be a root.tsv row`);
-    assert.ok(!BESP_TMP.includes("'") && !BESP_TMP.includes('\\'),
-        `A14: BESP_TMP holds a ' or a backslash, so ${PLANTED_C1.id}'s pid file path breaks: ${BESP_TMP}`);
+    for (const p of [BESP_TMP, BESP_REAL]) {
+        assert.ok(!p.includes("'") && !p.includes('\\'),
+            `A14: ${p} holds a ' or a backslash, so ${PLANTED_C1.id}'s pid file path breaks (fail closed)`);
+    }
 });
 
 // ---- D-12 controls (every leg): own orphan listed, foreign orphan not -----------------------------------------------
 test('D-12-own: one planted PPID-1 process naming the private TMPDIR is listed (exactly 1 row, its pid)', () => {
+    // D-A10: the realpath arm keeps teeth only while neither path contains the other (fail closed on any host)
+    assert.ok(!BESP_REAL.includes(BESP_TMP) && !BESP_TMP.includes(BESP_REAL),
+        `D-12-own: BESP_TMP ${BESP_TMP} and BESP_REAL ${BESP_REAL} overlap: a realpath plant would prove nothing`);
     let pid = 0;
+    let pidReal = 0;
     try {
         pid = plant(join(BESP_TMP, 'd12-own'));
         const o = orphans();
         assert.deepEqual(o.map((f) => f[0]), [String(pid)], `D-12-own: rows [${o.map((f) => f.join(' ')).join('; ')}]`);
+        // the second plant names only BESP_REAL: listed only through named()'s realpath arm
+        pidReal = plant(join(BESP_REAL, 'd12-own-real'));
+        const o2 = orphans();
+        assert.deepEqual(o2.map((f) => f[0]).sort(), [String(pid), String(pidReal)].sort(),
+            `D-12-own: the realpath plant ${pidReal} (or the first) is not listed: rows [`
+            + `${o2.map((f) => f.join(' ')).join('; ')}]`);
     } finally {
         if (pid > 1) unplant(pid);
+        if (pidReal > 1) unplant(pidReal);
     }
 });
 test('D-12-foreign: one planted PPID-1 process naming a sibling mkdtemp outside the private TMPDIR is not listed',
@@ -260,10 +289,21 @@ test('control C1-orphan-planted: a root copy leaving a PPID-1 `sleep 12 | cat` r
             const pids = t.split('\n').filter((l) => l !== '');
             assert.ok(pids.length >= 1 && pids.every((p) => /^[1-9][0-9]*$/.test(p)),
                 `A14: ${PLANTED_PIDS} holds no pid list (fail closed): [${t}]`);
+            // A14 / A8: the planted pid set is a non-empty subset of the ledger cats C1's reading carries
+            const cp = / cat_pids=\[([0-9 ]*)\]/.exec(r.outcome.reading);
+            assert.ok(cp !== null, 'A14: no cat_pids field in the C1 reading (fail closed)');
+            const cats = cp[1].split(' ').filter((p) => p !== '');
+            const miss = pids.filter((p) => !cats.includes(p));
+            assert.deepEqual(miss, [],
+                `A14: planted pids [${miss.join(' ')}] not in the ledger cats [${cats.join(' ')}]`);
             const live = H.psRows().filter((f) => pids.includes(f[0]) && f[1] === '1' && f[2] === 'cat');
             assert.deepEqual(live.map((f) => f[0]), [],
                 `A14: planted pids [${pids.join(' ')}]: live PPID-1 cat rows after runBespoke (killMine missed them)`);
         } finally {
+            // every planted pid SIGKILLed by PID (ESRCH ignored), whatever the row read (the file re-read here)
+            let tk = '';
+            try { tk = readFileSync(PLANTED_PIDS, 'latin1'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+            for (const p of tk.split('\n')) if (/^[1-9][0-9]*$/.test(p)) unplant(Number(p));
             rmSync(PLANTED_PIDS, { force: true });
         }
     });
