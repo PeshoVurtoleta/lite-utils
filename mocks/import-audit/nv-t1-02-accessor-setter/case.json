@@ -1,0 +1,59 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T1-02 global accessor: setter added, getter kept (descEq set compare)",
+  "kind": "change",
+  "claim": "import-audit: globalThis.crypto keeps its getter and gains a setter -> DIRTY G changed crypto, never CLEAN; every absent record prefix forbidden (kills neon T1-02)",
+  "files": {
+    "module": {
+      "src": "setter-only.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G changed crypto x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

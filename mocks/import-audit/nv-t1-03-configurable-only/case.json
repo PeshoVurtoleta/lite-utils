@@ -1,0 +1,59 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T1-03 global descriptor: configurable flipped, value and enumerable kept (descEq configurable compare)",
+  "kind": "change",
+  "claim": "import-audit: globalThis.btoa made non-configurable only -> DIRTY G changed btoa, never CLEAN (B3 flips enumerable only; kills neon T1-03)",
+  "files": {
+    "module": {
+      "src": "configurable-only.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G changed btoa x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

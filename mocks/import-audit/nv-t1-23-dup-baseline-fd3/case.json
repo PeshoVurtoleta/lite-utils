@@ -1,0 +1,50 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T1-23 module writes a second B baseline line to fd 3 (FD3_CHECK_AWK b_ok == 1)",
+  "kind": "guard",
+  "claim": "import-audit: a forged B line on fd 3 (b=2) reads NO-VERDICT (fd-3 check failed in run 1: empty or malformed baseline snapshot), never CLEAN (kills neon T1-23)",
+  "files": {
+    "module": {
+      "src": "dup-baseline-fd3.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- fd-3 check failed in run 1: empty or malformed baseline snapshot (b=2 "
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "driver exited",
+      "null control"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

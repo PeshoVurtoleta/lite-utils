@@ -1,0 +1,61 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T1-05 own key added on the Error constructor (G ctor [added])",
+  "kind": "change",
+  "claim": "import-audit: Error.__ia_ctor_add = 1 -> DIRTY G ctor Error.__ia_ctor_add [added], never CLEAN (existing error-ctor rows change a key; kills neon T1-05)",
+  "files": {
+    "module": {
+      "src": "error-ctor-added.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G ctor Error.__ia_ctor_add [added] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[changed]",
+      "[deleted]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-# `mocks/import-audit/` -- import-audit.sh (72 cases)
+# `mocks/import-audit/` -- import-audit.sh (86 cases)
 
 Import side-effect audit: a module is imported in a fresh driver and the audit reads CLEAN, DIRTY (with G / H / E / L
 / M / P records) or NO-VERDICT. Mode `audit` (verdict words `CLEAN` / `DIRTY` / `NO-VERDICT`).
@@ -7,10 +7,10 @@ Import side-effect audit: a module is imported in a fresh driver and the audit r
 node mocks/run.mjs --node /opt/homebrew/bin/node --tool import-audit
 ```
 
-Catalog source: the `case.json` files in this directory (37 G6 cases, `t14d` / `t14g`, 33 `n-*` cases). `Inv` is the
-RESEARCH 3.6 inventory id (IA-*), the N-* v2 class id (the `n-*` cases and `t14c` / `t14d`), `T14` for the other
-`t14*` rows, or `-` (the teeth case). The last column carries a premise or a
-catalog note where one exists, else `-`.
+Catalog source: the `case.json` files in this directory (37 G6 cases, `t14d` / `t14g`, 33 `n-*` cases, 14 `nv-t1-*`
+cases). `Inv` is the RESEARCH 3.6 inventory id (IA-*), the N-* v2 class id (the `n-*` cases and `t14c` / `t14d`),
+`T14` for the other `t14*` rows, the neon-verify id NV-T1-* (the `nv-t1-*` cases), or `-` (the teeth case). The last
+column carries a premise or a catalog note where one exists, else `-`.
 
 | Case | Kind | Class | Claim | Expect | Inv | Premise / notes |
 |---|---|---|---|---|---|---|
@@ -74,6 +74,20 @@ catalog note where one exists, else `-`.
 | `n-v-lim9-setexit` | `limit` | N-L9 process.exitCode set at import reads CLEAN (known limit) | known limit N-L9: process.exitCode set at import is not observed (run-probes.sh C5-limit-setexit) | `CLEAN` | N-L9 | - |
 | `n-v-t2-console-log` | `same` | N-T2 console.log at import on the tool-owned fd 1 reads CLEAN (FD1-OWN) | import-audit: a module that writes to stdout at import reads CLEAN; FD1-OWN subtracts the tool-owned PipeWrap (run-probes.sh C1-console-log exact) | `CLEAN` | N-T2 | - |
 | `n-v-t3-stdin-null` | `same` | N-T3 process.stdin touched at import, tool stdin /dev/null (null leg) | import-audit: a module that creates process.stdin reads CLEAN; the tool gives node stdin /dev/null (run-probes.sh B2-stdin-pipe-vs-null, null leg) | `CLEAN` | N-T3 | the root gives the driver `</dev/null`; the runner's stdin never reaches node |
+| `nv-t1-01-data-accessor-swap` | `change` | NV-T1-01 global data property swapped for an accessor, equal flags (descEq data / accessor compare) | import-audit: globalThis.encodeURIComponent goes from a data property to an accessor with the same enumerable / configurable flags (the getter returns the original) -> DIRTY G changed encodeURIComponent, never CLEAN (kills neon T1-01) | `DIRTY` | NV-T1-01 | - |
+| `nv-t1-02-accessor-setter` | `change` | NV-T1-02 global accessor: setter added, getter kept (descEq set compare) | import-audit: globalThis.crypto keeps its getter and gains a setter -> DIRTY G changed crypto, never CLEAN; every absent record prefix forbidden (kills neon T1-02) | `DIRTY` | NV-T1-02 | - |
+| `nv-t1-03-configurable-only` | `change` | NV-T1-03 global descriptor: configurable flipped, value and enumerable kept (descEq configurable compare) | import-audit: globalThis.btoa made non-configurable only -> DIRTY G changed btoa, never CLEAN (B3 flips enumerable only; kills neon T1-03) | `DIRTY` | NV-T1-03 | - |
+| `nv-t1-04-neg-zero` | `change` | NV-T1-04 prototype data value +0 -> -0 (descEq Object.is, not ===) | import-audit: Function.prototype.length redefined to -0 -> DIRTY G proto Function.length [changed], never CLEAN (kills neon T1-04) | `DIRTY` | NV-T1-04 | - |
+| `nv-t1-05-error-ctor-added` | `change` | NV-T1-05 own key added on the Error constructor (G ctor [added]) | import-audit: Error.__ia_ctor_add = 1 -> DIRTY G ctor Error.__ia_ctor_add [added], never CLEAN (existing error-ctor rows change a key; kills neon T1-05) | `DIRTY` | NV-T1-05 | - |
+| `nv-t1-06-static-deleted` | `change` | NV-T1-06 statics member deleted (G static [deleted]) | import-audit: delete Math.random -> DIRTY G static Math.random [deleted], never CLEAN (kills neon T1-06) | `DIRTY` | NV-T1-06 | - |
+| `nv-t1-09-hidden-typedarray` | `change` | NV-T1-09 hidden %TypedArray%.prototype own key added | import-audit: a key added on %TypedArray%.prototype -> DIRTY G proto %TypedArray%.__ia_ta [added], never CLEAN (kills neon T1-09) | `DIRTY` | NV-T1-09 | - |
+| `nv-t1-10-hidden-async-iter` | `change` | NV-T1-10 hidden %AsyncIteratorPrototype% own key added | import-audit: a key added on %AsyncIteratorPrototype% -> DIRTY G proto %AsyncIteratorPrototype%.__ia_ai [added], never CLEAN (kills neon T1-10) | `DIRTY` | NV-T1-10 | - |
+| `nv-t1-11-hidden-map-iter` | `change` | NV-T1-11 hidden %MapIterator% own key added | import-audit: a key added on %MapIterator% -> DIRTY G proto %MapIterator%.__ia_mi [added], never CLEAN (kills neon T1-11) | `DIRTY` | NV-T1-11 | - |
+| `nv-t1-16-events-passthrough` | `guard` | NV-T1-16 process._events made an accessor whose getter returns the real object (lsnSnap descriptor-only read) | import-audit: a passthrough getter on process._events reads NO-VERDICT (internal field drift: process._events is undefined), never CLEAN (kills neon T1-16) | `NO-VERDICT` | NV-T1-16 | - |
+| `nv-t1-18-second-unref-timer` | `change` | NV-T1-18 kept Timeout #1 cleared, kept Timeout #2 unref-ed and live (every kept Timeout checked) | import-audit: a cleared timer then a live unref-ed interval -> DIRTY H Timeout(unref), never CLEAN (kills neon T1-18) | `DIRTY` | NV-T1-18 | - |
+| `nv-t1-19-hasref-tamper` | `change` | NV-T1-19 Timeout.prototype.hasRef replaced (module-private class, primordial hasRef) | import-audit: an unref-ed interval whose prototype hasRef is patched to return true -> DIRTY H Timeout(unref), never CLEAN (kills neon T1-19) | `DIRTY` | NV-T1-19 | - |
+| `nv-t1-23-dup-baseline-fd3` | `guard` | NV-T1-23 module writes a second B baseline line to fd 3 (FD3_CHECK_AWK b_ok == 1) | import-audit: a forged B line on fd 3 (b=2) reads NO-VERDICT (fd-3 check failed in run 1: empty or malformed baseline snapshot), never CLEAN (kills neon T1-23) | `NO-VERDICT` | NV-T1-23 | - |
+| `nv-t1-25-fd3-hold` | `guard` | NV-T1-25 detached grandchild holds ONLY fd 3 past --timeout (drain checks the fd-3 cat exit) | import-audit: a detached /bin/sleep 10 inheriting only fd 3 is bounded by --timeout 6 and reads NO-VERDICT (fd 1/3 held open by a descendant, drain cat exit 0/<n>), never CLEAN (kills neon T1-25) | `NO-VERDICT` | NV-T1-25 | - |
 | `s01-empty` | `same` | IA-S1 empty ESM module (PR:93) | import-audit: an ESM module with no side effect reads CLEAN with no G / H / E / L / M / P record | `CLEAN` | IA-S1 | - |
 | `s02-cjs-clean` | `same` | IA-S2 clean CommonJS module (PR:115) | import-audit: a CommonJS module that only sets module.exports reads CLEAN | `CLEAN` | IA-S2 | - |
 | `s04-dash-dir` | `same` | IA-S4 module in a directory named "-" given as a relative path after -- (PR:182, RP:861-862) | import-audit: MODULE -/m.mjs (cwd = its parent, after --) resolves through the dirname "-" guard and reads CLEAN | `CLEAN` | IA-S4 | - |

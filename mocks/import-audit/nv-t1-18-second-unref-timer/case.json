@@ -1,0 +1,62 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T1-18 kept Timeout #1 cleared, kept Timeout #2 unref-ed and live (every kept Timeout checked)",
+  "kind": "change",
+  "claim": "import-audit: a cleared timer then a live unref-ed interval -> DIRTY H Timeout(unref), never CLEAN (kills neon T1-18)",
+  "files": {
+    "module": {
+      "src": "second-unref-timer.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  H Timeout(unref) x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G proto ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "  H Timeout x1",
+      "  H PipeWrap",
+      "  H ProcessWrap"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

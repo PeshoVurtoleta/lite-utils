@@ -1,0 +1,55 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T1-25 detached grandchild holds ONLY fd 3 past --timeout (drain checks the fd-3 cat exit)",
+  "kind": "guard",
+  "claim": "import-audit: a detached /bin/sleep 10 inheriting only fd 3 is bounded by --timeout 6 and reads NO-VERDICT (fd 1/3 held open by a descendant, drain cat exit 0/<n>), never CLEAN (kills neon T1-25)",
+  "files": {
+    "module": {
+      "src": "fd3-hold.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--timeout",
+    "6",
+    "--runs",
+    "2",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- fd 1/3 held open by a descendant (drain cat exit 0/",
+        ") in run 1"
+      ]
+    ],
+    "forbid": [
+      "VERDICT CLEAN",
+      "VERDICT DIRTY",
+      "timed out after",
+      "protector liveness canary failed"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}
