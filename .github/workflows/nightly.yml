@@ -30,9 +30,11 @@ jobs:
   test:
     name: nightly (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    # macOS 240, ubuntu 180 (Q-S20-CITIME (a), as ci.yml; 80% watch line: macOS 192 min, ubuntu 144): the macOS legs
+    # of ci.yml run 47401302988 (4585ee6, the first green 8-leg run after G2-G4) ran 145.6-162.2 min wall.
     # 180 (Q-B73-CITIME, as ci.yml; Q-B78-LATEST): the macOS node latest leg was cancelled at the old 120 in run 43220611758
     # (macOS node 22 took 1 h 51 min there); 120 itself came from 57.7 min on macOS node 22 at 2016586 (run 41987982156)
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || 180 }}
     strategy:
       fail-fast: false
       matrix:
@@ -73,7 +75,8 @@ jobs:
       - name: npm test
         run: npm test
       # C-MAWK as ci.yml (Q-G3-MAWK (a); Q-S3-NIGHTLYMAWK (a)): the 5 import-audit row files again, mawk first on PATH
-      # via IA_TEST_AWK_DIR; ubuntu, every node but 22 (the latest leg qualifies). No install: no mawk = red step.
+      # via IA_TEST_AWK_DIR, then `bash import-audit.sh --self-test` with the same mawk shim first on PATH (C-MAWK A28,
+      # Q-S18-MAWKLANES (a)); ubuntu, every node but 22 (the latest leg qualifies). No install: no mawk = red step.
       - name: import-audit rows (mawk first)
         if: runner.os == 'Linux' && matrix.node != '22'
         run: |
@@ -95,6 +98,7 @@ jobs:
           export IA_TEST_AWK_DIR="$d"
           node --test --test-timeout=7200000 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/death-reporter.mjs --test-reporter-destination=stderr "${fs[@]}"
+          PATH="$d:$PATH" bash import-audit.sh --self-test
       - name: allocation-diff --self-test
         run: bash allocation-diff.sh --self-test
       - name: bytecode-budget --self-test

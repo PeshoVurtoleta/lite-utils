@@ -17,8 +17,9 @@
 # tier on every push; on every other node it asserts the exit codes and the spawn count only
 # (test/deopt-diff-live.test.mjs). Hidden-death detection (death-reporter) is node >= 24 only: its row skips on 22.
 # import-audit (Q-IA-CI22SHIP (a)): self-test on every leg incl. node 22 (no real node spawn); verdict rows 24 / 26 /
-# 26.8.2. C-MAWK (Q-G3-MAWK (a)): npm test runs the import-audit row files with the PATH awk; one more step runs the 5
-# row files again with mawk first on PATH (IA_TEST_AWK_DIR) on the ubuntu legs except node 22.
+# 26.8.2. C-MAWK (Q-G3-MAWK (a); Q-S18-MAWKLANES (a)): npm test runs the import-audit row files with the PATH awk; one
+# more step runs the 5 row files again with mawk first on PATH (IA_TEST_AWK_DIR), then the root's --self-test with
+# mawk first on PATH, on the ubuntu legs except node 22.
 
 name: ci
 
@@ -41,9 +42,11 @@ jobs:
   test:
     name: test (${{ matrix.os }}, node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
+    # macOS 240, ubuntu 180 (Q-S20-CITIME (a); 80% watch line: macOS 192 min, ubuntu 144): the macOS legs ran
+    # 145.6-162.2 min wall in run 47401302988 (4585ee6, the first green 8-leg run after G2-G4; ubuntu 61.9-97.8).
     # 180 (Q-B73-CITIME): the macOS legs ran 108-118 min wall at ef9cf7f (run 43049200147, npm test 6897 s on node 22)
     # against the old 120; 120 itself came from 57.7 min on macOS node 22 at 2016586 (run 41987982156)
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || 180 }}
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +97,9 @@ jobs:
       # helper, test/import-audit-rows.mjs awkDir, fails closed unless that awk's -W version says mawk). ubuntu only:
       # macOS ships BSD awk and no mawk. Node 22 is the only leg left out (verdict rows are 24+, Q-IA-CI22SHIP (a)),
       # written as != '22' so the 26.8.2 leg and a future 27 matrix entry still qualify. No install, no download:
-      # a runner image without mawk turns this step red.
+      # a runner image without mawk turns this step red. After the row files, the same step runs
+      # `bash import-audit.sh --self-test` with the same mawk shim first on PATH (C-MAWK A28, Q-S18-MAWKLANES (a): the
+      # root's awk checks over crafted traces under mawk; it replaced research-capture.yml's mawk self-test lane).
       - name: import-audit rows (mawk first)
         if: runner.os == 'Linux' && matrix.node != '22'
         run: |
@@ -116,6 +121,7 @@ jobs:
           export IA_TEST_AWK_DIR="$d"
           node --test --test-timeout=7200000 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/death-reporter.mjs --test-reporter-destination=stderr "${fs[@]}"
+          PATH="$d:$PATH" bash import-audit.sh --self-test
       - name: allocation-diff --self-test
         run: bash allocation-diff.sh --self-test
       - name: bytecode-budget --self-test
