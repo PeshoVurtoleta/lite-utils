@@ -703,10 +703,10 @@ holds only for the build it was measured on.
 
 ## Testing
 
-`npm test` runs 5016 tests (node:test), 4996 pass / 0 fail / 20 skip in one local run (2026-12-03, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 2016 s, host PRELIMINARY at start (load1 7.63 vs baseline 1.34; load15 13.83 at end);
-the 1.3.2 final-tree gate, tree 2ec09a1 + the qa / docs files of 9d63869, before the release step; a measurement, not
-a guarantee).
+`npm test` runs 5789 tests (node:test), 5769 pass / 0 fail / 20 skip in one local run (2026-12-05, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 2087 s, host PRELIMINARY at start (load1 2.54 vs baseline 1.34; load15 13.33 at end);
+a burst gate on tree b30be32, the import-audit test files included, before the release step; a measurement, not a
+guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -726,15 +726,32 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
-Test files of import-audit (new in the next minor; repo-only, counted in the total only once the total is re-measured):
+Test files of import-audit (new in 1.4.0; repo-only; counted in the total above). The count after each file is one
+`node --test` run of that file (2026-12-05, node v26.8.2, tree b30be32: 16 files, 730 tests, 730 pass / 0 fail / 0
+skip; a measurement, not a guarantee). On node 22, a refusal leg, the mutant runs skip (v22.23.5:
+`test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
-- `test/import-audit-assert.test.mjs`, `test/import-audit-cli.test.mjs` and `test/import-audit-attacks.test.mjs`: the
-  verdict and record assertions, the CLI refusals (flags, `--out`, node majors) and the forgery / attack rows.
-- `test/import-audit-probes-core.test.mjs`, `test/import-audit-probes-merged.test.mjs` and
-  `test/import-audit-probes-premise.test.mjs`: the probe rows of the audited surfaces and their premise checks, with the
-  shared rows in `test/import-audit-rows.mjs`.
-- `test/import-audit-fsview.test.mjs`, `test/import-audit-rootsleep.test.mjs` and `test/import-audit-census.test.mjs`:
-  the ESM view of `node:fs` / `node:url` / `node:async_hooks`, the watchdog, and the census of the row tables.
+- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (121) and
+  `test/import-audit-attacks.test.mjs` (19): the verdict and record assertions, the CLI refusals (flags, `--out`, node
+  majors) and the forgery / attack rows.
+- `test/import-audit-probes-core.test.mjs` (98), `test/import-audit-probes-merged.test.mjs` (42) and
+  `test/import-audit-probes-premise.test.mjs` (74): the probe rows of the audited surfaces and their premise checks,
+  with the shared rows in `test/import-audit-rows.mjs`.
+- `test/import-audit-fsview.test.mjs` (18), `test/import-audit-rootsleep.test.mjs` (11) and
+  `test/import-audit-census.test.mjs` (40): the ESM view of `node:fs` / `node:url` / `node:async_hooks`, the watchdog,
+  and the census of the row tables.
+- `test/import-audit-awk-units.test.mjs` (5): the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK on fixed input
+  (3 rows, each with an in-file must-fail twin), the `A6-hang-tla` probe-row token, and a lanes row; ci.yml's ubuntu
+  "import-audit rows (mawk first)" step also runs it under mawk.
+- `test/import-audit-docs.test.mjs` (33): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
+  detected block, both node-major refusal strings, the young-GC tier phrase, and no stale tool-count phrase.
+- `test/ia-mutants-rows.test.mjs` (96), `test/ia-mutants-rows-bespoke.test.mjs` (30) and
+  `test/ia-mutants-selftest.test.mjs` (45): the 80 root mutants of `import-audit.sh` (48 killed by a data row, 11 by a
+  bespoke row, 21 by `--self-test`), each run on a private copy, with unmutated controls of the killing rows;
+  `test/ia-mutants-runner.test.mjs` (47): the 23 runner mutants; `test/ia-mutants-meta.test.mjs` (35): the pins of the
+  103-row mutant table (80 + 23) and their must-fail controls. Every mutant must read KILLED by its killing row.
+- Helpers (no tests): `test/import-audit-rows.mjs` (the shared rows), `test/ia-mutants-lib.mjs` (the mutant helper)
+  and `test/ia-live.mjs` (the node-major refusal check).
 
 Scripts: `npm test`, `npm run build` (regenerate the eight bash roots from `src/` and `lib/`, and copy
 `alloc-per-op.mjs` from `src/`).

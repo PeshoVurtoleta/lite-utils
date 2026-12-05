@@ -121,8 +121,10 @@ as "v22: every row OK".
 - IA-L5 (listener / env / Error ctor): split; its claims moved to the N-E*, N-L* and N-CT1 classes of the `n-*` cases.
 - The PTY A/A gap: the v1 file / pipe / PTY A/A is not reproduced; the empty-module stdout-PTY row has no case
   (RESEARCH 3.6 gap; the PTY / `script -qec` row is UNCONFIRMED there).
-- IA-G6, zero-evidence half: canned fd 3 only (self-test st:B3/MB3; run-probes RP:308-312 makes 0 spawns).
-- IA-G5, 0-spawn half: the CLI / flag refusals are in the self-test (:1137-1142); only `--runs 1` is a case (`g05`).
+- IA-G6, zero-evidence half: canned fd 3 only (self-test checks `fd3: empty baseline snapshot (globals=0) refused`
+  and `zero-evidence: empty baseline snapshot refused end-to-end (rc 2)`; run-probes RP:308-312 makes 0 spawns).
+- IA-G5, 0-spawn half: the CLI / flag refusals are in the self-test (its `A3:`, `B3/MB2:`, `C1:` and `C1/` refusal
+  checks); only `--runs 1` is a case (`g05`).
 - IA-S4: the other 7 directories (only the dash directory is a case, `s04-dash-dir`).
 - IA-S3: the same-baseline half (it needs two invocations; `aa-pathlen` is the single-invocation half).
 - IA-L2: the ref'd half (`l02-cleared-timers` is the unref'd half).

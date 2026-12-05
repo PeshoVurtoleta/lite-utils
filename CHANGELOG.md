@@ -31,19 +31,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- CI (ci.yml / nightly.yml): the ubuntu "import-audit rows (mawk first)" step (ci.yml: node 24 / 26 / 26.8.2 legs;
-  nightly.yml: the node latest leg) also runs `import-audit.sh --self-test` and `test/import-audit-awk-units.test.mjs`
-  under mawk; `timeout-minutes` is now `${{ matrix.os == 'macos-latest' && 240 || 180 }}` (macOS 240, ubuntu 180).
+- CI (ci.yml / nightly.yml): a new `import-audit --self-test` step on every leg, node 22 included (the self-test spawns
+  no real node); a new ubuntu step "import-audit rows (mawk first)" (ci.yml: the node 24 / 26 / 26.8.2
+  legs; nightly.yml: the node latest leg) runs five import-audit row files and `test/import-audit-awk-units.test.mjs`
+  with mawk first on PATH, then `import-audit.sh --self-test` under the same mawk (no mawk, or an awk whose `-W
+  version` does not say mawk, turns the step red); `timeout-minutes` is now
+  `${{ matrix.os == 'macos-latest' && 240 || 180 }}` (macOS 240, ubuntu 180; was 180 on both).
   research-capture.yml (dispatch-only) retired its five import-audit lanes, the two -mawk lanes included, and the
   `drop: import-audit` choice.
 
 ### Tests
 
-- 14 import-audit mocks cases `mocks/import-audit/nv-t1-*` (fail-open killers from an outside verify; 86 import-audit
-  mocks cases in all; mocks are not in `npm test`) and `test/import-audit-awk-units.test.mjs` (4 AU rows and a lanes
-  row; pins the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK). The PROBE-ROWS.tsv `A6-hang-tla` row now runs
-  `--timeout 5` and its token is the whole run-1 timeout line `  NO-VERDICT -- timed out after 5s in run 1` (a
-  wrong-reason fix). The engine (`import-audit.sh`) did not change.
+- import-audit: 16 test files (730 tests, all pass, one `node --test` run per file on node v26.8.2, 2026-12-05; listed
+  with per-file counts in README Testing): the verdict and record assertions, the CLI refusals, the probe rows of
+  `test/fixtures/import-audit/PROBE-ROWS.tsv` (the `A6-hang-tla` row runs `--timeout 5`; its token is the whole run-1
+  timeout line `  NO-VERDICT -- timed out after 5s in run 1`), the ESM view, the watchdog, doc truth, awk-unit rows for
+  the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK, and 103 mutants (80 of the root, 23 of the test-side row
+  runner and premise checkers) that must each read KILLED. `npm test`: 5789 tests, 5769 pass / 0 fail / 20 skip in one
+  local run (2026-12-05, node v26.8.2, tree b30be32; 1.3.2: 5016).
+- 86 import-audit mocks cases under `mocks/import-audit/` (14 of them `nv-t1-*`, fail-open killers from an outside
+  verify); mocks are not in `npm test`.
 
 ## [1.3.2] - 2026-12-03
 
