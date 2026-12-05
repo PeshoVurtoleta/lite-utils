@@ -245,7 +245,8 @@ function rootOf(tool, which, d) {
 // (the slowest observation, 120.1 s, rounded down): the N1 row fails a cap that leaves less than one doubling of headroom. Every other tool row stays
 // under 8 s. All-hang bound of the 20 tool runs: 4 x 600 s (E3 ic, E5 ic, E3 sd, E5sd) + 16 x 120 s = 72 min; with the
 // non-tool caps (2 git cat-file x 30 s, 14 E1 spawns x 60 s, 13 git show x 60 s = 28 min) 100 min, inside the 7200 s
-// per-file limit (package.json --test-timeout=7200000) and the 180 min job cap (ci.yml / nightly.yml timeout-minutes)
+// per-file limit (package.json --test-timeout=7200000) and the job cap (ci.yml / nightly.yml timeout-minutes: 180 min
+// ubuntu, 240 min macOS; Q-S20-CITIME / SPEC A31)
 // (Q-B73-CITIME; was 120). SIGKILL because
 // SIGTERM cannot bound a hung foreground step: ic-diff traps TERM and bash runs the trap only after that step ends (with the
 // pipes spawnSync has closed by then, which is why run 42458559718 read "killed by SIGPIPE"). LEDGER #73.

@@ -2304,17 +2304,17 @@ zombie / reap semantics differ between bash 3.2 and bash 5 (Q-RS-WDKILL (b)). Ru
 (no gate, not probed). Evidence (local, untracked): `.handoff/ia-140/rootsleep/DELTA-ROOTSLEEP.md` Q-IDS,
 SPEC A18.
 
-**#178 deopt-diff: a crash of the root shell itself leaves one deopt-diff.XXXXXX file (OPEN cause).**
+**#178 deopt-diff: a crash of the root shell itself can leave one deopt-diff.XXXXXX file (OPEN cause).**
 One macOS CI leg (job 144559077213, node 26.8.2, 5c3efa4) ended the A3 SIGTERM row (test/audit-g2.test.mjs:316) with
-rc=null sig=SIGSEGV: the spawned /bin/bash 3.2.57 running deopt-diff.sh died after die printed `deopt-diff:
+rc=null sig=SIGSEGV: the spawned /bin/bash 3.2.57 (measured: the provenance step of all 4 macOS legs of run 47401302988
+reads GNU bash 3.2.57(1)-release, arm64-apple-darwin25) running deopt-diff.sh died after die printed `deopt-diff:
 interrupted (SIGTERM)` + `VERDICT NO-VERDICT` on stderr (deopt-diff.sh:508) and before the EXIT-trap rm of RUN_TMP
 (:1816), so no trap removed the run-3 temp file (`deopt-diff.QuSYpe` left in TMPDIR). Not node: the row's node is a
 /bin/sh fake. Cause of the SEGV UNCONFIRMED (not recorded; hypothesis only: bash 3.2 runs a trap inside the signal
-handler during wait, with SIGCHLD re-entry while _sig forks, kills and waits). Local repro 0/403 cycles (quiet and
-under 12 busy loops; REPORTED, one session, bash 3.2.57 arm64). Rule: an interpreter crash is a FAIL of the row, never
-widened or retried; the header's residual list (:51-52) covers SIGKILL and $(mktemp) only. Tier: DETERMINISTIC row;
-the occurrence count (1 occurrence, in the 11 read logs of the 12 failed macOS jobs, window 7448e37 .. 6de1531) is
-REPORTED.
+handler during wait, with SIGCHLD re-entry while _sig forks, kills and waits). Local repro 0/403 cycles (quiet and under
+12 busy loops; REPORTED, one session, bash 3.2.57 arm64). Rule: an interpreter crash is a FAIL of the row, never widened
+or retried; the header's residual list (:51-52) covers SIGKILL and $(mktemp) only. Tier: DETERMINISTIC row; the
+occurrence count (1 occurrence, in the 11 read logs of the 12 failed macOS jobs, window 7448e37 .. 6de1531) is REPORTED.
 Ruled Q-S18-LEDGER178 (a) "Adopt #178 with the cause OPEN" (maintainer delegated to main, 2026-12-04, ia-140-s19);
 the fix rung is open (FILLER 398). Line numbers at 5c3efa4 (deopt-diff.sh and test/audit-g2.test.mjs unchanged at
 922875a). Evidence (local, untracked): `.handoff/evidence/ci-red-2026-12-04.md` "Class B",

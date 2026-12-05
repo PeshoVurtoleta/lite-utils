@@ -25,8 +25,9 @@
 # $RUNNER_TEMP/mawk-shim/awk -> $(command -v mawk) (the step fails if there is no mawk) and writes the record, the
 # mawk path and the shim's resolved target to mawk-install.txt. Each -mawk step runs
 # `PATH="$RUNNER_TEMP/mawk-shim:$PATH" exec bash cap.sh <name>-mawk ...`, so its provenance block's `awk identity:`
-# line names the awk the runner actually sees. Nothing else gets a mawk twin: no shipped-root lane; the bc lanes are
-# unchanged (they pass --awk BIN, no shim).
+# line names the awk the runner actually sees. Nothing else gets a mawk twin: no shipped-root lane here (the
+# import-audit root's --self-test runs under mawk in ci.yml / nightly.yml); the bc lanes are unchanged (they pass
+# --awk BIN, no shim).
 # Legs: ubuntu-latest x node 22 / 24 / 26 (setup-node resolves the latest of each major; the log records which).
 # Every runner gets: NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE / NODE_REDIRECT_WARNINGS / CDPATH / AWK unset,
 # NODE = the absolute path of the setup-node `node`, stdin </dev/null, cwd and TMPDIR in a private mktemp dir under

@@ -29,6 +29,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   GCs are REPORTED only and never change the verdict. Threat model: accidental side effects only. See README Known
   limits (LEDGER #182) for what it does not detect.
 
+### Changed
+
+- CI (ci.yml / nightly.yml): the ubuntu "import-audit rows (mawk first)" step (ci.yml: node 24 / 26 / 26.8.2 legs;
+  nightly.yml: the node latest leg) also runs `import-audit.sh --self-test` and `test/import-audit-awk-units.test.mjs`
+  under mawk; `timeout-minutes` is now `${{ matrix.os == 'macos-latest' && 240 || 180 }}` (macOS 240, ubuntu 180).
+  research-capture.yml (dispatch-only) retired its five import-audit lanes, the two -mawk lanes included, and the
+  `drop: import-audit` choice.
+
+### Tests
+
+- 14 import-audit mocks cases `mocks/import-audit/nv-t1-*` (fail-open killers from an outside verify; 86 import-audit
+  mocks cases in all; mocks are not in `npm test`) and `test/import-audit-awk-units.test.mjs` (4 AU rows and a lanes
+  row; pins the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK). The PROBE-ROWS.tsv `A6-hang-tla` row now runs
+  `--timeout 5` and its token is the whole run-1 timeout line `  NO-VERDICT -- timed out after 5s in run 1` (a
+  wrong-reason fix). The engine (`import-audit.sh`) did not change.
+
 ## [1.3.2] - 2026-12-03
 
 Patch: the maglev tier of inlining-budget-diff no longer reads SAME while blind (F-V1). The CLI and the meaning of the

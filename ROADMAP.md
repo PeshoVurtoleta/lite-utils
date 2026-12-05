@@ -291,6 +291,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      (a); class-window is an input `drop` choice, with the tracked `research/class-window/` self-test and probes
      (cw-131 G1; run 46762529671 on b788916, success)); the maintainer triggered it on 2026-11-28 (run 46087278472)
      and 2026-11-29 (run 46214935427), both success.
+     Retired 2026-12-05 (ia-140): the import-audit lanes (all five, incl. the two -mawk lanes) and the `drop:
+     import-audit` choice left the workflow after the first green 8-leg ci.yml run with G2-G4 (47401302988); the
+     root's --self-test under mawk moved into ci.yml / nightly.yml.
      Release blockers added 2026-11-26 (maintainer: "Yes, add to roadmap"), from the real-project pass on
      LiteSignal (b112, evidence .handoff/b112/real-signal/HANDBACK.md), fixed before 1.2.0 ships:
      - F1 (wrong verdict): it reports instability when one side builds an object literal with a property count
