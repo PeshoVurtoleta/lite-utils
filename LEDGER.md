@@ -2360,8 +2360,12 @@ it)). The verdict failed closed; only the pinned reason differed. Ruled Q-S22-B7
 (maintainer, 2026-12-05, ia-140-s22): import-audit.sh stays frozen for 1.4.0; the same check failing with that same
 drain reason again counts as this entry; any other red is a new finding (stops the burst, C-B7RACE). Rule: a reason
 pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. Tier: DETERMINISTIC row;
-the occurrence count (1 fail in the 4 read legs that ran the row: ubuntu node 24 / 26 / 26.8.2 passed; the node 22
-legs skip it; macOS node 24 / 26.8.2 were unread, in progress at 01:14Z) is REPORTED. Line numbers at b30be32
-(import-audit.sh unchanged since 922875a). Evidence (local, untracked): `.handoff/ia-140/evidence/s22-ci/UNIT0.md`,
-`.handoff/ia-140/evidence/s22-ci/job-145413085529.log`, `.handoff/ia-140/evidence/s21-ci/ubuntu-latest-node*.log`,
-`.handoff/ia-140/SPEC.md` C-B7RACE / A33.
+the occurrence count is REPORTED: 1 failing leg of 8 on 922875a (the other 7 legs green: ubuntu node 24 / 26 /
+26.8.2 and macOS node 24 / 26.8.2 passed the row, the two macOS legs read after the run (HISTORY ia-140-s23, FILLER
+435); the node 22 legs skip it); 0 recurrences since (CI 47459872833 on b30be32 and 47464643758 on e9617bc, 8 / 8
+green each, no B7-canary-markers drain line; the s23 gate and the 1.4.0 release gate on macOS, 0 fail). Line numbers
+at b30be32 (import-audit.sh unchanged since 922875a). Evidence (local, untracked):
+`.handoff/ia-140/evidence/s22-ci/UNIT0.md`, `.handoff/ia-140/evidence/s22-ci/job-145413085529.log`,
+`.handoff/ia-140/evidence/s21-ci/ubuntu-latest-node*.log`, `.handoff/ia-140/evidence/s23-ci/UNIT0.md`,
+`.handoff/ia-140/evidence/s23-gate/summary.txt`, `.handoff/rel-140/evidence/summary.txt`, `.handoff/ia-140/SPEC.md`
+C-B7RACE / A33.

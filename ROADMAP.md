@@ -22,11 +22,10 @@ Q-REL-ORDER (a)).
 program, Q-REL-ORDER (a)).
 1.3.2 RELEASED 2026-12-03: commit f2d04b7, tag v1.3.2, npm latest 1.3.2 (inlining-budget-diff F-V1, the fv1-132
 program).
-1.4.0 RELEASED 2026-12-05 (release step prepared by ia-140-s24; the maintainer tags v1.4.0 on the commit that carries
-this line and publishes npm 1.4.0): import-audit, the ia-140 program.
-Next: the post-1.4.0 patch (the B7-canary-markers race, C-B7RACE / LEDGER #183, and the qa gap rows, C-QAGAPS), then
-the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED
-per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
+1.4.0 RELEASED 2026-12-05: commit 5732c51, tag v1.4.0, npm latest 1.4.0 (import-audit, the ia-140 program).
+Next: the post-1.4.0 patch (the B7-canary-markers reason flake, cause UNCONFIRMED, C-B7RACE / LEDGER #183, and the qa
+gap rows, C-QAGAPS), then the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED per
+Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
 ## 0. Scope
@@ -279,9 +278,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.3.2 RELEASED 2026-12-03 (commit f2d04b7, tag v1.3.2, npm 1.3.2; gate 5016 tests, 4995 pass, 1 fail, 20 skip:
      the fail is the test/spawn-cap.test.mjs SE row (the test helper's own test), ENOTCONN for EPIPE, test-only,
      ruled Q-REL132-ENOTCONN (a); mocks corpus 158/158).
-     1.4.0 import-audit (ia-140, bursts S1-S23): release step prepared 2026-12-05 by ia-140-s24 (gate = tree ad98226 +
-     the 6 release-step files: 5789 tests, 5769 pass, 0 fail, 20 skip, 2081 s, host QUIET at start; mocks corpus
-     244/244); tag / push / publish by the maintainer.
+     1.4.0 import-audit (ia-140, bursts S1-S23): RELEASED 2026-12-05 (commit 5732c51, tag v1.4.0, npm 1.4.0; gate =
+     tree ad98226 + the 6 release-step files: 5789 tests, 5769 pass, 0 fail, 20 skip, 2081 s, host QUIET at start;
+     mocks corpus 244/244).
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
@@ -320,7 +319,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   4. 1.3.0 code-size-diff (L4 below): RELEASED 2026-11-30 (commit 7bbc65d, tag v1.3.0, npm 1.3.0).
   Scope note (maintainer 2026-11-27): its research also covers L8 ir-diff (the final-IR multiset) and decides whether
   the two are one tool with modes or two; brief .handoff/research/post-1.0/BRIEF-code-size-diff-v4.md section E.
-  5. 1.4.0 import-audit (L1 below): release step prepared 2026-12-05 (ia-140-s24).
+  5. 1.4.0 import-audit (L1 below): RELEASED 2026-12-05 (commit 5732c51, tag v1.4.0, npm 1.4.0).
   6. 1.5.0 suite-run (L6 below).
   7. heap-count-diff (L5 below): KEPT (Q-HCD (a), maintainer 2026-11-22), after 1.5.0 suite-run.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
