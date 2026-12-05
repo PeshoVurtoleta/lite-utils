@@ -1,9 +1,12 @@
-// test/import-audit-docs.test.mjs -- doc truth for import-audit (ia-140 G7 B3), from G7/s17/CONTRACT.md.
-// ONE spawn: `bash import-audit.sh -h` through capSync (0 node spawns). Everything else is static reads; the planted
+// test/import-audit-docs.test.mjs -- doc truth for import-audit (ia-140 G7 B3), from G7/s17/CONTRACT.md; plus the
+// README Testing-list rows (s26 B2 TASK 5, ASSERTION A5).
+// Spawns: ONE `bash import-audit.sh -h` through capSync (0 node spawns), plus two git spawns through capSync (cat-file
+// -e and show of the 5732c51 README, the Testing-list history row). Everything else is static reads; the planted
 // copies of the controls are in-memory strings. Checkers are pure; each live row and its controls share one checker.
+// History form as pack.test.mjs: a missing pin skips locally with a reason and FAILS under CI=true.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capSync } from './spawn-cap.mjs';
@@ -302,4 +305,101 @@ test('F411 control: right order passes; ia before csd fails; another bullet betw
         const lone = '# T\n\n## Known limits\n\n' + ia + '\n';
         assert.ok(throwsOrFalse(() => checkPlacement(lone, kind)), kind + ' ia first, no csd');
     }
+});
+
+// ---- Testing list (s26 B2 TASK 5, ASSERTION A5): README "Test files of import-audit" == the files on disk ----
+// Oracle: readdirSync(test/) (every test/import-audit-* and test/ia-* file), never a list copied from the README.
+// The section runs from the line starting "Test files of import-audit" to the next line starting "Scripts:". A file is
+// LISTED when a bullet (a "- " line plus its "  " continuations) in that section holds its backticked `test/...` name
+// followed by " (" (its count or role): a prose mention (", with the shared rows in `test/import-audit-rows.mjs`." or
+// "this file and `test/spawn-cap.test.mjs`,") is not a listing. Every disk file listed exactly once; nothing else.
+const README_SHA = '5732c51';   // 1.4.0: the section lists 19 files and lacks test/import-audit-b7stall.test.mjs
+const CI_STRICT = process.env.CI === 'true';
+const histSkip = (have) => (have === true || CI_STRICT ? false : have);
+const histGate = (have) => { if (have !== true) assert.fail(`${have} (CI=true: a history row fails, never skips)`); };
+// git child env: no inherited git steering, no global config, no editor (as pack.test.mjs)
+function gitEnv() {
+    const e = { ...process.env };
+    for (const k of Object.keys(e)) if (k.startsWith('GIT_')) delete e[k];
+    for (const k of ['NODE', 'NODE_OPTIONS', 'EDITOR', 'VISUAL']) delete e[k];
+    e.GIT_CONFIG_GLOBAL = '/dev/null';
+    e.GIT_CONFIG_NOSYSTEM = '1';
+    e.NODE_V8_COVERAGE = undefined;
+    return e;
+}
+const haveReadme = capSync('git', ['cat-file', '-e', `${README_SHA}^{commit}`],
+    { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file README').status === 0
+    ? true : `commit ${README_SHA} not available (shallow clone?)`;
+const TL_START = 'Test files of import-audit';
+const TL_STOP = 'Scripts:';
+const TL_NAME_RE = /`(test\/[^`\s]+)` \(/g;
+const iaDiskNames = () => readdirSync(join(ROOT, 'test'), { withFileTypes: true })
+    .filter((d) => d.isFile() && /^(import-audit-|ia-)/.test(d.name)).map((d) => `test/${d.name}`).sort();
+// (README text, disk names) -> problems; a missing or doubled anchor, or no end line, is one finding (fails closed)
+function testingListProblems(readme, diskNames) {
+    const L = readme.split('\n');
+    const at = L.flatMap((l, i) => (l.startsWith(TL_START) ? [i] : []));
+    if (at.length !== 1) return [`README: ${at.length} "${TL_START}" lines, want 1`];
+    let e = at[0] + 1;
+    while (e < L.length && !L[e].startsWith(TL_STOP)) e++;
+    if (e === L.length) return [`README: no "${TL_STOP}" line after "${TL_START}"`];
+    const bullets = [];
+    let cur = null;
+    for (const l of L.slice(at[0] + 1, e)) {
+        if (l.startsWith('- ')) { if (cur !== null) bullets.push(cur); cur = l; }
+        else if (cur !== null && l.startsWith('  ')) cur += ' ' + l;
+        else if (cur !== null) { bullets.push(cur); cur = null; }
+    }
+    if (cur !== null) bullets.push(cur);
+    const listed = bullets.flatMap((b) => [...collapse(b).matchAll(TL_NAME_RE)].map((m) => m[1]));
+    const p = [];
+    for (const n of diskNames) if (!listed.includes(n)) p.push(`README lacks ${n}`);
+    const seen = new Set();
+    for (const n of listed) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        if (!diskNames.includes(n)) p.push(`README lists ${n}, not on disk`);
+        const k = listed.filter((x) => x === n).length;
+        if (k > 1) p.push(`README lists ${n} ${k} times`);
+    }
+    return p;
+}
+
+test('Testing live: README "Test files of import-audit" lists exactly the test/import-audit-* + test/ia-* files on '
+    + 'disk, each once (s26 A5)', () => {
+    const names = iaDiskNames();
+    assert.ok(names.length >= 20, `only ${names.length} test/import-audit-* + test/ia-* files on disk`);
+    assert.deepEqual(testingListProblems(rd('README.md'), names), []);
+});
+test('Testing controls: a stale name, an extra disk name, a duplicate, the anchor removed and the end line removed '
+    + 'give 1 finding each; a stale bullet before the anchor or after "Scripts:" gives 0', () => {
+    const r = rd('README.md');
+    const names = iaDiskNames();
+    const sub = (from, to) => {
+        assert.equal(r.split(from).length - 1, 1, `control anchor ${JSON.stringify(from)}`);
+        return r.split(from).join(to);
+    };
+    const END = '\nScripts: ';
+    const STALE = '- `test/import-audit-gone.test.mjs` (3): a stale name.\n';
+    const cases = [
+        ['stale name', sub(END, `\n${STALE}${END}`), names,
+            'README lists test/import-audit-gone.test.mjs, not on disk'],
+        ['extra disk name', r, [...names, 'test/ia-extra.test.mjs'], 'README lacks test/ia-extra.test.mjs'],
+        ['duplicate', sub(END, '\n- `test/ia-live.mjs` (again).\n' + END), names,
+            'README lists test/ia-live.mjs 2 times'],
+        ['anchor removed', sub(TL_START, 'Test files of the toolkit'), names, `README: 0 "${TL_START}" lines, want 1`],
+        ['end line removed', sub(END, '\nScript list: '), names, `README: no "${TL_STOP}" line after "${TL_START}"`],
+    ];
+    for (const [label, text, disk, want] of cases) assert.deepEqual(testingListProblems(text, disk), [want], label);
+    const outside = [sub(TL_START, `${STALE}\n${TL_START}`), sub(END, `${END}x\n\n${STALE}`)];
+    for (const text of outside) assert.deepEqual(testingListProblems(text, names), [], 'a bullet outside the section');
+});
+test(`Testing RED (history): the ${README_SHA} README (1.4.0) gives exactly ["README lacks `
+    + 'test/import-audit-b7stall.test.mjs"]', { skip: histSkip(haveReadme) }, () => {
+    histGate(haveReadme);
+    const g = capSync('git', ['show', `${README_SHA}:README.md`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000,
+        'git show README');
+    assert.equal(g.status, 0, `git show ${README_SHA}:README.md failed (CI_STRICT: an unreachable pin is a failure): `
+        + g.stderr);
+    assert.deepEqual(testingListProblems(g.stdout, iaDiskNames()), ['README lacks test/import-audit-b7stall.test.mjs']);
 });

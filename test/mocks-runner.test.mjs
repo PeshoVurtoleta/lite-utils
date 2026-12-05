@@ -2,11 +2,13 @@
 // Runs mocks/run.mjs --self-test (fake tool only, 0 real V8 invocations) and kills all 27 mutants (16 T3 + 7 csd-130
 // report-mode M-RPT + 4 ia-140 audit-mode M-AUD) on private mktemp copies (each with a revert control). Every runner
 // child uses capSync(..., { group: true }) from ./spawn-cap.mjs; A7's git reads use capSync with a GIT_*-stripped env.
+// s26 Unit B: A1 pins the import-audit corpus (--list == README catalogue == case dirs, 3 planted controls); A2 runs
+// the real import-audit.sh corpus against 3 C-G6BTEETH mutants on private copies (node >= 24; revert + forbid controls).
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
 import {
-    mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, chmodSync, existsSync,
+    mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, chmodSync, existsSync, cpSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -468,4 +470,223 @@ test('A7 report mode (csd-130 G-R, K-6): the live runner runs a report case (exi
     assert.ok(rr.stdout.includes('(exit 1 has no verdict word in mode report)'), `exit-1 variant: ${out(rr)}`);
     assert.equal(existsSync(rc1.marker), true, 'exit-1 variant: the runner never spawned the fake code-size-diff.sh');
     assert.deepEqual(readdirSync(rc1.tmp), [], 'exit-1 variant: TMPDIR not empty');
+});
+
+// ---- A1 (s26 Unit B TASK 1): the import-audit corpus list == the README catalogue == the case dirs ------------------
+// `--list` prints a `cases: N` header, then one row per case (`<id padded to 40> <kind> ...`). The catalogue is the
+// `` | `id` | `` rows of mocks/import-audit/README.md. corpusProblems returns every finding (an empty list = clean):
+// header count, per-prefix tally, duplicates in each source, and each set against the other two, both directions.
+const IA_CASES = 86;
+const IA_TALLY = { aa: 1, c: 14, g: 6, l: 6, 'n-': 33, 'nv-': 14, s: 4, t: 7, teeth: 1 };
+const iaPrefix = (id) => (/^teeth-/.test(id) ? 'teeth' : /^aa-/.test(id) ? 'aa' : /^nv-/.test(id) ? 'nv-'
+    : /^n-/.test(id) ? 'n-' : /^[cglst]\d/.test(id) ? id[0] : `? (${id})`);
+function corpusProblems(listOut, catalogueText, dirs) {
+    const out = [];
+    const lines = String(listOut).split('\n');
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    const hm = /^cases: (\d+)$/.exec(lines[0] === undefined ? '' : lines[0]);
+    if (hm === null) out.push(`--list line 1 is not "cases: N": ${JSON.stringify(lines[0])}`);
+    const list = [];
+    for (const l of lines.slice(1)) {
+        const id = l.split(' ')[0];
+        if (!id.startsWith('import-audit/')) out.push(`--list row is not an import-audit case: ${JSON.stringify(l)}`);
+        else list.push(id.slice('import-audit/'.length));
+    }
+    const rows = lines.length - 1;
+    if (hm !== null && Number(hm[1]) !== rows) out.push(`--list header says ${hm[1]}, ${rows} rows`);
+    if (hm !== null && Number(hm[1]) !== IA_CASES) out.push(`--list count ${hm[1]}, want ${IA_CASES}`);
+    const tally = {};
+    for (const id of list) tally[iaPrefix(id)] = (tally[iaPrefix(id)] || 0) + 1;
+    for (const k of new Set([...Object.keys(IA_TALLY), ...Object.keys(tally)])) {
+        const got = tally[k] || 0;
+        const want = IA_TALLY[k] || 0;
+        if (got !== want) out.push(`--list prefix ${k}: ${got}, want ${want}`);
+    }
+    const cat = [...String(catalogueText).matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]);
+    const src = [['--list', list], ['catalogue', cat], ['dirs', [...dirs]]];
+    for (const [name, ids] of src) {
+        const seen = new Set();
+        for (const id of ids) {
+            if (seen.has(id)) out.push(`${name}: duplicate id ${id}`);
+            seen.add(id);
+        }
+    }
+    const say = { '--list': 'in --list', catalogue: 'in the catalogue', dirs: 'a dir' };
+    for (const [an, a] of src) {
+        for (const [bn, b] of src) {
+            if (an === bn) continue;
+            const bs = new Set(b);
+            for (const id of new Set(a)) if (!bs.has(id)) out.push(`${an} id ${id} not ${say[bn]}`);
+        }
+    }
+    return out;
+}
+const IA_LIST_ARGS = (node) => ['--list', '--tool', 'import-audit', '--node', node];
+const caseDirsOf = (repo) => readdirSync(join(repo, 'mocks', 'import-audit'), { withFileTypes: true })
+    .filter((e) => e.isDirectory()).map((e) => e.name);
+
+// A private repo copy for the import-audit corpus: package.json, mocks/run.mjs, mocks/import-audit/** (cpSync) and,
+// when iaText is given, a root import-audit.sh at mode 755. discoverCases reads only the dirs present under mocks/.
+function stageIaCopy(tag, iaText = null) {
+    const base = mk(tag);
+    const repo = join(base, 'repo');
+    const tmp = join(base, 'tmp');
+    mkdirSync(join(repo, 'mocks'), { recursive: true });
+    mkdirSync(tmp, { recursive: true });
+    writeFileSync(join(repo, 'package.json'), '{}\n');
+    const copyPath = join(repo, 'mocks', 'run.mjs');
+    writeFileSync(copyPath, ORIGINAL_SRC);
+    chmodSync(copyPath, 0o755);
+    cpSync(join(ROOT, 'mocks', 'import-audit'), join(repo, 'mocks', 'import-audit'), { recursive: true });
+    if (iaText !== null) {
+        const tool = join(repo, 'import-audit.sh');
+        writeFileSync(tool, iaText);
+        chmodSync(tool, 0o755);
+    }
+    return { base, repo, copyPath, tmp };
+}
+
+const A1_LIVE = `A1 corpus list: --list --tool import-audit prints "cases: ${IA_CASES}" + ${IA_CASES} rows, tally `
+    + `${JSON.stringify(IA_TALLY)}, and the --list ids == the README catalogue == the case dirs (both directions, `
+    + 'no duplicates)';
+test(A1_LIVE, { skip }, () => {
+    const tmp = mk('a1-live-tmp');
+    const r = runRunner(RUNNER, IA_LIST_ARGS(process.execPath), tmp, ROW_CAP, 'A1 --list');
+    assert.equal(r.status, 0, `expected exit 0, got ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    assert.equal(r.stdout.split('\n')[0], `cases: ${IA_CASES}`);
+    const cat = readFileSync(join(ROOT, 'mocks', 'import-audit', 'README.md'), 'utf8');
+    assert.deepEqual(corpusProblems(r.stdout, cat, caseDirsOf(ROOT)), []);
+    assert.deepEqual(readdirSync(tmp), [], '--list left entries in TMPDIR');
+});
+
+const A1_CTRL = 'A1 corpus list controls (private copies, each through the copy\'s own --list): a dropped case dir '
+    + '= exactly 4 findings, a stale catalogue row = exactly 2, a dropped catalogue row = exactly 2';
+test(A1_CTRL, { skip }, () => {
+    const listOf = (s, what) => {
+        const r = runRunner(s.copyPath, IA_LIST_ARGS(process.execPath), s.tmp, ROW_CAP, what);
+        assert.equal(r.status, 0, `${what}: exit ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+        assert.deepEqual(readdirSync(s.tmp), [], `${what}: TMPDIR not empty`);
+        return r.stdout;
+    };
+    const catPath = (s) => join(s.repo, 'mocks', 'import-audit', 'README.md');
+    const ROW_PS1 = /^\| `n-s-ps1-prevent-ext-obj` \|.*\n/m;
+
+    const a = stageIaCopy('a1-nodir');
+    rmSync(join(a.repo, 'mocks', 'import-audit', 'n-s-ps1-prevent-ext-obj'), { recursive: true });
+    assert.deepEqual(corpusProblems(listOf(a, 'A1 drop dir'), readFileSync(catPath(a), 'utf8'), caseDirsOf(a.repo)), [
+        `--list count 85, want ${IA_CASES}`,
+        '--list prefix n-: 32, want 33',
+        'catalogue id n-s-ps1-prevent-ext-obj not in --list',
+        'catalogue id n-s-ps1-prevent-ext-obj not a dir',
+    ]);
+
+    const b = stageIaCopy('a1-stale');
+    const bText = readFileSync(catPath(b), 'utf8');
+    const bAt = bText.indexOf('| `teeth-wrong-expect` |');
+    const bAgain = bText.indexOf('| `teeth-wrong-expect` |', bAt + 1);
+    assert.ok(bAt > 0 && bAgain === -1, 'stale control: anchor row not unique');
+    const stale = '| `zz-gone` | `same` | stale row | stale |\n';
+    writeFileSync(catPath(b), bText.slice(0, bAt) + stale + bText.slice(bAt));
+    assert.deepEqual(corpusProblems(listOf(b, 'A1 stale row'), readFileSync(catPath(b), 'utf8'), caseDirsOf(b.repo)), [
+        'catalogue id zz-gone not in --list',
+        'catalogue id zz-gone not a dir',
+    ]);
+
+    const c = stageIaCopy('a1-norow');
+    const cText = readFileSync(catPath(c), 'utf8');
+    assert.equal((cText.match(new RegExp(ROW_PS1.source, 'gm')) || []).length, 1, 'drop-row control: row not unique');
+    writeFileSync(catPath(c), cText.replace(ROW_PS1, () => ''));
+    assert.deepEqual(corpusProblems(listOf(c, 'A1 drop row'), readFileSync(catPath(c), 'utf8'), caseDirsOf(c.repo)), [
+        '--list id n-s-ps1-prevent-ext-obj not in the catalogue',
+        'dirs id n-s-ps1-prevent-ext-obj not in the catalogue',
+    ]);
+});
+
+// ---- A2 (s26 Unit B TASK 2, SPEC C-G6BTEETH): the import-audit corpus kills three import-audit.sh mutants ----------
+// Each mutant runs on a private copy (stageIaCopy) with `--only import-audit/<prefix>` (the 11 cases of its prefix):
+// exit 1, exactly one MISMATCH line, naming import-audit/<target>, and `summary: 10/11`. Revert control: the unmutated
+// copy with `--only import-audit/<target>` reads OK and exits 0. Anchors: M_pext and M_destroyed_type are the
+// test/fixtures/ia-mutants/root.tsv rows (decoded; an empty new text = delete); the stdout-leak envLine variant is
+// REVIEW-G6b-A-R1 blocker 1, killed on n-p-e1 by the secret forbid alone (its own control strips that forbid).
+// Node 22 is the refusal leg: every case reads NO-VERDICT there (C-MOCKS22), so the mutants cannot be told apart.
+const IA_TEETH_CAP = 300000;
+const IA_MAJOR_HERE = Number(process.versions.node.split('.')[0]);
+const teethSkip = skip || (IA_MAJOR_HERE < 24 ? 'refusal leg: every case NO-VERDICT (C-MOCKS22)' : false);
+const IA_SECRET = 'IA_SECRET_VALUE_MUST_NOT_LEAK';
+const decodeTsv = (s) => s.replace(/\\(n|t|\\)/g, (m, ch) => (ch === 'n' ? '\n' : ch === 't' ? '\t' : '\\'));
+function tsvMutant(id) {
+    const text = readFileSync(join(ROOT, 'test', 'fixtures', 'ia-mutants', 'root.tsv'), 'latin1');
+    const rows = text.split('\n').filter((l) => l.startsWith(`${id}\t`));
+    assert.equal(rows.length, 1, `root.tsv: ${rows.length} rows for ${id}, want 1`);
+    const c = rows[0].split('\t');
+    assert.equal(c[1], 'import-audit.sh', `root.tsv ${id}: target file`);
+    return { target: decodeTsv(c[2]), replacement: decodeTsv(c[3]) };
+}
+const ENV_LEAK = {
+    target: 'function envLine(kind, k) { return "E " + kind + " " + fmtKey(k) + "\\n"; }',
+    replacement: 'function envLine(kind, k) { return "E " + kind + " " + fmtKey(k) + "\\nE " + kind + " " + '
+        + '_env[k] + "\\n"; }',
+};
+const TEETH = [
+    { id: 'M_pext', prefix: 'n-s-', target: 'n-s-ps1-prevent-ext-obj', anchor: () => tsvMutant('M_pext') },
+    { id: 'M_env_stdout_leak', prefix: 'n-p-', target: 'n-p-e1-env-add', anchor: () => ENV_LEAK },
+    {
+        id: 'M_destroyed_type', prefix: 'n-v-', target: 'n-v-g5-destroyed-drift',
+        anchor: () => tsvMutant('M_destroyed_type'),
+    },
+];
+function iaRun(s, only, what) {
+    const args = ['--tool', 'import-audit', '--only', `import-audit/${only}`, '--node', process.execPath];
+    const r = runRunner(s.copyPath, args, s.tmp, IA_TEETH_CAP, what);
+    assert.deepEqual(readdirSync(s.tmp), [], `${what}: TMPDIR not empty`);
+    return r;
+}
+const misLines = (out) => out.split('\n').filter((l) => l.startsWith('MISMATCH '));
+const iaOut = (r) => `exit ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
+const iaText = () => readFileSync(join(ROOT, 'import-audit.sh'), 'utf8');
+
+for (const m of TEETH) {
+    const title = `A2 corpus teeth ${m.id} (C-G6BTEETH): --only import-audit/${m.prefix} exits 1 with exactly 1 `
+        + 'MISMATCH '
+        + `(import-audit/${m.target}), summary 10/11; revert control: the unmutated copy reads OK on ${m.target}`;
+    test(title, { skip: teethSkip }, () => {
+        const src = iaText();
+        const a = m.anchor();
+        const mutated = mutateOnce(src, a.target, a.replacement, m.id);
+
+        const ctl = stageIaCopy(`a2-ctl-${m.id}`, src);
+        const cr = iaRun(ctl, m.target, `A2 ctl ${m.id}`);
+        assert.equal(cr.status, 0, `${m.id} revert control: ${iaOut(cr)}`);
+        const okRe = new RegExp(`^OK +import-audit/${m.target} `, 'm');
+        assert.match(cr.stdout, okRe, `${m.id} revert control: ${iaOut(cr)}`);
+        assert.match(cr.stdout, /^summary: 1\/1 as expected /m, `${m.id} revert control: ${iaOut(cr)}`);
+
+        const mut = stageIaCopy(`a2-mut-${m.id}`, mutated);
+        const mr = iaRun(mut, m.prefix, `A2 mut ${m.id}`);
+        assert.equal(mr.status, 1, `${m.id} SURVIVED (expected exit 1): ${iaOut(mr)}`);
+        const mis = misLines(mr.stdout);
+        assert.equal(mis.length, 1, `${m.id}: ${mis.length} MISMATCH lines, want 1: ${iaOut(mr)}`);
+        assert.match(mis[0], new RegExp(`^MISMATCH +import-audit/${m.target} `), `${m.id}: wrong case: ${mis[0]}`);
+        assert.match(mr.stdout, /^summary: 10\/11 as expected /m, `${m.id}: ${iaOut(mr)}`);
+        if (m.id === 'M_env_stdout_leak') {
+            assert.ok(mis[0].includes(`forbid matched "${IA_SECRET}"`), `${m.id}: not the secret forbid: ${mis[0]}`);
+        }
+    });
+}
+
+const A2_FORBID = `A2 corpus teeth forbid control (C-G6BTEETH): with ${IA_SECRET} stripped from n-p-e1's forbid list, `
+    + 'the stdout-leak mutant reads OK (0 MISMATCH) -- the secret forbid alone kills it';
+test(A2_FORBID, { skip: teethSkip }, () => {
+    const mutated = mutateOnce(iaText(), ENV_LEAK.target, ENV_LEAK.replacement, 'M_env_stdout_leak');
+    const s = stageIaCopy('a2-forbidless', mutated);
+    const cj = join(s.repo, 'mocks', 'import-audit', 'n-p-e1-env-add', 'case.json');
+    const j = JSON.parse(readFileSync(cj, 'utf8'));
+    const kept = j.expect.forbid.filter((f) => f !== IA_SECRET);
+    assert.equal(j.expect.forbid.length - kept.length, 1, `n-p-e1 forbid must hold ${IA_SECRET} exactly once`);
+    j.expect.forbid = kept;
+    writeFileSync(cj, JSON.stringify(j, null, 2) + '\n');
+    const r = iaRun(s, 'n-p-e1-env-add', 'A2 forbidless');
+    assert.equal(r.status, 0, `forbidless: ${iaOut(r)}`);
+    assert.equal(misLines(r.stdout).length, 0, `forbidless: ${iaOut(r)}`);
+    assert.match(r.stdout, /^OK +import-audit\/n-p-e1-env-add /m, `forbidless: ${iaOut(r)}`);
 });

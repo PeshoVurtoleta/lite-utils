@@ -83,7 +83,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as spawnAsync } from 'node:child_process';
-import { capSync, armCap, armGroup, noTimeout } from './spawn-cap.mjs';
+import { capSync, armCap, armGroup, noTimeout, psGroup } from './spawn-cap.mjs';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync, openSync, closeSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -229,6 +229,11 @@ function fakeText(dir) {
         '    kill -TERM $PPID; exec sleep 5',
         '  fi',
         '  if [ -f "$D/hold" ]; then',
+        // S26 G1A5: `detach` -> a /bin/sleep 30 in its OWN process group (set -m) holding the held
+        // driver's fd 1 / 2 / 3; its pid -> dpid
+        '    if [ -f "$D/detach" ]; then',
+        '      set -m; ( exec /bin/sleep 30 ) & echo $! > "$D/dpid.tmp"; mv "$D/dpid.tmp" "$D/dpid"; set +m',
+        '    fi',
         '    echo $$ > "$D/pid.tmp"; mv "$D/pid.tmp" "$D/pid"',
         '    exec sleep "$(cat "$D/hold")"',
         '  fi',
@@ -236,7 +241,8 @@ function fakeText(dir) {
         'echo "driver ran"', 'exit 0', ''].join('\n');
 }
 // one case: dir/{node, a/driver.js, b/driver.js, tmp, cwd, out(not created)}; hold = seconds the first driver run sleeps (0 = none)
-function mkCase(t, { hold = 0, holdProbe = 0, catstdin = false } = {}) {   // catstdin: false | true (driver + probe copy stdin) | 'probe' (probe only)
+// detach: S26 G1A5, a detached fd holder in the held driver run (see the fake)
+function mkCase(t, { hold = 0, holdProbe = 0, catstdin = false, detach = false } = {}) {   // catstdin: false | true (driver + probe copy stdin) | 'probe' (probe only)
     const dir = mk(`case-${SHORT[t]}`);
     const c = { dir, tmp: join(dir, 'tmp'), cwd: join(dir, 'cwd'), out: join(dir, 'out'), node: join(dir, 'node'),
         a: join(dir, 'a', 'driver.js'), b: join(dir, 'b', 'driver.js'), pidf: join(dir, 'pid'), so: join(dir, 'stdout.txt'), se: join(dir, 'stderr.txt') };
@@ -247,6 +253,8 @@ function mkCase(t, { hold = 0, holdProbe = 0, catstdin = false } = {}) {   // ca
     if (hold > 0) writeFileSync(join(dir, 'hold'), `${hold}\n`);
     if (holdProbe > 0) writeFileSync(join(dir, 'holdprobe'), `${holdProbe}\n`);
     if (catstdin) writeFileSync(join(dir, 'catstdin'), catstdin === 'probe' ? 'probe' : '');
+    if (detach) writeFileSync(join(dir, 'detach'), '');
+    c.detach = detach;
     c.args = (extra = []) => ['--node', c.node, ...extra, ...toolArgs(t, c.a, c.b)];
     return c;
 }
@@ -275,10 +283,12 @@ async function runTool({ root, t, c, args, sig, what, cap = 60000 }) {
         await exited;
         h.clear();
         const dead = driverPid !== null ? isDead(driverPid) : null;
+        // S26 G1A5: the tool's own group at its exit (before the finally's group kill)
+        const psExit = c.detach ? psGroup(child.pid) : null;
         const r = { status: ex.status, signal: ex.signal, stdout: rd(c.so), stderr: rd(c.se), timedOut: h.timedOut, cap: h.cap, error: ex.error };
         noTimeout(r, what);
         assert.ok(driverPid !== null && tSig !== null, `${what}: the held driver run never started (tool ended first or 30 s passed)\n${msg(r)}`);
-        return { ...r, driverPid, driverDead: dead, ms: ex.t - tSig, c };
+        return { ...r, driverPid, driverDead: dead, ms: ex.t - tSig, c, pgid: child.pid, psExit };
     } finally {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group gone */ }
         if (driverPid !== null && !isDead(driverPid)) { try { process.kill(driverPid, 'SIGKILL'); } catch { /* gone */ } }   // a pid this run started
@@ -655,6 +665,80 @@ test('A2o-ia mutant SIGTERM: ia_exit_chain without its rm leaves exactly 1 impor
     assert.equal(ls(r.c.tmp).filter((n) => n.startsWith('import-audit.')).length, 1,
         `TMPDIR: ${JSON.stringify(ls(r.c.tmp))}\n${msg(r)}`);
 });
+// ---- ROW A2-ia-20 (S26 Unit B G1A5, PLAN-B-engine TASK 3, ASSERTION A2): ia retention with a DETACHED fd holder ----
+// The held canary (the fake's first --trace-gc call) first starts `set -m; ( exec /bin/sleep 30 ) &`: a sleep
+// in its own process group, outside ia's SIG_PGID kill, holding the driver's fd 1 / 3 (the drain fifos) and
+// fd 2. Per run: the A1 oracle, TMPDIR [], the tool's own group (pgid = the tool pid) empty at its exit, the
+// holder alive at tool exit (a real holder), then SIGKILL by its recorded pid -> ESRCH within 2 s, its group
+// and the tool's group empty. 20 cycles x 3 signals (parallel per cycle). Every holder is killed by pid in the
+// row and again in an after() net (never a pattern kill).
+const DPIDS = new Set();
+after(() => {
+    for (const p of DPIDS) if (!isDead(p)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
+    DPIDS.clear();
+});
+function dpidOf(c) {
+    const f = join(c.dir, 'dpid');
+    if (!existsSync(f)) return null;
+    const p = Number(rd(f).trim());
+    if (!Number.isInteger(p) || p <= 1) return null;
+    DPIDS.add(p);
+    return p;
+}
+// rows of a psGroup dump; -1 = no reading (fail closed)
+const groupRows = (text) => (typeof text !== 'string' || /^ps failed/.test(text) ? -1 : text.split('\n').length - 1);
+async function a2iaRun(root, sig, what) {
+    const c = mkCase(IAT, { hold: HOLD(IAT), detach: true });
+    let dpid = null;
+    try {
+        const r = await runTool({ root, t: IAT, c, args: c.args(), sig, what });
+        dpid = dpidOf(c);
+        const p = a1Problems(IAT, sig, r);
+        const left = ls(c.tmp);
+        if (left.length !== 0) p.push(`TMPDIR holds ${JSON.stringify(left)}, want []`);
+        if (groupRows(r.psExit) !== 0) p.push(`the tool's group ${r.pgid} at its exit, want empty:\n${r.psExit}`);
+        if (dpid === null) p.push('no dpid: the detached holder never started');
+        else if (isDead(dpid)) p.push(`the detached holder ${dpid} was already dead at tool exit (not a real holder)`);
+        else {
+            try { process.kill(dpid, 'SIGKILL'); } catch { /* raced */ }
+            const t0 = Date.now();
+            while (!isDead(dpid) && Date.now() - t0 < 2000) await sleep(20);
+            if (!isDead(dpid)) p.push(`the detached holder ${dpid} is alive 2 s after its SIGKILL`);
+            else DPIDS.delete(dpid);
+            const g = psGroup(dpid);
+            if (groupRows(g) !== 0) p.push(`the holder's group ${dpid} after its SIGKILL, want empty:\n${g}`);
+        }
+        const g2 = psGroup(r.pgid);
+        if (groupRows(g2) !== 0) p.push(`the tool's group ${r.pgid} after the holder's SIGKILL, want empty:\n${g2}`);
+        return { r, p };
+    } finally {
+        if (dpid === null) dpid = dpidOf(c);
+        // this run's holder
+        if (dpid !== null && !isDead(dpid)) { try { process.kill(dpid, 'SIGKILL'); } catch { /* gone */ } }
+    }
+}
+test('A2-ia-20 detached fd holder: 20 cycles x 3 signals, A1 oracle, TMPDIR [], groups empty, holder real, 20/20 clean',
+    { skip }, async (t) => {
+        let clean = 0;
+        const bad = [];
+        for (let cycle = 1; cycle <= 20; cycle++) {
+            const runs = await Promise.all(SIGS.map((sig) => a2iaRun(LIVE(IAT), sig,
+                `ia SIG${sig} detach cycle ${cycle}`)));
+            const pc = runs.flatMap(({ r, p }, i) => p.map((x) => `cycle ${cycle} SIG${SIGS[i]}: ${x}\n${msg(r)}`));
+            if (pc.length === 0) clean++;
+            else bad.push(...pc);
+        }
+        t.diagnostic(`A2-ia-20: ${clean}/20 clean cycles`);
+        assert.deepEqual(bad, []);
+        assert.equal(clean, 20);
+    });
+test('A2-ia-20 control: one SIGTERM cycle of the same oracle on the A1o-ia mutant (_sig die made `:`) fails it by name',
+    { skip }, async (t) => {
+        const m = mutant(IAT, 'live', 'ia _sig die dropped', [['\n  die "interrupted (SIG$1)"\n}', '\n  :\n}']]);
+        const { r, p } = await a2iaRun(m, 'TERM', 'ia _sig mutant SIGTERM detach');
+        t.diagnostic(`A2-ia-20 control: ${p.join('; ')}`);
+        assert.ok(p.includes(`"${IAT}: interrupted (SIGTERM)" appears 0 times, want 1`), `${p.join('; ')}\n${msg(r)}`);
+    });
 // no sig_arm-dropped mutant for A2: a killed bash still runs its EXIT trap (bash 3.2 measured: the trap cleans TMPDIR), so such a mutant
 // does not leak; the bb old twin above is the only retention tooth the spec names (the other four are regression pins here).
 

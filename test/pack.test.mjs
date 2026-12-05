@@ -19,6 +19,8 @@
 //      present, its fs=(...) == FILES of test/import-audit-rows.mjs + test/import-audit-awk-units.test.mjs, node --test
 //      fed "${fs[@]}" after the export, and `PATH="$d:$PATH" bash import-audit.sh --self-test` exactly once, after the
 //      node --test command's last line (C-MAWK A28). No spawn.
+//   A9 (C-TIMEOUT A31 <- Q-S20-CITIME (a); s26 B2 TASK 4) ci.yml and nightly.yml each hold exactly one timeout-minutes
+//      line, at the job level (indent 4), reading `${{ matrix.os == 'macos-latest' && 240 || 180 }}`. No spawn.
 // Must-fail controls: A1 / A2 / A3 run the 861f3d3 package.json (private, no files[], no bin) and must see the old shape
 // (history rows: SKIP locally when the commit is unreachable, FAIL under CI=true, law 9). A2 also plants a "./" bin path
 // that npm pkg fix rewrites, and reads the 4ba780b package.json (the 1.2.1 release: no code-size-diff bin and files[]
@@ -35,6 +37,9 @@
 // A7m plants, on the live workflow text, a nightly-only body drift, a file dropped from fs=(...), `!= '24'`, a missing
 // export line, the export moved after node --test, the step moved before npm test, the self-test line dropped, the
 // awk-unit file dropped from fs=(...) and the self-test line moved before node --test: each flagged by name.
+// A9 reads the f2d04b7 ci.yml and nightly.yml (`timeout-minutes: 180`) as a history row (exactly 1 finding per file)
+// and plants, per live file, 240 -> 200, `|| 180` -> `|| 240`, the line duplicated, the line removed and the line at
+// indent 6 (step level): 1 finding each.
 // npm runs as `process.execPath <npm-cli.js>`, never through PATH; no npm-cli.js = SKIP locally, FAIL under CI=true.
 // npm() asserts NPM before the spawn, so CI=true with no npm-cli.js fails by name, not as a TypeError (b96 U4, G-C TASK 7b).
 // The child env drops every npm_* key and NODE, sets NODE_V8_COVERAGE undefined (a delete is not a strip), strips the git /
@@ -786,5 +791,57 @@ test('A7m controls: a planted drift, a dropped file, != \'24\', a missing export
         const p = mawkStepProblems(text);
         assert.equal(p.length, n, `${label}: ${p.join('\n')}`);
         for (const x of p) assert.match(x, re, label);
+    }
+});
+
+// ---- A9 (C-TIMEOUT A31 <- Q-S20-CITIME (a); s26 B2 TASK 4) ----
+// Oracle: the ruled expression (ia-140 SPEC C-TIMEOUT), never the workflow's own line. Pure text, no spawn.
+const TIMEOUT_EXPR = "${{ matrix.os == 'macos-latest' && 240 || 180 }}";
+const TIMEOUT_RE = /^([ \t]*)timeout-minutes[ \t]*:(.*)$/gm;
+// one workflow -> problems: exactly one timeout-minutes key line (comments do not match), job level, the ruled value
+function timeoutProblems(file, yaml) {
+    const m = [...yaml.matchAll(TIMEOUT_RE)];
+    if (m.length !== 1) return [`${file}: ${m.length} timeout-minutes lines, want 1`];
+    const p = [];
+    if (m[0][1] !== '    ') p.push(`${file}: timeout-minutes at indent ${m[0][1].length}, want 4 (job level)`);
+    const v = m[0][2].trim();
+    if (v !== TIMEOUT_EXPR) {
+        p.push(`${file}: timeout-minutes ${JSON.stringify(v)}, want ${JSON.stringify(TIMEOUT_EXPR)}`);
+    }
+    return p;
+}
+test('A9 ci.yml and nightly.yml: exactly one job-level timeout-minutes, the C-TIMEOUT A31 expression '
+    + '(macOS 240, ubuntu 180)', () => {
+    for (const f of WF) assert.deepEqual(timeoutProblems(f, readFileSync(join(ROOT, f), 'utf8')), [], f);
+});
+test('A9 controls: 240 -> 200, `|| 180` -> `|| 240`, the line duplicated, the line removed and the line at indent 6: '
+    + '1 finding each, per file', () => {
+    const LINE = `    timeout-minutes: ${TIMEOUT_EXPR}\n`;
+    for (const f of WF) {
+        const y = readFileSync(join(ROOT, f), 'utf8');
+        const sub = (from, to) => {
+            assert.equal(y.split(from).length - 1, 1, `${f}: control anchor ${JSON.stringify(from)}`);
+            return y.split(from).join(to);
+        };
+        const cases = [
+            ['240 -> 200', sub('&& 240 ||', '&& 200 ||'), /: timeout-minutes ".*&& 200 \|\| 180 \}\}", want "/],
+            ['|| 180 -> || 240', sub('|| 180 }}', '|| 240 }}'), /: timeout-minutes ".*&& 240 \|\| 240 \}\}", want "/],
+            ['line duplicated', sub(LINE, LINE + LINE), /: 2 timeout-minutes lines, want 1$/],
+            ['line removed', sub(LINE, ''), /: 0 timeout-minutes lines, want 1$/],
+            ['step indent', sub(LINE, `  ${LINE}`), /: timeout-minutes at indent 6, want 4 \(job level\)$/],
+        ];
+        for (const [label, text, re] of cases) {
+            const p = timeoutProblems(f, text);
+            assert.equal(p.length, 1, `${f} ${label}: ${p.join('\n')}`);
+            assert.ok(p[0].startsWith(`${f}: `), `${f} ${label}: ${p[0]}`);
+            assert.match(p[0], re, `${f} ${label}`);
+        }
+    }
+});
+test(`A9 RED (history): the ${A7_IA_SHA} ci.yml and nightly.yml (1.3.2, timeout-minutes 180) give exactly 1 `
+    + 'finding per file', { skip: histSkip(haveA7IA) }, () => {
+    for (const f of WF) {
+        assert.deepEqual(timeoutProblems(f, iaShow(f)),
+            [`${f}: timeout-minutes "180", want ${JSON.stringify(TIMEOUT_EXPR)}`]);
     }
 });

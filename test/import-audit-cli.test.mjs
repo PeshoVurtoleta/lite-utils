@@ -34,6 +34,9 @@
 //      a version-gate mutant crosses it unchanged on a measured major) and must fail EXACTLY its kill set; M-0 (the
 //      unmutated copy) passes every killing row (revert check). M-22 + a v22 fake: iaLive(major 22) throws (A4). On a
 //      refusal-leg major (any but 24 / 26 / 27) the mutant rows SKIP with the reason (C-REFUSELEG).
+//   VS (S26 G1A2) VS-24 / VS-26 / VS-27: the root through a stub fake node (no real node: every leg), --runs 2: rc 0,
+//      last line `VERDICT CLEAN`, the call list EXACTLY [--version, canary, run, run]. STUB_MUTS M-NOCAN / M-RUN1 /
+//      M-RUNN / M-RUNX each fail all 3 VS rows; M-0 passes them.
 //   DC DIE census (text, no spawn): every refusal site of the root's CLI section (the `CLI PARSING & VALIDATION`
 //      header up to the first write, `TMP_DIR=$(mktemp`): each `die "..."`, each nl_refuse / nl_dir label, need,
 //      rep_refuse, v8fl_check, usage, self_test; keyed by its case arm and numbered when repeated) maps to >= 1 row id
@@ -125,9 +128,9 @@ function fakeText(log, ver) {
         'case "$1" in', `  --version) ${v} ;;`, `  --v8-options) cat ${shq(OPTS_FIX)}; exit 0 ;;`, 'esac', 'exit 0', '']
         .join('\n');
 }
-function putFake(p, log, ver = 'v26.8.2') { writeFileSync(p, fakeText(log, ver)); chmodSync(p, 0o755); }
+function putFake(p, log, ver = 'v26.8.2', text = fakeText) { writeFileSync(p, text(log, ver)); chmodSync(p, 0o755); }
 // one case: dir/{bin/node, cwd, tmp, m/Mod.mjs}; dir/o is never created by a refused run
-function mkCase(ver = 'v26.8.2') {
+function mkCase(ver = 'v26.8.2', text = fakeText) {
     const dir = mk('c');
     const c = {
         dir, bin: join(dir, 'bin'), cwd: join(dir, 'cwd'), tmp: join(dir, 'tmp'), m: join(dir, 'm'), o: join(dir, 'o'),
@@ -135,7 +138,7 @@ function mkCase(ver = 'v26.8.2') {
     for (const d of [c.bin, c.cwd, c.tmp, c.m]) mkdirSync(d, { recursive: true });
     c.log = join(dir, 'spawn.log');
     c.node = join(c.bin, 'node');
-    putFake(c.node, c.log, ver);
+    putFake(c.node, c.log, ver, text);
     c.mod = join(c.m, 'Mod.mjs'); writeFileSync(c.mod, 'export const x = 1;\n');
     c.spawns = () => (existsSync(c.log) ? rd(c.log).split('\n').slice(0, -1) : []);
     return c;
@@ -373,7 +376,7 @@ const ROWS = [
 
 // ---- one row: setup, tree, chmod, run, restore; the oracle's error is returned (never a swallowed spawn) ----
 function runRow(row, root) {
-    const c = mkCase(row.ver);
+    const c = mkCase(row.ver, row.fake);
     if (row.setup) row.setup(c);
     const t0 = tree(c);
     const perm = (row.perm ? row.perm(c) : []).map(([p, m]) => [p, m, statSync(p).mode & 0o7777]);
@@ -562,12 +565,12 @@ const MUTS = {
 };
 const PLAN_KILL = { 'M-MAJ': ['V-25', 'V-28'], 'M-22': ['V-22'], 'M-ORD': ['V-22'], 'M-EF': ['M-11', 'N-13'] };
 const mutDone = new Map();
-function mutRoot(id) {   // exactly one match or the row fails by name (never a silent no-op)
+function mutRoot(id, map = MUTS) {   // exactly one match or the row fails by name (never a silent no-op)
     if (mutDone.has(id)) return mutDone.get(id);
     const src = rd(ROOT);
     let out = src;
     if (id !== 'M-0') {
-        for (const [from, to] of MUTS[id].edits ?? [[MUTS[id].from, MUTS[id].to]]) {
+        for (const [from, to] of map[id].edits ?? [[map[id].from, map[id].to]]) {
             const n = out.split(from).length - 1;
             assert.equal(n, 1, `${id}: the anchor ${JSON.stringify(from)} must match exactly once in ${ROOT}, `
                 + `matched ${n}`);
@@ -615,6 +618,76 @@ test('[T5 M-22-A4] M-22 + a v22 fake node: iaLive(major 22) throws; the unmutate
         const c0 = mkCase('v22.22.0');
         assert.equal(iaLive(run(mutRoot('M-0'), c0, 'T5 M-0-A4'), c0, null, { major: 22 }), 'refused');
     });
+
+// ---- VS (S26 G1A2): the measured majors through a stub fake node, the exact call list ----
+// The stub models the root's own self-test stub: on IA_MODULE_PATH */canary.mjs it prints the canary markers, the
+// ArraySpeciesLookupChain cell and fd3 `B .. / R ok`; on any other driver call the run markers and fd3. Its log line
+// is `$*` with the private TMP_DIR ($TMPDIR/import-audit.*) shown as `$T`, plus ` @${IA_MODULE_PATH##*/}` on a driver
+// call. A VS row wants rc 0, a last line `VERDICT CLEAN` and EXACTLY 4 calls (--version, the canary, 2 runs): the
+// V-24 / V-26 / V-27 oracle (>= 2 calls) cannot see a dropped canary or a run count off by one. STUB_MUTS go through
+// mutRoot in their own map (MUTS, the T4 / T5 sets untouched); each must fail all 3 VS rows, M-0 passes them.
+const TF = '--trace-protector-invalidation --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 '
+    + '--no-concurrent-recompilation';
+function stubText(log, ver) {
+    const v = VER[ver] ?? `printf '%s\\n' ${shq(ver)}; exit 0`;
+    return ['#!/bin/bash', 'p="${TMPDIR:-/nonexistent-ia-s26}/import-audit."; l=; s=',
+        'for a in "$@"; do',
+        '  if [[ "$a" == "$p"* ]]; then r=${a#"$p"}; case "$r" in */*) a="\\$T/${r#*/}" ;; *) a=\'$T\' ;; esac; fi',
+        '  l="$l$s$a"; s=\' \'', 'done', '[[ -z "${IA_MODULE_PATH+x}" ]] || l="$l @${IA_MODULE_PATH##*/}"',
+        'l=${l//$\'\\n\'/?}; l=${l//$\'\\r\'/?}', `printf '%s\\n' "$l" >> ${shq(log)}`,
+        'case "$1" in', `  --version) ${v} ;;`, `  --v8-options) cat ${shq(OPTS_FIX)}; exit 0 ;;`, 'esac',
+        'if [[ "${IA_MODULE_PATH:-}" == */canary.mjs ]]; then',
+        "  printf '%s\\n' '@@LITE-MARK start' 'Invalidating protector cell ArraySpeciesLookupChain' '@@LITE-MARK end'",
+        "  printf '%s\\n' 'B globals=144 protos=1046 statics=2000 resources=0' 'R ok' >&3", '  exit 0', 'fi',
+        "printf '%s\\n' '@@LITE-MARK start' '@@LITE-MARK end'",
+        "printf '%s\\n' 'B globals=144 protos=1046 statics=2000 resources=2' 'R ok' >&3", 'exit 0', ''].join('\n');
+}
+ORACLE.stub = (row, c, r) => {
+    const why = msg(r);
+    assert.equal(r.status, 0, `${row.id} ${why}`);
+    assert.match(r.stdout, /\nVERDICT CLEAN\n$/, `${row.id}: the last line, ${why}`);
+    const drv = (m) => `${TF} $T/audit.mjs @${m}`;
+    assert.deepEqual(c.spawns(), ['--version', drv('canary.mjs'), drv('Mod.mjs'), drv('Mod.mjs')],
+        `${row.id}: the stub node calls, ${why}`);
+    tmpEmpty(row, c);
+};
+const VS_ROWS = ['v24.22.3', 'v26.8.2', 'v27.0.0-alpha.0.1.0'].map((v) => ({
+    id: `VS-${v.split('.')[0].slice(1)}`, title: `${v} through the stub node, --runs 2: rc 0 CLEAN, exactly 4 calls`,
+    kind: 'stub', fake: stubText, ver: v, args: (c) => ['--runs', '2', c.mod],
+    env: () => ({ IA_MODULE_PATH: undefined }),
+}));
+const VS_IDS = VS_ROWS.map((r) => r.id);
+const STUB_MUTS = {
+    'M-NOCAN': { what: 'the canary spawn -> `:`',
+        from: 'run_one_audit "canary" "$CANARY_RAW" "$TMP_DIR/audit.mjs" "$TMP_DIR/canary.mjs"\n', to: ':\n' },
+    'M-RUN1': { what: 'the run loop starts at 2', from: 'seq 1 "$RUNS"', to: 'seq 2 "$RUNS"' },
+    'M-RUNN': { what: 'the run loop drops the last run', from: 'seq 1 "$RUNS"', to: 'seq 1 $((RUNS - 1))' },
+    'M-RUNX': { what: 'the run loop starts at 0', from: 'seq 1 "$RUNS"', to: 'seq 0 "$RUNS"' },
+};
+function vsFailing(root) {
+    const failing = [], why = [];
+    for (const row of VS_ROWS) {
+        const e = runRow(row, root);
+        if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
+    }
+    return { failing, why: why.join('\n') };
+}
+for (const row of VS_ROWS) {
+    test(`[${row.id}] ${row.title}`, { skip }, () => {
+        const e = runRow(row, ROOT);
+        if (e) throw e;
+    });
+}
+for (const [id, m] of Object.entries(STUB_MUTS)) {
+    test(`[VS ${id}] ${m.what}: ${VS_IDS.join(' ')} each fail`, { skip }, () => {
+        const { failing, why } = vsFailing(mutRoot(id, STUB_MUTS));
+        assert.deepEqual(failing, VS_IDS, `${id}: the failing VS rows\n${why}`);
+    });
+}
+test(`[VS M-0] revert check: the unmutated private copy passes ${VS_IDS.join(' ')}`, { skip }, () => {
+    const { failing, why } = vsFailing(mutRoot('M-0', STUB_MUTS));
+    assert.deepEqual(failing, [], why);
+});
 
 // ---- DC (G2 B2): the DIE census of the root's CLI section (a text gate, no spawn) ----
 // Site keys: `[<case arm>) ]<die text | nl_refuse <label> | nl_dir <label> | need | rep_refuse | v8fl_check | usage |

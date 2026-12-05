@@ -9,8 +9,8 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, copyFileSync, lstatSync, readlinkSync,
-    realpathSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+    realpathSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
@@ -675,6 +675,125 @@ test('R2 control: the same layout UNmutated passes merged-clean-record-reject (S
     assert.deepEqual([v.stage, v.verdict, v.outcome.res], ['kill', 'SURVIVED', 'pass'], JSON.stringify(v));
     assert.deepEqual(leftovers(), []);
 });
+// ---- G4A5 (S26 Unit B TASK 4, ASSERTION A4): the spawn ledger of runMutant ----------------------------------------
+// capSync (spawn-cap.mjs) calls the builtin ESM import `spawnSync` of node:child_process, so a child node started with
+// `--import <preload>` sees every spawn: the preload wraps the child_process spawn / exec family (each one
+// logged, so a spawn outside spawnSync is counted too) and calls syncBuiltinESMExports(), which moves the live
+// ESM bindings. The
+// runner (a child, spawned via capSync) runs M.runMutant on 2 data-row mutants and writes each one's ledger as JSON.
+// Oracle: exactly [bash -n <copy>, node --check <dir of copy>/driver.mjs, bash <copy> ...] (the kill: /bin/bash -c
+// <wrap> ... /bin/bash <copy> ...), in that order; the same 3 on a refusal leg (toolRun's refused path is one spawn).
+// Control: a private lib copy whose runMutant skips driverCheck -> 2 spawns, no --check, red.
+const LEDGER_IDS = ['MJ1', 'M_pext'];
+const LEDGER_CAP = 240000;
+const LEDGER_PRELOAD = [
+    "import cp from 'node:child_process';",
+    "import { syncBuiltinESMExports } from 'node:module';",
+    'const L = (globalThis.__IA_SPAWNS = []);',
+    "for (const fn of ['spawnSync', 'spawn', 'execFileSync', 'execFile', 'execSync', 'exec', 'fork']) {",
+    '    const orig = cp[fn];',
+    '    cp[fn] = function (cmd, args, ...rest) {',
+    '        L.push({ fn, cmd: String(cmd), args: Array.isArray(args) ? args.map(String) : [] });',
+    '        return orig.call(this, cmd, args, ...rest);',
+    '    };',
+    '}',
+    'syncBuiltinESMExports();',
+    ''].join('\n');
+const LEDGER_RUNNER = [
+    "import { writeFileSync } from 'node:fs';",
+    'const [libUrl, idsJson, out, root] = process.argv.slice(2);',
+    'const L = globalThis.__IA_SPAWNS;',
+    "if (!Array.isArray(L)) throw new Error('ledger preload not loaded');",
+    'const M = await import(libUrl);',
+    'const rows = M.readTable().rows;',
+    'const res = [];',
+    'for (const id of JSON.parse(idsJson)) {',
+    '    const row = rows.find((r) => r.id === id);',
+    "    if (row === undefined) throw new Error('no table row ' + id);",
+    '    const kind = M.kindOf(row);',
+    '    L.length = 0;',
+    '    const v = M.runMutant(row, { root });',
+    "    const error = v.outcome.error || '';",
+    '    res.push({ id, kind, stage: v.stage, verdict: v.verdict, error, spawns: L.slice() });',
+    '}',
+    'writeFileSync(out, JSON.stringify({ execPath: process.execPath, res }));',
+    ''].join('\n');
+function ledgerRun(libFile, what) {
+    const d = mkdtempSync(join(META_TMP, 'ia-ledger-'));
+    try {
+        const pre = join(d, 'preload.mjs');
+        const run = join(d, 'runner.mjs');
+        const out = join(d, 'ledger.json');
+        writeFileSync(pre, LEDGER_PRELOAD);
+        writeFileSync(run, LEDGER_RUNNER);
+        const r = capSync(process.execPath, ['--import', pathToFileURL(pre).href, run, pathToFileURL(libFile).href,
+            JSON.stringify(LEDGER_IDS), out, M.ROOT], { cwd: d, env: M.cleanEnv(), encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, LEDGER_CAP, what);
+        assert.equal(r.status, 0, `${what}: rc ${r.status} signal ${r.signal}\n${r.stderr}`);
+        return JSON.parse(readFileSync(out, 'utf8'));
+    } finally {
+        rmSync(d, { recursive: true, force: true });
+    }
+}
+const ledgerShape = (e) => JSON.stringify(e.spawns.map((x) => [x.fn, x.cmd, ...x.args.slice(0, 2)]));
+function ledgerProblems(e, node) {
+    const p = [];
+    const s = e.spawns;
+    if (s.length !== 3) p.push(`${e.id}: ${s.length} spawns, want 3`);
+    const [a, b, c] = s;
+    const copy = a && a.args.length === 2 && a.args[0] === '-n' ? a.args[1] : null;
+    if (!a || a.fn !== 'spawnSync' || a.cmd !== '/bin/bash' || copy === null
+        || !/\/ia-mut-[^/]+\/import-audit\.sh$/.test(copy)) p.push(`${e.id}: spawn 1 is not bash -n <copy>`);
+    const want2 = JSON.stringify(['--check', copy === null ? '' : join(dirname(copy), 'driver.mjs')]);
+    if (!b || b.fn !== 'spawnSync' || b.cmd !== node || JSON.stringify(b.args) !== want2) {
+        p.push(`${e.id}: spawn 2 is not node --check <dir>/driver.mjs`);
+    }
+    const i = c && copy !== null ? c.args.indexOf(copy) : -1;
+    if (!c || c.fn !== 'spawnSync' || c.cmd !== '/bin/bash' || c.args[0] !== '-c' || i < 2
+        || c.args[i - 1] !== '/bin/bash') {
+        p.push(`${e.id}: spawn 3 is not bash <copy> ...`);
+    }
+    return p;
+}
+test('G4A5 ledger: runMutant spawns exactly [bash -n <copy>, node --check <dir>/driver.mjs, bash <copy> ...]',
+    (t) => {
+        const L = ledgerRun(join(M.PKG, 'test', 'ia-mutants-lib.mjs'), 'G4A5 ledger runner');
+        assert.deepEqual(L.res.map((e) => e.id), LEDGER_IDS);
+        for (const e of L.res) {
+            t.diagnostic(`${e.id} (${e.kind}): stage ${e.stage} verdict ${e.verdict} ledger ${ledgerShape(e)}`);
+            assert.ok(e.kind === 'probe' || e.kind === 'exact', `${e.id}: kind ${e.kind}, want a data row`);
+            assert.deepEqual(ledgerProblems(e, L.execPath), [], `${ledgerShape(e)} ${e.error}`);
+        }
+        assert.deepEqual(leftovers(), []);
+    });
+test('G4A5 control: a lib copy whose runMutant skips driverCheck spawns 2 (no node --check), red on the ledger oracle',
+    (t) => {
+        const d = mkdtempSync(join(META_TMP, 'ia-ledger-ctl-'));
+        try {
+            const td = join(d, 'test');
+            mkdirSync(td);
+            for (const f of ['import-audit-rows.mjs', 'spawn-cap.mjs', 'ia-live.mjs']) {
+                copyFileSync(join(M.PKG, 'test', f), join(td, f));
+            }
+            symlinkSync(join(M.PKG, 'test', 'fixtures'), join(td, 'fixtures'));
+            const from = 'const d = driverCheck(m.m.copy, o);';
+            const parts = rd(join(M.PKG, 'test', 'ia-mutants-lib.mjs')).split(from);
+            assert.equal(parts.length - 1, 1, 'G4A5 control anchor must match exactly once');
+            writeFileSync(join(td, 'ia-mutants-lib.mjs'), parts.join("const d = { ok: true, why: '' };"), 'latin1');
+            const L = ledgerRun(join(td, 'ia-mutants-lib.mjs'), 'G4A5 control runner');
+            assert.deepEqual(L.res.map((e) => e.id), LEDGER_IDS);
+            for (const e of L.res) {
+                const p = ledgerProblems(e, L.execPath);
+                t.diagnostic(`${e.id} control: ${ledgerShape(e)} -> ${p.join('; ')}`);
+                assert.equal(e.spawns.length, 2, ledgerShape(e));
+                assert.ok(!e.spawns.some((x) => x.args[0] === '--check'), ledgerShape(e));
+                assert.ok(p.includes(`${e.id}: 2 spawns, want 3`), p.join('; '));
+            }
+        } finally {
+            rmSync(d, { recursive: true, force: true });
+        }
+        assert.deepEqual(leftovers(), []);
+    });
 test('A5 this file leaves no ia-mut- / ia-row- dir in its private TMPDIR', () => {
     assert.deepEqual(leftovers(), []);
 });
