@@ -17,9 +17,10 @@
 # tier on every push; on every other node it asserts the exit codes and the spawn count only
 # (test/deopt-diff-live.test.mjs). Hidden-death detection (death-reporter) is node >= 24 only: its row skips on 22.
 # import-audit (Q-IA-CI22SHIP (a)): self-test on every leg incl. node 22 (no real node spawn); verdict rows 24 / 26 /
-# 26.8.2. C-MAWK (Q-G3-MAWK (a); Q-S18-MAWKLANES (a)): npm test runs the import-audit row files with the PATH awk; one
-# more step runs the 5 row files again with mawk first on PATH (IA_TEST_AWK_DIR), then the root's --self-test with
-# mawk first on PATH, on the ubuntu legs except node 22.
+# 26.8.2. C-MAWK (Q-G3-MAWK (a); Q-S18-MAWKLANES (a); A32): npm test runs the import-audit row files and the awk-unit
+# file with the PATH awk; one more step runs the 5 row files and test/import-audit-awk-units.test.mjs again with mawk
+# first on PATH (IA_TEST_AWK_DIR), then the root's --self-test with mawk first on PATH, on the ubuntu legs except
+# node 22.
 
 name: ci
 
@@ -93,11 +94,12 @@ jobs:
         run: test "$(git rev-parse --is-shallow-repository)" = false
       - name: npm test
         run: npm test
-      # C-MAWK (Q-G3-MAWK (a)): the 5 import-audit row files again, mawk first on PATH via IA_TEST_AWK_DIR (the row
-      # helper, test/import-audit-rows.mjs awkDir, fails closed unless that awk's -W version says mawk). ubuntu only:
+      # C-MAWK (Q-G3-MAWK (a)): the 5 import-audit row files and (C-MAWK A32) the awk-unit file
+      # test/import-audit-awk-units.test.mjs again, mawk first on PATH via IA_TEST_AWK_DIR (the row helper,
+      # test/import-audit-rows.mjs awkDir, fails closed unless that awk's -W version says mawk). ubuntu only:
       # macOS ships BSD awk and no mawk. Node 22 is the only leg left out (verdict rows are 24+, Q-IA-CI22SHIP (a)),
       # written as != '22' so the 26.8.2 leg and a future 27 matrix entry still qualify. No install, no download:
-      # a runner image without mawk turns this step red. After the row files, the same step runs
+      # a runner image without mawk turns this step red. After those 6 test files, the same step runs
       # `bash import-audit.sh --self-test` with the same mawk shim first on PATH (C-MAWK A28, Q-S18-MAWKLANES (a): the
       # root's awk checks over crafted traces under mawk; it replaced research-capture.yml's mawk self-test lane).
       - name: import-audit rows (mawk first)
@@ -114,7 +116,7 @@ jobs:
           esac
           fs=(test/import-audit-probes-core.test.mjs test/import-audit-probes-premise.test.mjs
             test/import-audit-probes-merged.test.mjs test/import-audit-attacks.test.mjs
-            test/import-audit-assert.test.mjs)
+            test/import-audit-assert.test.mjs test/import-audit-awk-units.test.mjs)
           for f in "${fs[@]}"; do
             test -f "$f" || { echo "::error::import-audit rows (mawk first): no $f (C-MAWK)"; exit 1; }
           done

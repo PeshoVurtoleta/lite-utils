@@ -74,8 +74,9 @@ jobs:
         run: test "$(git rev-parse --is-shallow-repository)" = false
       - name: npm test
         run: npm test
-      # C-MAWK as ci.yml (Q-G3-MAWK (a); Q-S3-NIGHTLYMAWK (a)): the 5 import-audit row files again, mawk first on PATH
-      # via IA_TEST_AWK_DIR, then `bash import-audit.sh --self-test` with the same mawk shim first on PATH (C-MAWK A28,
+      # C-MAWK as ci.yml (Q-G3-MAWK (a); Q-S3-NIGHTLYMAWK (a)): the 5 import-audit row files and (C-MAWK A32)
+      # test/import-audit-awk-units.test.mjs again, mawk first on PATH via IA_TEST_AWK_DIR, then
+      # `bash import-audit.sh --self-test` with the same mawk shim first on PATH (C-MAWK A28,
       # Q-S18-MAWKLANES (a)); ubuntu, every node but 22 (the latest leg qualifies). No install: no mawk = red step.
       - name: import-audit rows (mawk first)
         if: runner.os == 'Linux' && matrix.node != '22'
@@ -91,7 +92,7 @@ jobs:
           esac
           fs=(test/import-audit-probes-core.test.mjs test/import-audit-probes-premise.test.mjs
             test/import-audit-probes-merged.test.mjs test/import-audit-attacks.test.mjs
-            test/import-audit-assert.test.mjs)
+            test/import-audit-assert.test.mjs test/import-audit-awk-units.test.mjs)
           for f in "${fs[@]}"; do
             test -f "$f" || { echo "::error::import-audit rows (mawk first): no $f (C-MAWK)"; exit 1; }
           done

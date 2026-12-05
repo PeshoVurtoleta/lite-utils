@@ -3,8 +3,8 @@
 // C-S5, C-HELPERS, C-ROWIDS, C-RESEARCH). Awk-unit rows for the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK.
 // Each row reads the program text from the root M.ROOT points at (the line `NAME='` up to the next line that is
 // exactly `'`, start line matched exactly once), runs it with awk under H.rowEnv (LC_ALL=C; IA_TEST_AWK_DIR puts mawk
-// first on PATH when set; no CI step sets it for this file yet: FILLER 421) on a fixed stdin, and pins the WHOLE
-// output. Kills (neon T1 survivors):
+// first on PATH when set; the ci.yml / nightly.yml mawk-first step sets it for this file, C-MAWK A32) on a fixed stdin,
+// and pins the WHOLE output. Kills (neon T1 survivors):
 //   AU-trace-no-marks      T1-21  `st != 2 && m == ""` -> `st == 1 && m == ""` (no marker at all -> no M -> CLEAN)
 //   AU-fd3-dup-baseline    T1-23  `b_ok != 1 || ` -> `b_ok < 1 || ` (two B lines accepted -> CLEAN)
 //   AU-fd3-globals-floor   T1-24  `g < 60 || ` -> `g < 0 || ` (dead globals walk -> CLEAN); each floor pinned alone
