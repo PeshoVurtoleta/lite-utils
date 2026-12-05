@@ -2345,27 +2345,32 @@ doc test checks that README and llms.txt carry the -h list, whitespace-collapsed
 `.handoff/ia-140/G7/s17/CONTRACT.md`.
 Root 2152dacf at b7115c3.
 
-**#183 import-audit --self-test: B7-canary-markers once read the drain reason instead of the marker reason (OPEN
-cause; flaky test, fail closed).** One macOS CI leg (run 47428097542, job 145413085529, node 26, 922875a; npm test
-5784 tests, 1 fail) failed the control row "the unmutated copy's --self-test reads ok for label B7-canary-markers"
-(test/ia-mutants-selftest.test.mjs:75): the check's stub canary (IA_STUB_CANARY_NOEND=1, import-audit.sh:1470) read
-rc 2, 0 module runs and VERDICT NO-VERDICT, but with the reason `protector liveness canary failed (fd 1/3 held open
-by a descendant (drain cat exit 0/137))` instead of `(markers: no @@LITE-MARK end)`. Inferred, not confirmed: the
-fd-3 drain cat (exit 137 = SIGKILL) was killed by the run watchdog at --timeout 15 s (import-audit.sh:994-998)
-while tflag was absent when the node wait returned (:1003-1004); the stub spawns nothing for this check
-(:1171-1193). Cause UNCONFIRMED (hypothesis only: on a loaded runner the stub canary exited just inside the 15 s
-bound and the watchdog fired before the cat read EOF, a reason race at the timeout boundary; the whole --self-test
-took 25.5 s on that leg vs 16.4-18.1 s on the ubuntu node 24 / 26 / 26.8.2 legs of the same run (node 22 skips
-it)). The verdict failed closed; only the pinned reason differed. Ruled Q-S22-B7RED (a) "Record, fix after 1.4.0"
-(maintainer, 2026-12-05, ia-140-s22): import-audit.sh stays frozen for 1.4.0; the same check failing with that same
-drain reason again counts as this entry; any other red is a new finding (stops the burst, C-B7RACE). Rule: a reason
-pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. Tier: DETERMINISTIC row;
-the occurrence count is REPORTED: 1 failing leg of 8 on 922875a (the other 7 legs green: ubuntu node 24 / 26 /
-26.8.2 and macOS node 24 / 26.8.2 passed the row, the two macOS legs read after the run (HISTORY ia-140-s23, FILLER
-435); the node 22 legs skip it); 0 recurrences since (CI 47459872833 on b30be32 and 47464643758 on e9617bc, 8 / 8
-green each, no B7-canary-markers drain line; the s23 gate and the 1.4.0 release gate on macOS, 0 fail). Line numbers
-at b30be32 (import-audit.sh unchanged since 922875a). Evidence (local, untracked):
-`.handoff/ia-140/evidence/s22-ci/UNIT0.md`, `.handoff/ia-140/evidence/s22-ci/job-145413085529.log`,
-`.handoff/ia-140/evidence/s21-ci/ubuntu-latest-node*.log`, `.handoff/ia-140/evidence/s23-ci/UNIT0.md`,
-`.handoff/ia-140/evidence/s23-gate/summary.txt`, `.handoff/rel-140/evidence/summary.txt`, `.handoff/ia-140/SPEC.md`
-C-B7RACE / A33.
+**#183 import-audit --self-test: B7-canary-markers once read the drain reason instead of the marker reason (mechanism
+CONFIRMED, trigger a host fact; fixed in 1.4.1, s25).** One macOS CI leg (run 47428097542, job 145413085529, node 26,
+922875a; npm test 5784 tests, 1 fail) failed the control row "the unmutated copy's --self-test reads ok for label
+B7-canary-markers" (test/ia-mutants-selftest.test.mjs:75): the check's stub canary (IA_STUB_CANARY_NOEND=1,
+import-audit.sh:1470) read rc 2, 0 module runs and VERDICT NO-VERDICT, but with the reason `protector liveness canary
+failed (fd 1/3 held open by a descendant (drain cat exit 0/137))` instead of `(markers: no @@LITE-MARK end)`. Mechanism
+CONFIRMED (s25): the fd-3 drain cat opened its FIFO and then stalled past --timeout 15 s; the run watchdog SIGKILLed it
+(exit 137, import-audit.sh:994-998) while tflag was absent when the node wait returned (:1003-1004), which gives that
+reason. Reproduced 8 / 8 by S25 probe P2 (a stalled drain cat gives exactly `(drain cat exit 0/137)`); a stub canary
+ending at the bound reads `timed out` instead, 0 / 180 runs drain. What stalled the cat on the runner is a host fact,
+unobservable. The stub spawns nothing for this check (:1171-1193). The whole --self-test took 25.5 s on that leg vs
+16.4-18.1 s on the ubuntu node 24 / 26 / 26.8.2 legs of the same run (node 22 skips it). The verdict failed closed; only
+the pinned reason differed. Ruled Q-S22-B7RED (a) "Record, fix after 1.4.0" (maintainer, 2026-12-05, ia-140-s22):
+import-audit.sh stays frozen for 1.4.0; the same check failing with that same drain reason again counts as this entry;
+any other red is a new finding (stops the burst, C-B7RACE). Fix (1.4.1, 95dad83; Q-S25-B7FIX (a) "Headroom only"): the
+27 --self-test stub checks that reach a run (26 call sites; the NF v26 / v27 loop is one site) pass --timeout 60; A6,
+the RS-wdog checks and the refusal sites keep their bound; declined: a reworded drain reason, loosened B7 pins. Gate:
+test/import-audit-b7stall.test.mjs (5 tests; a PATH cat shim stalls only the B7 drain cat 20 s, every check reads ok; a
+twin without the B7 check's --timeout 60 must read the drain reason; revert check: on 5732c51 4 of 5 rows fail). Rule: a
+reason pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. Tier: DETERMINISTIC row;
+the occurrence count is REPORTED: 1 failing leg of 8 on 922875a (the other 7 legs green: ubuntu node 24 / 26 / 26.8.2
+and macOS node 24 / 26.8.2 passed the row, the two macOS legs read after the run (HISTORY ia-140-s23, FILLER 435); the
+node 22 legs skip it); 0 recurrences since (CI 47459872833 on b30be32 and 47464643758 on e9617bc, 8 / 8 green each, no
+B7-canary-markers drain line; the s23 gate and the 1.4.0 release gate on macOS, 0 fail). Line numbers at b30be32
+(import-audit.sh unchanged since 922875a). Evidence (local, untracked): `.handoff/ia-140/evidence/s22-ci/UNIT0.md`,
+`.handoff/ia-140/evidence/s22-ci/job-145413085529.log`, `.handoff/ia-140/evidence/s21-ci/ubuntu-latest-node*.log`,
+`.handoff/ia-140/evidence/s23-ci/UNIT0.md`, `.handoff/ia-140/evidence/s23-gate/summary.txt`,
+`.handoff/rel-140/evidence/summary.txt`, `.handoff/ia-140/SPEC.md` C-B7RACE / A33, `.handoff/s25/probe/FINDINGS-U1.md`,
+`.handoff/s25/evidence/b7stall-revert.log`.

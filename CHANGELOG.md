@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- import-audit `--self-test`: the 27 stub checks that reach a run (26 call sites; one loop site runs the Node 26 and 27
+  checks) now pass `--timeout 60` (was the default 15 s), so a host stall under 60 s can no longer flip a pinned reason
+  (LEDGER #183; Q-S25-B7FIX (a) "Headroom only"). The 1.4.0 symptom: on one macOS CI leg the check B7-canary-markers
+  read the drain reason (`fd 1/3 held open by a descendant (drain cat exit 0/137)`) instead of the markers reason; the
+  verdict failed closed. A6, the RS-wdog watchdog checks and the refusal sites keep their own bound; the audit path, the
+  CLI, the exit codes and every reason string are unchanged; still 81 checks.
+
+### Tests
+
+- `test/import-audit-b7stall.test.mjs` (5 tests): a census of the self-test slice; one `--self-test` of a private
+  copy of the root with a PATH `cat` shim stalling only the B7 run's fd-3 drain cat 20 s (every check ok); and a twin
+  without that check's ` --timeout 60`, the must-fail control (exactly that check reads the drain reason).
+
 ## [1.4.0] - 2026-12-05
 
 Minor: a new tool, import-audit. No other shipped tool changed since 1.3.2; their CLIs and exit codes are unchanged.

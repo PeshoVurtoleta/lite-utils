@@ -753,6 +753,13 @@ Test files of import-audit (new in 1.4.0; repo-only; counted in the total above)
 - Helpers (no tests): `test/import-audit-rows.mjs` (the shared rows), `test/ia-mutants-lib.mjs` (the mutant helper)
   and `test/ia-live.mjs` (the node-major refusal check).
 
+Added after the 1.4.0 gate (repo-only; NOT in the totals above):
+
+- `test/import-audit-b7stall.test.mjs` (5; new in 1.4.1; one `node --test` run of this file and
+  `test/spawn-cap.test.mjs`, 2026-12-05, macOS arm64, the 95dad83 files: 5 / 5 pass; a measurement, not a
+  guarantee): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s and the live root reads
+  every check ok; a twin without that check's `--timeout 60` must fail it with the drain reason.
+
 Scripts: `npm test`, `npm run build` (regenerate the eight bash roots from `src/` and `lib/`, and copy
 `alloc-per-op.mjs` from `src/`).
 
