@@ -19,6 +19,9 @@
 //      present, its fs=(...) == FILES of test/import-audit-rows.mjs + test/import-audit-awk-units.test.mjs, node --test
 //      fed "${fs[@]}" after the export, and `PATH="$d:$PATH" bash import-audit.sh --self-test` exactly once, after the
 //      node --test command's last line (C-MAWK A28). No spawn.
+//   A8 (Q-S26-RCTOKEN (a); s26 TASK 3) research-capture.yml: no line outside a comment matches /ia-|import-audit|Q-IA-/
+//      (a substring match: an in-word `ia-` such as `media-` is flagged too, fail closed), and the comment lines that
+//      match are exactly the one allowlisted line, pinned by its full text (not its line number). No spawn.
 //   A9 (C-TIMEOUT A31 <- Q-S20-CITIME (a); s26 B2 TASK 4) ci.yml and nightly.yml each hold exactly one timeout-minutes
 //      line, at the job level (indent 4), reading `${{ matrix.os == 'macos-latest' && 240 || 180 }}`. No spawn.
 // Must-fail controls: A1 / A2 / A3 run the 861f3d3 package.json (private, no files[], no bin) and must see the old shape
@@ -37,6 +40,11 @@
 // A7m plants, on the live workflow text, a nightly-only body drift, a file dropped from fs=(...), `!= '24'`, a missing
 // export line, the export moved after node --test, the step moved before npm test, the self-test line dropped, the
 // awk-unit file dropped from fs=(...) and the self-test line moved before node --test: each flagged by name.
+// A8 reads the 5c3efa4 research-capture.yml (the ia lanes before their retirement) as a history row: exactly 30
+// non-comment findings and 18 comment findings. It plants, on the live text, a `run: bash import-audit.sh` line, a
+// second comment mention, the allowlisted line edited by one character, the allowlisted line with its token removed,
+// a `media-` word, the allowlisted line duplicated, the allowlisted line indented and a trailing `# import-audit`
+// comment on a run: line: 1 finding each.
 // A9 reads the f2d04b7 ci.yml and nightly.yml (`timeout-minutes: 180`) as a history row (exactly 1 finding per file)
 // and plants, per live file, 240 -> 200, `|| 180` -> `|| 240`, the line duplicated, the line removed and the line at
 // indent 6 (step level): 1 finding each.
@@ -642,6 +650,82 @@ test(`A7 RED (history): the ${A7_IA_SHA} ci.yml and nightly.yml (1.3.2) each lac
             assert.deepEqual(selfTestProblems(f, iaShow(f)), [`${f}: import-audit.sh: 0 self-test steps, want 1`]);
         }
     });
+
+// ---- A8 (Q-S26-RCTOKEN (a) "non-comment lines 0 tokens + a 1-line comment allowlist"; s26 TASK 3) ----
+// research-capture.yml runs research lanes only: after the ia lane retirement (636ebb0) no import-audit token may run
+// there. A comment line is /^\s*#/; any other line (a trailing `# ...` on a run: line too) is code. Pure text, no
+// spawn.
+const RC = '.github/workflows/research-capture.yml';
+const RC_SHA = '5c3efa4';   // before the ia lane retirement: 30 code lines and 18 comment lines hold a token
+const RC_TOKEN = /ia-|import-audit|Q-IA-/;
+// the one allowlisted comment line (s21 U2), whole-line text
+const RC_ALLOW = "# import-audit root's --self-test runs under mawk in ci.yml / nightly.yml); "
+    + 'the bc lanes are unchanged (they pass';
+const RC_CODE = 'non-comment token';
+const RC_NOTE = 'comment token, not the allowlisted line';
+// one workflow text -> problems, each naming file:line and the line text; a missing allowlisted line is a finding
+// (a stale allowlist fails closed) unless an edited copy of it is already flagged as an unlisted comment
+function rcTokenProblems(file, yaml) {
+    const p = [];
+    let seen = 0;
+    let unlisted = 0;
+    yaml.split('\n').forEach((l, i) => {
+        if (!RC_TOKEN.test(l)) return;
+        if (!/^\s*#/.test(l)) { p.push(`${file}:${i + 1} ${RC_CODE}: ${l.trim()}`); return; }
+        if (l === RC_ALLOW && seen++ === 0) return;
+        unlisted++;
+        p.push(`${file}:${i + 1} ${RC_NOTE}: ${l.trim()}`);
+    });
+    if (seen === 0 && unlisted === 0) p.push(`${file}: the allowlisted comment line is absent (stale allowlist)`);
+    return p;
+}
+test('A8 research-capture.yml: 0 import-audit tokens outside comments; the comment hits are exactly the allowlisted '
+    + 'line (Q-S26-RCTOKEN (a))', () => {
+    assert.deepEqual(rcTokenProblems(RC, readFileSync(join(ROOT, RC), 'utf8')), []);
+});
+test('A8 controls: a run: bash import-audit.sh line, a second comment mention, the allowlisted line edited by one '
+    + 'char or stripped of its token, a media- word, a trailing # import-audit on a run: line: 1 finding each', () => {
+    const y = readFileSync(join(ROOT, RC), 'utf8');
+    assert.equal(y.split(`\n${RC_ALLOW}\n`).length - 1, 1, 'live: the allowlisted line (control anchor)');
+    const n = y.split('\n').length;   // a line appended after the final newline lands on line n
+    const at = (line) => y.endsWith('\n') ? `${y}${line}\n` : `${y}\n${line}\n`;
+    const atN = y.endsWith('\n') ? n : n + 1;
+    const allowAt = y.split('\n').indexOf(RC_ALLOW) + 1;
+    const edited = RC_ALLOW.replace('the bc lanes', 'the bc lane');
+    const cases = [
+        ['run: bash import-audit.sh', at('        run: bash import-audit.sh'),
+            `${RC}:${atN} ${RC_CODE}: run: bash import-audit.sh`],
+        ['second comment mention', at('# see the import-audit lanes'),
+            `${RC}:${atN} ${RC_NOTE}: # see the import-audit lanes`],
+        ['allowlisted line edited by one char', y.split(RC_ALLOW).join(edited),
+            `${RC}:${allowAt} ${RC_NOTE}: ${edited}`],
+        ['allowlisted line token removed', y.split(RC_ALLOW).join(RC_ALLOW.replace('import-audit', 'importaudit')),
+            `${RC}: the allowlisted comment line is absent (stale allowlist)`],
+        ['media- word (substring match, flagged)', at('        run: echo media-type'),
+            `${RC}:${atN} ${RC_CODE}: run: echo media-type`],
+        ['trailing comment on a run: line', at('        run: echo ok # import-audit'),
+            `${RC}:${atN} ${RC_CODE}: run: echo ok # import-audit`],
+        ['allowlisted line duplicated', at(RC_ALLOW), `${RC}:${atN} ${RC_NOTE}: ${RC_ALLOW}`],
+        ['allowlisted line indented', y.split(`\n${RC_ALLOW}\n`).join(`\n  ${RC_ALLOW}\n`),
+            `${RC}:${allowAt} ${RC_NOTE}: ${RC_ALLOW}`],
+    ];
+    for (const [label, text, want] of cases) assert.deepEqual(rcTokenProblems(RC, text), [want], label);
+});
+const haveRC = capSync('git', ['cat-file', '-e', `${RC_SHA}^{commit}`],
+    { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A8 RC').status === 0
+    ? true : `commit ${RC_SHA} not available (shallow clone?)`;
+test(`A8 RED (history): the ${RC_SHA} research-capture.yml (ia lanes live) gives exactly 30 non-comment and 18 comment `
+    + 'findings', { skip: histSkip(haveRC) }, () => {
+    const g = capSync('git', ['show', `${RC_SHA}:${RC}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000,
+        'git show A8 RC');
+    assert.equal(g.status, 0,
+        `git show ${RC_SHA}:${RC} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
+    const p = rcTokenProblems(RC, g.stdout);
+    const kind = (k) => p.filter((x) => x.includes(` ${k}: `)).length;
+    assert.equal(kind(RC_CODE), 30, p.join('\n'));
+    assert.equal(kind(RC_NOTE), 18, p.join('\n'));
+    assert.equal(p.length, 48, p.join('\n'));
+});
 
 // ---- A7m (C-MAWK A8, Q-S3-MAWKGATE (a); C-MAWK A32) ----
 // The ubuntu mawk-first step of ci.yml / nightly.yml, pure text (no spawn). Oracle for its file list: FILES of
