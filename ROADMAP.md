@@ -23,8 +23,13 @@ program, Q-REL-ORDER (a)).
 1.3.2 RELEASED 2026-12-03: commit f2d04b7, tag v1.3.2, npm latest 1.3.2 (inlining-budget-diff F-V1, the fv1-132
 program).
 1.4.0 RELEASED 2026-12-05: commit 5732c51, tag v1.4.0, npm latest 1.4.0 (import-audit, the ia-140 program).
-Next: the post-1.4.0 patch (the B7-canary-markers reason flake, cause UNCONFIRMED, C-B7RACE / LEDGER #183, and the qa
-gap rows, C-QAGAPS), then the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED per
+1.4.1 RELEASED 2026-12-06 (release step prepared by S27; the maintainer tags v1.4.1 on the commit that carries this
+line and publishes npm 1.4.1): the post-1.4.0 patch: the B7-canary-markers reason flake, mechanism CONFIRMED and fixed
+(95dad83, C-B7RACE / LEDGER #183), and the qa gap rows (C-QAGAPS). OPEN: LEDGER #184, a drain-reason NO-VERDICT on the
+self-test check C1/TRUST on the fixed code (one macOS CI leg, cause UNCONFIRMED, test-only, fail-closed; Q-S27-C1TRUST
+(a)); its probe and fix are a later unit.
+Next: 1.4.2, the LEDGER #184 C1/TRUST probe and fix (the post-1.4.1 round; L12 waits), then the L12
+bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED per
 Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
@@ -281,6 +286,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.4.0 import-audit (ia-140, bursts S1-S23): RELEASED 2026-12-05 (commit 5732c51, tag v1.4.0, npm 1.4.0; gate =
      tree ad98226 + the 6 release-step files: 5789 tests, 5769 pass, 0 fail, 20 skip, 2081 s, host QUIET at start;
      mocks corpus 244/244).
+     1.4.1 patch (bursts S25-S27; LEDGER #183 fix 95dad83, C-QAGAPS rows 8d53ab2 + 04c8a98): release step prepared
+     2026-12-06 by S27 (gate = tree 04c8a98 + the 7 release-step files: 5822 tests, 5802 pass, 0 fail, 20 skip,
+     2170 s, host PRELIMINARY at start; mocks corpus 244/244); tag / push / publish by the maintainer. LEDGER #184
+     (C1/TRUST drain-reason NO-VERDICT, one macOS CI leg on 95dad83) stays OPEN (Q-S27-C1TRUST (a)).
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.

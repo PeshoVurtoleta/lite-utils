@@ -2364,7 +2364,9 @@ any other red is a new finding (stops the burst, C-B7RACE). Fix (1.4.1, 95dad83;
 the RS-wdog checks and the refusal sites keep their bound; declined: a reworded drain reason, loosened B7 pins. Gate:
 test/import-audit-b7stall.test.mjs (5 tests; a PATH cat shim stalls only the B7 drain cat 20 s, every check reads ok; a
 twin without the B7 check's --timeout 60 must read the drain reason; revert check: on 5732c51 4 of 5 rows fail). Rule: a
-reason pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. Tier: DETERMINISTIC row;
+reason pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. The fix covers this
+mechanism only: a drain-reason NO-VERDICT on the fixed code, in another check and far under the 60 s bound, is #184
+(OPEN). Tier: DETERMINISTIC row;
 the occurrence count is REPORTED: 1 failing leg of 8 on 922875a (the other 7 legs green: ubuntu node 24 / 26 / 26.8.2
 and macOS node 24 / 26.8.2 passed the row, the two macOS legs read after the run (HISTORY ia-140-s23, FILLER 435); the
 node 22 legs skip it); 0 recurrences since (CI 47459872833 on b30be32 and 47464643758 on e9617bc, 8 / 8 green each, no
@@ -2374,3 +2376,26 @@ B7-canary-markers drain line; the s23 gate and the 1.4.0 release gate on macOS, 
 `.handoff/ia-140/evidence/s23-ci/UNIT0.md`, `.handoff/ia-140/evidence/s23-gate/summary.txt`,
 `.handoff/rel-140/evidence/summary.txt`, `.handoff/ia-140/SPEC.md` C-B7RACE / A33, `.handoff/s25/probe/FINDINGS-U1.md`,
 `.handoff/s25/evidence/b7stall-revert.log`.
+
+**#184 import-audit --self-test: C1/TRUST read the protector-canary drain reason on the fixed code (OPEN cause;
+test-only, fail-closed; Q-S27-C1TRUST (a)).** One macOS CI leg (run 47499062492, job 145625167701, macos-latest node
+26, 95dad83 = the #183 fix) failed the step `import-audit --self-test` (that leg's npm test step passed with 0 fail; it
+ran 2 h 15 m vs about 1 h 10 m on 5732c51): `FAIL C1/TRUST: fd 1 and fd 3 are pipes (not regular files): got [2:0] want
+[0:1]`, message `NO-VERDICT -- protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit
+137/0))`. The check (import-audit.sh:1407-1411, `IA_STUB_CHECK_PIPES=1 ... --timeout 60 --runs 2`) expects CLEAN; its
+run ended rc 2 at the protector liveness canary (run_one_audit "canary", :1786). The reason chain (:1787-1795) gives
+the drain reason only when neither RUN_WDOG nor RUN_TIMED_OUT is set; `137/0` = the fd-1 drain cat exited 137
+(SIGKILL), the fd-3 drain cat 0 (:1023). The check took about 4.8 s, far under its 60 s bound, so the #183 mechanism
+(the run watchdog firing at the bound, :993-998) does not explain it as written. Same reason string as #183, a
+different check. Cause UNCONFIRMED; candidates, each UNVERIFIED (not probed): a kill from outside the script on the
+slow runner; a tflag / watchdog race (the watchdog writes tflag at :995 before its kills at :996-997; the
+tflag test runs once, when the node wait returns, :1003-1004). The verdict failed closed (NO-VERDICT, never CLEAN);
+only the self-test's expected verdict differed. Ruled Q-S27-C1TRUST (a) "Release, log as OPEN" (maintainer,
+2026-12-05, S27): 1.4.1 ships with this entry OPEN; the 1.4.1 docs claim only that the #183 mechanism is fixed, not
+that the drain-reason NO-VERDICT class is gone; the probe and the fix are a later unit. Not re-run. Tier:
+DETERMINISTIC check (`--self-test`); the occurrence count is REPORTED: 1 failing leg of 8 on the 95dad83 push run; the
+same import-audit.sh passed the step on every leg of the 95dad83 nightly (47524576911, 4 / 4) and of the 8d53ab2 push
+run (47544308838, 8 / 8; macOS node 26 2 h 17 m); at the one S27 read, the 04c8a98 push run (47549864507) had 5 of 8
+legs green and 3 macOS legs in progress, none red. Line numbers at 95dad83 (import-audit.sh unchanged at 04c8a98).
+Evidence (local, untracked): `.handoff/NEXT.md` MAIN SESSION "CI FINDING" (2026-12-05 ~19:15Z),
+`.handoff/s27/evidence/run-47499062492-jobs.txt`, `.handoff/s27/evidence/ci-read-once.txt`.

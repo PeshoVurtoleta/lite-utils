@@ -5,20 +5,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-06
+
+Patch: an import-audit `--self-test` fix and test rows. No CLI, exit code, verdict or reason string changed.
+
 ### Fixed
 
 - import-audit `--self-test`: the 27 stub checks that reach a run (26 call sites; one loop site runs the Node 26 and 27
-  checks) now pass `--timeout 60` (was the default 15 s), so a host stall under 60 s can no longer flip a pinned reason
-  (LEDGER #183; Q-S25-B7FIX (a) "Headroom only"). The 1.4.0 symptom: on one macOS CI leg the check B7-canary-markers
-  read the drain reason (`fd 1/3 held open by a descendant (drain cat exit 0/137)`) instead of the markers reason; the
-  verdict failed closed. A6, the RS-wdog watchdog checks and the refusal sites keep their own bound; the audit path, the
-  CLI, the exit codes and every reason string are unchanged; still 81 checks.
+  checks) now pass `--timeout 60` (was the default 15 s), so in those checks a host stall reaches the run watchdog's
+  bound only when the stall plus the run's own time passes 60 s (LEDGER #183; Q-S25-B7FIX (a) "Headroom only"). The
+  1.4.0 symptom: on one macOS CI leg the check B7-canary-markers read the drain reason (`fd 1/3 held open by a
+  descendant (drain cat exit 0/137)`) instead of the markers reason; the verdict failed closed. A6, the RS-wdog
+  watchdog checks and the refusal sites keep their own bound; the audit path, the CLI, the exit codes and every reason
+  string are unchanged; still 81 checks.
+  This fixes the #183 mechanism only, not every drain-reason NO-VERDICT: on the fixed code (95dad83) one macOS CI leg
+  failed the check C1/TRUST with the drain reason (`drain cat exit 137/0`) after about 4.8 s, far under its 60 s bound;
+  cause UNCONFIRMED, test-only, the verdict failed closed (LEDGER #184, OPEN).
 
 ### Tests
 
 - `test/import-audit-b7stall.test.mjs` (5 tests): a census of the self-test slice; one `--self-test` of a private
   copy of the root with a PATH `cat` shim stalling only the B7 run's fd-3 drain cat 20 s (every check ok); and a twin
   without that check's ` --timeout 60`, the must-fail control (exactly that check reads the drain reason).
+- import-audit qa gap rows (C-QAGAPS), each with a must-fail control: `test/import-audit-cli.test.mjs` VS-24 / VS-26 /
+  VS-27 (the root through a stub node pins the exact call list: `--version`, the canary, 2 runs);
+  `test/audit-sig.test.mjs` A2-ia-20 (20 cycles x 3 signals with a detached fd holder in its own process group);
+  `test/import-audit-probes-merged.test.mjs` (one refused or verdict-leg diagnostic per tool row);
+  `test/ia-mutants-meta.test.mjs` G4A5 (an `--import` preload ledger: exactly `bash -n`, `node --check` and `bash` per
+  mutant); `test/mocks-runner.test.mjs` (`--list` = 86 import-audit cases == the catalogue == the case dirs; teeth
+  rows for n-s-ps1, n-p-e1 and n-v-g5); `test/pack.test.mjs` A9 (the ci.yml / nightly.yml `timeout-minutes`
+  expression) and A8 (research-capture.yml: no `ia-` / `import-audit` / `Q-IA-` token on a non-comment line; one pinned
+  comment line may name import-audit); `test/import-audit-docs.test.mjs` (the README Testing list == the import-audit
+  / ia test files on disk).
+- `npm test`: 5822 tests, 5802 pass / 0 fail / 20 skip in one local run (2026-12-05, node v26.8.2, macOS arm64,
+  /bin/bash 3.2.57, 2170 s, host PRELIMINARY at start (load1 4.51 vs baseline 1.34); the 1.4.1 release gate, tree
+  04c8a98 + the release-step files; 1.4.0: 5789). The 17 import-audit test files: 749 tests, all pass (per-file counts
+  in README Testing). Mocks: 244/244 as expected (not in `npm test`).
 
 ## [1.4.0] - 2026-12-05
 

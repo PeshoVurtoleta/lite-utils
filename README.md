@@ -26,7 +26,7 @@ V8 trace flags, reduce the trace to a normalized multiset, compare it between tw
 line and an exit code. One more bash tool, `import-audit`, audits ONE module instead (CLEAN / DIRTY / NO-VERDICT).
 Anything a tool cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-Install (version 1.4.0), three ways:
+Install (version 1.4.1), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -703,10 +703,10 @@ holds only for the build it was measured on.
 
 ## Testing
 
-`npm test` runs 5789 tests (node:test), 5769 pass / 0 fail / 20 skip in one local run (2026-12-05, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 2081 s, host QUIET at start (load1 1.84 vs baseline 1.34; load15 11.46 at end); the
-1.4.0 release gate, tree ad98226 + the 1.4.0 release-step files, before this line was filled; a measurement, not a
-guarantee).
+`npm test` runs 5822 tests (node:test), 5802 pass / 0 fail / 20 skip in one local run (2026-12-05, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 2170 s, host PRELIMINARY at start (load1 4.51 vs baseline 1.34; load15 13.59 at end);
+the 1.4.1 release gate, tree 04c8a98 + the 1.4.1 release-step files, before this line was filled; a measurement, not
+a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -726,15 +726,16 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
-Test files of import-audit (new in 1.4.0; repo-only; counted in the total above). The count after each file is one
-`node --test` run of that file (2026-12-05, node v26.8.2, macOS arm64, tree b30be32: 16 files, 730 tests, 730 pass /
-0 fail / 0 skip; a measurement, not a guarantee). On node 22, a refusal leg, the mutant runs skip (v22.23.5:
-`test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
+Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1; repo-only; counted in
+the total above). The count after each file is that file's own summary in one `node --test` run of the 17 files
+(2026-12-05, node v26.8.2, macOS arm64, tree 04c8a98 + the 1.4.1 release-step files, right after the release gate:
+17 files, 749 tests, 749 pass / 0 fail / 0 skip, 143 s; a measurement, not a guarantee). On node 22, a refusal leg,
+the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
-- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (121) and
+- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129) and
   `test/import-audit-attacks.test.mjs` (19): the verdict and record assertions, the CLI refusals (flags, `--out`, node
-  majors) and the forgery / attack rows.
-- `test/import-audit-probes-core.test.mjs` (98), `test/import-audit-probes-merged.test.mjs` (42) and
+  majors), the stub-node call list and the forgery / attack rows.
+- `test/import-audit-probes-core.test.mjs` (98), `test/import-audit-probes-merged.test.mjs` (43) and
   `test/import-audit-probes-premise.test.mjs` (74): the probe rows of the audited surfaces and their premise checks,
   with the shared rows in `test/import-audit-rows.mjs`.
 - `test/import-audit-fsview.test.mjs` (18), `test/import-audit-rootsleep.test.mjs` (11) and
@@ -743,22 +744,19 @@ Test files of import-audit (new in 1.4.0; repo-only; counted in the total above)
 - `test/import-audit-awk-units.test.mjs` (5): the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK on fixed input
   (3 rows, each with an in-file must-fail twin), the `A6-hang-tla` probe-row token, and a lanes row; ci.yml's ubuntu
   "import-audit rows (mawk first)" step also runs it under mawk.
-- `test/import-audit-docs.test.mjs` (33): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
-  detected block, both node-major refusal strings, the young-GC tier phrase, and no stale tool-count phrase.
+- `test/import-audit-docs.test.mjs` (36): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
+  detected block, both node-major refusal strings, the young-GC tier phrase, no stale tool-count phrase, and this list
+  against the test files on disk.
 - `test/ia-mutants-rows.test.mjs` (96), `test/ia-mutants-rows-bespoke.test.mjs` (30) and
   `test/ia-mutants-selftest.test.mjs` (45): the 80 root mutants of `import-audit.sh` (48 killed by a data row, 11 by a
   bespoke row, 21 by `--self-test`), each run on a private copy, with unmutated controls of the killing rows;
-  `test/ia-mutants-runner.test.mjs` (47): the 23 runner mutants; `test/ia-mutants-meta.test.mjs` (35): the pins of the
+  `test/ia-mutants-runner.test.mjs` (47): the 23 runner mutants; `test/ia-mutants-meta.test.mjs` (37): the pins of the
   103-row mutant table (80 + 23) and their must-fail controls. Every mutant must read KILLED by its killing row.
+- `test/import-audit-b7stall.test.mjs` (5): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s
+  and the live root reads every check ok; a twin without that check's `--timeout 60` must fail it with the drain
+  reason (LEDGER #183; it does not cover #184).
 - Helpers (no tests): `test/import-audit-rows.mjs` (the shared rows), `test/ia-mutants-lib.mjs` (the mutant helper)
   and `test/ia-live.mjs` (the node-major refusal check).
-
-Added after the 1.4.0 gate (repo-only; NOT in the totals above):
-
-- `test/import-audit-b7stall.test.mjs` (5; new in 1.4.1; one `node --test` run of this file and
-  `test/spawn-cap.test.mjs`, 2026-12-05, macOS arm64, the 95dad83 files: 5 / 5 pass; a measurement, not a
-  guarantee): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s and the live root reads
-  every check ok; a twin without that check's `--timeout 60` must fail it with the drain reason.
 
 Scripts: `npm test`, `npm run build` (regenerate the eight bash roots from `src/` and `lib/`, and copy
 `alloc-per-op.mjs` from `src/`).
