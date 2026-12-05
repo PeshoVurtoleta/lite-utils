@@ -42,8 +42,8 @@ const roadmapSpan = (t) => lineSpan(t, (l) => l.startsWith('- L1 import-audit.sh
     (l) => l.startsWith('- ') || l.startsWith('#'), 'ROADMAP L1');
 function changelogSpan(t) {
     const L = t.split('\n');
-    const u = L.findIndex((l) => l.startsWith('## [Unreleased]'));
-    if (u < 0) throw new Error('CHANGELOG: no [Unreleased]');
+    const u = L.findIndex((l) => l.startsWith('## [1.4.0] - '));
+    if (u < 0) throw new Error('CHANGELOG: no [1.4.0]');
     let e = u + 1;
     while (e < L.length && !L[e].startsWith('## ')) e++;
     const head = '- import-audit (`import-audit.sh`, `bin: import-audit`, ';
@@ -52,7 +52,7 @@ function changelogSpan(t) {
         if (L[k].startsWith('### ')) added = L[k].trim() === '### Added';
         else if (added && L[k].startsWith(head)) { i = k; break; }
     }
-    if (i < 0) throw new Error('CHANGELOG: import-audit bullet under [Unreleased] ### Added not found');
+    if (i < 0) throw new Error('CHANGELOG: import-audit bullet under [1.4.0] ### Added not found');
     let j = i + 1;
     while (j < e && L[j].startsWith('  ')) j++;
     return L.slice(i, j).join('\n');

@@ -5,6 +5,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+Minor: a new tool, import-audit. No other shipped tool changed since 1.3.2; their CLIs and exit codes are unchanged.
+
 ### Added
 
 - import-audit (`import-audit.sh`, `bin: import-audit`, the ninth tool and the eighth bash root): what importing ONE
@@ -42,13 +46,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Tests
 
-- import-audit: 16 test files (730 tests, all pass, one `node --test` run per file on node v26.8.2, 2026-12-05; listed
-  with per-file counts in README Testing): the verdict and record assertions, the CLI refusals, the probe rows of
+- import-audit: 16 test files (730 tests, all pass, one `node --test` run per file on node v26.8.2, macOS arm64,
+  2026-12-05; listed with per-file counts in README Testing): the verdict and record assertions, the CLI refusals, the
+  probe rows of
   `test/fixtures/import-audit/PROBE-ROWS.tsv` (the `A6-hang-tla` row runs `--timeout 5`; its token is the whole run-1
   timeout line `  NO-VERDICT -- timed out after 5s in run 1`), the ESM view, the watchdog, doc truth, awk-unit rows for
   the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK, and 103 mutants (80 of the root, 23 of the test-side row
   runner and premise checkers) that must each read KILLED. `npm test`: 5789 tests, 5769 pass / 0 fail / 20 skip in one
   local run (2026-12-05, node v26.8.2, tree b30be32; 1.3.2: 5016).
+- Shared test files gained import-audit rows: `test/pack.test.mjs` (packed paths, bin, files[], description, the CI
+  steps), `test/mocks-runner.test.mjs` (the tool row and audit mode), `test/audit-sig.test.mjs`,
+  `test/final-trap.test.mjs`, `test/build.test.mjs`, `test/audit-g0.test.mjs` and `test/out-input-refuse.test.mjs`
+  (the eighth bash root). `test/spawn-cap.mjs` capSync accepts ENOTCONN like EPIPE from a child that exits before
+  reading its stdin (Q-306-ENOTCONN (a); the 1.3.2 release gate read it once), with rows in `test/spawn-cap.test.mjs`
+  and `test/v8flags.test.mjs`.
 - 86 import-audit mocks cases under `mocks/import-audit/` (14 of them `nv-t1-*`, fail-open killers from an outside
   verify); mocks are not in `npm test`.
 

@@ -26,7 +26,7 @@ V8 trace flags, reduce the trace to a normalized multiset, compare it between tw
 line and an exit code. One more bash tool, `import-audit`, audits ONE module instead (CLEAN / DIRTY / NO-VERDICT).
 Anything a tool cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-Install (version 1.3.2), three ways:
+Install (version 1.4.0), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -704,8 +704,8 @@ holds only for the build it was measured on.
 ## Testing
 
 `npm test` runs 5789 tests (node:test), 5769 pass / 0 fail / 20 skip in one local run (2026-12-05, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 2087 s, host PRELIMINARY at start (load1 2.54 vs baseline 1.34; load15 13.33 at end);
-a burst gate on tree b30be32, the import-audit test files included, before the release step; a measurement, not a
+macOS arm64, /bin/bash 3.2.57, 2081 s, host QUIET at start (load1 1.84 vs baseline 1.34; load15 11.46 at end); the
+1.4.0 release gate, tree ad98226 + the 1.4.0 release-step files, before this line was filled; a measurement, not a
 guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
@@ -727,8 +727,8 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
 Test files of import-audit (new in 1.4.0; repo-only; counted in the total above). The count after each file is one
-`node --test` run of that file (2026-12-05, node v26.8.2, tree b30be32: 16 files, 730 tests, 730 pass / 0 fail / 0
-skip; a measurement, not a guarantee). On node 22, a refusal leg, the mutant runs skip (v22.23.5:
+`node --test` run of that file (2026-12-05, node v26.8.2, macOS arm64, tree b30be32: 16 files, 730 tests, 730 pass /
+0 fail / 0 skip; a measurement, not a guarantee). On node 22, a refusal leg, the mutant runs skip (v22.23.5:
 `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
 - `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (121) and
