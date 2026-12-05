@@ -2344,3 +2344,24 @@ doc test checks that README and llms.txt carry the -h list, whitespace-collapsed
 `.handoff/ia-140/SPEC.md` (C-HELP, C-DOCS: Known limits text = the approved root's -h),
 `.handoff/ia-140/G7/s17/CONTRACT.md`.
 Root 2152dacf at b7115c3.
+
+**#183 import-audit --self-test: B7-canary-markers once read the drain reason instead of the marker reason (OPEN
+cause; flaky test, fail closed).** One macOS CI leg (run 47428097542, job 145413085529, node 26, 922875a; npm test
+5784 tests, 1 fail) failed the control row "the unmutated copy's --self-test reads ok for label B7-canary-markers"
+(test/ia-mutants-selftest.test.mjs:75): the check's stub canary (IA_STUB_CANARY_NOEND=1, import-audit.sh:1470) read
+rc 2, 0 module runs and VERDICT NO-VERDICT, but with the reason `protector liveness canary failed (fd 1/3 held open
+by a descendant (drain cat exit 0/137))` instead of `(markers: no @@LITE-MARK end)`. Inferred, not confirmed: the
+fd-3 drain cat (exit 137 = SIGKILL) was killed by the run watchdog at --timeout 15 s (import-audit.sh:994-998)
+while tflag was absent when the node wait returned (:1003-1004); the stub spawns nothing for this check
+(:1171-1193). Cause UNCONFIRMED (hypothesis only: on a loaded runner the stub canary exited just inside the 15 s
+bound and the watchdog fired before the cat read EOF, a reason race at the timeout boundary; the whole --self-test
+took 25.5 s on that leg vs 16.4-18.1 s on the ubuntu node 24 / 26 / 26.8.2 legs of the same run (node 22 skips
+it)). The verdict failed closed; only the pinned reason differed. Ruled Q-S22-B7RED (a) "Record, fix after 1.4.0"
+(maintainer, 2026-12-05, ia-140-s22): import-audit.sh stays frozen for 1.4.0; the same check failing with that same
+drain reason again counts as this entry; any other red is a new finding (stops the burst, C-B7RACE). Rule: a reason
+pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. Tier: DETERMINISTIC row;
+the occurrence count (1 fail in the 4 read legs that ran the row: ubuntu node 24 / 26 / 26.8.2 passed; the node 22
+legs skip it; macOS node 24 / 26.8.2 were unread, in progress at 01:14Z) is REPORTED. Line numbers at b30be32
+(import-audit.sh unchanged since 922875a). Evidence (local, untracked): `.handoff/ia-140/evidence/s22-ci/UNIT0.md`,
+`.handoff/ia-140/evidence/s22-ci/job-145413085529.log`, `.handoff/ia-140/evidence/s21-ci/ubuntu-latest-node*.log`,
+`.handoff/ia-140/SPEC.md` C-B7RACE / A33.
