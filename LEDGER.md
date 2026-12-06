@@ -19,8 +19,8 @@ carry their tier: all CI timings below are REPORTED (hosted CI, one run each, as
 1. **A timeout is a named failure before any other check.** A capped child that is killed must throw "timed out after
    <cap> ms" first; an `assert.throws`, a bare `null !== 0`, or a mutant row that only expects "some failure" passes
    on a hung run and turns a gate into a rubber stamp. *(#43, #46-#50)*
-2. **A matcher must reject every failure form, not one.** A cap-kill AND a spawn error both fail by name; EPIPE is
-   benign only with a numeric exit and no timeout. *(#45, #49, #50, #51)*
+2. **A matcher must reject every failure form, not one.** A cap-kill AND a spawn error both fail by name; EPIPE or
+   ENOTCONN is benign only with a numeric exit and no timeout. *(#45, #49, #50, #51)*
 3. **Refuse before the first spawn or write.** Every unverified input (node binary, `--out`, symlinks, hard links)
    is refused exit 2 with 0 spawns; accepting it and failing later is a fail-open. A `--v8-flags` refusal comes at
    the latest after one `--v8-options` read (#10, #33; gap #66); import-audit's node-major refusal comes right
@@ -44,6 +44,37 @@ carry their tier: all CI timings below are REPORTED (hosted CI, one run each, as
     `mktemp -d` dirs, kill only their own PIDs, and test in an overlay. *(#57-#61, #93, #119)*
 11. **A literal REJECT gets one in-burst fix round; a design REJECT stops the unit.** Rejected diffs are parked
     against the overlay base, never reset to HEAD. *(#25, #62, #63, #100)*
+
+---
+
+## How to add an entry
+
+Entries share one number run across the whole file; a section letter is a place, not a sequence. The next entry is
+the next free `#<n>` (grep `^\*\*#` for the highest), appended at the END of its section: A designs refused /
+rejected, B defects found and fixed, C CI / platform lessons, D test-gate lessons, E process lessons, F open / known
+limits. The shape the recent entries use (#170, #171, #175, #178, #183, #184):
+
+1. Lead: `**#<n> <tool or unit>: <one-line title> (<status>).**` in bold; the status goes in the closing bracket
+   when the entry is not simply fixed (#178 "(OPEN cause)", #183 "(mechanism CONFIRMED, trigger a host fact; fixed in
+   1.4.1, s25)", #184 "(tool mechanism CONFIRMED = #183 at the 60 s bound; stall cause a host fact; fixed in 1.4.2
+   by naming the kill, Q-LRB-FIX (a))", #175 "(Q-RS-WDKILL (a))").
+2. Mechanism: what failed, where (file:line), on which host, and what is CONFIRMED vs UNCONFIRMED. A cause the
+   sources do not record is written "cause not recorded" or OPEN, and a candidate is labelled UNVERIFIED (#178).
+3. Rule: the one sentence the entry produces ("Rule: ..."; #178, #183), and the numbered law it bears on, if any
+   (#170 "(law 4)", #181 "(law 6)").
+4. Ruling: the question id, the option taken, who and when ("Ruled Q-S22-B7RED (a) ... (maintainer, 2026-12-05,
+   ia-140-s22)"; #171, #175, #178, #183, #184). With no ruling, leave the sentence out and never invent an id.
+5. Tier: DETERMINISTIC, STATISTICAL or REPORTED for each claim ("Tier: DETERMINISTIC row; the occurrence count is
+   REPORTED"; #178, #183, #184; #175 "Tier: design (no gate, not probed)").
+6. Line numbers cite the commit or file sha they were read at ("Line numbers at 5c3efa4" #178; "Line numbers at
+   b30be32 (import-audit.sh unchanged since 922875a)" #183; "Line numbers at c315b02 (import-audit.sh unchanged
+   since 95dad83)" #184).
+7. Evidence at the end (only a short unit / root note may follow it: #171, #178, #182): "Evidence (local,
+   untracked): `<path>`, ..." with repo-relative paths, run / job ids, and a commit + sha for anything outside the repo
+   (#171, #175, #178, #183, #184). Wrap at 120 columns, ASCII only.
+
+A REPORTED number carries its run count and provenance. An entry is not re-opened without a new mechanism (the
+opening note of this file).
 
 ---
 
@@ -866,6 +897,32 @@ syncBuiltinESMExports(); a later createRequire("node:fs") does not re-sync. Evid
 `.handoff/ia-140/fsview/` (PLAN-FSVIEW.md, CODER-B1.md, REVIEW-B1-R1.md, CODER-B2.md, LANE-B3.md). Root sha 6f63700b ->
 2152dacf (src e21c611b -> 86127529). Unit ia-140-s14.
 
+**#185 mawk creates the target before it evaluates the right-hand side in `reported_summary` (caught by CI's mawk lane,
+not by `npm test`; csd-131a; FILLER 251(a)).** The defect (FILLER 246, text not in D1-input.md) was in
+`reported_summary` and was caught by the CI mawk lane: no shipped-tool test runs under mawk, so `npm test` did not catch
+it. Gates added: the W1 static gate and the M-mawk emulation (the create-before-RHS order emulated on a host with no
+mawk). Rule: no shipped-tool test runs under mawk, so an awk idiom mawk evaluates differently is covered by the W1
+static gate plus the M-mawk emulation. Tier: DETERMINISTIC (W1, M-mawk); the CI catch is REPORTED. Evidence (local,
+untracked): `.handoff/archive/NEXT-csd131a-start.md` (FILLER 246), `.handoff/csd-131a/PLAN-unit-a.md` :34, :80.
+
+**#186 a test shim that stalls can starve a timer-killed child before it logs (Q-S9-C1GATE; FILLER 359, B part).** A
+shim that stalls can leave a child, which the run's timer kills, no time to write its log line, so the check reads a
+missing line. Rule: order the shims instead of widening the timeout (TASK 0 of the unit). Ruled Q-S9-C1GATE (the option
+letter is not in the FILLER). Tier: DETERMINISTIC. Evidence: Q-S9-C1GATE (ruling file not located); evidence path not
+found.
+
+**#213 A runner that trusts the exit code alone passes three malformed runs (suite-run draft, 1.5.0 research,
+2026-12-06; the ruled 1.5.0 contract Q-SR-EXIT (a) closes it, not yet built).** The 2026-11-05 research draft
+`suite-run.sh` (sha256 d631e9af) took the verdict word from the merged stdout+stderr log and the status from the exit
+code, separately. On fake tools under bash 3.2 (lane D P0): a tool that exits 0 and prints no VERDICT line, a tool that
+prints `VERDICT DIFF` and exits 0, and a tool that prints its VERDICT only on stderr each left the runner at exit 0. It
+also called bytecode-budget without `--diff` and inlining-budget-diff without `--fn` (the tool then diffs `$ME` / `m0`).
+Rule: a caller checks CONFORMANCE -- exit 0 / 1 / 2 must match exactly one stdout `VERDICT` word; a refusal is exit 2
+with no stdout VERDICT and exactly one stderr `VERDICT NO-VERDICT`; anything else is that run's NO-VERDICT, named (the
+rule LiteLogLogN's lu-pair.mjs already used). The ruled 1.5.0 contract is Q-SR-EXIT (a). Laws: 2 (a matcher rejects
+every failure form), 6 (every new gate fails on the old code: the P0 rows are the must-fail set). Evidence:
+.handoff/research/post-1.0/suite-run/evidence/P0.log, P2.log (C1-C11).
+
 ---
 
 ## C. CI / platform lessons
@@ -1126,6 +1183,20 @@ reason, `--self-test` runs; the mutant-gate majorGate treats 22 or any unmeasure
 fail (Q-IA-GATETIER (a): mutant rows run on 24+ legs only). Tier: DETERMINISTIC.
 Evidence (local, untracked): `.handoff/ia-140/SPEC.md` (C-REFUSELEG, section 3 Q-IA-CI22SHIP, Q-IA-GATETIER).
 Root 2152dacf at b7115c3.
+
+**#187 macOS /var -> /private/var: an output mask built from `pwd -P` missed the logical path that `mktemp -d -t`
+returns (measurement trap, csd-130i; FILLER 201).** The G4 cross-check (xcheck) read "whole-output equal=no" on 7 of 7
+pairs for both roots, because the masked workdir was the physical `pwd -P` form while the output carried the logical
+`/var/folders/...` form. Rule: mask both forms, or resolve the workdir with `pwd -P` before use. Tier: REPORTED (one
+macOS host). Evidence (local, untracked): `.handoff/csd-130/evidence/g4-gate/xcheck-built-r0-unmasked.log`,
+`.handoff/csd-130/evidence/g4-gate/xcheck-proto-r0-unmasked.log`. Unit csd-130i.
+
+**#188 uutils multicall picks its utility from basename(argv[0]), so `exec -a <anything-but-the-utility>` makes
+coreutils exit on ubuntu-latest (B2b-r2 B1; law 7; FILLER 348, C part).** A shim that runs a coreutils binary under a
+different argv[0] works with BSD coreutils on macOS and exits on the uutils build of ubuntu-latest. Rule: never `exec
+-a` a coreutils binary to a name other than its own utility name. Tier: DETERMINISTIC row; the Linux outcome is REPORTED
+(CI). Related: law 7 (#32, #39, #54, #99, #105). Evidence (local, untracked):
+`.handoff/ia-140/g4/s7/REVIEW-B2b-r2-R1.md` :9-14.
 
 ---
 
@@ -1544,6 +1615,91 @@ exited 1` can only be the mutant's effect. The tool's output does not change; th
 is. Rule: a kill token must be unable to come from a broken mutant (law 6). Tier: DETERMINISTIC (test gate). Evidence
 (local, untracked): `.handoff/ia-140/SPEC.md` section 3 Q-IA-FM2. Root 2152dacf at b7115c3.
 
+**#189 csd-130e G2-B2 r1 B1: a canned row through a helper that re-implements the call wiring cannot catch a wiring
+mutant (FILLER 185).** Rule: every wiring the verdict depends on needs one end-to-end row (real call path, real
+arguments), with a control that goes red on a planted wiring defect (law 6). Tier: DETERMINISTIC. Evidence (local,
+untracked): `.handoff/csd-130/REVIEW-g2b2-r1.md` B1 :6-7.
+
+**#190 csd-130h G4-B2 r1-r3: a fake / replay node must pin the WHOLE argv the root sends, and a spec row written without
+the engine's own control in mind can be impossible (FILLER 198).** Round 1 pinned the tail; round 2 found the lane-flags
+PREFIX open (mutants m11 / m12): the pin covers prefix, tail and order, not the part a first mutant exposed. A spec row
+(A19-1) written without the engine's own control in mind could not hold: a replay planner checks each row against the
+judge first. Tier: DETERMINISTIC. Evidence (local, untracked): `.handoff/csd-130/REVIEW-g4b-r1.md`,
+`.handoff/csd-130/REVIEW-g4b-r2.md`, `.handoff/csd-130/PLAN.md` (A19; not opened).
+
+**#191 csd-130j U3 r1: a retention row that scans the SHARED os.tmpdir() for "new" tool dirs is toothless and racy
+(FILLER 205).** No mutant moves it, and a sibling test file or session can create the same prefix. Rule: retention is
+proven per run in a private TMPDIR with a must-fail twin (U3 R1; laws 6 and 10). Tier: DETERMINISTIC. Evidence (local,
+untracked): `.handoff/csd-130/REVIEW-u3-docs.md`.
+
+**#192 csd-130l G-C B3: a mutant target chosen by static trace can be the wrong filter (FILLER 213).** "Drop both v_ms
+filters -> DIFF" survived D3, because an earlier parse-time filter (:528) already drops non-target names (m10 / m11);
+the real tooth (m12) reads NO-VERDICT (ambiguous), not DIFF. Rule: run every named control; a survivor is a finding
+about the control, not the case. Tier: DETERMINISTIC. Evidence (local, untracked):
+`.handoff/csd-130/evidence/mocks-csd/mutants/`.
+
+**#193 csd-130m G-C B4 F-2: a mutant loop that copies the tree BEFORE applying the edit runs the remaining rows on an
+UNMUTATED copy when an apply fails (FILLER 214).** The rows read the unmutated verdict, which looks like a survivor; the
+csd-130l B3 `mutants.sh` has the same latent shape. Rule: an apply failure removes the mutant copy (or aborts the
+mutant), and every mutant log records the mutated root's sha next to the control root's. Process note: an expected-count
+line in a brief is summed before it is sent (csd-130m F-1). Tier: DETERMINISTIC. Evidence (local, untracked):
+`.handoff/csd-130/evidence/mocks-csd-b4/mutants/*.INVALID-unmutated-apply-failed.log` (for example
+`r2-listed-off.teeth-report.v22.INVALID-unmutated-apply-failed.log`).
+
+**#194 review-caught fail-opens in test helpers and in S3 / S4 of the ia-140 burst (FILLERS 318, 325, 331; the FILLERS
+say "fold into G7 T5": one entry).** G7 T5 has not landed them (`grep -n G7 LEDGER.md` at c315b02 finds no such entry).
+(a) G2-B1: `String(undefined)` as stderr, an uncounted empty-args spawn, a major-pinned twin set. (b) G3-B1: an unknown
+`IA_ROW` read as ok, oracle matchers without must-fail rows, the C-PREMCAP default text unpinned. (c) G2-B2: an
+UNREACHABLE claim false for 3 die sites (also S3, G2-B2 r1). (d) S3: `node --test` skips a missing file beside existing
+ones with rc 0 (G5-B1b r1), a presence-only check on an order-dependent line (r2), a `[lanes]` delegation unasserted
+plus a second test import (C8 r1), a static-only review approval (G3 r1, run by the orchestrator). (e) a plan's helper
+contract must be census-checked against EVERY killing kind before B1: PLAN-G4 T5 assumed `runRow` covers all 59 row
+kills; the T0 dry run found 11 bespoke (no ERROR path planned). (f) S4 teeth gaps: no must-fail for a 'fail' result
+(G3-BR r1), a D-4 fail-closed mapping without a control (G4-B1 r1). Proposed rule (lane E synthesis of (a)-(f); no
+FILLER states it): law 6 for each of (a)-(f): a claim of UNREACHABLE is checked against every site, a gate maps every
+result it can return and has a must-fail row for each. Tier: DETERMINISTIC. Evidence: the named reviews of the ia-140
+burst (not located one by one); evidence path not found.
+
+**#195 an "only oracle X catches mutant Y" claim, and a host-wide census inside a concurrently run test file (FILLER
+334; G7 T5 with 318 / 325 / 331).** (i) Such a claim enters a brief only after a run shows Y survives everywhere else
+AND X kills it (S4's MG claim was false; B2b r1). (ii) A host-wide process census inside an npm test file that runs
+concurrently with others is cross-file nondeterminism in a DETERMINISTIC gate: scope a process census to the file's own
+processes. Tier: DETERMINISTIC. Evidence: the B2b r1 review (not located); memory `host-wide-census-concurrent-npmtest`;
+evidence path not found.
+
+**#196 a `skip:` keyed on a future tree state is a gate that can pass without measuring (FILLER 339; G4-B3 R2 r1 DESIGN;
+Q-S6-R2TEETH (b)).** A `skip: R1_LANDED` control stops measuring on the trees it should guard. Rule: a control measures
+on every tree (a stub module stands in while the state is absent) and turns into a pin, never a skip, when the state
+arrives (law 6). Tier: DETERMINISTIC. Evidence: the G4-B3 R2 r1 review (not located); memory
+`skip-on-future-state-fail-open`; evidence path not found.
+
+**#197 a cleanup path (`killMine`) needs a must-fail control too (Q-S7-KILLMINE (a); law 6; FILLER 348, D part).** M5
+(`killMine` dropped) survived every G3 row. Rule: a cleanup path has its own must-fail control. Tier: DETERMINISTIC.
+Evidence (local, untracked): `.handoff/ia-140/g4/s7/REVIEW-G3SCOPE-R1.md` :12-15.
+
+**#198 a SUBSTRING output check accepted a different failing phase (Q-S9-C1CANARY; law 2 family; FILLER 359, D part).**
+C1's expected text `fd 1/3 held open by a descendant` also matched the canary failure; only the vacuity count caught it.
+Rule: anchor the expected line to its phase. Tier: DETERMINISTIC. Evidence: Q-S9-C1CANARY (file not located); evidence
+path not found.
+
+**#199 a give-up path that `exit 0`s reads exactly like the real `sleep 0` (law 2 family; FILLER 365).** Both give rc 0,
+one ledger line and >= 300 ms. Rule: a control for "still execs" observes the exec'd binary's own effect (`cat` passing
+stdin through), not only status and timing. Tier: DETERMINISTIC. Evidence (local, untracked):
+`.handoff/ia-140/g3/ledger2/REVIEW-B2a-B3-R1.md` (blocker).
+
+**#200 PLAN A4 put a live, STATISTICAL row ("A4 live", default-on) into npm test; only the docs doc-truth review caught
+it (Q-FV1-A4LIVE (a); FILLER 305).** The planner, the B4 helper and two reviews passed it; the README / llms.txt / -h
+claim "no real comparison in npm test" caught it. Ruled Q-FV1-A4LIVE (a). Rule: a plan ASSERTION that runs a real node
+by default names its tier, and the reviewer checks it against the docs' tier claims. Tier: STATISTICAL, so it belongs
+outside npm test (opt-in after A6). Evidence (local, untracked): `.handoff/fv1-132/REVIEW-DOCS-R1.md`,
+`.handoff/fv1-132/PLAN.md` ADDENDA A6. The FILLER asked for this entry to follow an l9-rung entry; none exists at
+c315b02 (`grep -ci l9 LEDGER.md` = 0).
+
+**#201 csd-131a D2: a probe driver sat on a tier-up race, and a must-fail control may be unreproducible locally (FILLER
+251(b)).** The tool's null control was right. Rule: a driver for a live probe needs loop-free, non-inlinable targets far
+from tier thresholds; a control unreproducible locally (0 / 84) is said so in the entry and the CI dispatch decides.
+Tier: REPORTED (0 / 84, local). Evidence: csd-131a D2 (not located); evidence path not found.
+
 ---
 
 ## E. Process lessons
@@ -1667,6 +1823,55 @@ mutants, 0 survivors; costs counted (12 attack cases + u3 N03, 0 real-code cells
 tokenizer premises is re-attacked by an outside model before it ships.
 Evidence (local, untracked): `.handoff/class-window-selfrun-r3/HANDBACK.md` :1039-:1045; `.handoff/cw-131/FACTS-r3f.md`.
 Unit cw-131.
+
+**#202 csd-130f G3-B3 r1: a parenthetical enumeration inside a rule was read as exhaustive (FILLER 187).** A spec that
+says "every X" lists X by a sweep of the code. The same class: csd-130j docs r1 B1, a CHANGELOG roster list. Tier:
+process rule. Evidence (local, untracked): `.handoff/csd-130/REVIEW-g3b3-r1.md`; csd-130j docs r1 B1 (file not located).
+
+**#203 csd-130f G3-B4 r1: a history claim in a spec carries the command that proves it (FILLER 188).** A16-4 said "not
+in git history" without `git log -- <path>`; the review found research/code-size-diff/ code-size-diff.prototype.sh on
+main at 21675f0 (sha8 45375555; earlier 4dc6a53, f572f08). Class DESIGN, ruled Q-CSD130F-A0TWIN (a): add the PROTO-form
+twin (PLAN.md A18). Tier: process rule. Evidence (local, untracked): `.handoff/csd-130/REVIEW-g3b4-r1.md` B1.
+
+**#204 csd-130j docs r1 B2 / B3: a docs helper used "EXACT" as a tier and called an in-npm-test lane STATISTICAL (FILLER
+206).** Every claim names one of the three tiers (a sub-class is written "EXACT (DETERMINISTIC)"), and a lane's tier is
+read from where it is gated, not from its repro statistic. Tier: process rule. Evidence (local, untracked):
+`.handoff/csd-130/REVIEW-u3-docs.md`.
+
+**#205 csd-130k K-5: a committed test that anchors an exact source line binds every batch that edits that line (FILLER
+207).** G-R's planner cut B1 (run.mjs WANT_TOOLS :24) apart from B2 (the qa M1 twin re-anchor,
+test/code-size-diff-qa.test.mjs :176), so B1 alone would be a red commit (an exact-once `editOnce` mutant literal).
+Rule: before cutting batches, sweep every test for literal anchors of the lines a batch edits, and keep each anchor fix
+in the same commit. Confirmed in csd-130l: the B1 coder's anchor sweep found exactly that one. Tier: process rule.
+Evidence (local, untracked): `.handoff/csd-130/PLAN-mocks.md` K-5.
+
+**#206 csd-130l G-C B2 r1: a planner case row credited the README with a guarantee it does not give (FILLER 212).** D3
+"an added function reads SAME" vs README :350-352 "an edit outside its body ... can move it" (#159); the static teeth
+review caught it before any run. Rule: case claims cite the sentence they rest on, and a SAME claim checks the tool's
+own Limits first. Tier: process rule. Evidence (local, untracked): `.handoff/csd-130/PLAN-mocks.md` K-15.
+
+**#207 csd-130n f204 r1: a brief's "NeverOptimize: 0 hits in LEDGER.md" came from a grep piped through `| head` (FILLER
+219).** The pipe cut the #161 hit; the helper built a bullet on it and the review rejected it. Rule: a "0 hits" / "N
+hits" fact in a brief comes from `grep -c` (or an untruncated grep), never from a `| head` view. Tier: process rule.
+Evidence (local, untracked): `.handoff/csd-130/evidence/docs-csd130n/REVIEW-docs-f204-r1.md`.
+
+**#208 csd-130o audit M1 / M2: a new root re-implemented shared-shape code and lost two properties its siblings had
+(FILLER 220).** Lost: the audit-fix F9 `--runs` form (`{1,2}` + 10#, all six older roots) and the "stanza with no
+default line reads ?" rule (MAGLEV_AWK :318 in the same file; inlining-budget-diff :342; M2 is #166). Rule: a new root
+runs a port checklist of every sibling audit fix (LEDGER B / F) before AUDIT-READY. Tier: process rule. Evidence (local,
+untracked): `audit/2026-11-29-code-size-diff/orchestrator/TRIAGE.md`.
+
+**#209 ORPHAN HANG: five awk processes pinned five cores (main session, 2026-11-29 ~10:57Z; measurement trap; FILLER
+208).** Five /usr/bin/awk processes (PPID 1, ~100% CPU, 1.0-1.3 GB RSS) pinned five cores (csd-130i / j PRELIMINARY).
+Source test/fixtures/code-size-diff/replay-node.sh :97-100: macOS awk 20200816 returns `index(s, "")` = 1, so an EMPTY
+RN_OLD loops forever (same awk behaviour as #163); the G4-B4 mutant m7 (`.handoff/csd-130/evidence/g4-gate/mkmut.mjs`
+:16) and the csd-130h reviewer probe delete the `[ -n "$old" ]` guard; capSync's 60 s cap killed bash, not the awk
+grandchild. Fixes (test code, own batch + review): (a) the awk guards `lo > 0` itself; (b) the spawn cap (capSync /
+armCap) kills the process group; (c) after every mutant / revert batch, check `ps` for PPID-1 leftovers. (a) fixed in
+3b3fccb (lane E T1: the capdir-rewrite awk refuses an empty `from` itself, exit 9); (b) open for capSync's other callers
+(3b3fccb runs the replay spawns in their own process group under a 20 s cap; capSync has the opt-in `opts.group`, b72,
+test/spawn-cap.mjs :23-30); (c) done every burst since csd-130l. Memory `capsync-orphan-awk`. Tier: process rule; the
+process count and RSS are REPORTED (one session). Evidence (local, untracked): the mkmut.mjs path above.
 
 ---
 
@@ -2282,7 +2487,7 @@ green the suite. Evidence (local, untracked): `.handoff/evidence/realproj-1.2.0/
 
 **#169 csd-130q qa: the first document-only Limits sentence was a universal that boundary drivers broke.** The sentence "a driver that compiles WebAssembly reads NO-VERDICT" was contradicted on boundary shapes: a never-called WebAssembly.Module and a `--no-liftoff` run read a correct OK (REPORTED: qa csd-130q on v22 / v24 / v26), and a `fetch()` driver reads NO-VERDICT with no Wasm in its text (undici's llhttp is Wasm). Ruled Q-CSD130Q-WASMDOC (a); `-h` now reads "a driver that runs WebAssembly can read NO-VERDICT (a .ts driver, or one that calls fetch(), runs Wasm too)". Rule: a Limits sentence is probed on boundary shapes before it ships, and a fail-closed limit is worded "can read NO-VERDICT" unless every shape was measured. Evidence (local, untracked): `.handoff/csd-130q/REPORT-qa.md`. Units csd-130p / csd-130q.
 
-**#170 class-window research (1.3.1; cw-r2 -> cw-r3e, 2026-11-27 - 2026-12-01): a tokenizer that settles `/` from the previous token alone let valid ESM hide a `class C {` header, and the fix had to be a property (both readings agree), not a route list.** The cw-r2 prototype (83274a68) read each `/` as division or regex from the previous significant token; RECHECK-cw-r2 showed that a `/` V8 reads the other way hides `class C {` and moves element groups onto another class (a wrong `ONE`: live on 4 nodes in round 1, on canned logs on 83274a68). Each refused route (Q-CW-SLASH, Q-CW-SLASH2 `of`, Q-CW-SLASH3 ASI) was followed by a new route in the next prompt review, so a per-route table was a denylist (law 4). Q-CW-SLASHCLOSE (a) "Both readings agree" keeps the table as a fast path and lexes every other `/` both ways to the resync point (bounded to its line), refusing when the structure tokens differ; R3 closes on that property, so a new route must break agreement, not dodge a list. Rulings ladder (RECHECK-cw-r2 section 5, RECHECK-cw-r3 section 9; 2026-11-30 / 2026-12-01): SLASH (a), REASONPIN (a), SLASH2 (a), SLASH3 (a), SLASHCLOSE (a), SLASHBRACKET (a) (a computed key ends at its first `]`: K10), PREREAD (a), RCNEWREF (a), FB1 (b), PREREAD2 (a), PREREAD3 (a), LSPS (a) (U+2028 / U+2029 in code are LineTerminators: a5904f6f read a live wrong `ONE` on v24+ through `<LS>-->`), D1LIST (a), ORACLEFREEZE (a), LSSTR (a). Every later review found the next hole in the closure ARGUMENT, not in a measured cell: the agreement argument must place every parser read (structure events, STATE, same-result bins), or a literal builder cannot close it. Status: R3 CLOSED on 9648ef9e WITHIN THE STATED R3 LIMIT, for the code (RECHECK-cw-r3e section 4; limit text re-reviewed in .handoff/cw-proposal/REVIEW-docfix.md). Known fail-closed limits: a raw U+2028 / U+2029 inside a string literal refuses (Q-CW-LSSTR (a)); D1 / D7 rest on the REGEX_KW / HEAD_KW enumerations, re-audited every V8 major (ROADMAP, Q-CW-D1LIST (a)). Evidence (REPORTED, untimed, darwin-arm64, BSD awk): self-test 181 ok; C.2 682 saved cells (real code 18 / 18) with 0 NEWREF / WRONG / MOVED / MISMATCH / UNMAPPED; live LS / PS rows 20 / 20 on 5 nodes; C.3 127 mutants, 0 survivors. Linux gawk / mawk / uutils UNVERIFIED; latency on 9648ef9e UNMEASURED. Files: `research/class-window/` (the drop: RESEARCH.md section 12 is binding); local, untracked: `.handoff/research/post-1.0/class-window/RECHECK-cw-r2.md`, `RECHECK-cw-r3.md`, `RECHECK-cw-r3e.md`, `.handoff/evidence/class-window/r3/`, `.handoff/PROPOSAL-class-window.md`.
+**#170 class-window research (1.3.1; cw-r2 -> cw-r3e, 2026-11-27 - 2026-12-01): a tokenizer that settles `/` from the previous token alone let valid ESM hide a `class C {` header, and the fix had to be a property (both readings agree), not a route list.** The cw-r2 prototype (83274a68) read each `/` as division or regex from the previous significant token; RECHECK-cw-r2 showed that a `/` V8 reads the other way hides `class C {` and moves element groups onto another class (a wrong `ONE`: live on 4 nodes in round 1, on canned logs on 83274a68). Each refused route (Q-CW-SLASH, Q-CW-SLASH2 `of`, Q-CW-SLASH3 ASI) was followed by a new route in the next prompt review, so a per-route table was a denylist (law 4). Q-CW-SLASHCLOSE (a) "Both readings agree" keeps the table as a fast path and lexes every other `/` both ways to the resync point (bounded to its line), refusing when the structure tokens differ; R3 closes on that property, so a new route must break agreement, not dodge a list. Rulings ladder (RECHECK-cw-r2 section 5, RECHECK-cw-r3 section 9; 2026-11-30 / 2026-12-01): SLASH (a), REASONPIN (a), SLASH2 (a), SLASH3 (a), SLASHCLOSE (a), SLASHBRACKET (a) (a computed key ends at its first `]`: K10), PREREAD (a), RCNEWREF (a), FB1 (b), PREREAD2 (a), PREREAD3 (a), LSPS (a) (U+2028 / U+2029 in code are LineTerminators: a5904f6f read a live wrong `ONE` on v24+ through `<LS>-->`), D1LIST (a), ORACLEFREEZE (a), LSSTR (a). Every later review found the next hole in the closure ARGUMENT, not in a measured cell: the agreement argument must place every parser read (structure events, STATE, same-result bins), or a literal builder cannot close it. Status: R3 CLOSED on 9648ef9e WITHIN THE STATED R3 LIMIT, for the code (RECHECK-cw-r3e section 4; limit text re-reviewed in .handoff/cw-proposal/REVIEW-docfix.md). Known fail-closed limits: a raw U+2028 / U+2029 inside a string literal refuses (Q-CW-LSSTR (a)); D1 / D7 rest on the REGEX_KW / HEAD_KW enumerations, re-audited for every V8 version (major.minor) added to V8AUD (ROADMAP, Q-CW-D1LIST (a)). Evidence (REPORTED, untimed, darwin-arm64, BSD awk): self-test 181 ok; C.2 682 saved cells (real code 18 / 18) with 0 NEWREF / WRONG / MOVED / MISMATCH / UNMAPPED; live LS / PS rows 20 / 20 on 5 nodes; C.3 127 mutants, 0 survivors. Linux gawk / mawk / uutils UNVERIFIED; latency on 9648ef9e UNMEASURED. Files: `research/class-window/` (the drop: RESEARCH.md section 12 is binding); local, untracked: `.handoff/research/post-1.0/class-window/RECHECK-cw-r2.md`, `RECHECK-cw-r3.md`, `RECHECK-cw-r3e.md`, `.handoff/evidence/class-window/r3/`, `.handoff/PROPOSAL-class-window.md`.
 Shipped 1.3.1 (T-1 only; prototype 35402176): R3 re-closed on 8428dfb1 / 35402176 after the cw-r3f fix round (#172);
 REASONS 0cafa608, 99 rows, 25 classes. T-2 is declined for 1.3.1 (#171). ENGREPLAY (REPORTED; awk only, 0 node
 invocations; Darwin arm64, BSD awk; host QUIET; 2026-12-02; local, untracked: `.handoff/cw-131/qa/ENGREPLAY-run1.log`
@@ -2290,11 +2495,12 @@ invocations; Darwin arm64, BSD awk; host QUIET; 2026-12-02; local, untracked: `.
 CONTROL 12) + 28 NOPROTO; DIFFER / UNMAPPED / NOLOG 0; comparator controls 4 / 4; on the control root 4c598750, DIFFER
 488 (285 decision + 203 text). Latency (REPORTED, one local run, K=7 ABBA, untracked:
 `.handoff/cw-131/qa/LATENCY-run1.log` 1961bfbf; `quiet-lock run --strict` rc 0, host QUIET, load1 1.34 vs baseline 1.34,
-2026-12-02T06:12Z, Darwin arm64, BSD awk 20200816, bash 3.2.57, node v26.8.2; the MAP_AWK log-reading stage alone, old
-bddbaa9 root vs new c028237 root; logs 12-16 MB): v22.23.5 LiteSignal `--fn ReactiveNode` (not ambiguous on either
-build; output byte-identical) median 0.2532 s -> 0.2533 s (1.000x); v26.8.2 LiteYggdrasil `--fn SumSequence` (old
-ambiguous, new one target) 0.2091 s -> 0.4153 s (1.986x); v26.8.2 LiteFastBit32 `--fn FastBit1024` (same) 0.2062 s ->
-0.3345 s (1.622x). Full numbers: `.handoff/cw-131/evidence/g4r-ql-HANDBACK.md`.
+busy node at start: pid 9146 10.6% (the quiet-lock runner; 0.0% at the end), 2026-12-02T06:12Z, Darwin arm64, BSD awk
+20200816, bash 3.2.57, node v26.8.2; the MAP_AWK log-reading stage alone, old bddbaa9 root vs new c028237 root; logs
+12-16 MB): v22.23.5 LiteSignal `--fn ReactiveNode` (not ambiguous on either build; output byte-identical) median 0.2532
+s -> 0.2533 s (1.000x); v26.8.2 LiteYggdrasil `--fn SumSequence` (old ambiguous, new one target) 0.2091 s -> 0.4153 s
+(1.986x); v26.8.2 LiteFastBit32 `--fn FastBit1024` (same) 0.2062 s -> 0.3345 s (1.622x). Full numbers:
+`.handoff/cw-131/evidence/g4r-ql-HANDBACK.md`.
 
 **#175 import-audit: an outside SIGKILL of the watchdog shell itself is not detected (Q-RS-WDKILL (a)).** The
 C-ROOTSLEEP fix (#174) covers a failing sleep inside the watchdog; if something outside kills the watchdog subshell
@@ -2364,9 +2570,9 @@ any other red is a new finding (stops the burst, C-B7RACE). Fix (1.4.1, 95dad83;
 the RS-wdog checks and the refusal sites keep their bound; declined: a reworded drain reason, loosened B7 pins. Gate:
 test/import-audit-b7stall.test.mjs (5 tests; a PATH cat shim stalls only the B7 drain cat 20 s, every check reads ok; a
 twin without the B7 check's --timeout 60 must read the drain reason; revert check: on 5732c51 4 of 5 rows fail). Rule: a
-reason pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. The fix covers this
-mechanism only: a drain-reason NO-VERDICT on the fixed code, in another check and far under the 60 s bound, is #184
-(OPEN). Tier: DETERMINISTIC row;
+reason pin whose run can reach the watchdog bound on a slow host pins the race, not the reason. The fix adds headroom
+only: the same mechanism on the fixed code, in another check, with a stall past the new 60 s bound (first logged as far
+under it), is #184 (fixed in 1.4.2: the kill is named; the stall cause stays a host fact). Tier: DETERMINISTIC row;
 the occurrence count is REPORTED: 1 failing leg of 8 on 922875a (the other 7 legs green: ubuntu node 24 / 26 / 26.8.2
 and macOS node 24 / 26.8.2 passed the row, the two macOS legs read after the run (HISTORY ia-140-s23, FILLER 435); the
 node 22 legs skip it); 0 recurrences since (CI 47459872833 on b30be32 and 47464643758 on e9617bc, 8 / 8 green each, no
@@ -2377,25 +2583,58 @@ B7-canary-markers drain line; the s23 gate and the 1.4.0 release gate on macOS, 
 `.handoff/rel-140/evidence/summary.txt`, `.handoff/ia-140/SPEC.md` C-B7RACE / A33, `.handoff/s25/probe/FINDINGS-U1.md`,
 `.handoff/s25/evidence/b7stall-revert.log`.
 
-**#184 import-audit --self-test: C1/TRUST read the protector-canary drain reason on the fixed code (OPEN cause;
-test-only, fail-closed; Q-S27-C1TRUST (a)).** One macOS CI leg (run 47499062492, job 145625167701, macos-latest node
-26, 95dad83 = the #183 fix) failed the step `import-audit --self-test` (that leg's npm test step passed with 0 fail; it
-ran 2 h 15 m vs about 1 h 10 m on 5732c51): `FAIL C1/TRUST: fd 1 and fd 3 are pipes (not regular files): got [2:0] want
-[0:1]`, message `NO-VERDICT -- protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit
-137/0))`. The check (import-audit.sh:1407-1411, `IA_STUB_CHECK_PIPES=1 ... --timeout 60 --runs 2`) expects CLEAN; its
-run ended rc 2 at the protector liveness canary (run_one_audit "canary", :1786). The reason chain (:1787-1795) gives
-the drain reason only when neither RUN_WDOG nor RUN_TIMED_OUT is set; `137/0` = the fd-1 drain cat exited 137
-(SIGKILL), the fd-3 drain cat 0 (:1023). The check took about 4.8 s, far under its 60 s bound, so the #183 mechanism
-(the run watchdog firing at the bound, :993-998) does not explain it as written. Same reason string as #183, a
-different check. Cause UNCONFIRMED; candidates, each UNVERIFIED (not probed): a kill from outside the script on the
-slow runner; a tflag / watchdog race (the watchdog writes tflag at :995 before its kills at :996-997; the
-tflag test runs once, when the node wait returns, :1003-1004). The verdict failed closed (NO-VERDICT, never CLEAN);
-only the self-test's expected verdict differed. Ruled Q-S27-C1TRUST (a) "Release, log as OPEN" (maintainer,
-2026-12-05, S27): 1.4.1 ships with this entry OPEN; the 1.4.1 docs claim only that the #183 mechanism is fixed, not
-that the drain-reason NO-VERDICT class is gone; the probe and the fix are a later unit. Not re-run. Tier:
-DETERMINISTIC check (`--self-test`); the occurrence count is REPORTED: 1 failing leg of 8 on the 95dad83 push run; the
-same import-audit.sh passed the step on every leg of the 95dad83 nightly (47524576911, 4 / 4) and of the 8d53ab2 push
-run (47544308838, 8 / 8; macOS node 26 2 h 17 m); at the one S27 read, the 04c8a98 push run (47549864507) had 5 of 8
-legs green and 3 macOS legs in progress, none red. Line numbers at 95dad83 (import-audit.sh unchanged at 04c8a98).
-Evidence (local, untracked): `.handoff/NEXT.md` MAIN SESSION "CI FINDING" (2026-12-05 ~19:15Z),
-`.handoff/s27/evidence/run-47499062492-jobs.txt`, `.handoff/s27/evidence/ci-read-once.txt`.
+**#184 import-audit --self-test: C1/TRUST read the protector-canary drain reason on the fixed code (tool mechanism
+CONFIRMED = #183 at the 60 s bound; stall cause a host fact; fixed in 1.4.2 by naming the kill, Q-LRB-FIX (a)).** One
+macOS CI leg (run 47499062492, job 145625167701, macos-latest node 26, 95dad83 = the #183 fix) failed the step
+`import-audit --self-test` (that leg's npm test step passed with 0 fail; it ran 2 h 15 m vs about 1 h 10 m on 5732c51):
+`FAIL C1/TRUST: fd 1 and fd 3 are pipes (not regular files): got [2:0] want [0:1]`, message `NO-VERDICT -- protector
+liveness canary failed (fd 1/3 held open by a descendant (drain cat exit 137/0))`. The check (import-audit.sh:1407-1411,
+`IA_STUB_CHECK_PIPES=1 ... --timeout 60 --runs 2`) expects CLEAN. Timing correction (lane B P0, the job log read once):
+the check took 60.3 s (B4 ok 12:37:54.366Z -> FAIL 12:38:54.664Z), i.e. its --timeout 60 bound, not "about 4.8 s" as
+first logged. Mechanism CONFIRMED (lane B probe P2, 3 / 3; fd-3 variant 1 / 1 = #183's string): the canary's fd-1 drain
+cat opened its FIFO and then did not finish; node had exited; the run watchdog fired at the bound, wrote tflag and
+SIGKILLed the cat (137); tflag was tested once, when the node wait returned (:1003-1004), before the drain waits, so the
+kill read as the drain reason with RUN_TIMED_OUT=0 -- the text a detached descendant holding fd 1/3 also gives. No-hit
+candidates (PROBES.md): a watchdog sleep killed by a signal (always writes $wfail -> `watchdog failed (sleep exit N)`),
+the node pgroup kill reaching the cats (cats sit in the caller's pgroup), an XNU FIFO lost wakeup (200 / 200 and 30 / 30
+forced-order readers returned the data), an outside kill (the kill came at the run's own bound). What stalled the cat
+for >= 60 s on the runner (its output-file open, the exec of /bin/cat, a read or write) is a host fact; the stub spawns
+nothing for the check. 1.4.1's --timeout 60 headroom does not bound it. Ruled Q-S27-C1TRUST (a) "Release, log as OPEN"
+(maintainer, 2026-12-05, S27): 1.4.1 shipped with this entry OPEN. Fix (1.4.2, 19523bd; Q-LRB-FIX (a) "Name the kill",
+maintainer 2026-12-06; declined: a drainer phase marker, record only): run_one_audit tests tflag again after the drain
+waits (C-NAMEKILL); the drain reason keeps its prefix and gains `, killed at the <T>s bound` (tflag set and a cat exited
+137) or `, killed outside the watchdog` (a cat died by a signal, no tflag). Still NO-VERDICT, never CLEAN; the self-test
+still reds on such a stall, now naming it. Residual: an unwritable tflag (TMP_DIR gone) makes a watchdog kill read
+"outside the watchdog". Gate: test/import-audit-namekill.test.mjs (6 tests: bound, outside kill, run chain, control,
+parity + revert, forged tflag + SIGTERM against c315b02's root); revert check: on c315b02 R1, R2, R3, R5 and R6 fail, R4
+(control) passes. Pins moved: import-audit-b7stall :37 DRAIN (+ ", killed at the 15s bound"), import-audit-rows.mjs :671
+run-1 regex (+ the bound suffix), import-audit-docs :397-405 history row (README lacks namekill too). Rule (a laws-list
+candidate): a drain killed by the run watchdog must say so; a reason picked from one flag read before the drain waits
+misattributes a bound kill to the fd holder. Tier: DETERMINISTIC rows; the occurrence count is REPORTED: 1 failing leg
+of 8 on the 95dad83 push run; the same import-audit.sh passed the step on every leg of the 95dad83 nightly (47524576911,
+4 / 4) and of the 8d53ab2 push run (47544308838, 8 / 8); no read of 19523bd yet (unpushed at this entry). Line numbers
+at c315b02 (import-audit.sh unchanged since 95dad83). Evidence (local, untracked): `.handoff/lanes-r1/B/PROBES.md`,
+`.handoff/lanes-r1/B/evidence/job-145625167701.log`, `.handoff/lanes-r1/B/evidence/p2p4/`,
+`.handoff/lanes-r1/B/RULINGS.md`, `.handoff/NEXT.md` MAIN SESSION "CI FINDING" (2026-12-05 ~19:15Z),
+`.handoff/s27/evidence/run-47499062492-jobs.txt`.
+
+**#210 csd-130o leads L3 / L4: checked-open leads, no wrong verdict found (FILLER 222).** (L3, fable) awk numeric-string
+compares (`$5 == np`, `sp == suf`) on numeric-looking script names (`1` vs `1.0` compare equal; SIDE_AWK refuses two
+matches, the cross-side compare is a bash string compare). (L4, opus) a computed function name holding ` /path:1:1`
+(passes the `hot ` prefix + `/` test, attributed to an odd npath; hostile, likely a refusal) and two module instances
+that decode to the same npath (`./a%2Cb.mjs` vs `./a,b.mjs`; `lib.mjs?v=1` vs a `?v=1` query), whose records merge. Both
+reviewers' probes found no wrong verdict; the leads are unreproduced. Tier: design (no gate). Evidence (local,
+untracked): `audit/2026-11-29-code-size-diff/fable/REVIEW.md` "Leads" (:156),
+`audit/2026-11-29-code-size-diff/opus/REVIEW.md` "Leads" (:38), `audit/2026-11-29-code-size-diff/orchestrator/TRIAGE.md`
+:48-49. Unit csd-130o.
+
+**#211 killModule runs killers in-process via `import()`: a mutant that hangs pure JS has no capSync cap (FILLER 338;
+REVIEW-R2-R1, UNVERIFIED).** Only the file-level test timeout stops it, so the law-1 TIMEOUT verdict is unreachable for
+that case. None of the 23 MAP edits adds a loop. Known limit; the alternative the FILLER names is a Q-id at R3. Tier:
+design (UNVERIFIED, not probed). Evidence (local, untracked): `.handoff/ia-140/g4/s6/REVIEW-R2-R1.md` :61-62.
+
+**#212 no row observes which awk the C1 child used under the shim PATH (REVIEW-G3SCOPE-R1 M8; mawk-leg coverage gap;
+FILLER 344).** M8 (the shim PATH without the mawk prefix) survives every G3 row; the reviewer's fake-mawk probe saw 3
+awk calls through `IA_TEST_AWK_DIR` on head and 0 under M8, so C-MAWK holds in head. Known limit (the other option in
+the FILLER is a G3 control). Tier: design; the 3 vs 0 probe is REPORTED (one probe). Evidence (local, untracked):
+`.handoff/ia-140/g4/s7/REVIEW-G3SCOPE-R1.md` :12-15, :31-33.

@@ -25,12 +25,14 @@ program).
 1.4.0 RELEASED 2026-12-05: commit 5732c51, tag v1.4.0, npm latest 1.4.0 (import-audit, the ia-140 program).
 1.4.1 RELEASED 2026-12-06 (release step prepared by S27; the maintainer tags v1.4.1 on the commit that carries this
 line and publishes npm 1.4.1): the post-1.4.0 patch: the B7-canary-markers reason flake, mechanism CONFIRMED and fixed
-(95dad83, C-B7RACE / LEDGER #183), and the qa gap rows (C-QAGAPS). OPEN: LEDGER #184, a drain-reason NO-VERDICT on the
-self-test check C1/TRUST on the fixed code (one macOS CI leg, cause UNCONFIRMED, test-only, fail-closed; Q-S27-C1TRUST
-(a)); its probe and fix are a later unit.
-Next: 1.4.2, the LEDGER #184 C1/TRUST probe and fix (the post-1.4.1 round; L12 waits), then the L12
-bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is PARKED per
-Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
+(95dad83, C-B7RACE / LEDGER #183), and the qa gap rows (C-QAGAPS). LEDGER #184, a drain-reason NO-VERDICT on the
+self-test check C1/TRUST on the fixed code (one macOS CI leg, test-only, fail-closed), shipped OPEN (Q-S27-C1TRUST (a)).
+1.4.2 (unreleased; lanes round 1, 2026-12-06): LEDGER #184 fixed by naming the kill (19523bd, Q-LRB-FIX (a)): the check
+took 60.3 s, its --timeout 60 bound, so it was the #183 mechanism at the bound; the drain reason now adds `, killed at
+the <T>s bound` or `, killed outside the watchdog`; the host stall cause stays a host fact. Plus test-only FILLERS rows
+(3b3fccb).
+Next: the 1.4.2 release step, then the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is
+PARKED per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
 ## 0. Scope
@@ -289,15 +291,18 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      1.4.1 patch (bursts S25-S27; LEDGER #183 fix 95dad83, C-QAGAPS rows 8d53ab2 + 04c8a98): release step prepared
      2026-12-06 by S27 (gate = tree 04c8a98 + the 7 release-step files: 5822 tests, 5802 pass, 0 fail, 20 skip,
      2170 s, host PRELIMINARY at start; mocks corpus 244/244); tag / push / publish by the maintainer. LEDGER #184
-     (C1/TRUST drain-reason NO-VERDICT, one macOS CI leg on 95dad83) stays OPEN (Q-S27-C1TRUST (a)).
+     (C1/TRUST drain-reason NO-VERDICT, one macOS CI leg on 95dad83) shipped OPEN (Q-S27-C1TRUST (a)).
+     1.4.2 patch (lanes round 1, 2026-12-06): LEDGER #184 fixed by naming the kill (19523bd, Q-LRB-FIX (a); lane B
+     P0: the check took 60.3 s = its bound, not about 4.8 s); test-only FILLERS rows (3b3fccb, lane E); LEDGER
+     #185-#213 and the "How to add an entry" section (docs fold); release step not run yet.
      Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
      re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
      Enforced by the audited-V8 list: V8AUD in shape-diff.sh (read by `cw_ident`,
-     shape-diff.sh:1431); a V8 major not in it reads NO-VERDICT "class-window not audited for V8 <x.y>". To add a
-     major: (1) re-audit REGEX_KW / HEAD_KW against the grammar of that V8 and its ECMAScript edition; (2) capture the
-     span cells and run the class-window self-test on a node of that major; (3) add the major to V8AUD in src with a
-     self-test row that fails without it.
+     shape-diff.sh:1431); a V8 version (major.minor) not in it reads NO-VERDICT "class-window not audited for V8
+     <x.y>". To add a version: (1) re-audit REGEX_KW / HEAD_KW against the grammar of that V8 and its ECMAScript
+     edition; (2) capture the span cells and run the class-window self-test on a node of that version; (3) add it to
+     V8AUD in src with a self-test row that fails without it.
      Research capture (Q-REL-CI (a)): one workflow_dispatch-only GitHub workflow runs the research drops'
      self-tests + probes on ubuntu-latest, node 22 / 24 / 26; `npm test` does not change. Written in b124:
      `.github/workflows/research-capture.yml` (code-size-diff + import-audit, plus bytecode-context by Q-L12-CI
@@ -329,7 +334,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   Scope note (maintainer 2026-11-27): its research also covers L8 ir-diff (the final-IR multiset) and decides whether
   the two are one tool with modes or two; brief .handoff/research/post-1.0/BRIEF-code-size-diff-v4.md section E.
   5. 1.4.0 import-audit (L1 below): RELEASED 2026-12-05 (commit 5732c51, tag v1.4.0, npm 1.4.0).
-  6. 1.5.0 suite-run (L6 below).
+  6. 1.5.0 suite-run (L6 below). Research DONE (lanes round 1, lane D): the suite-run PROPOSAL is RULED (12 / 12
+     Q-SR (a), 2026-12-06; addenda A1-A10 bind), with PLAN-G1 / PLAN-G2 in .handoff/research/post-1.0/suite-run/;
+     LEAD-5 (the matrix on one ref pair) ships with 1.5.0, LEAD-1 (ref / file modes inside the other tools) stays
+     separate.
   7. heap-count-diff (L5 below): KEPT (Q-HCD (a), maintainer 2026-11-22), after 1.5.0 suite-run.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.

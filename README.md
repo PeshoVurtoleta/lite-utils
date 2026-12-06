@@ -726,8 +726,9 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
-Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1; repo-only; counted in
-the total above). The count after each file is that file's own summary in one `node --test` run of the 17 files
+Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1,
+`test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
+file is that file's own summary in one `node --test` run of the 17 files
 (2026-12-05, node v26.8.2, macOS arm64, tree 04c8a98 + the 1.4.1 release-step files, right after the release gate:
 17 files, 749 tests, 749 pass / 0 fail / 0 skip, 143 s; a measurement, not a guarantee). On node 22, a refusal leg,
 the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
@@ -754,7 +755,11 @@ the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 
   103-row mutant table (80 + 23) and their must-fail controls. Every mutant must read KILLED by its killing row.
 - `test/import-audit-b7stall.test.mjs` (5): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s
   and the live root reads every check ok; a twin without that check's `--timeout 60` must fail it with the drain
-  reason (LEDGER #183; it does not cover #184).
+  reason (LEDGER #183; #184, the same mechanism at the 60 s bound, is named by the 1.4.2 reason suffix, not
+  prevented).
+- `test/import-audit-namekill.test.mjs` (6): a drain cat that the run watchdog kills at `--timeout` names the
+  bound in the NO-VERDICT reason, a cat killed by any other signal reads `killed outside the watchdog`, a control
+  reads CLEAN, and the 1.4.1 root reads the old text (LEDGER #184).
 - Helpers (no tests): `test/import-audit-rows.mjs` (the shared rows), `test/ia-mutants-lib.mjs` (the mutant helper)
   and `test/ia-live.mjs` (the node-major refusal check).
 

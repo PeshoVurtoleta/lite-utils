@@ -309,7 +309,8 @@ env, listeners or builtin exports, leave handles open, or invalidate a V8 protec
   DIRTY = at least one deterministic finding, identical across runs.
 - NO-VERDICT (exit 2): a refusal; a driver throw or exit; a timeout; a watchdog failure (a failing watchdog sleep reads
   `watchdog failed (sleep exit <rc>)`, LEDGER #174); a protector liveness canary failure; missing or malformed markers
-  or fd-3 baseline; a raw NUL in fd-3; null-control drift; fd 1 / 3 held open by a descendant past `--timeout`;
+  or fd-3 baseline; a raw NUL in fd-3; null-control drift; fd 1 / 3 held open by a descendant past `--timeout`
+  (the reason names a watchdog kill at the bound or an outside kill);
   Timeout internal field drift; `process._events` drift; a protector cell spent before the window; a baseline below
   the floors (globals 60, protos 450, statics 300).
 - Node majors: 24, 26 and 27 only. Right after the one `node --version` read (no other spawn, no write), exit 2:

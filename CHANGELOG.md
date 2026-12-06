@@ -5,6 +5,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `import-audit`: a drain cat killed by the run watchdog is now named. When the fd 1 / fd 3 drain does not end
+  before `--timeout`, the NO-VERDICT reason keeps its text and adds who ended the cat:
+  `(drain cat exit 137/0, killed at the 60s bound)`, or `..., killed outside the watchdog` when a cat died by a
+  signal and the watchdog never fired. Before, the tool tested its timeout flag once, before the drain waits, so a
+  kill at the bound read only as `fd 1/3 held open by a descendant (drain cat exit 137/0)`. The verdict is unchanged
+  (NO-VERDICT, never CLEAN). LEDGER #184: the 1.4.1 CI red on `C1/TRUST` was this mechanism at the 60 s bound (the
+  check took 60.3 s); what stalled the drain cat on that runner is a host fact this release does not remove.
+
+### Tests
+
+- `test/import-audit-namekill.test.mjs` (6 tests): a stalled canary drain cat reads `killed at the 2s bound`, a
+  self-killed one `killed outside the watchdog`, the run-1 chain names the bound, a control reads CLEAN, and the
+  1.4.1 root (c315b02) reads the old text (revert check). Pins moved: import-audit-b7stall :37 DRAIN (+ ", killed at
+  the 15s bound"), import-audit-rows.mjs :671 run-1 regex (+ the bound suffix), import-audit-docs :397-405 history
+  row (README lacks namekill too).
+- Test-only FILLERS rows (lanes round 1, 11 tests): `test/code-size-diff-fixtures.test.mjs` +5 (an env-override
+  diagnostic; replay rows for `--version`, the three exit-8 arms, `--v8-options` under NODE_V8_COVERAGE and the
+  empty-`from` refusal), `test/code-size-diff-live.test.mjs` +1 and `test/code-size-diff-qa.test.mjs` +2 (the
+  env-override diagnostic; L1 pins Maglev on / off per major), `test/shape-diff.test.mjs` +1 (in-memory H-CW
+  controls), `test/shape-diff-cw-live.test.mjs` +1 (an in-memory V8AUDIT control), `test/ibd-fv1.test.mjs` +1 (a
+  maglev2 variant that turns the one-line count check red); `test/shape-diff-cw-mutants.test.mjs` no longer counts a
+  kill whose output says `syntax error`. `test/fixtures/code-size-diff/replay-node.sh` answers only a bare
+  `--version` and its capdir-rewrite awk refuses an empty `from` (exit 9), so a lost shell guard fails fast instead of
+  spinning (LEDGER #209).
+
 ## [1.4.1] - 2026-12-06
 
 Patch: an import-audit `--self-test` fix and test rows. No CLI, exit code, verdict or reason string changed.
