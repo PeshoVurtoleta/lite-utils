@@ -7,7 +7,7 @@
 //   G-T2b ibd wrong driver count: the report stays 0 bytes (parity old / live)
 //   G-T2c die fragment: subshell guard, REPORT=/dev/null, REPORT unset, an unwritable report
 //   G-T3a allocation-diff, a backslash in the driver dir: head sha256/8 == node's slice (twin only where the host tool escapes)
-//   G-T4  eight tools x {POSIXLY_CORRECT=1, POSIXLY_CORRECT=, SHELLOPTS=posix}: -h; one real allocation-diff --zero row
+//   G-T4  nine tools x {POSIXLY_CORRECT=1, POSIXLY_CORRECT=, SHELLOPTS=posix}: -h; one real allocation-diff --zero row
 //         (ZERO, or the ruled guard NO-VERDICT "trace lost 1 GC line" with young 0,0: Q-B97-L2ROW (a), canned pin + HEAD parity)
 //         (the twin and the `set +o posix` mutant exist on bash major < 4 only; the twin covers the five 57b93d1 roots,
 //         shape-diff's twin is the 4dc6a53 prototype, whose -h usage goes to stderr: red on every bash, b105 G-X B1 TASK 4;
@@ -38,6 +38,7 @@ const IBD = 'inlining-budget-diff.sh', ALLOC = 'allocation-diff.sh', BB = 'bytec
 const SD = 'shape-diff.sh';   // 1.2.0 (b105 G-X B1): in G-T4; b108 X2-B2: in B1 too; FIVE stays the 57b93d1 root set
 const CSD = 'code-size-diff.sh';   // 1.3.0 (csd-130 G3 TASK 3): in G-T4 (its twin: the 8f6d0b4 prototype)
 const IA = 'import-audit.sh';   // 1.4.0 (ia-140 G1 T7): in G-T4 (-h under the 3 posix envs; no twin)
+const SR = 'suite-run.sh';   // 1.5.0 (lr3-S, PLAN-G1 B1): in G-T4 (-h under the 3 posix envs; no twin)
 const FIVE = [BB, DD, IC, ALLOC, IBD];
 
 // child env: no inherited steering of git / node / bash / editors; no global git config; V8 coverage undefined (a delete is not a strip)
@@ -259,8 +260,8 @@ test(`G-T3a twin: the ${OLD_SHA} root's head differs from node's slice (red on o
 
 // ================================================================= G-T4: inherited posix mode
 const TOOLS = readdirSync(join(ROOT, 'src')).filter((f) => f.endsWith('.sh')).sort();
-test('G-T4 the tools of src/*.sh are exactly the eight roots', { skip }, () => {
-    assert.deepEqual(TOOLS, [ALLOC, BB, DD, IC, IBD, SD, CSD, IA].sort());
+test('G-T4 the tools of src/*.sh are exactly the nine roots', { skip }, () => {
+    assert.deepEqual(TOOLS, [ALLOC, BB, DD, IC, IBD, SD, CSD, IA, SR].sort());
 });
 const T4ENV = [['POSIXLY_CORRECT=1', { POSIXLY_CORRECT: '1' }], ['POSIXLY_CORRECT= (empty)', { POSIXLY_CORRECT: '' }], ['SHELLOPTS=posix', { SHELLOPTS: 'posix' }]];
 function t4h(root, tool, env) {
