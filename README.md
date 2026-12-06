@@ -26,7 +26,7 @@ V8 trace flags, reduce the trace to a normalized multiset, compare it between tw
 line and an exit code. One more bash tool, `import-audit`, audits ONE module instead (CLEAN / DIRTY / NO-VERDICT).
 Anything a tool cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-Install (version 1.4.1), three ways:
+Install (version 1.4.2), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -703,19 +703,20 @@ holds only for the build it was measured on.
 
 ## Testing
 
-`npm test` runs 5822 tests (node:test), 5802 pass / 0 fail / 20 skip in one local run (2026-12-05, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 2170 s, host PRELIMINARY at start (load1 4.51 vs baseline 1.34; load15 13.59 at end);
-the 1.4.1 release gate, tree 04c8a98 + the 1.4.1 release-step files, before this line was filled; a measurement, not
-a guarantee).
+`npm test` runs 5839 tests (node:test), 5819 pass / 0 fail / 20 skip in one local run (2026-12-06, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 2176 s, host QUIET at start (load1 2.07 vs baseline 1.34; load15 12.76 at end); the
+1.4.2 release gate, tree 409e509 + the 1.4.2 release-step files, before this line was filled; a measurement, not a
+guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
-- `test/code-size-diff-fixtures.test.mjs`: 18 tests (16 + 2 M3) replay 18 real node v26.8.2 `--log-code` traces, plus
+- `test/code-size-diff-fixtures.test.mjs`: 23 tests (21 + 2 M3) replay 18 real node v26.8.2 `--log-code` traces, plus
   the captured location-less Wasm / .ts records of `wasm-locless/`, through the built root via
   `test/fixtures/code-size-diff/replay-node.sh` (a fake node; no real node spawn). They cover sha256 and line identity
   with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / report / sparkplug verdicts with
-  edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard and tmp retention
-  (ROADMAP S-9). DETERMINISTIC.
+  edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard, the replay node's
+  own arms (a bare `--version`, the exit-8 arms, `--v8-options` under NODE_V8_COVERAGE, the empty-`from` refusal), an
+  env-override diagnostic and tmp retention (ROADMAP S-9). DETERMINISTIC.
 - `test/code-size-diff-live.test.mjs`: S-8 live lanes TF / MG / SP, each an A/A pair (exit 0) and a ctrl-vs-diff pair
   (exit 1), 3 runs per side, on node 22.23.5, 24.22.3 and the running node. A lane on a node version is EXACT when
   `test/fixtures/code-size-diff/live/repro.txt` has same=20 and marker=20: the exit code, one `VERDICT` line, the lane
@@ -728,9 +729,9 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
-file is that file's own summary in one `node --test` run of the 17 files
-(2026-12-05, node v26.8.2, macOS arm64, tree 04c8a98 + the 1.4.1 release-step files, right after the release gate:
-17 files, 749 tests, 749 pass / 0 fail / 0 skip, 143 s; a measurement, not a guarantee). On node 22, a refusal leg,
+file is that file's own summary in one `node --test` run of the 18 files
+(2026-12-06, node v26.8.2, macOS arm64, tree 409e509 + the 1.4.2 release-step files, right after the release gate:
+18 files, 755 tests, 755 pass / 0 fail / 0 skip, 141 s; a measurement, not a guarantee). On node 22, a refusal leg,
 the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
 - `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129) and

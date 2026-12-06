@@ -27,11 +27,12 @@ program).
 line and publishes npm 1.4.1): the post-1.4.0 patch: the B7-canary-markers reason flake, mechanism CONFIRMED and fixed
 (95dad83, C-B7RACE / LEDGER #183), and the qa gap rows (C-QAGAPS). LEDGER #184, a drain-reason NO-VERDICT on the
 self-test check C1/TRUST on the fixed code (one macOS CI leg, test-only, fail-closed), shipped OPEN (Q-S27-C1TRUST (a)).
-1.4.2 (unreleased; lanes round 1, 2026-12-06): LEDGER #184 fixed by naming the kill (19523bd, Q-LRB-FIX (a)): the check
-took 60.3 s, its --timeout 60 bound, so it was the #183 mechanism at the bound; the drain reason now adds `, killed at
-the <T>s bound` or `, killed outside the watchdog`; the host stall cause stays a host fact. Plus test-only FILLERS rows
-(3b3fccb).
-Next: the 1.4.2 release step, then the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is
+1.4.2 RELEASED 2026-12-06 (release step prepared by lanes round 2 lane R; the maintainer tags v1.4.2 on the commit
+that carries this line and publishes npm 1.4.2): the lanes round 1 patch: LEDGER #184 fixed by naming the kill
+(19523bd, Q-LRB-FIX (a)): the check took 60.3 s, its --timeout 60 bound, so it was the #183 mechanism at the bound;
+the drain reason now adds `, killed at the <T>s bound` or `, killed outside the watchdog`; the host stall cause stays
+a host fact. Plus test-only FILLERS rows (3b3fccb).
+Next: the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is
 PARKED per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
@@ -294,9 +295,12 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      (C1/TRUST drain-reason NO-VERDICT, one macOS CI leg on 95dad83) shipped OPEN (Q-S27-C1TRUST (a)).
      1.4.2 patch (lanes round 1, 2026-12-06): LEDGER #184 fixed by naming the kill (19523bd, Q-LRB-FIX (a); lane B
      P0: the check took 60.3 s = its bound, not about 4.8 s); test-only FILLERS rows (3b3fccb, lane E); LEDGER
-     #185-#213 and the "How to add an entry" section (docs fold); release step not run yet.
-     Standing check (Q-CW-D1LIST (a), 2026-12-01): every new V8 major, and each ECMAScript edition it ships,
-     re-audits the class-window REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
+     #185-#213 and the "How to add an entry" section (docs fold); release step prepared 2026-12-06 by lanes round 2
+     lane R (gate = tree 409e509 + the 7 release-step files: 5839 tests, 5819 pass, 0 fail, 20 skip, 2176 s, host
+     QUIET at start; mocks corpus 244/244); tag / push / publish by the maintainer.
+     Standing check (Q-CW-D1LIST (a), 2026-12-01; per version by Q-LR2R-F5 (a), 2026-12-06): every new V8
+     version (major.minor) not in V8AUD, and each ECMAScript edition it ships, re-audits the class-window
+     REGEX_KW / HEAD_KW lists against the grammar before the class-window path is
      trusted on it (RESEARCH.md 12.9 R8): a missed operand-taking keyword is a silent wrong division settle.
      Enforced by the audited-V8 list: V8AUD in shape-diff.sh (read by `cw_ident`,
      shape-diff.sh:1431); a V8 version (major.minor) not in it reads NO-VERDICT "class-window not audited for V8

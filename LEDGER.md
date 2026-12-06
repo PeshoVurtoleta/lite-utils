@@ -44,6 +44,9 @@ carry their tier: all CI timings below are REPORTED (hosted CI, one run each, as
     `mktemp -d` dirs, kill only their own PIDs, and test in an overlay. *(#57-#61, #93, #119)*
 11. **A literal REJECT gets one in-burst fix round; a design REJECT stops the unit.** Rejected diffs are parked
     against the overlay base, never reset to HEAD. *(#25, #62, #63, #100)*
+12. **A drain killed by the run watchdog must say so.** A reason picked from one timeout-flag read taken before the
+    drain waits misattributes a kill at the bound to the fd holder; test the flag again after the waits and name the
+    kill (Q-LR2R-F4 (a), maintainer 2026-12-06). *(#183, #184)*
 
 ---
 
@@ -2608,15 +2611,19 @@ still reds on such a stall, now naming it. Residual: an unwritable tflag (TMP_DI
 "outside the watchdog". Gate: test/import-audit-namekill.test.mjs (6 tests: bound, outside kill, run chain, control,
 parity + revert, forged tflag + SIGTERM against c315b02's root); revert check: on c315b02 R1, R2, R3, R5 and R6 fail, R4
 (control) passes. Pins moved: import-audit-b7stall :37 DRAIN (+ ", killed at the 15s bound"), import-audit-rows.mjs :671
-run-1 regex (+ the bound suffix), import-audit-docs :397-405 history row (README lacks namekill too). Rule (a laws-list
-candidate): a drain killed by the run watchdog must say so; a reason picked from one flag read before the drain waits
+run-1 regex (+ the bound suffix), import-audit-docs :397-405 history row (README lacks namekill too). Rule (law 12): a
+drain killed by the run watchdog must say so; a reason picked from one flag read before the drain waits
 misattributes a bound kill to the fd holder. Tier: DETERMINISTIC rows; the occurrence count is REPORTED: 1 failing leg
 of 8 on the 95dad83 push run; the same import-audit.sh passed the step on every leg of the 95dad83 nightly (47524576911,
-4 / 4) and of the 8d53ab2 push run (47544308838, 8 / 8); no read of 19523bd yet (unpushed at this entry). Line numbers
-at c315b02 (import-audit.sh unchanged since 95dad83). Evidence (local, untracked): `.handoff/lanes-r1/B/PROBES.md`,
-`.handoff/lanes-r1/B/evidence/job-145625167701.log`, `.handoff/lanes-r1/B/evidence/p2p4/`,
-`.handoff/lanes-r1/B/RULINGS.md`, `.handoff/NEXT.md` MAIN SESSION "CI FINDING" (2026-12-05 ~19:15Z),
-`.handoff/s27/evidence/run-47499062492-jobs.txt`.
+4 / 4) and of the 8d53ab2 push run (47544308838, 8 / 8); the push run of the fix (47591156021: 3b3fccb + 19523bd +
+409e509, head 409e509) passed on 8 / 8 legs (macos + ubuntu x node 22 / 24 / 26 / 26.8.2), each 5839 tests / 0 fail;
+import-audit-namekill R1-R6 passed on all 8 legs, none skipped; no C1/TRUST or B7 self-test row failed on any leg and
+no log line outside the namekill rows carries `killed at the 60s bound` (0 recurrences of the #184 stall; main session
+read, 2026-12-06). Line numbers at c315b02 (import-audit.sh unchanged since 95dad83). Evidence (local, untracked):
+`.handoff/lanes-r1/B/PROBES.md`, `.handoff/lanes-r1/B/evidence/job-145625167701.log`,
+`.handoff/lanes-r1/B/evidence/p2p4/`, `.handoff/lanes-r1/B/RULINGS.md`, `.handoff/NEXT.md` MAIN SESSION "CI FINDING"
+(2026-12-05 ~19:15Z), `.handoff/s27/evidence/run-47499062492-jobs.txt`, `.handoff/lanes-r2/R/CI-READ-47591156021.md`,
+`.handoff/lanes-r2/R/evidence/ci-47591156021-run.log`.
 
 **#210 csd-130o leads L3 / L4: checked-open leads, no wrong verdict found (FILLER 222).** (L3, fable) awk numeric-string
 compares (`$5 == np`, `sp == suf`) on numeric-looking script names (`1` vs `1.0` compare equal; SIDE_AWK refuses two

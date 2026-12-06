@@ -12,7 +12,7 @@ This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports ser
 
 ## Status
 
-Version 1.4.1 (2026-12-06), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
+Version 1.4.2 (2026-12-06), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
 
 Install (instructions; pick one):
 

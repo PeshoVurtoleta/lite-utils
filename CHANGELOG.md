@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-06
+
+Patch: import-audit names a drain kill at the run watchdog bound, plus test rows. No CLI, exit code or verdict
+changed; one NO-VERDICT reason gains a suffix.
+
 ### Fixed
 
 - `import-audit`: a drain cat killed by the run watchdog is now named. When the fd 1 / fd 3 drain does not end
@@ -14,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kill at the bound read only as `fd 1/3 held open by a descendant (drain cat exit 137/0)`. The verdict is unchanged
   (NO-VERDICT, never CLEAN). LEDGER #184: the 1.4.1 CI red on `C1/TRUST` was this mechanism at the 60 s bound (the
   check took 60.3 s); what stalled the drain cat on that runner is a host fact this release does not remove.
+- CHANGELOG correction: the [1.4.1] entry says the C1/TRUST check failed "after about 4.8 s, far under its 60 s
+  bound"; that was a misread of the CI job log. The check took 60.3 s, its `--timeout 60` bound (LEDGER #184).
 
 ### Tests
 
@@ -31,6 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kill whose output says `syntax error`. `test/fixtures/code-size-diff/replay-node.sh` answers only a bare
   `--version` and its capdir-rewrite awk refuses an empty `from` (exit 9), so a lost shell guard fails fast instead of
   spinning (LEDGER #209).
+- `npm test`: 5839 tests, 5819 pass / 0 fail / 20 skip in one local run (2026-12-06, node v26.8.2, macOS arm64,
+  /bin/bash 3.2.57, 2176 s, host QUIET at start (load1 2.07 vs baseline 1.34); the 1.4.2 release gate, tree 409e509 +
+  the release-step files; 1.4.1: 5822). The 18 import-audit test files: 755 tests, all pass (per-file counts in README
+  Testing). Mocks: 244/244 as expected (not in `npm test`).
 
 ## [1.4.1] - 2026-12-06
 
