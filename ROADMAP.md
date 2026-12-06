@@ -32,6 +32,12 @@ that carries this line and publishes npm 1.4.2): the lanes round 1 patch: LEDGER
 (19523bd, Q-LRB-FIX (a)): the check took 60.3 s, its --timeout 60 bound, so it was the #183 mechanism at the bound;
 the drain reason now adds `, killed at the <T>s bound` or `, killed outside the watchdog`; the host stall cause stays
 a host fact. Plus test-only FILLERS rows (3b3fccb).
+1.4.3 RELEASED 2026-12-06 (release step prepared by lanes round 4 lane R; the maintainer tags v1.4.3 on the commit
+that carries this line and publishes npm 1.4.3): the lanes round 3 patch for the two flake families of the 1.4.2
+push CI (run 47614117063). The import-audit self-test re-runs a stub check once when a drain cat is killed at the
+60s bound (7da3c45, Q-LR3C-F1 (a), LEDGER #214; a real audit still reads NO-VERDICT naming the kill), and the
+alloc-per-op-fixb A-B7 gate row runs inside the --n 100000 band (test only, LEDGER #215). The stall cause stays a
+host fact (not reproduced locally).
 Next: the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is
 PARKED per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
@@ -298,6 +304,13 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      #185-#213 and the "How to add an entry" section (docs fold); release step prepared 2026-12-06 by lanes round 2
      lane R (gate = tree 409e509 + the 7 release-step files: 5839 tests, 5819 pass, 0 fail, 20 skip, 2176 s, host
      QUIET at start; mocks corpus 244/244); tag / push / publish by the maintainer.
+     1.4.3 patch (lanes round 3 lane C, 2026-12-06): the two flake families of the 1.4.2 push CI (run 47614117063):
+     import-audit --self-test re-runs a stub check once on a drain cat killed at the 60s bound (7da3c45, Q-LR3C-F1 (a),
+     LEDGER #214) and the alloc-per-op-fixb A-B7 row margin (test only, LEDGER #215); docs fold and release step
+     prepared 2026-12-06 by lanes round 4 lane R (gate = tree 46e60c9 + the 10 pre-gate release-step files: 5892 tests,
+     5872 pass, 0 fail, 20 skip, 2158 s, host PRELIMINARY at start; 47 of the tests are repo-only rows of the unshipped
+     1.5.0 suite-run B1 core, 44 in test/suite-run-g1.test.mjs and 3 in test/audit-g0.test.mjs; mocks corpus 244/244);
+     tag / push / publish by the maintainer.
      Standing check (Q-CW-D1LIST (a), 2026-12-01; per version by Q-LR2R-F5 (a), 2026-12-06): every new V8
      version (major.minor) not in V8AUD, and each ECMAScript edition it ships, re-audits the class-window
      REGEX_KW / HEAD_KW lists against the grammar before the class-window path is

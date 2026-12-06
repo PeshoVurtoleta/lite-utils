@@ -1229,7 +1229,7 @@ exit 0
 STUBEOF
   chmod +x "$stub"
   spawns() { wc -l < "$scnt" | tr -d ' '; }
-  # Q-LR3C-F1 (a) (maintainer 2026-12-06; LEDGER #183 / #184, draft #NEW-C-1): a host stall can hold one drain cat
+  # Q-LR3C-F1 (a) (maintainer 2026-12-06; LEDGER #183 / #184 / #214): a host stall can hold one drain cat
   # of a stub run past its 60 s bound, and the tool then reads NO-VERDICT naming the kill. In the self-test only, a
   # stub-run check whose message holds a drain cat killed at the 60s bound is run ONCE more, from the state its first
   # attempt started from (spawn log empty, no run index, st_rm removed); a second hit is the check's reading. One

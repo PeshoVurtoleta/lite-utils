@@ -5,6 +5,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-06
+
+Patch for the two flake families of the 1.4.2 push CI (run 47614117063): the import-audit self-test re-runs a check
+once when a drain cat is killed at the 60s bound, and one alloc-per-op test row gets a wider margin. No CLI flag,
+exit-code meaning, verdict or reason string changed; one self-test stderr note is new.
+
+### Fixed
+
+- `import-audit --self-test`: a stub-run check whose drain cat is killed at the 60s bound is re-run once; a second
+  hit is that check's FAIL. The cause is a host stall of one drain cat, seen on macOS CI only (LEDGER #183 / #184 /
+  #214: 3 hits in 8 macOS leg-runs of 1.4.2, 0 in 8 ubuntu leg-runs; not reproduced locally). The re-run writes one
+  stderr note, `self-test: drain cat killed at the 60s bound; re-running the check once`; the stdout format is
+  unchanged. A real audit never re-runs: it still reads NO-VERDICT and names the kill (Q-LR3C-F1 (a)). No CLI flag,
+  exit-code meaning, verdict or reason string changed. All 26 `--timeout 60` stub sites of the self-test go through
+  the re-run, among them the nullctl check that the 1.4.2 tag run (47614119213) hit.
+
+### Tests
+
+- `test/import-audit-b7stall.test.mjs`, 5 -> 11 tests. The 6 new rows: R-census (the recognizer line once, the 26
+  stub sites through `st_run`), R-ctl (no stall: 0 notes), R-once (1 stall: the check reads ok, 1 note), R-twice (2
+  stalls: the check FAILs), R-reset (three sites stalled once each: 81 ok, 3 notes) and R-revert (the 6830830 root,
+  which has no re-run, FAILs the once-stalled check). The stall rows run copies of the root with a 10 s bound.
+- `test/alloc-per-op-fixb.test.mjs` (22 tests, count unchanged): the A-B7 gate row ran its NO-VERDICT case at
+  `--n 1000000`, where one window of noise (+0.293 B/op on ubuntu node 24, push run 47614117063) crossed the band
+  edge and the row read exit 1. It now runs at `--n 100000` (hiFixed 10.48576, band edge about box + 10.26 B/op),
+  asserts the band and the in-band arithmetic from the run's own JSON, and floors the box size (a one-off only adds
+  bytes). The mutant M7a still fails the row (LEDGER #215). Test only: `alloc-per-op.mjs` is unchanged.
+- `npm test`: 5892 tests, 5872 pass / 0 fail / 20 skip in one local run (2026-12-06, node v26.8.2, macOS arm64,
+  /bin/bash 3.2.57, 2158 s, host PRELIMINARY at start (load1 2.48 vs baseline 1.34); the 1.4.3 release gate, tree
+  46e60c9 + the release-step files; 1.4.2: 5839). The delta is +6 rows of `test/import-audit-b7stall.test.mjs` and +47
+  repo-only rows for a runner that is not shipped in 1.4.3 (not in `files[]` or `bin`): 44 in
+  `test/suite-run-g1.test.mjs` and 3 `-h` rows in `test/audit-g0.test.mjs`. The 18 import-audit test files: 761 tests,
+  all pass (per-file counts in README Testing). Mocks: 244/244 as expected (not in `npm test`).
+
 ## [1.4.2] - 2026-12-06
 
 Patch: import-audit names a drain kill at the run watchdog bound, plus test rows. No CLI, exit code or verdict

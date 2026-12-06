@@ -26,7 +26,7 @@ V8 trace flags, reduce the trace to a normalized multiset, compare it between tw
 line and an exit code. One more bash tool, `import-audit`, audits ONE module instead (CLEAN / DIRTY / NO-VERDICT).
 Anything a tool cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-Install (version 1.4.2), three ways:
+Install (version 1.4.3), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -703,10 +703,12 @@ holds only for the build it was measured on.
 
 ## Testing
 
-`npm test` runs 5839 tests (node:test), 5819 pass / 0 fail / 20 skip in one local run (2026-12-06, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 2176 s, host QUIET at start (load1 2.07 vs baseline 1.34; load15 12.76 at end); the
-1.4.2 release gate, tree 409e509 + the 1.4.2 release-step files, before this line was filled; a measurement, not a
-guarantee).
+`npm test` runs 5892 tests (node:test), 5872 pass / 0 fail / 20 skip in one local run (2026-12-06, node v26.8.2, macOS
+arm64, /bin/bash 3.2.57, 2158 s, host PRELIMINARY at start (load1 2.48 vs baseline 1.34); the 1.4.3 release gate, tree
+46e60c9 + the 1.4.3 release-step files as they stood before the count lines and three comment / doc review nits; a
+measurement, not a guarantee). The total includes 47 rows for a runner that is not shipped in 1.4.3 (it is not in
+`files[]` or `bin`): the 44 tests of `test/suite-run-g1.test.mjs` and 3 `-h` rows of `test/audit-g0.test.mjs`, all
+repo-only.
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -727,11 +729,11 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
-Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1,
+Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
 file is that file's own summary in one `node --test` run of the 18 files
-(2026-12-06, node v26.8.2, macOS arm64, tree 409e509 + the 1.4.2 release-step files, right after the release gate:
-18 files, 755 tests, 755 pass / 0 fail / 0 skip, 141 s; a measurement, not a guarantee). On node 22, a refusal leg,
+(2026-12-06, node v26.8.2, macOS arm64, tree 46e60c9 + the 1.4.3 release-step files, right after the release gate:
+18 files, 761 tests, 761 pass / 0 fail / 0 skip, 155 s; a measurement, not a guarantee). On node 22, a refusal leg,
 the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
 - `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129) and
@@ -754,10 +756,13 @@ the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 
   bespoke row, 21 by `--self-test`), each run on a private copy, with unmutated controls of the killing rows;
   `test/ia-mutants-runner.test.mjs` (47): the 23 runner mutants; `test/ia-mutants-meta.test.mjs` (37): the pins of the
   103-row mutant table (80 + 23) and their must-fail controls. Every mutant must read KILLED by its killing row.
-- `test/import-audit-b7stall.test.mjs` (5): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s
+- `test/import-audit-b7stall.test.mjs` (11): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s
   and the live root reads every check ok; a twin without that check's `--timeout 60` must fail it with the drain
   reason (LEDGER #183; #184, the same mechanism at the 60 s bound, is named by the 1.4.2 reason suffix, not
-  prevented).
+  prevented: since 1.4.3 the self-test re-runs such a check once, and a real audit still reads NO-VERDICT naming
+  the kill). F1 rows (LEDGER #214): a stub check whose drain cat is killed at the 60s bound is re-run once and a
+  second hit FAILs; copies with a 10 s bound prove once -> ok and twice -> FAIL, that three sites stalled once each
+  re-run from a reset state (NF-selftest-v26, C1 `--out`, nullctl), and that the 6830830 root (no re-run) FAILs.
 - `test/import-audit-namekill.test.mjs` (6): a drain cat that the run watchdog kills at `--timeout` names the
   bound in the NO-VERDICT reason, a cat killed by any other signal reads `killed outside the watchdog`, a control
   reads CLEAN, and the 1.4.1 root reads the old text (LEDGER #184).

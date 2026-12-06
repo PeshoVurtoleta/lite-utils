@@ -926,6 +926,37 @@ rule LiteLogLogN's lu-pair.mjs already used). The ruled 1.5.0 contract is Q-SR-E
 every failure form), 6 (every new gate fails on the old code: the P0 rows are the must-fail set). Evidence:
 .handoff/research/post-1.0/suite-run/evidence/P0.log, P2.log (C1-C11).
 
+**#214 import-audit --self-test: one drain cat hangs past the 60 s bound on macOS CI after the #184 fix (third sighting;
+stall cause a host fact, not reproduced locally; fixed in 1.4.3 by one self-test re-run, Q-LR3C-F1 (a)).** Push run
+47614117063 (d8907b0 = 1.4.2) went red on 2 macOS legs with the #184 mechanism: macos-latest node 26, step `import-audit
+--self-test`: `FAIL A1: replaced prototype method record -> DIRTY (rc 1): got [2:0] want [1:1]`, message `NO-VERDICT --
+protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit 0/137, killed at the 60s bound))`;
+macos-latest node 24, npm test, test/import-audit-rootsleep.test.mjs:108 A4' live, `self-test: 1 check(s) FAILED (80
+ok)` with the same ` the 60s bound))` tail (the check just before B7-canary-nul in the output order; its head is outside
+the 2000-char assertion slice). 1.4.2 named the kill as designed (law 12). Mechanism (CI log, main + lane C read): the
+A1 check took 60.21 s (07:53:31.468Z -> 07:54:31.678Z) while the check before took < 0.01 s and the one after 0.33 s;
+the fd-1 cat of the same canary exited 0 (it saw EOF when the stub exited), so the fd-3 cat was not waiting on a writer:
+one process hung after its FIFO open, on an otherwise fast host. CONFIRMED: the hang is per process, not host load.
+UNCONFIRMED candidate: a FIFO-open lost wakeup for a reader asleep in open(2) when the writer opens, writes and closes
+within microseconds (the stub's whole run); probe P5 ran the exact drain shape 6000 times on Darwin 27.2 / bash 3.2.57
+(load1 4.30 at its end; 2.63 at the 300-run smoke): 0 hangs (lane B P1 / P1b: 0 / 230). Side observation (REPORTED, 5 /
+6000): bash 3.2 printed `child setpgid (<pid> to <pid>): Operation not permitted` for the `set -m` producer subshell; no
+hang followed. Ruled Q-LR3C-F1 (a) "Self-test retry once" (maintainer, 2026-12-06, lanes-r3 C); declined: a stub that
+holds fd 1 / 3 briefly (mechanism unconfirmed), record only, a tool redesign without FIFOs. Fix (1.4.3, 7da3c45):
+self_test() runs each --timeout 60 stub check through st_run, which re-runs the check ONCE when its tool message carries
+a drain reason ending `, killed at the 60s bound`; a second hit is the check's reading; one note on stderr, stdout
+unchanged; the main audit flow never re-runs and still reads NO-VERDICT. Gate: test/import-audit-b7stall.test.mjs rows
+R-census (exact recognizer line), R-ctl, R-once, R-twice, R-reset (NF-v26 run 1, C1 --out run 2, nullctl canary fd-1)
+and R-revert (6830830 root: the once-stall row FAILs); review mutants M2 / M7 / M8 / M10 each fail a row. Rule: a
+self-test check that pins a verdict must not pin a host stall the tool already names; it may re-run once on that exact
+named reading, never on any other. Tier: DETERMINISTIC rows; the occurrence count is REPORTED: 3 hits in 8 macOS
+leg-runs of d8907b0 (push run 47614117063: node 24 A4' live, node 26 A1; tag run 47614119213: node 26 nullctl, `drain
+cat exit 137/0` = the canary fd-1 cat, so either cat can hang), 0 in 8 ubuntu leg-runs; 0 on the previous push run
+47591156021 (409e509, 8 / 8). Line numbers at d8907b0 (the tree of the red runs). Evidence (local, untracked):
+`.handoff/lanes-r3/C/ci-47614117063-failed.log`, `.handoff/lanes-r3/C/ci-47614119213-failed.log`,
+`.handoff/lanes-r3/C/probes/p5-drain-hang.sh`, `.handoff/lanes-r3/C/evidence/p5-big/`,
+`.handoff/lanes-r3/C/evidence/p5-big.log`, `.handoff/lanes-r3/C/RULINGS.md`, `.handoff/lanes-r3/C/f1/`.
+
 ---
 
 ## C. CI / platform lessons
@@ -1702,6 +1733,19 @@ c315b02 (`grep -ci l9 LEDGER.md` = 0).
 251(b)).** The tool's null control was right. Rule: a driver for a live probe needs loop-free, non-inlinable targets far
 from tier thresholds; a control unreproducible locally (0 / 84) is said so in the entry and the CI dispatch decides.
 Tier: REPORTED (0 / 84, local). Evidence: csd-131a D2 (not located); evidence path not found.
+
+**#215 alloc-per-op-fixb A-B7 gate row: the --max (box - 0.25) margin was narrower than one window's noise (fixed in
+1.4.3, test only).** Push run 47614117063, ubuntu-latest node 24: test/alloc-per-op-fixb.test.mjs:302 got exit 1 (gate
+FAIL) instead of 2: windows 16.0065 / 16.2930 / 16.0000, peak 16.2930, --max 15.75, hi = 0.524288 + 0.001 x peak =
+0.5406, so peak - hi = 15.7524 > 15.75. At --n 1000000 the row's NO-VERDICT window was peak in (box - 0.2532, box +
+~0.29]; one window ran +0.293 (293 KB over 1e6 ops). Fix (7da3c45): the gate runs at --n 100000 (CELL5), where hiFixed
+is 2 x 524288 / 1e5 = 10.48576, so the window is (box - 0.2532, box + ~10.26]; the row asserts the band and the in-band
+arithmetic from the run's own JSON. M7a (the within-band lane not counted) still kills the row (exit 0, want 2; coder
+and reviewer runs); boxSize floors the CELL6 peak (review r1: Math.round let a >= 0.5 B/op one-off lift --max above the
+box -> PASS). Rule: a row that wants NO VERDICT must put --max inside the band with margin larger than the measured
+window noise on every leg, and assert the arithmetic it relies on. Tier: DETERMINISTIC row; the CI windows are REPORTED
+(one run). Line numbers at d8907b0 (the tree of the red run). Evidence (local, untracked):
+`.handoff/lanes-r3/C/ci-47614117063-failed.log`, `.handoff/lanes-r3/C/f2/`.
 
 ---
 

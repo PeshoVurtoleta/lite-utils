@@ -16,7 +16,7 @@
 // drain reason; its retention. A4: no kill after a run; the shim's stall ends by itself within 20 s.
 // No real node spawn (C-HELP: --self-test dispatches before the node read). Every spawn goes through capSync (C-S5),
 // each self-test capped at M.SELFTEST_CAP; about 30 s per run.
-// F1 rows (lr3-C, Q-LR3C-F1 (a) "Self-test retry once", draft LEDGER #NEW-C-1): self_test() re-runs a stub-run
+// F1 rows (lr3-C, Q-LR3C-F1 (a) "Self-test retry once", LEDGER #214): self_test() re-runs a stub-run
 // check ONCE when its message names a drain cat killed at the 60s bound (st_run); a second hit is the reading.
 // Fixture: a second PATH `cat` shim that acts only for the A1 check (IA_STUB_RECORD="G proto Array.map
 // [changed]") on its canary fd-3 drain cat (fd 1 named as above, ending /run.canary.fd3, stdin a FIFO = after
@@ -28,8 +28,10 @@
 // note); R-revert (`git show 6830830:import-audit.sh`, before the retry, A1 anchor only: 1 stall FAILs A1). About
 // 20-30 s per run; the history row skips locally when the pin is unreachable, CI=true fails it (CI_STRICT).
 // R-reset (fix round 1, review r1): a second shim stalls ONCE the NF-selftest-v26 run.1.fd3 drain, the C1 --out
-// run.2.fd3 drain and the nullctl canary fd-1 drain (CI 47614119213), each site at 10 s: 81 ok, 3 notes, and the
-// shim records a stale --out run.2.fd3 seen when the re-run starts (st_rm). Must-fail: F1-REPORT.md "Fix round 1".
+// run.2.fd3 drain and the nullctl canary fd-1 drain (CI 47614119213), each site at 10 s: 81 ok, 3 notes. The C1
+// check itself proves the st_rm reset: a re-run that kept --out is refused ("raw is not empty") before any drain
+// starts, so the shim's stale run.2.fd3 probe cannot fire and its empty list proves nothing by itself.
+// Must-fail: F1-REPORT.md "Fix round 1".
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync, chmodSync, existsSync, statSync,
@@ -387,7 +389,8 @@ test(`F1 R-revert: the ${F1_OLD_SHA} root (no re-run), A1 at 10 s, one stall -> 
 // ---- R-reset (fix round 1): st_run's reset and per-attempt rc, at sites that read spawns(), --out and the rc ----
 // v: NF-selftest-v26 (IA_STUB_VER=v26.0.0) run.1.fd3, stalled once (wants rc 0 and spawns() 4);
 // o: C1 --out (IA_STUB_RECORD="G added foo") run.2.fd3, stalled once; on a later run.1.fd3 drain of that site the
-//    shim appends the name to IA_TEST_F1_PROBE when a run.2.fd3 already sits beside it (a re-run that kept --out);
+//    shim appends the name to IA_TEST_F1_PROBE when a run.2.fd3 already sits beside it (cannot fire: the tool
+//    refuses a kept raw/ first, see the header);
 // n: nullctl (IA_STUB_DRIFT_RUN=3) canary fd-1 drain run.canary.out, stalled once (the CI 47614119213 red).
 const NF_ANCHOR = 'IA_STUB_VER="$maj" \\\n      /bin/bash "$SELF" --node "$stub" --timeout 60';
 const OUT_ANCHOR = 'IA_STUB_RECORD="G added foo" /bin/bash "$SELF" --node "$stub" --timeout 60';
