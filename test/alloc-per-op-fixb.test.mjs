@@ -291,24 +291,41 @@ test('A-B6 oneoff: a 600000 B window-1 step (60000 B on each of its 10 accepted 
 
 // ================= A-B7 (U7): fable's rows (audit fable/fixes.diff, cross-opus-a); SNAP-green by design (test gap) =================
 // Each kills exactly its mutant M7a-e / M8. A f64 lane in a row also reads under 1 B/op (|a|, |b| < 1: no new bytes in a window).
-function boxSize(dir) {   // the box lane's peak, rounded (16, or 12 on a pointer-compressed build), from a table run
+function boxSize(dir) {   // the box lane's peak, floored (16, or 12 compressed; a one-off only adds bytes)
     const { r } = run(['--json', ...CELL6, benchFile(dir, 'size.mjs', K_BOX)], dir);
     assert.equal(r.status, 0, why(r));
-    const p = Math.round(lastJson(r).benches[0].rows[0].peak);
+    const p = Math.floor(lastJson(r).benches[0].rows[0].peak);
     assert.ok(p >= 8 && p <= 32, `box peak ${p}`);
     return p;
 }
 const peakOf = (j, bi) => j.benches[bi].rows[0].peak;
-test('A-B7 gate: a box lane at --max (box - 0.25) is inside the band -> exit 2, gate and lane NO VERDICT, "(within band" (kills M7a: a within-band gate lane not counted) [SNAP-green by design]', () => {
+// lr3-C F2 (CI run 47614117063, ubuntu node 24): at CELL6 hi is about 0.54, so a +0.293 B/op window crossed the CELL6
+// band edge (peak 16.2930 - 0.5406 > 15.75: FAIL exit 1). The gate runs now use CELL5 (--n 100000, sub 10000), whose
+// doubled hiFixed 2 x 524288 / 1e5 = 10.48576 puts NO VERDICT at peak in (box - 0.2532, box + about 10.26].
+// boxSize stays on CELL6.
+test('A-B7 gate: a box lane at --max (box - 0.25) is inside the --n 100000 doubled-hiFixed band (lo 0.0032, ' +
+    'hiFixed 10.48576) -> exit 2, gate and lane NO VERDICT, "(within band" (kills M7a: a within-band gate lane not ' +
+    'counted) [SNAP-green by design]', (ctx) => {
     const dir = mkdir();
-    const max = String(boxSize(dir) - 0.25);   // box + lo > max, and box - hi (0.524288 + 0.001 x box) <= max
-    const { r } = run(['--json', ...CELL6, '--max', max, benchFile(dir, 'box.mjs', K_BOX)], dir);
-    assert.equal(r.status, 2, why(r));
+    // CELL5 band: box + lo (0.0032) > max, and box - hi (10.48576 + 0.001 x box) <= max
+    const max = String(boxSize(dir) - 0.25);
+    const { r } = run(['--json', ...CELL5, '--max', max, benchFile(dir, 'box.mjs', K_BOX)], dir);
     const j = lastJson(r);
-    assert.equal(j.gate.verdict, 'NO VERDICT');
-    assert.deepEqual(j.gate.lanes.map((g) => g.verdict), ['NO VERDICT']);
+    assert.equal(j.band.hiFixed, 2 * 524288 / 1e5, why(r));
+    assert.equal(j.band.lo, 32 / 1e4, why(r));
+    assert.equal(j.band.hiRel, 0.001, why(r));
+    assert.equal(j.sub, 10000, `the CELL5 band assumes sub 10000\n${why(r)}`);
+    const p = j.benches[0].rows[0].peak;
+    assert.ok(Number.isFinite(p), `the lane peak is a number (null is not zero)\n${why(r)}`);
+    assert.ok(p + j.band.lo > Number(max), `not PASS: peak ${p} + lo ${j.band.lo} > max ${max}\n${why(r)}`);
+    const hi = j.band.hiFixed + j.band.hiRel * p;
+    assert.ok(p - hi <= Number(max), `not FAIL: peak ${p} - hi ${hi} <= max ${max}\n${why(r)}`);
+    ctx.diagnostic(`A-B7 gate: peak ${p} lo ${j.band.lo} hi ${hi} max ${max} windows ${j.benches[0].rows[0].windows}`);
+    assert.equal(r.status, 2, why(r));
+    assert.equal(j.gate.verdict, 'NO VERDICT', why(r));
+    assert.deepEqual(j.gate.lanes.map((g) => g.verdict), ['NO VERDICT'], why(r));
     assert.equal(j.benches[0].rows[0].voids, 0, 'the lane is inside the band, not VOID');
-    const t = run([...CELL6, '--max', max, benchFile(dir, 'box2.mjs', K_BOX)], dir);
+    const t = run([...CELL5, '--max', max, benchFile(dir, 'box2.mjs', K_BOX)], dir);
     assert.equal(t.r.status, 2, why(t.r));
     assert.ok(String(t.r.stdout).includes('gate --max ' + max + ' (peak B/op): NO VERDICT (within band'), why(t.r));
 });

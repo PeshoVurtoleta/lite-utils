@@ -1229,25 +1229,49 @@ exit 0
 STUBEOF
   chmod +x "$stub"
   spawns() { wc -l < "$scnt" | tr -d ' '; }
+  # Q-LR3C-F1 (a) (maintainer 2026-12-06; LEDGER #183 / #184, draft #NEW-C-1): a host stall can hold one drain cat
+  # of a stub run past its 60 s bound, and the tool then reads NO-VERDICT naming the kill. In the self-test only, a
+  # stub-run check whose message holds a drain cat killed at the 60s bound is run ONCE more, from the state its first
+  # attempt started from (spawn log empty, no run index, st_rm removed); a second hit is the check's reading. One
+  # note goes to stderr, stdout is unchanged. A real audit never re-runs: it keeps NO-VERDICT. One-shot options,
+  # cleared by st_run: st_cd = run the command in this dir; st_q=1 = msg is stdout only; st_rm = a dir the check writes.
+  local st_cd="" st_q=0 st_rm=""
+  st_run() { # st_run <command...>: sets msg / rc
+    local a
+    for a in 1 2; do
+      rc=0
+      if [[ $st_q == 1 ]]; then
+        msg=$(if [[ -n $st_cd ]]; then cd "$st_cd" || exit; fi; "$@" 2>/dev/null) || rc=$?
+      else
+        msg=$(if [[ -n $st_cd ]]; then cd "$st_cd" || exit; fi; "$@" 2>&1) || rc=$?
+      fi
+      case "$msg" in *"drain cat exit "*", killed at the 60s bound)"*) ;; *) break ;; esac
+      [[ $a == 1 ]] || break
+      printf '%s\n' "self-test: drain cat killed at the 60s bound; re-running the check once" >&2
+      : >"$scnt"; rm -f "$srun"
+      [[ -z $st_rm ]] || rm -rf -- "$st_rm"
+    done
+    st_cd=""; st_q=0; st_rm=""
+  }
 
   # A1/A2/A5 canned fd3 through full tool -> DIRTY rc 1
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G proto Array.map [changed]" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G proto Array.map [changed]" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   local h=0; case "$msg" in *"G proto Array.map [changed] x1"*"VERDICT DIRTY"*) h=1 ;; esac
   check "A1: replaced prototype method record -> DIRTY (rc 1)" "$rc:$h" "1:1"
 
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G proto Array.Symbol(lite) [added]" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G proto Array.Symbol(lite) [added]" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"G proto Array.Symbol(lite) [added] x1"*"VERDICT DIRTY"*) h=1 ;; esac
   check "A2: symbol-keyed prototype record -> DIRTY (rc 1)" "$rc:$h" "1:1"
 
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G changed crypto" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G changed crypto" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"G changed crypto x1"*"VERDICT DIRTY"*) h=1 ;; esac
   check "A5: replaced global accessor descriptor -> DIRTY (rc 1)" "$rc:$h" "1:1"
 
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G static Math.random [changed]" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G static Math.random [changed]" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"G static Math.random [changed] x1"*"VERDICT DIRTY"*) h=1 ;; esac
   check "ST-selftest-record: G static record accepted by the fd-3 check -> DIRTY (rc 1)" "$rc:$h" "1:1"
 
@@ -1268,19 +1292,19 @@ STUBEOF
   h=0; case "$msg" in *"--v8-flags must not set --inspect"*) h=1 ;; esac
   check "A3: --v8-flags --inspect refused exit 2" "$rc:$h" "2:1"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --node "$stub" --timeout 60 --v8-flags "--allow-natives-syntax" --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --node "$stub" --timeout 60 --v8-flags "--allow-natives-syntax" --runs 2 "$dummy"
   h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
   check "A3: --v8-flags --allow-natives-syntax accepted by allowlist (rc 0 CLEAN)" "$rc:$h" "0:1"
 
   # Zero-evidence baseline refusal end-to-end
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_BAD_BASE=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_BAD_BASE=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"empty or malformed baseline snapshot"*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "zero-evidence: empty baseline snapshot refused end-to-end (rc 2)" "$rc:$h" "2:1"
 
   # A4: NODE_REDIRECT_WARNINGS (and all 5 NODE* vars) stripped from every spawn (incl. --v8-options)!
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(NODE="$stub" NODE_OPTIONS=--x NODE_V8_COVERAGE="$ST_D/c" NODE_COMPILE_CACHE="$ST_D/cc" NODE_REDIRECT_WARNINGS="$ST_D/w.txt" IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --timeout 60 --v8-flags "--allow-natives-syntax" --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env NODE="$stub" NODE_OPTIONS=--x NODE_V8_COVERAGE="$ST_D/c" NODE_COMPILE_CACHE="$ST_D/cc" NODE_REDIRECT_WARNINGS="$ST_D/w.txt" IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --timeout 60 --v8-flags "--allow-natives-syntax" --runs 2 "$dummy"
   h=0; case "$msg" in *"NODE_REDIRECT_WARNINGS stripped"*"VERDICT CLEAN"*) h=1 ;; esac
   check "A4: all 5 NODE* vars (incl. NODE_REDIRECT_WARNINGS + NODE) stripped from spawns" "$rc:$h" "0:1"
 
@@ -1397,7 +1421,7 @@ STUBEOF
 
   # Null control: 3-run drift on run 3 caught -> NO-VERDICT
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_DRIFT_RUN=3 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 3 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_DRIFT_RUN=3 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 3 "$dummy"
   h=0; case "$msg" in *"null control: run 3 differs from run 1"*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "nullctl: run 3 drift caught -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
 
@@ -1411,53 +1435,53 @@ STUBEOF
 
   # B4: canned raw NUL byte in fd-3 refused BEFORE awk/grep -> NO-VERDICT (never CLEAN)
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RAW_NUL=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RAW_NUL=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"raw NUL byte in fd-3"*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "B4: canned raw NUL byte in fd-3 refused -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
 
   # C1/TRUST: fd 1 and fd 3 are OS pipes (not truncatable files)
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CHECK_PIPES=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CHECK_PIPES=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
   check "C1/TRUST: fd 1 and fd 3 are pipes (not regular files)" "$rc:$h" "0:1"
 
   # C2/PLIVE: canary failure -> NO-VERDICT; canary protector never leaks into MODULE CLEAN verdict
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_KILL_CANARY=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_KILL_CANARY=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"protector liveness canary failed"*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "C2/PLIVE: dead protector channel caught by canary -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" \
-    /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" \
+    /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
   local leaked=0; case "$msg" in *"ArraySpeciesLookupChain"*) leaked=1 ;; esac
   check "C2/PLIVE: canary P ArraySpeciesLookupChain never enters MODULE verdict" "$rc:$h:$leaked" "0:1:0"
 
   # Q-IA-PROMISEHOOK (a): PromiseHook spent before the start marker (a node ignoring trackPromises:false) -> NO-VERDICT
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PH=canary /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PH=canary /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector cell PromiseHook spent before the window in the canary"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   local mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
   check "C4/PROMISEHOOK: PromiseHook spent before start in the canary -> NO-VERDICT (rc 2)" "$rc:$h:$mruns" "2:1:0"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PH=run /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PH=run /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector cell PromiseHook spent before the window in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "C4/PROMISEHOOK: PromiseHook spent before start in run 1 -> NO-VERDICT (rc 2)" "$rc:$h" "2:1"
 
   # Q-IA-PRESPENT (a) (CASES rev 7 PS1): any protector cell spent before the window -> NO-VERDICT naming the cell
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PRECELL=IsConcatSpreadableLookupChain /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PRECELL=IsConcatSpreadableLookupChain /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector cell IsConcatSpreadableLookupChain spent before the window in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "PS-selftest-run: a cell spent before start in run 1 -> NO-VERDICT naming it (rc 2)" "$rc:$h" "2:1"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PRECELL=" " \
-    /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_PRECELL=" " \
+    /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in
     *"  NO-VERDICT -- protector cell ? spent before the window in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "NIT3-selftest-run: an empty cell name spent before start in run 1 -> NO-VERDICT naming cell ? (rc 2)" \
     "$rc:$h" "2:1"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_PRECELL=ArrayBufferDetaching /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_PRECELL=ArrayBufferDetaching /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector cell ArrayBufferDetaching spent before the window in the canary"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
   check "PS-selftest-canary: a cell spent before start in the canary -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
@@ -1465,21 +1489,21 @@ STUBEOF
   # Blocker 7 (CASES rev 7 B7-*): every why / cwhy reason below is pinned by its exact OUT text, so emptying the
   # assignment reads CLEAN and fails here
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_NOEND=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_NOEND=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- markers: no @@LITE-MARK end in run 1"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "B7-run-markers: module run without the end marker -> NO-VERDICT naming it (rc 2)" "$rc:$h" "2:1"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NUL=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NUL=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector liveness canary failed (raw NUL byte in canary fd-3)"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
   check "B7-canary-nul: raw NUL in canary fd-3 -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NOROK=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NOROK=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector liveness canary failed (fd-3 check failed: missing or duplicate R ok (0))"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
   check "B7-canary-fd3: canary fd-3 without R ok -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NOEND=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_CANARY_NOEND=1 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"  NO-VERDICT -- protector liveness canary failed (markers: no @@LITE-MARK end)"$'\n'*"VERDICT NO-VERDICT"*) h=1 ;; esac
   mruns=0; [[ ! -f "$srun" ]] || mruns=$(cat "$srun")
   check "B7-canary-markers: canary without the end marker -> NO-VERDICT naming it (rc 2, 0 module runs)" "$rc:$h:$mruns" "2:1:0"
@@ -1494,7 +1518,7 @@ STUBEOF
   h=0; case "$msg" in *"Node 23: not a measured major for import-audit (24, 26, 27)"$'\n'"VERDICT NO-VERDICT"*) h=1 ;; esac
   check "NF-selftest-v23: Node 23 refused after --version -> NO-VERDICT (rc 2, 1 spawn)" "$rc:$(spawns):$h" "2:1:1"
   : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v24.0.0 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v24.0.0 /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
   check "NF-selftest-v24: Node 24.0.0 not refused (control) -> CLEAN (rc 0, 4 spawns)" "$rc:$(spawns):$h" "0:4:1"
   local maj want
@@ -1509,15 +1533,15 @@ STUBEOF
   done
   for maj in v26.0.0 v27.0.0-alpha.0.1.0; do
     : >"$scnt"; rm -f "$srun"; rc=0
-    msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER="$maj" \
-      /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>&1) || rc=$?
+    st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER="$maj" \
+      /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
     h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
     check "NF-selftest-${maj%%.*}: Node $maj accepted -> CLEAN (rc 0, 4 spawns)" "$rc:$(spawns):$h" "0:4:1"
   done
   # D-3 banner + D-4 CLEAN wording, stdout only
-  : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v24.0.0 \
-    /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy" 2>/dev/null) || rc=$?
+  : >"$scnt"; rm -f "$srun"; rc=0; st_q=1
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_VER=v24.0.0 \
+    /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 "$dummy"
   local cl1=0 cln=0
   case "${msg%%$'\n'*}" in "import-audit  node v24.0.0  "*) cl1=1 ;; esac
   case "$msg" in *$'\n'"  CLEAN -- no G / H / E / L / M / P record (every run equal to run 1)"$'\n'*) cln=1 ;; esac
@@ -1584,15 +1608,15 @@ STUBEOF
   check "C1/rep_refuse: --out/report.txt colliding with MODULE refused (0 spawns)" "$rc:$(spawns):$h" "2:0:1"
 
   local ok_out="$ST_D/good_out"
-  : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G added foo" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 --out "$ok_out" "$dummy" 2>&1) || rc=$?
+  : >"$scnt"; rm -f "$srun"; rc=0; st_rm="$ok_out"
+  st_run env IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_RECORD="G added foo" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 --out "$ok_out" "$dummy"
   local okf=0; [[ -s "$ok_out/report.txt" && -s "$ok_out/raw/run.1.fd3" && -s "$ok_out/raw/run.2.fd3" ]] && okf=1
   check "C1: --out fresh dir writes report.txt + raw/run.{1,2}.fd3 on DIRTY" "$rc:$okf" "1:1"
 
   # C1/SD-neon-6: module in directory named '-' runs cleanly (no cd - OLDPWD trap)
   local dw="$ST_D/dash_work"; mkdir -p "$dw/-"; printf 'export const x = 1;\n' > "$dw/-/m.mjs"
-  : >"$scnt"; rm -f "$srun"; rc=0
-  msg=$(cd "$dw" && OLDPWD=/nonexistent_ia_oldpwd IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 -- -/m.mjs 2>&1) || rc=$?
+  : >"$scnt"; rm -f "$srun"; rc=0; st_cd="$dw"
+  st_run env OLDPWD=/nonexistent_ia_oldpwd IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" /bin/bash "$SELF" --node "$stub" --timeout 60 --runs 2 -- -/m.mjs
   h=0; case "$msg" in *"VERDICT CLEAN"*) h=1 ;; esac
   check "C1/SD-neon-6: module in '-' dir runs cleanly (rc 0 CLEAN)" "$rc:$h" "0:1"
 
