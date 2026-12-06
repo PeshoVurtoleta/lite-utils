@@ -8,8 +8,11 @@
 // the `'` stripped from the tier marker -- gives every size asserted here (S_c, S_d, the ignition sizes). The reason /
 // line TEXTS are copied from src/code-size-diff.sh (the frozen G2-B2 texts), each with its src line, never from output.
 // Rows: A6 identity (+ one-byte twin), oracle, A7 (a)..(g) (+ extras c2, e2), A8 (spawn count, env leak, fail-closed
-// replay node, PROBE_ENV mutant, retention). Every must-fail row has a twin: an edited log, or a mutated copy of the
-// root (CSDF_ROOT=<path> points the rows at another root: the revert checks of the report run the file that way).
+// replay node, replay --version / exit-8 arms / --v8-options + NODE_V8_COVERAGE / empty-capdir awk refusal (FILLER
+// 194 + 208), PROBE_ENV mutant, retention), M3 oracle (the captured location-less records) and M3 (NO-VERDICT on
+// them). Every must-fail row has a twin: an edited log, or a mutated copy of the root (or of the replay node:
+// CSDF_REPLAY). CSDF_ROOT=<path> points the rows at another root: the revert checks of the report run the file
+// that way.
 // Spawns: capSync only, TOOL_CAP 300000 ms per root run. cwd and TMPDIR are private `csdf-` dirs, removed in `finally`.
 // Env: NODE, NODE_OPTIONS, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and the editor variables are dropped;
 // NODE_V8_COVERAGE = undefined (node re-adds a deleted key).
@@ -45,6 +48,13 @@ function cleanEnv(extra) {
   e.NODE_V8_COVERAGE = undefined;
   return { ...e, ...(extra || {}) };
 }
+
+// FILLER 196: a stray override is visible in the spec output (one diagnostic line per set variable)
+test('ENV overrides of this file (diagnostic only): CSDF_ROOT / CSDF_REPLAY when set', (t) => {
+  for (const k of ['CSDF_ROOT', 'CSDF_REPLAY']) {
+    if (process.env[k] !== undefined) t.diagnostic(`${k}=${process.env[k]}`);
+  }
+});
 
 // ---- PROVENANCE + oracle ------------------------------------------------------------------------------------------
 function parseProv(text) {
@@ -397,6 +407,119 @@ test('A8 replay node fails closed (exit 9) on every form it must not answer, eac
     });
   }
 });
+
+// ---- A8 replay arms (FILLER 194 + 208 (a)): every spawn is /bin/bash <replay>, capped at RCAP ms as its own process
+// group (SIGKILL to the group on the cap), so a spinning awk cannot outlive the row or hang the file.
+const RCAP = 20000;
+const V8OPT_FX = join(HERE, 'fixtures', 'v8flags', 'v8-options.v26.8.2.txt');
+const R_TRACE = (logfile) => ['--allow-natives-syntax', '--log-code', '--no-concurrent-recompilation',
+  '--no-concurrent-sparkplug', '--no-node-snapshot', `--logfile=${logfile}`, './drv.mjs'];
+// R_TRACE = <lane flags> <the PROVENANCE flags= value> --logfile=<abs> ./drv.mjs (the root's trace argv)
+function rcall(script, cwd, args, what, extraEnv) {
+  const env = cleanEnv({ TMPDIR: cwd, ...(extraEnv || {}) });
+  const o = { cwd, env, encoding: 'utf8', group: true, killSignal: 'SIGKILL', detached: true };
+  const r = capSync('/bin/bash', [script, ...args], o, RCAP, what);
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+// a private replay layout under d: d/fx/replay-node.sh (REPLAY's text, or `text`), d/fx/node-26.8.2/PROVENANCE.txt and
+// d/v8flags/v8-options.v26.8.2.txt (each dropped on request) -> the script path
+function replayLayout(d, { text, prov = true, v8opt = true, provText } = {}) {
+  const fx = join(d, 'fx');
+  mkdirSync(join(fx, 'node-26.8.2'), { recursive: true });
+  writeFileSync(join(fx, 'replay-node.sh'), text === undefined ? readFileSync(REPLAY, 'latin1') : text, 'latin1');
+  const pt = provText === undefined ? readFileSync(join(LOGDIR, 'PROVENANCE.txt')) : provText;
+  if (prov) writeFileSync(join(fx, 'node-26.8.2', 'PROVENANCE.txt'), pt);
+  if (v8opt) { mkdirSync(join(d, 'v8flags')); copyFileSync(V8OPT_FX, join(d, 'v8flags', 'v8-options.v26.8.2.txt')); }
+  return join(fx, 'replay-node.sh');
+}
+// a side dir d/<name> staged for ONE trace run of tf-ctrl.run1.log (the per-dir counter starts fresh)
+function sideDir(d, name) {
+  const s = join(d, name);
+  mkdirSync(s);
+  writeFileSync(join(s, 'run.1.log'), logBuf('tf-ctrl.run1.log'));
+  writeFileSync(join(s, 'run.1.src'), 'tf-ctrl.run1.log\n');
+  return s;
+}
+
+test('A8 replay --version (FILLER 194): a bare --version answers PROVENANCE node= (exit 0); --version with any ' +
+  'other argument is exit 9 by its own stderr line, nothing on stdout', () => withTmp((d) => {
+  const ok = rcall(REPLAY, d, ['--version'], 'A8 replay --version');
+  assert.equal(ok.status, 0, ok.err);
+  assert.equal(ok.out, PROV.node + '\n');
+  for (const extra of [['x'], ['--version'], ['-p', 'process.version'], ['']]) {
+    const r = rcall(REPLAY, d, ['--version', ...extra], 'A8 replay --version ' + extra.join(' '));
+    assert.equal(r.status, 9, `--version ${JSON.stringify(extra)}: exit ${r.status} stdout=${r.out} stderr=${r.err}`);
+    assert.match(r.err, /^replay-node: --version takes no other argument: --version/m);
+    assert.equal(r.out, '');
+  }
+}));
+
+test('A8 replay exit 8 arms: no PROVENANCE.txt, no v8-options file, a failed capdir copy (--logfile in a missing ' +
+  'dir) -> exit 8, each with its stderr text; each control (the file present / a writable dir) answers 0', () => {
+  withTmp((d) => {
+    const p = replayLayout(d, { prov: false });
+    const r = rcall(p, d, ['--version'], 'A8 replay no PROVENANCE');
+    assert.equal(r.status, 8, r.err);
+    assert.match(r.err, /^replay-node: no \/\S*\/fx\/node-26\.8\.2\/PROVENANCE\.txt$/m);
+  });
+  withTmp((d) => {
+    const p = replayLayout(d, { v8opt: false });
+    const r = rcall(p, d, ['--v8-options'], 'A8 replay no v8-options');
+    assert.equal(r.status, 8, r.err);
+    assert.match(r.err, /^replay-node: no \/\S*\/fx\/\.\.\/v8flags\/v8-options\.v26\.8\.2\.txt$/m);
+    const c = rcall(p, d, ['--version'], 'A8 replay no v8-options, --version control');
+    assert.equal(c.status, 0, `the same layout answers --version (PROVENANCE present): ${c.err}`);
+  });
+  withTmp((d) => {
+    const p = replayLayout(d);
+    const c = rcall(p, d, ['--v8-options'], 'A8 replay full layout control');
+    assert.equal(c.status, 0, c.err);
+    assert.equal(c.out, readFileSync(V8OPT_FX, 'utf8'));
+  });
+  withTmp((d) => {
+    const s = sideDir(d, 's');
+    const r = rcall(REPLAY, s, R_TRACE(join(d, 'nodir', 'run.log')), 'A8 replay failed copy');
+    assert.equal(r.status, 8, r.err);
+    assert.match(r.err, /nodir\/isolate-0x7508000000-[0-9]+-run\.log: No such file or directory/);
+    const s2 = sideDir(d, 's2');
+    const c = rcall(REPLAY, s2, R_TRACE(join(d, 'run.log')), 'A8 replay copy control');
+    assert.equal(c.status, 0, c.err);
+    const out = readdirSync(d).filter((n) => /^isolate-0x7508000000-[0-9]+-run\.log$/.test(n));
+    assert.equal(out.length, 1, `one rewritten log in ${d}: ${out}`);
+    const txt = readFileSync(join(d, out[0]), 'latin1');
+    const cap = PROV.files.get('tf-ctrl.run1.log').capdir.replace(/\/$/, '');
+    assert.ok(cap.length > 1 && !txt.includes(cap), 'the fixture capdir is rewritten');
+  });
+});
+
+test('A8 replay --v8-options with NODE_V8_COVERAGE set -> exit 0, the v8-options fixture verbatim (that arm ' +
+  'checks only NODE_OPTIONS / NODE_COMPILE_CACHE, as lib/v8flags.sh v8fl_read strips)', () => withTmp((d) => {
+  const r = rcall(REPLAY, d, ['--v8-options'], 'A8 replay --v8-options + NODE_V8_COVERAGE', { NODE_V8_COVERAGE: d });
+  assert.equal(r.status, 0, `exit ${r.status} stdout=${r.out.slice(0, 200)} stderr=${r.err}`);
+  assert.equal(r.out, readFileSync(V8OPT_FX, 'utf8'));
+  assert.equal(r.err, '');
+}));
+
+test('A8 replay empty capdir (FILLER 208 (a)): a replay copy with its [ -n "$old" ] guard removed still exits 9 ' +
+  '-- the rewrite awk refuses the empty from itself (never spins); the unmutated copy exits 9 by the shell ' +
+  'guard', () => withTmp((d) => {
+  const GUARD = '[ -n "$old" ] || { echo "replay-node: no file=$fx line with a capdir in PROVENANCE.txt" >&2; ' +
+    'exit 9; }\n';
+  const src = readFileSync(REPLAY, 'latin1');
+  assert.equal(src.split(GUARD).length, 2, 'the capdir guard line matches exactly once');
+  const prov = readFileSync(join(LOGDIR, 'PROVENANCE.txt'), 'latin1');
+  const LINE = /^(file=tf-ctrl\.run1\.log .* capdir=)\S+$/m;
+  assert.equal(prov.split('\n').filter((l) => LINE.test(l)).length, 1, 'one tf-ctrl.run1.log file= line');
+  const provText = prov.replace(LINE, (_, head) => head + '/');   // capdir=/ -> "" once its trailing / is stripped
+  const mut = replayLayout(join(d, 'm'), { text: src.split(GUARD).join(''), provText });
+  const r = rcall(mut, sideDir(d, 's'), R_TRACE(join(d, 's', 'run.log')), 'A8 replay empty capdir, guard removed');
+  assert.equal(r.status, 9, `exit ${r.status} stderr=${r.err}`);
+  assert.match(r.err, /^replay-node: empty capdir for the rewrite/m);
+  const ctl = replayLayout(join(d, 'c'), { provText });
+  const c = rcall(ctl, sideDir(d, 's2'), R_TRACE(join(d, 's2', 'run.log')), 'A8 replay empty capdir, guard kept');
+  assert.equal(c.status, 9, `exit ${c.status} stderr=${c.err}`);
+  assert.match(c.err, /^replay-node: no file=tf-ctrl\.run1\.log line with a capdir in PROVENANCE\.txt$/m);
+}));
 
 // the built root's PROBE_ENV (root line 824) strips NODE_OPTIONS from every probe / trace spawn
 function leakOutcome(d, root) {

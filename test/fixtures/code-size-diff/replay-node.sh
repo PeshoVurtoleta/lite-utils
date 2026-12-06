@@ -9,7 +9,8 @@
 #       string, byte-for-byte, as the only argument after -p)  -> ONE line `<node> <v8> <platform-arch>` read from
 #       the `node=` / `v8=` / `platform-arch=` lines of node-26.8.2/PROVENANCE.txt (never hard-coded here).
 #   --v8-options -> test/fixtures/v8flags/v8-options.v26.8.2.txt verbatim (path relative to THIS script's dir).
-#   --version    -> PROVENANCE node= (harmless; the built root never sends it).
+#   --version    -> PROVENANCE node= (harmless; the built root never sends it). Only a bare --version: any other
+#       argument after it is exit 9 (FILLER 194).
 #   a trace run (the root's run_side argv: lane flags, TRACE_FLAGS, --logfile=<abs>/run.log, ./<drv>; cwd = the side
 #       dir the root cd's into): a per-dir counter ./.n gives n = 1, 2, 3 ...; the staged ./run.<n>.log (else
 #       ./run.log) is copied to <dir of --logfile>/isolate-0x7508000000-<pid>-<basename of --logfile> (%% -> %,
@@ -23,7 +24,8 @@
 # CSDF_CALLS=<file>: append one line per call ("$*") before anything else: spawn count = its line count.
 # Fail closed, exit 9 with a named stderr line: no arguments; any -p / -e / --eval / --print form other than the
 #   one exact -p string; the last argument empty or starting with - (node's "bad option"); no ABSOLUTE --logfile;
-#   a missing staged log, sidecar or PROVENANCE capdir. Exit 8: a missing PROVENANCE / v8-options file or a failed copy.
+#   a missing staged log, sidecar or PROVENANCE capdir; --version with another argument; an empty capdir reaching
+#   the rewrite awk (its own refusal). Exit 8: a missing PROVENANCE / v8-options file or a failed copy.
 [ -z "${CSDF_CALLS:-}" ] || printf '%s\n' "$*" >>"$CSDF_CALLS"
 case "${1:-}" in
   --v8-options)
@@ -48,6 +50,7 @@ prov_get() {
 [ "$#" -ge 1 ] || { echo "replay-node: no arguments (not -p, --v8-options, --version or a trace run)" >&2; exit 9; }
 case "$1" in
   --version)
+    [ "$#" -eq 1 ] || { echo "replay-node: --version takes no other argument: $*" >&2; exit 9; }
     prov_get node || exit 8
     exit 0 ;;
   --v8-options)
@@ -93,9 +96,16 @@ old="${old%/}"
 [ -n "$old" ] || { echo "replay-node: no file=$fx line with a capdir in PROVENANCE.txt" >&2; exit 9; }
 new=$(pwd -P) || exit 8
 dest="$(dirname "$lf")/isolate-0x7508000000-$$-$(basename "$lf")"
-# literal replace of every occurrence of the capdir with the physical cwd
+# literal replace of every occurrence of the capdir with the physical cwd. The awk refuses an empty capdir ITSELF
+# (exit 9): index(s, "") is 1 in BSD awk, so an empty RN_OLD would loop forever if the [ -n "$old" ] guard above
+# were ever lost (FILLER 208: an orphan awk outlived its test cap). rc 9 -> exit 9; any other failure -> exit 8.
 RN_OLD="$old" RN_NEW="$new" LC_ALL=C awk '
-  BEGIN { o = ENVIRON["RN_OLD"]; w = ENVIRON["RN_NEW"]; lo = length(o) }
+  BEGIN {
+    o = ENVIRON["RN_OLD"]; w = ENVIRON["RN_NEW"]; lo = length(o)
+    if (lo == 0) { print "replay-node: empty capdir for the rewrite (refused, never looped)" > "/dev/stderr"; exit 9 }
+  }
   { s = $0; r = ""; while ((i = index(s, o)) > 0) { r = r substr(s, 1, i - 1) w; s = substr(s, i + lo) } print r s }
-' "$log" >"$dest" || exit 8
+' "$log" >"$dest"
+rc=$?
+[ "$rc" -eq 0 ] || { [ "$rc" -eq 9 ] && exit 9; exit 8; }
 exit 0

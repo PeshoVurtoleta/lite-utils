@@ -87,6 +87,10 @@ function oldRoot(dir) {
 function priv(tag) { return mkdtempSync(join(tmpdir(), `cwl-${tag}-`)); }
 // The V8AUDIT wrapper: runs process.execPath (rc kept), then rewrites the isolate log beside the --logfile target.
 // mode rep:  line 1 -> `v8-version,<maj>,<min>,0,0,-node.0,0`;  mode swap: log lines 1 and 2 exchanged.
+// No `exec` (FILLER 274): the rewrite runs after node exits, so node must stay a child. A capSync timeout kills the
+// whole process group instead (run() spawns the root with group: true: root, wrapper, node and awk die together).
+// Residual: the root's own _sig SIGKILLs the wrapper pid only, which leaves its node running to its end. With
+// detached: true a terminal SIGINT to node --test no longer reaches the root's group either; it runs to its end.
 function wrapperText(mode, rep) {
     return `#!/bin/bash
 "${NODE}" "$@"; rc=$?
@@ -113,7 +117,7 @@ function run(root, fn, a, b, wrap) {
         }
         const sd = root === 'new' ? ROOT : oldRoot(wd);
         const r = capSync('bash', [sd, '--node', node, '--runs', '2', '--fn', fn, a, b],
-            { encoding: 'utf8', cwd, env: { ...ENV, TMPDIR: tmp }, maxBuffer: 64 * 1024 * 1024 }, TOOL_CAP,
+            { encoding: 'utf8', cwd, env: { ...ENV, TMPDIR: tmp }, maxBuffer: 64 * 1024 * 1024, group: true }, TOOL_CAP,
             `shape-diff.sh class-window ${fn} (live)`);
         return { status: r.status, out: r.stdout + r.stderr, left: readdirSync(tmp) };
     } finally {
@@ -135,7 +139,8 @@ function assertR3(r, label) {
     if (!ALLOW) {
         assert.equal(lines(r, CWSUB).length, 0, `${label}: 12.4 must print 0 allowlist lines\n${r.out}`);
         assert.equal(lines(r, "ambiguous target function 'C'").length, 0, `${label}: 12.4 ambiguous line\n${r.out}`);
-        assert.equal(r.out.split('\n').filter((l) => l.startsWith('VERDICT ')).length, 1, `${label}: VERDICT\n${r.out}`);
+        const nv = r.out.split('\n').filter((l) => l.startsWith('VERDICT ')).length;
+        assert.equal(nv, 1, `${label}: VERDICT\n${r.out}`);
         return;
     }
     assert.equal(r.status, 2, `${label}: rc\n${r.out}`);
@@ -149,8 +154,26 @@ function assertR3(r, label) {
 }
 function assertAudit(r, v, label) {
     assert.equal(r.status, 2, `${label}: rc\n${r.out}`);
-    assert.ok(lines(r, unaud(v)).length >= 1, `${label}: missing ${unaud(v)}\n${r.out}`);
+    // A/A prints one reason line per side (before, after), as for the allowlist rows (FILLER 274: exact, not >= 1)
+    for (const side of ['before', 'after']) {
+        const n = lines(r, `NO-VERDICT -- ${side}: `).filter((l) => l.endsWith(unaud(v))).length;
+        assert.equal(n, 1, `${label}: exactly 1 ${side} line ending ${unaud(v)}\n${r.out}`);
+    }
+    assert.equal(lines(r, unaud(v)).length, 2, `${label}: 2 lines with ${unaud(v)} in all\n${r.out}`);
 }
+// in-memory control (FILLER 274): one line per side passes; one side only (passed the old `>= 1`) or a 3rd line is red
+test('V8AUDIT in-memory control: 1 unaudited line per side passes; 1 side only, a 2nd after line, a stray 3rd are red',
+    () => {
+    const ln = (s) => `NO-VERDICT -- ${s}: ambiguous target function 'Box' defined at >1 location ${unaud('12.9')}`;
+    const r = (L) => ({ status: 2, out: [...L, 'VERDICT NO-VERDICT', ''].join('\n') });
+    assertAudit(r([ln('before'), ln('after')]), '12.9', 'ctl');
+    for (const [L, re] of [[[ln('before')], /exactly 1 after line/],
+        [[ln('before'), ln('after'), ln('after')], /exactly 1 after line/],
+        [[ln('after'), ln('after')], /exactly 1 before line/],
+        [[ln('before'), ln('after'), `x ${unaud('12.9')}`], /2 lines with/]]) {
+        assert.throws(() => assertAudit(r(L), '12.9', 'ctl'), { name: 'AssertionError', message: re }, L.join('\n'));
+    }
+});
 const noCw = (r, label) =>
     assert.equal(lines(r, '(class-window: ').length, 0, `${label}: old root printed a (class-window: line\n${r.out}`);
 function twinFails(fn, r, label) {

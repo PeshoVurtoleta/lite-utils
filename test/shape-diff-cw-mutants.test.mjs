@@ -216,7 +216,9 @@ function parse(out) {
     }
     return rows;
 }
-// -> { killed, kind (DECISION | CLASS | null), rows: [key...], fails: [FAIL lines], classes: Set, textOnly }
+// -> { killed, kind (DECISION | CLASS | null), rows: [key...], fails: [FAIL lines], classes: Set, textOnly, syntax }
+// syntax = output lines naming `syntax error` (FILLER 278): a mutant that breaks the awk dies on nearly every row, so
+// any such line makes it NOT killed (a broken port is no kill)
 function classify(out, revertLabels) {
     const lines = out.split('\n').filter((l) => l !== '');
     const summary = lines.length ? lines[lines.length - 1] : '';
@@ -238,9 +240,11 @@ function classify(out, revertLabels) {
         if (n > 0) { have.set(l, n - 1); return; }
         dec++; kill.push(`lost:${rowKey(l, i + 1)}`);
     });
-    const killed = summary !== ST_OK && !fails.some((r) => r.bad) && fails.length >= 1 && dec + cls >= 1;
+    const syntax = lines.filter((l) => l.includes('syntax error')).length;
+    const killed = summary !== ST_OK && !fails.some((r) => r.bad) && fails.length >= 1 && dec + cls >= 1
+        && syntax === 0;
     return { killed, kind: !killed ? null : dec > 0 ? 'DECISION' : 'CLASS', rows: kill, classes, text,
-        fails: fails.map((r) => r.raw), summary };
+        fails: fails.map((r) => r.raw), summary, syntax };
 }
 
 // ---- rows ------------------------------------------------------------------------------------------------------------
@@ -320,6 +324,10 @@ test('controls (pure JS): a synthetic DECISION FAIL is a kill, a CLASS FAIL is a
     const pass = classify(`ok CW1 a\nok CW2 b\nok CW3 c\n\nself-test: 3 check(s) ok\n`, labels);
     assert.equal(pass.killed, false);
     assert.equal(classify('FAIL self-test: mktemp -d\n', labels).killed, false);
+    // FILLER 278: the DECISION kill above plus one awk `syntax error` line (stderr) -> not killed, flagged
+    const syn = classify(mk('K C;').replace('ok CW3', 'awk: syntax error at source line 1\nok CW3'), labels);
+    assert.deepEqual([syn.killed, syn.kind, syn.rows, syn.syntax], [false, null, ['CW2'], 1]);
+    assert.equal(d.syntax, 0);
     assert.equal(ST_OK.startsWith('self-test: '), true);
 });
 
@@ -346,6 +354,7 @@ for (const [id, area, edits] of MUTANTS) {
         const k = classify(r.out, REVERT);
         RESULT.set(id, k);
         assert.notEqual(r.status, 0, `${id}: the self-test exited 0`);
+        assert.equal(k.syntax, 0, `${id}: ${k.syntax} output line(s) name a syntax error (a broken port, not a kill)`);
         assert.ok(k.killed, `${id} survived: ${k.summary}; TEXT rows ${k.text}\n${k.fails.join('\n')}`);
         assert.equal(k.kind, want, `${id}: kill class; rows ${k.rows.join(' ')}`);
     });

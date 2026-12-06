@@ -19,7 +19,8 @@
 //         .handoff/nodes.
 //   * A2d default tiers (no --tiers), probe not ok (v24 blind / v22 notier probe bytes, v26 turbo bytes): rc 2, the
 //         maglev NO-VERDICT line sits after the === turbo section, before VERDICT (fv1-132 qa, FILLER 299); mutant
-//         "blindearly" (that text printed before the tier loop, nothing inside it) must turn the order check red.
+//         "blindearly" (that text printed before the tier loop, nothing inside it) must turn the order check red;
+//         mutant "maglev2" (a 2nd `=== maglev` line inside the loop, FILLER 301) must turn the count check red.
 //   * A5  spawn deltas (fake v26, RUNS=2): turbo 0, maglev +1, default tiers +1 over the driver runs; TMPDIR unchanged
 //         after 3 runs; no orphan of ours (PPID 1).
 //   * A5t total spawns, every argv line (fv1-132 qa, FILLER 298; --no-bytecode, RUNS=2): 3 preflight (-p, --v8-options
@@ -371,7 +372,8 @@ function checkA2d(o, want) {
     const v = L.findIndex((l) => /^VERDICT /.test(l));
     assert.ok(t >= 0 && m >= 0 && v >= 0, `=== turbo ${t}, maglev line ${m}, VERDICT ${v}\n${o.out}`);
     assert.ok(t < m && m < v, `order: === turbo ${t} < maglev line ${m} < VERDICT ${v}\n${o.out}`);
-    assert.equal(L.filter((l) => l.startsWith('=== maglev')).length, 1, o.out);
+    const nm = L.filter((l) => l.startsWith('=== maglev')).length;
+    assert.equal(nm, 1, `count: ${nm} lines start with === maglev (want 1)\n${o.out}`);
 }
 for (const [label, probe, want] of A2D) {
     test(`A2d default tiers [probe]: ${label} probe + v26 turbo bytes -> rc 2, maglev NO-VERDICT after === turbo`,
@@ -409,7 +411,25 @@ test('A2d mutant "blindearly": anchor once in the root; the text moves before ==
     for (const [label, probe, want] of A2D) {
         const o = run(m, { cut: 'v26', args: ['--fn', 'host'], probeText: fix(probe) });
         assert.ok(o.out.split('\n').includes(want), `${label}: the mutant prints no maglev line\n${o.out}`);
-        assert.throws(() => checkA2d(o, want), assert.AssertionError, `${label}: blindearly survived\n${o.out}`);
+        assert.throws(() => checkA2d(o, want), { name: 'AssertionError', message: /^order: / },
+            `${label}: blindearly survived\n${o.out}`);
+    }
+});
+// mutant "maglev2" (FILLER 301, REVIEW-QA-R1 reviewer mutant R3): a 2nd `=== maglev` line printed inside the tier
+// loop, after the not-ok text: the order check still holds, the one-line count check goes red
+const TWO_FROM = ['    VERDICT=NO-VERDICT; say ""; continue', '  fi',
+    '  for k in $(seq 1 "$RUNS"); do   # interleaved, so slow drift on the host hits both sides alike', ''].join('\n');
+const TWO_TO = TWO_FROM.replace('    VERDICT=NO-VERDICT;',
+    () => '    say "=== maglev (mutant R3)"; VERDICT=NO-VERDICT;');
+test('A2d mutant "maglev2": anchor once in the root; a 2nd === maglev line in the loop and the count check goes red',
+    { skip }, () => {
+    const m = variant('maglev2', TWO_FROM, TWO_TO);
+    for (const [label, probe, want] of A2D) {
+        const o = run(m, { cut: 'v26', args: ['--fn', 'host'], probeText: fix(probe) });
+        const L = o.out.split('\n');
+        assert.ok(L.includes(want) && L.includes('=== maglev (mutant R3)'), `${label}: the mutant lines\n${o.out}`);
+        assert.throws(() => checkA2d(o, want), { name: 'AssertionError', message: /^count: 2 lines start with / },
+            `${label}: maglev2 survived\n${o.out}`);
     }
 });
 

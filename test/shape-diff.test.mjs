@@ -804,7 +804,8 @@ const HCW_PARA = [
     '  Scope: functions compiled in eval, data: or other non-path scripts are not part of any target.',
 ];
 const HCW_RED_SHA = '9028524'; const HCW_RED_SHA8 = '4c598750';
-// the ONE oracle: at most one problem per expected line (empty = the paragraph is there, once, in place)
+// the ONE oracle: at most one problem per expected line + the blank end line (empty = the paragraph is there, once, in
+// place, and ends there)
 function hcwProblems(text) {
     const L = text.split('\n');
     const bad = [];
@@ -817,6 +818,10 @@ function hcwProblems(text) {
         else if (n > 1) bad.push(`line ${i + 1} appears ${n} times (want 1): ${want}`);
         else if (na === 1 && L[at + 1 + i] !== want) bad.push(`line ${i + 1} out of place (want at anchor + ${i + 1}): ${want}`);
     });
+    // the paragraph's true end (FILLER 271): usage() prints the header through its first blank line, so anchor + 12
+    // is '' -- an appended 12th line (reviewer mutant R6) is one more problem
+    const end = HCW_PARA.length + 1; const got = L[at + end];
+    if (na === 1 && got !== '') bad.push(`no blank line after line ${end - 1} (want '' at anchor + ${end}): ${got}`);
     return bad;
 }
 function hcwHelp(path, what) {
@@ -857,6 +862,19 @@ test('H-CW must-fail control: the live -h text minus its Scope: line -> exactly 
     const p = hcwProblems(L.filter((l) => l !== HCW_PARA[10]).join('\n'));
     assert.equal(p.length, 1, p.join('\n'));
     assert.ok(p[0].startsWith('missing line 11: '), p[0]);
+});
+// in-memory controls (FILLER 271): a synthetic -h text (anchor, the 11 lines, the blank end line, as usage() prints)
+const hcwText = (body) => ['  -h, --help             this text (exit 2)', HCW_AFTER, ...body, ''].join('\n') + '\n';
+test('H-CW in-memory controls: swap 6 / 7 -> 2 out of place; line 3 twice -> 2 times; 12th line -> no blank', () => {
+    assert.deepEqual(hcwProblems(hcwText(HCW_PARA)), [], 'the synthetic base text is clean');
+    const sw = [...HCW_PARA]; [sw[5], sw[6]] = [sw[6], sw[5]];
+    assert.deepEqual(hcwProblems(hcwText(sw)), [`line 6 out of place (want at anchor + 6): ${HCW_PARA[5]}`,
+        `line 7 out of place (want at anchor + 7): ${HCW_PARA[6]}`]);
+    assert.deepEqual(hcwProblems(hcwText([...HCW_PARA, '', HCW_PARA[2]])),
+        [`line 3 appears 2 times (want 1): ${HCW_PARA[2]}`], 'a far 2nd copy of line 3 (after the blank end line)');
+    const r6 = 'Class window: the T-2 sentence (mutant R6).';
+    assert.deepEqual(hcwProblems(hcwText([...HCW_PARA, r6])),
+        [`no blank line after line 11 (want '' at anchor + 12): ${r6}`], 'mutant R6: a 12th line appended');
 });
 test(`H-CW RED (history): the built root of ${HCW_RED_SHA} (${HCW_RED_SHA8}) runs -h cleanly and fails the checker with >= 11 missing lines`, { skip: HCWREDSKIP }, () => {
     const g = capSync('git', ['show', `${HCW_RED_SHA}:shape-diff.sh`], { cwd: PKG, encoding: 'buffer', env: GIT_ENV }, 30000, 'git show shape-diff.sh');

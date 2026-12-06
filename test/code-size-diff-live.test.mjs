@@ -5,8 +5,9 @@
 // (G4-B1's), staged as a/drv.mjs and b/drv.mjs in a private `csdl-` dir; every run is `--runs 3 --out O` through the BUILT
 // root with `--node <abs node>`.
 // NODES (PLAN A9): v22.23.5 and v24.22.3 from <repo>/.handoff/nodes/<ver>/x/node-<ver>-darwin-arm64/bin/node (override the
-// dir with CSDL_NODES_DIR: a private test copy has no .handoff/), v26 = the node running the file (the PATH node; CI: the
-// leg's node). A missing binary skips that lane x node with the reason. Each node's version is probed with its own --version.
+// dir with CSDL_NODES_DIR: a private test copy has no .handoff/), the PATH node = the node running the file (labelled
+// by its probed major, e.g. `v26 PATH`; CI: the leg's node). A missing binary skips that lane x node with the reason.
+// Each node's version is probed with its own --version.
 // TIER (Q-CSD130-LIVETIER (a), A11 (1)): the only data is test/fixtures/code-size-diff/live/repro.txt. A lane x version
 // is EXACT iff its repro row (the lane row for the A/A pair, the lane-DIFF row for the DIFF pair) has same=20 AND
 // marker=20 (computed here; there is no class column, same=20 alone is NOT exact). EXACT rows assert the exit code,
@@ -158,6 +159,10 @@ const LANES = [
 function pairFiles(lane, diff) { return [lane.ctrl, diff ? lane.diff : lane.ctrl]; }
 
 const NODES_DIR = process.env.CSDL_NODES_DIR || join(HERE, '..', '.handoff', 'nodes');
+// FILLER 196: a stray override is visible in the spec output
+test('ENV overrides of this file (diagnostic only): CSDL_NODES_DIR when set', (t) => {
+    if (process.env.CSDL_NODES_DIR !== undefined) t.diagnostic(`CSDL_NODES_DIR=${process.env.CSDL_NODES_DIR}`);
+});
 function nodeAt(ver) { return join(NODES_DIR, ver, 'x', `node-${ver}-darwin-arm64`, 'bin', 'node'); }
 function probeVersion(bin) {
     if (!existsSync(bin)) return { why: `node binary not found: ${bin}` };
@@ -168,8 +173,9 @@ function probeVersion(bin) {
 const NODES = [
     { label: 'v22 dir', bin: nodeAt('v22.23.5') },
     { label: 'v24 dir', bin: nodeAt('v24.22.3') },
-    { label: 'v26 PATH', bin: process.execPath },
-].map((n) => ({ ...n, ...(skip ? { why: skip } : probeVersion(n.bin)) }));
+    { label: 'PATH', bin: process.execPath },   // labelled by its probed major below (CI: 22 / 24 / 26)
+].map((n) => ({ ...n, ...(skip ? { why: skip } : probeVersion(n.bin)) }))
+    .map((n) => (n.label === 'PATH' && n.version ? { ...n, label: `${n.version.split('.')[0]} PATH` } : n));
 
 // One root run: private cwd + TMPDIR, drivers staged as a/drv.mjs and b/drv.mjs, `--runs 3 --out O`.
 function laneRun(lane, diff, node) {
@@ -180,7 +186,8 @@ function laneRun(lane, diff, node) {
         copyFileSync(join(LIVE, `${fa}.mjs`), join(d, 'a', 'drv.mjs'));
         copyFileSync(join(LIVE, `${fb}.mjs`), join(d, 'b', 'drv.mjs'));
         const O = join(d, 'O');
-        const r = capSync('bash', [ROOT, '--node', node.bin, '--runs', '3', '--out', O, ...lane.argv, 'a/drv.mjs', 'b/drv.mjs'],
+        const r = capSync('/bin/bash',
+            [ROOT, '--node', node.bin, '--runs', '3', '--out', O, ...lane.argv, 'a/drv.mjs', 'b/drv.mjs'],
             { encoding: 'utf8', cwd: d, env: { ...ENV, TMPDIR: join(d, 'tmp') }, maxBuffer: 64 * 1024 * 1024 }, TOOL_CAP, `code-size-diff.sh ${lane.id} ${diff ? 'DIFF' : 'A/A'} (live)`);
         const rd = (side, k, ext) => { try { return readFileSync(join(O, 'raw', side, `run.${k}.${ext}`), 'latin1'); } catch { return null; } };
         const logs = []; const outs = [];
@@ -202,22 +209,26 @@ for (const lane of LANES) {
                 const label = `${lane.id} ${pair} on ${node.version}`;
                 if (noMaglev) exactNoMaglev(r, lane.fn, label);
                 else if (isExact(row)) (diff ? exactDiff : exactSame)(r, lane.fn, lane.marker, label);
-                else (diff ? codesDiff : codesSame)(r, label);
+                else {
+                    t.diagnostic(`codes-only (off the EXACT table): exit ${r.status}`);   // FILLER 196
+                    (diff ? codesDiff : codesSame)(r, label);
+                }
             });
         }
     }
 }
 
 // ---- M3 (Q-CSD130P-WASM (a), document-only): a Wasm driver and a .ts driver on REAL node spawns read NO-VERDICT -----------
-// A process that RUNS WebAssembly (Liftoff code) writes location-less JS records (`wasm-function[N]`, empty or `*` marker);
-// a .ts driver does too (type stripping runs amaro, which is Wasm). The tool keeps its fail-closed read (no skip; the -h Limits
-// bullet documents it): the targets here read NO-VERDICT `unreadable code log ... unknown code tier marker`. Per node present
-// (v22 / v24 dirs, v26 PATH): W (Wasm loop, --report --tiers ignition --fn hot) -> exit 2, one NO-VERDICT line; TS-AA (t-ctrl.ts
-// vs itself, --tiers ignition --fn hot) -> exit 2, a before: then an after: NO-VERDICT line, same tail. --tiers ignition: a
-// build that skips the records reads exit 0 deterministically (the bytecode size of `hot`), so these rows are reliably red
-// there. The marker text is unpinned (the v22 / v24 record shapes were never captured). Drivers: the
-// .handoff/csd-130p/evidence/task0/drivers/ sources, as strings. The src line refs of the checkers above (:67-68 / :80 /
-// :115 / :119) are those of src 417003b5 (root fc749431).
+// A process that RUNS WebAssembly writes location-less JS records (`wasm-function[N]`, empty or `*` marker) from its
+// Wasm code generally, not only Liftoff code (--no-liftoff runs still write the kind-5 `*` records); a .ts driver
+// does too (type stripping runs amaro, which is Wasm). The tool keeps its fail-closed read (no skip; the -h Limits
+// bullet documents it): the targets here read NO-VERDICT `unreadable code log ... unknown code tier marker`. Per node
+// present (v22 / v24 dirs, the PATH node): W (Wasm loop, --report --tiers ignition --fn hot) -> exit 2, one NO-VERDICT
+// line; TS-AA (t-ctrl.ts vs itself, --tiers ignition --fn hot) -> exit 2, a before: then an after: NO-VERDICT line,
+// same tail. --tiers ignition: a build that skips the records reads exit 0 deterministically (the bytecode size of
+// `hot`), so these rows are reliably red there. The marker text is unpinned (the v22 / v24 record shapes were never
+// captured). Drivers: the .handoff/csd-130p/evidence/task0/drivers/ sources, as strings. The src line refs of the
+// checkers above (:67-68 / :80 / :115 / :119) are those of src 417003b5 (root fc749431).
 const M3_W = [
     '// W: a hand-assembled Wasm module (export add: i32 x i32 -> i32) called in a loop from hot',
     'const bytes = new Uint8Array([',
@@ -253,7 +264,7 @@ function m3Run(node, files, args) {
     try {
         mkdirSync(join(d, 'tmp'));
         for (const [n, t] of files) writeFileSync(join(d, n), t);
-        const r = capSync('bash', [ROOT, '--node', node.bin, '--runs', '3', ...args],
+        const r = capSync('/bin/bash', [ROOT, '--node', node.bin, '--runs', '3', ...args],
             { encoding: 'utf8', cwd: d, env: { ...ENV, TMPDIR: join(d, 'tmp') }, maxBuffer: 64 * 1024 * 1024 }, TOOL_CAP, `code-size-diff.sh M3 ${args[args.length - 1]} (live)`);
         return { status: r.status, out: r.stdout + r.stderr };
     } finally { rm(d); }
@@ -270,8 +281,7 @@ function m3Check(r, sides, label) {
     assert.equal(nv.length, sides.length, `${label}: ${nv.length} NO-VERDICT lines, want ${sides.length}\n${r.out}`);
     sides.forEach((side, i) => assert.match(nv[i], new RegExp(`^  hot: NO-VERDICT -- ${side}unreadable code log in run 1: unknown code tier marker .* at log line [0-9]+`), `${label}: NO-VERDICT line ${i + 1}\n${r.out}`));
 }
-const M3_NODES = NODES.map((n) => ({ ...n }));
-for (const node of M3_NODES) {
+for (const node of NODES) {
     const tag = `on ${node.label} ${node.version || '-'}`;
     test(`M3 W: a Wasm-loop .mjs, --report --tiers ignition --fn hot -> exit 2, NO-VERDICT unreadable code log ${tag}`, { skip }, (t) => {
         if (!node.version) { t.skip(node.why); return; }

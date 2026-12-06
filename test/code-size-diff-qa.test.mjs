@@ -8,8 +8,10 @@
 //   M1  G3 A8 mocks: `node mocks/run.mjs --list --tool code-size-diff` is a known tool (exit 2 "no cases selected" while
 //       mocks/code-size-diff/ is absent, exit 0 once cases land), never `unknown value`. Twin: the WANT_TOOLS entry dropped.
 //   L1  G4 A1 live TF A/A on v22 / v24 / v26 (C-17 node paths, CSDL_NODES_DIR override): natFn judged [turbo]; the
-//       `    maglev not reached on either side` sub-line exactly once iff that node's `--v8-options` --maglev default is
-//       on (JS oracle, independent of MAGLEV_AWK), absent with the mode line `tiers turbo` when it is off. EXACT nodes only
+//       `    maglev not reached on either side` sub-line exactly once iff the spec pins Maglev on for that node's major
+//       (FILLER 203: v22 off, v24 on, v26 on; not read from the binary's own --v8-options, which the root also reads; a
+//       major with no pin FAILS by name; the --v8-options default is kept only as a cross-check that must agree),
+//       absent with the mode line `tiers turbo` when it is off. EXACT nodes only
 //       (repro.txt TF same=20 marker=20, C-19); a node off the table or not on disk SKIPS with the reason (C-4 codes-only
 //       rows are code-size-diff-live.test.mjs's).
 //   O8  C-34 (PLAN A18-3): the out-input-refuse ROW 8 OLD twin -- the 21675f0 prototype reads an inherited OUT_NAMES and
@@ -81,6 +83,14 @@ function editOnce(text, from, to, what) {
     assert.notEqual(out, text, `${what}: the edit changed nothing`);
     return out;
 }
+
+// FILLER 196: a stray override is visible in the spec output (one diagnostic line per set variable)
+test('ENV overrides of this file (diagnostic only): CSDL_NODES_DIR / CSDQ_ROOT / CSDQ_MOCKS / CSDQ_OLD when set',
+    (t) => {
+    for (const k of ['CSDL_NODES_DIR', 'CSDQ_ROOT', 'CSDQ_MOCKS', 'CSDQ_OLD']) {
+        if (process.env[k] !== undefined) t.diagnostic(`${k}=${process.env[k]}`);
+    }
+});
 
 // ---- the 21675f0 prototype (C-33's A0 pin; = .handoff/csd-c6/frozen/8f6d0b4-45375555/) --------------------------------
 const PROTO = { pin: '21675f0', path: 'research/code-size-diff/code-size-diff.prototype.sh', sha8: '45375555' };
@@ -202,7 +212,17 @@ const NODES_DIR = process.env.CSDL_NODES_DIR || join(PKG, '.handoff', 'nodes');
 const nodeAt = (ver) => join(NODES_DIR, ver, 'x', `node-${ver}-darwin-arm64`, 'bin', 'node');
 const REPRO = readFileSync(join(LIVE, 'repro.txt'), 'utf8');
 const exactTF = (ver) => REPRO.split('\n').includes(`lane=TF node=${ver} runs=20 same=20 marker=20 void=0`);
-// JS oracle: the `  --maglev (` stanza's default in this node's --v8-options ('on' / 'off' / null = unreadable)
+// FILLER 203 oracle: the spec's Maglev default per major, never read from the binary under test (the root reads that
+// binary's --v8-options too: an oracle on the same input agrees with its bug). A major with no pin throws by name.
+const MAGLEV_PIN = { v22: 'off', v24: 'on', v26: 'on' };
+function maglevPin(version) {
+    const major = String(version).split('.')[0];
+    if (!Object.hasOwn(MAGLEV_PIN, major)) {
+        throw new Error(`no Maglev on/off pin for major ${major} (${version}): add it from the spec`);
+    }
+    return MAGLEV_PIN[major];
+}
+// cross-check only: the `  --maglev (` stanza's default in this node's --v8-options ('on' / 'off' / null = unreadable)
 function maglevDefault(bin) {
     const r = run(bin, ['--v8-options'], {}, `${bin} --v8-options (csdq)`, 60000);
     if (r.status !== 0) return null;
@@ -221,19 +241,35 @@ function nodeInfo(label, bin) {
     const r = run(bin, ['--version'], {}, `${bin} --version (csdq)`, 60000);
     const v = String(r.stdout).trim();
     if (r.status !== 0 || !/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(v)) return { label, why: `--version gave status ${r.status} [${v}]` };
-    if (!exactTF(v)) return { label, why: `${v} is not an EXACT TF row of repro.txt (C-4: codes only, the live file's rows)` };
-    return { label, bin, version: v };
+    const lab = label === 'PATH' ? `${v.split('.')[0]} PATH` : label;   // the PATH node: labelled by its probed major
+    if (!exactTF(v)) {
+        return { label: lab, why: `${v} is not an EXACT TF row of repro.txt (C-4: codes only, the live file's rows)` };
+    }
+    return { label: lab, bin, version: v };
 }
 const L1_NODES = [
     nodeInfo('v22 dir', nodeAt('v22.23.5')),
     nodeInfo('v24 dir', nodeAt('v24.22.3')),
-    nodeInfo('v26 PATH', process.execPath),
+    nodeInfo('PATH', process.execPath),
 ];
+test('L1 pin (FILLER 203, spawn-free): Maglev v22 off, v24 on, v26 on; a major with no pin (v20, v28, garbage) ' +
+    'throws by name', () => {
+    assert.deepEqual(['v22.23.5', 'v24.22.3', 'v26.8.2'].map(maglevPin), ['off', 'on', 'on']);
+    for (const v of ['v20.19.0', 'v28.0.0', 'x']) {
+        const want = `no Maglev on/off pin for major ${v.split('.')[0]} (`;
+        assert.throws(() => maglevPin(v), (e) => e instanceof Error && e.message.startsWith(want));
+    }
+});
 for (const n of L1_NODES) {
-    test(`L1 live TF A/A (G4 A1) on ${n.label} ${n.version || '-'}: natFn SAME in [turbo]; "    maglev not reached on either side" exactly once iff the node's --maglev default is on, else absent with "tiers turbo" -- kills the not-reached sub-line dropped (v24 / v26) and a default resolution that keeps maglev (v22)`, { skip }, (t) => {
+    test(`L1 live TF A/A (G4 A1) on ${n.label} ${n.version || '-'}: natFn SAME in [turbo]; ` +
+        `"    maglev not reached on either side" exactly once iff the spec pins Maglev on for its major ` +
+        `(v22 off, v24 on, v26 on), else absent with "tiers turbo" -- kills the not-reached sub-line dropped ` +
+        `(v24 / v26) ` +
+        `and a default resolution that keeps maglev (v22)`, { skip }, (t) => {
         if (!n.version) { t.skip(n.why); return; }
-        const mg = maglevDefault(n.bin);
-        assert.ok(mg === 'on' || mg === 'off', `${n.version}: the --maglev default of --v8-options is unreadable`);
+        const mg = maglevPin(n.version);   // throws by name for a major with no pin (fail closed)
+        const seen = maglevDefault(n.bin);   // cross-check only: the binary must agree with the spec pin
+        assert.equal(seen, mg, `${n.version}: the --v8-options --maglev default (${seen}) disagrees with the spec pin`);
         const d = mk('l1');
         for (const s of ['a', 'b']) { mkdirSync(join(d, s)); copyFileSync(join(LIVE, 'tf-ctrl.mjs'), join(d, s, 'drv.mjs')); }
         mkdirSync(join(d, 'tmp'));
@@ -306,6 +342,7 @@ const PROTO_CALLS = ['natFn'];                                           // prot
 const P1_ROOT = ['ignition=39B  maglev=688,700B  turbo=240,256B', 'ignition=39B  maglev=688B,700B  turbo=240B,256B(ctx)', '(none)'];
 const P1_PROTO = ['ignition=39B  maglev=688,700B  turbo=240,256,999B'];
 const MAWK_NOCTX = 'ignition=,39B  maglev=,688,700B  turbo=,240,256B';   // ASSERTION 2 (CI run 46351241745 form)
+const MAWK_CTX = 'ignition=,39B  maglev=,688B,700B  turbo=,240B,256B(ctx)';   // FILLER 247: the ctx (diff-mode) form
 const FIXED_STMT = 'if (t in list) list[t] = list[t] "," sz; else list[t] = sz';
 const MAWK_STMT = 'list[t] = list[t] "," sz';
 const EXTRACT_SH = ['f=$1; shift',
@@ -333,11 +370,13 @@ test('P1 reported_summary (csd-131a): the root and the prototype print the exact
     assert.deepEqual([...p1Problems(root, P1_ROOT, 'root'), ...p1Problems(proto, P1_PROTO, 'prototype')], []);
 });
 
-test('P1 M-mawk twin (csd-131a): the fixed root statement edited to the unguarded `list[t] = list[t] "," sz` (what mawk does with the old line) prints exactly the CI 46351241745 form, and the P1 comparison is red on it', { skip }, () => {
+test('P1 M-mawk twin (csd-131a): the fixed root statement edited to the unguarded `list[t] = list[t] "," sz` ' +
+    '(what mawk does with the old line) prints exactly the CI 46351241745 form and (FILLER 247) its ctx form, ' +
+    'and the P1 comparison is red on it (one bash spawn for both call shapes)', { skip }, () => {
     const mut = editOnce(readFileSync(ROOT, 'latin1'), FIXED_STMT, MAWK_STMT, 'M-mawk');
-    const got = summaryLines(mut, ROOT_CALLS.slice(0, 1), 'M-mawk reported_summary');
-    assert.deepEqual(got, [MAWK_NOCTX]);
-    assert.equal(p1Problems(got, P1_ROOT.slice(0, 1), 'mutant').length, 1, 'the P1 comparison did not flag the mutant');
+    const got = summaryLines(mut, ROOT_CALLS.slice(0, 2), 'M-mawk reported_summary');
+    assert.deepEqual(got, [MAWK_NOCTX, MAWK_CTX]);
+    assert.equal(p1Problems(got, P1_ROOT.slice(0, 2), 'mutant').length, 1, 'the P1 comparison did not flag the mutant');
 });
 
 test('P1 budget (csd-131a A5): P1 + M-mawk used exactly 3 bash spawns', { skip }, (t) => {
@@ -347,7 +386,10 @@ test('P1 budget (csd-131a A5): P1 + M-mawk used exactly 3 bash spawns', { skip }
 
 // ---- W1: the law-6 static scan (csd-131a Unit A) ------------------------------------------------------------------------
 // a statement `a[..] op= ... (k in a) ...` or `... length(a)` on one line: mawk creates a[..] before it reads the RHS.
-const W1_RE = /\b([A-Za-z_]\w*)\[[^\]\n]*\]\s*[-+*\/%^]?=(?!=)[^;{}\n]*(?:[( ]in\s+\1\b|\blength\(\s*\1\s*\))/;
+// FILLER 247 (csd-131a Unit A r1 reviewer): any of `(`, whitespace (a tab too) or `)` before `in` (`((i,j)in a)`), and
+// one level of `[...]` nested in the left index (`a[b[k]] = (b[k] in a)`).
+const W1_RE = new RegExp(String.raw`\b([A-Za-z_]\w*)\[(?:[^\][\n]|\[[^\]\n]*\])*\]\s*[-+*\/%^]?=(?!=)` +
+    String.raw`[^;{}\n]*(?:[(\s)]in\s+\1\b|\blength\(\s*\1\s*\))`);
 function w1Scan(text) {   // -> the 1-based line numbers with a finding (whole-line # comments dropped)
     const out = [];
     text.split('\n').forEach((l, i) => { if (!/^\s*#/.test(l) && W1_RE.test(l)) out.push(i + 1); });
@@ -418,7 +460,9 @@ test(`W1 history twin (csd-131a): the ${W1_OLD_PIN} copies of the 3 fixed files 
 });
 
 test('W1 inline twins (csd-131a): each must-fail line is flagged exactly once, each must-pass line is not', () => {
-    const bad = ['      list[t] = (t in list) ? (list[t] "," sz) : sz', 'a[k, j] = ((k, j) in a) ? 1 : 0', 'n[x] += (x in n)', 'a[n] = length(a)'];
+    const bad = ['      list[t] = (t in list) ? (list[t] "," sz) : sz', 'a[k, j] = ((k, j) in a) ? 1 : 0',
+        'n[x] += (x in n)', 'a[n] = length(a)',
+        'a[k] = (k\tin a)', 'a[i,j]=((i,j)in a)', 'a[b[k]] = (b[k] in a)'];   // FILLER 247: tab, `)in`, nested `]`
     const good = ['      ' + FIXED_STMT, '{ seen[$1] = 1 } END { for (k in seen) print k }', 'x = (a[k] == (k in a))',
         '# list[t] = (t in list) ? 1 : 0', 'b[t] = (t in list) ? 1 : 0'];
     for (const l of bad) assert.deepEqual(w1Scan(l), [1], `must-fail not flagged: ${l}`);
