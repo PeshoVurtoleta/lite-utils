@@ -313,7 +313,9 @@ test('F411 control: right order passes; ia before csd fails; another bullet betw
 // LISTED when a bullet (a "- " line plus its "  " continuations) in that section holds its backticked `test/...` name
 // followed by " (" (its count or role): a prose mention (", with the shared rows in `test/import-audit-rows.mjs`." or
 // "this file and `test/spawn-cap.test.mjs`,") is not a listing. Every disk file listed exactly once; nothing else.
-const README_SHA = '5732c51';   // 1.4.0: the section lists 19 files and lacks test/import-audit-b7stall.test.mjs
+// 1.4.0: the section lists 19 files and lacks test/import-audit-b7stall.test.mjs and
+// test/import-audit-namekill.test.mjs
+const README_SHA = '5732c51';
 const CI_STRICT = process.env.CI === 'true';
 const histSkip = (have) => (have === true || CI_STRICT ? false : have);
 const histGate = (have) => { if (have !== true) assert.fail(`${have} (CI=true: a history row fails, never skips)`); };
@@ -395,11 +397,13 @@ test('Testing controls: a stale name, an extra disk name, a duplicate, the ancho
     for (const text of outside) assert.deepEqual(testingListProblems(text, names), [], 'a bullet outside the section');
 });
 test(`Testing RED (history): the ${README_SHA} README (1.4.0) gives exactly ["README lacks `
-    + 'test/import-audit-b7stall.test.mjs"]', { skip: histSkip(haveReadme) }, () => {
+    + 'test/import-audit-b7stall.test.mjs", "README lacks test/import-audit-namekill.test.mjs"]',
+    { skip: histSkip(haveReadme) }, () => {
     histGate(haveReadme);
     const g = capSync('git', ['show', `${README_SHA}:README.md`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000,
         'git show README');
     assert.equal(g.status, 0, `git show ${README_SHA}:README.md failed (CI_STRICT: an unreachable pin is a failure): `
         + g.stderr);
-    assert.deepEqual(testingListProblems(g.stdout, iaDiskNames()), ['README lacks test/import-audit-b7stall.test.mjs']);
+    assert.deepEqual(testingListProblems(g.stdout, iaDiskNames()), ['README lacks test/import-audit-b7stall.test.mjs',
+        'README lacks test/import-audit-namekill.test.mjs']);
 });

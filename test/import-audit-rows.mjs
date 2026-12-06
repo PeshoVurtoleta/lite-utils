@@ -668,7 +668,9 @@ export function bespokeRow(root, id, o = {}) {
         const catPids = ledgerRows(s.ledger).filter((x) => x.name === 'cat').map((x) => x.pid);
         const cats = catPids.length;
         // Q-S9-C1CANARY (a): only run 1's line-anchored drain NO-VERDICT passes; a canary failure always fails the row
-        const run1 = /^  NO-VERDICT -- fd 1\/3 held open by a descendant \(drain cat exit [0-9]+\/[0-9]+\) in run 1$/m;
+        // C-NAMEKILL (LEDGER #184): the watchdog kills the held drain cat at the bound, and the reason names it
+        const run1 = new RegExp('^  NO-VERDICT -- fd 1/3 held open by a descendant \\(drain cat exit [0-9]+/[0-9]+, '
+            + `killed at the ${C1_TIMEOUT}s bound\\) in run 1$`, 'm');
         const ok = verifyOutput(t.rc, 2, t.out, 'NO-VERDICT', ['fd 1/3 held open by a descendant']) && wall < 15000
             && run1.test(t.out);
         return ok && cats >= 1

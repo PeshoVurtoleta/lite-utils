@@ -1020,7 +1020,18 @@ run_one_audit() { # k raw_dir driver_js_path mod_abs
   wait "$wpid" 2>/dev/null || true
   rm -f "$p1" "$p3"
   SIG_PID=""; SIG_PGID=""; SIG_WPID=""
-  [[ "$c1rc:$c3rc" == "0:0" ]] || RUN_DRAIN="drain cat exit $c1rc/$c3rc"
+  # C-NAMEKILL (LEDGER #184, Q-LRB-FIX (a)): tflag is re-read AFTER the drain waits (the read above runs when node's
+  # wait returns, before a stalled cat dies), so the reason names who killed a cat: the watchdog at the bound
+  # (tflag + a 137), or a signal (rc > 128) with no watchdog. Builtins only. Residual: a tflag the watchdog could not
+  # write (TMP_DIR gone) makes a watchdog kill read "killed outside the watchdog"; the run is NO-VERDICT either way.
+  if [[ "$c1rc:$c3rc" != "0:0" ]]; then
+    RUN_DRAIN="drain cat exit $c1rc/$c3rc"
+    if [[ -e "$tflag" ]] && [[ "$c1rc" == 137 || "$c3rc" == 137 ]]; then
+      RUN_DRAIN="$RUN_DRAIN, killed at the ${TIMEOUT}s bound"
+    elif (( c1rc > 128 || c3rc > 128 )); then
+      RUN_DRAIN="$RUN_DRAIN, killed outside the watchdog"
+    fi
+  fi
 }
 
 # =============================================================================================

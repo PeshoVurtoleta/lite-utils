@@ -34,7 +34,8 @@ const ANCHOR = 'IA_STUB_CANARY_NOEND=1 /bin/bash "$SELF" --node "$stub" --timeou
 const ANCHOR_OLD = ANCHOR.split(TOK).join('');
 const L_B7 = 'B7-canary-markers: canary without the end marker -> NO-VERDICT naming it (rc 2, 0 module runs)';
 const TWIN_FAILS = [`FAIL ${L_B7}: got [2:0:0] want [2:1:0]`];
-const DRAIN = 'protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit 0/137))';
+const DRAIN = 'protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit 0/137, '
+    + 'killed at the 15s bound))';
 const STALL_MS = 20000;
 const count = (t, s) => t.split(s).length - 1;
 

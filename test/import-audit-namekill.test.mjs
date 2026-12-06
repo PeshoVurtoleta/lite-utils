@@ -1,0 +1,247 @@
+// test/import-audit-namekill.test.mjs -- C-NAMEKILL (LEDGER #184, ruling Q-LRB-FIX (a), lane B Unit 2).
+// run_one_audit read tflag once, when node's wait returned, before the drain waits: a drain cat that opened its FIFO
+// and then stalled was SIGKILLed by the watchdog at the bound, and the reason read `(drain cat exit 137/0)` with no
+// trace of who killed the cat (PROBES.md C2, the 1.4.1 macOS C1/TRUST red at 60.3 s). The fix re-reads tflag after the
+// drain waits: tflag + a 137 -> `..., killed at the <T>s bound`; any other signal death (rc > 128) -> `..., killed
+// outside the watchdog`; a plain non-zero exit keeps the old text. Still NO-VERDICT in every case.
+// Fixture: the root's own --self-test stub node (the STUBEOF block, extracted from the root under test; 0 real node
+// spawns) and a PATH `cat` shim (bash 3.2) that acts only when IA_TEST_NK_MATCH and IA_TEST_NK_LEDGER are set and its
+// stdin is a FIFO. It names its fd 1 (readlink /proc/$$/fd/1, else lsof -Fn); a name ending in IA_TEST_NK_MATCH
+// appends `<$$> <mode> <name>` to the ledger, then by IA_TEST_NK_MODE: stall = a child-free `read -t 6` on a private
+// FIFO no one writes; kill = the shim SIGKILLs itself (its FIFO already open: no watchdog involved); none = nothing;
+// forge = drain stdin to EOF, wait 1 s (node's wait has returned), write the canary tflag ($TMP_DIR/timeout.canary)
+// itself, then SIGTERM itself (rc 143: a forged tflag with a non-137 signal death).
+// Every path ends in `exec -a cat <real cat>`, so argv and PID are unchanged.
+// 6 rows: R1 bound (canary fd-1 stall, --timeout 2), R2 outside (canary fd-1 self-kill, --timeout 60), R3 run chain
+// (run 1 fd-3 stall, --timeout 2), R4 control (shim on, mode none -> CLEAN), R5 parity + revert: R1 / R2 / R3
+// against the pre-fix root `git show c315b02:import-audit.sh` (reachable, on origin/main) read the old text and fail
+// the new pins, R6 forge (tflag present, cat exit 143 -> outside the watchdog: the bound arm needs a 137, not any
+// signal; kills the `== 137` -> `> 128` mutant).
+// The history row skips locally when git or the commit is unavailable; CI=true FAILS it (CI_STRICT, as audit-g1).
+// Every spawn goes through capSync (C-S5).
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, chmodSync, existsSync, statSync, accessSync,
+    constants } from 'node:fs';
+import { join, isAbsolute } from 'node:path';
+import { tmpdir } from 'node:os';
+import { capSync } from './spawn-cap.mjs';
+import * as M from './ia-mutants-lib.mjs';
+import * as H from './import-audit-rows.mjs';
+
+const TOP = mkdtempSync(join(tmpdir(), 'ia-namekill-'));
+after(() => { rmSync(TOP, { recursive: true, force: true }); });
+
+const OLD_SHA = 'c315b02';
+const CI_STRICT = process.env.CI === 'true';
+const histSkip = (have) => (have === true || CI_STRICT ? false : have);
+const RUN_CAP = 120000;
+const STALL_S = 6;
+const CAN = '  NO-VERDICT -- protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit 137/0';
+const L_R1 = `${CAN}, killed at the 2s bound))`;
+const L_R2 = `${CAN}, killed outside the watchdog))`;
+const L_CAN_OLD = `${CAN}))`;
+const RUN1 = '  NO-VERDICT -- fd 1/3 held open by a descendant (drain cat exit 0/137';
+const L_R3 = `${RUN1}, killed at the 2s bound) in run 1`;
+const L_R3_OLD = `${RUN1}) in run 1`;
+const STUB_A = '\n  cat > "$stub" <<\'STUBEOF\'\n';
+const STUB_B = '\nSTUBEOF\n';
+
+const lineCount = (out, l) => out.split('\n').filter((x) => x === l).length;
+const lastLine = (out) => { const ls = out.replace(/\n$/, '').split('\n'); return ls[ls.length - 1]; };
+
+// the self-test stub node of a root text (fail closed: a missing or doubled block throws)
+function stubOf(text) {
+    const a = text.indexOf(STUB_A);
+    if (a < 0 || text.indexOf(STUB_A, a + 1) >= 0) throw new Error(`STUBEOF block start found ${a < 0 ? 0 : 2}+ times`);
+    const b = text.indexOf(STUB_B, a + STUB_A.length);
+    if (b < 0) throw new Error('STUBEOF block end not found');
+    return text.slice(a + STUB_A.length, b + 1);
+}
+
+// the real cat: the first regular executable `cat` of an absolute PATH entry other than bin (H.pidShim's rule)
+function realCat(path, bin) {
+    for (const d of path.split(':')) {
+        if (!isAbsolute(d) || join(d) === bin) continue;
+        const p = join(d, 'cat');
+        let ok = false;
+        try { ok = statSync(p).isFile(); accessSync(p, constants.X_OK); } catch { ok = false; }
+        if (ok) return p;
+    }
+    throw new Error(`no executable cat on PATH ${path}`);
+}
+
+function shim(bin, real) {
+    for (const p of [bin, real]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
+    mkdirSync(bin, { recursive: true });
+    const f = join(bin, 'cat');
+    writeFileSync(f, [
+        '#!/bin/bash',
+        'if [[ -n "${IA_TEST_NK_MATCH:-}" && -n "${IA_TEST_NK_LEDGER:-}" && -p /dev/fd/0 ]]; then',
+        '  ia_n=""',
+        '  if [[ -L /proc/$$/fd/1 ]]; then',
+        '    ia_n=$(readlink /proc/$$/fd/1)',
+        '  else',
+        '    ia_l=/usr/sbin/lsof',
+        '    [[ -x "$ia_l" ]] || ia_l=$(command -v lsof) || ia_l=""',
+        '    if [[ -n "$ia_l" ]]; then',
+        '      while IFS= read -r ia_x; do',
+        '        case "$ia_x" in n*) ia_n=${ia_x#n} ;; esac',
+        '      done < <("$ia_l" -a -p $$ -d 1 -Fn 2>/dev/null)',
+        '    fi',
+        '  fi',
+        '  case "$ia_n" in',
+        '    *"$IA_TEST_NK_MATCH")',
+        '      printf \'%s %s %s\\n\' "$$" "${IA_TEST_NK_MODE:-}" "$ia_n" >> "$IA_TEST_NK_LEDGER"',
+        '      case "${IA_TEST_NK_MODE:-}" in',
+        '        stall)',
+        `          [[ ! -p "\${IA_TEST_NK_FIFO:-}" ]] || read -r -t ${STALL_S} _ <> "$IA_TEST_NK_FIFO" || true ;;`,
+        '        kill) kill -KILL $$ ;;',
+        '        forge)',
+        '          while IFS= read -r _; do :; done',
+        '          ia_s=""; [[ ! -f "${IA_TEST_NK_SENT:-}" ]] || IFS= read -r ia_s < "$IA_TEST_NK_SENT" || true',
+        '          ia_i=0',
+        '          while [[ -n "$ia_s" ]] && kill -0 "$ia_s" 2>/dev/null && (( ia_i < 20 )); do',
+        '            read -r -t 1 _ <> "$IA_TEST_NK_FIFO" || true; ia_i=$((ia_i + 1))',
+        '          done',
+        '          [[ -n "$ia_s" ]] && ! kill -0 "$ia_s" 2>/dev/null || kill -KILL $$',
+        '          ia_d=${ia_n%/*}; printf \'1\\n\' > "${ia_d%/*}/timeout.canary"; kill -TERM $$ ;;',
+        '      esac ;;',
+        '  esac',
+        'fi',
+        `exec -a cat '${real}' "$@"`,
+        '',
+    ].join('\n'), { mode: 0o755 });
+    accessSync(f, constants.X_OK);
+}
+
+// R6's --node: on the first audit.mjs run it starts a fd-less sentinel `sleep` in node's process group and records
+// its PID; main's `kill -KILL -- -$SIG_PGID` runs strictly after the first tflag read, so its death orders forge
+function sentNode(stub, sent) {
+    for (const p of [stub, sent]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
+    return ['#!/bin/bash', 'for ia_a in "$@"; do :; done', 'case "${ia_a:-}" in', '  */audit.mjs)',
+        `    if [[ ! -e '${sent}' ]]; then`, '      sleep 30 </dev/null >/dev/null 2>&1 3>&- &',
+        `      printf '%s\\n' "$!" > '${sent}'`, '    fi ;;', 'esac', `exec '${stub}' "$@"`, ''].join('\n');
+}
+
+// one audit of a private copy of `text` with its own stub node under the cat shim; stdout + stderr merged in order
+function audit(name, text, to, mode, match) {
+    const dir = join(TOP, name);
+    const tmp = join(dir, 'tmp');
+    mkdirSync(tmp, { recursive: true });
+    const bin = join(dir, 'bin');
+    const ledger = join(dir, 'ledger');
+    const fifo = join(dir, 'stall.fifo');
+    const srun = join(dir, 'srun');
+    const mk = capSync('mkfifo', [fifo], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 30000,
+        `mkfifo ${fifo}`);
+    assert.equal(mk.status, 0, `mkfifo rc ${mk.status}: ${mk.stderr}`);
+    const stub = join(dir, 'stub');
+    writeFileSync(stub, stubOf(text), { mode: 0o755 });
+    const sent = join(dir, 'sentinel');
+    const node = mode === 'forge' ? join(dir, 'node-sent') : stub;
+    if (mode === 'forge') writeFileSync(node, sentNode(stub, sent), { mode: 0o755 });
+    const mod = join(dir, 'mod.mjs');
+    writeFileSync(mod, 'export const n = 1;\n');
+    const env = H.rowEnv(tmp, { IA_STUB_LOG: join(dir, 'spawns'), IA_STUB_RUN: srun, IA_TEST_NK_LEDGER: ledger,
+        IA_TEST_NK_FIFO: fifo, IA_TEST_NK_MATCH: match, IA_TEST_NK_MODE: mode, IA_TEST_NK_SENT: sent });
+    shim(bin, realCat(env.PATH, bin));
+    env.PATH = `${bin}:${env.PATH}`;
+    const copy = join(dir, 'import-audit.sh');
+    writeFileSync(copy, text, 'latin1');
+    chmodSync(copy, 0o755);
+    const t0 = Date.now();
+    const r = capSync('/bin/bash', ['-c', 'exec /bin/bash "$@" 2>&1', 'nk', copy, '--node', node, '--timeout',
+        String(to), '--runs', '2', mod], { cwd: dir, env, encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'],
+        maxBuffer: 1 << 24 }, RUN_CAP, `audit ${name}`);
+    const wall = Date.now() - t0;
+    const lines = existsSync(ledger) ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '') : [];
+    const pids = lines.map((l) => {
+        const m = /^([1-9][0-9]*) (stall|kill|none|forge) (.+)$/.exec(l);
+        if (m === null) throw new Error(`ledger ${ledger}: malformed line ${JSON.stringify(l)}`);
+        return Number(m[1]);
+    });
+    const left = pids.filter((p) => {
+        try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+    });
+    const mruns = existsSync(srun) ? Number(readFileSync(srun, 'latin1').trim()) : 0;
+    return { status: r.status, out: String(r.stdout), wall, lines, left, mruns };
+}
+
+// one row's reading: rc, the exact line once, last line, module runs, ledger shape, no ledger PID alive
+function check(c, want) {
+    const why = `rc=${c.status} wall=${c.wall}ms mruns=${c.mruns} ledger=[${c.lines.join(' | ')}]\n`
+        + c.out.slice(-3000);
+    assert.equal(c.status, want.rc, why);
+    if (want.line !== undefined) assert.equal(lineCount(c.out, want.line), 1, `want once: ${want.line}\n${why}`);
+    assert.equal(lastLine(c.out), want.last, why);
+    assert.equal(c.mruns, want.mruns, why);
+    assert.equal(c.lines.length, 1, why);
+    assert.ok(c.lines[0].endsWith(want.ledger), why);
+    assert.equal(c.lines[0].split(' ')[1], want.mode, why);
+    assert.deepEqual(c.left, [], `ledger PIDs alive after the run: ${c.left.join(' ')}`);
+}
+
+const LIVE = readFileSync(M.ROOT, 'latin1');
+
+test('R1 bound: canary fd-1 drain cat stalls past --timeout 2 -> killed at the 2s bound, 0 module runs', () => {
+    const c = audit('r1', LIVE, 2, 'stall', '/run.canary.out');
+    check(c, { rc: 2, line: L_R1, last: 'VERDICT NO-VERDICT', mruns: 0, ledger: '/run.canary.out', mode: 'stall' });
+    assert.ok(c.wall >= 2000 && c.wall < STALL_S * 1000, `wall ${c.wall} ms: the watchdog, not the stall, ended it`);
+});
+
+test('R2 outside: canary fd-1 drain cat SIGKILLs itself -> killed outside the watchdog, 0 module runs, < 30 s', () => {
+    const c = audit('r2', LIVE, 60, 'kill', '/run.canary.out');
+    check(c, { rc: 2, line: L_R2, last: 'VERDICT NO-VERDICT', mruns: 0, ledger: '/run.canary.out', mode: 'kill' });
+    assert.ok(c.wall < 30000, `wall ${c.wall} ms`);
+});
+
+test('R3 run chain: run 1 fd-3 drain cat stalls past --timeout 2 -> killed at the 2s bound in run 1, 1 run', () => {
+    const c = audit('r3', LIVE, 2, 'stall', '/run.1.fd3');
+    check(c, { rc: 2, line: L_R3, last: 'VERDICT NO-VERDICT', mruns: 1, ledger: '/run.1.fd3', mode: 'stall' });
+});
+
+test('R4 control: the shim on the canary fd-1 cat, no stall / no kill -> rc 0, VERDICT CLEAN, 2 module runs', () => {
+    const c = audit('r4', LIVE, 60, 'none', '/run.canary.out');
+    check(c, { rc: 0, last: 'VERDICT CLEAN', mruns: 2, ledger: '/run.canary.out', mode: 'none' });
+    assert.ok(!c.out.includes('drain cat exit'), c.out.slice(-2000));
+});
+
+// R5: the pre-fix root from git at a reachable pinned commit (never the live tree)
+const GIT_ENV = { ...process.env };
+for (const k of Object.keys(GIT_ENV)) if (k.startsWith('GIT_')) delete GIT_ENV[k];
+for (const k of ['EDITOR', 'VISUAL', 'NODE', 'NODE_OPTIONS']) delete GIT_ENV[k];
+GIT_ENV.GIT_CONFIG_GLOBAL = '/dev/null';
+GIT_ENV.GIT_CONFIG_NOSYSTEM = '1';
+GIT_ENV.NODE_V8_COVERAGE = undefined;
+const g = capSync('git', ['-C', M.PKG, 'show', `${OLD_SHA}:import-audit.sh`], { env: GIT_ENV, encoding: 'latin1',
+    stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 24 }, 60000, `git show ${OLD_SHA}:import-audit.sh`);
+const OLD = g.status === 0 ? String(g.stdout) : null;
+const HAVE_OLD = OLD !== null && OLD.length > 0 ? true
+    : `git show ${OLD_SHA}:import-audit.sh unavailable (rc ${g.status}): history pin not reachable here`;
+
+test(`R5 parity + revert: the ${OLD_SHA} root reads the old R1 / R2 / R3 text, fails the new pins`,
+    { skip: histSkip(HAVE_OLD) }, () => {
+        assert.equal(HAVE_OLD, true, `${HAVE_OLD} (CI_STRICT: an unreachable pin is a failure)`);
+        assert.ok(OLD !== LIVE, 'the pinned old root equals the live root: nothing to revert-check');
+        assert.ok(!OLD.includes('killed outside the watchdog'), 'the old root already names the kill');
+        const a = audit('r5-bound', OLD, 2, 'stall', '/run.canary.out');
+        check(a, { rc: 2, line: L_CAN_OLD, last: 'VERDICT NO-VERDICT',
+            mruns: 0, ledger: '/run.canary.out', mode: 'stall' });
+        assert.equal(lineCount(a.out, L_R1), 0, 'the old root printed the new R1 line');
+        const b = audit('r5-outside', OLD, 60, 'kill', '/run.canary.out');
+        check(b, { rc: 2, line: L_CAN_OLD, last: 'VERDICT NO-VERDICT',
+            mruns: 0, ledger: '/run.canary.out', mode: 'kill' });
+        assert.equal(lineCount(b.out, L_R2), 0, 'the old root printed the new R2 line');
+        const r = audit('r5-run', OLD, 2, 'stall', '/run.1.fd3');
+        check(r, { rc: 2, line: L_R3_OLD, last: 'VERDICT NO-VERDICT', mruns: 1, ledger: '/run.1.fd3', mode: 'stall' });
+        assert.equal(lineCount(r.out, L_R3), 0, 'the old root printed the new R3 line');
+    });
+
+const L_R6 = '  NO-VERDICT -- protector liveness canary failed (fd 1/3 held open by a descendant '
+    + '(drain cat exit 143/0, killed outside the watchdog))';
+test('R6 forged tflag + SIGTERM after node exit: a non-137 signal death is never the bound', () => {
+    const c = audit('r6', LIVE, 60, 'forge', '/run.canary.out');
+    check(c, { rc: 2, line: L_R6, last: 'VERDICT NO-VERDICT',
+        mruns: 0, ledger: '/run.canary.out', mode: 'forge' });
+});
