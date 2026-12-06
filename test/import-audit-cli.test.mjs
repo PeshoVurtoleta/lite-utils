@@ -34,9 +34,10 @@
 //      a version-gate mutant crosses it unchanged on a measured major) and must fail EXACTLY its kill set; M-0 (the
 //      unmutated copy) passes every killing row (revert check). M-22 + a v22 fake: iaLive(major 22) throws (A4). On a
 //      refusal-leg major (any but 24 / 26 / 27) the mutant rows SKIP with the reason (C-REFUSELEG).
-//   VS (S26 G1A2) VS-24 / VS-26 / VS-27: the root through a stub fake node (no real node: every leg), --runs 2: rc 0,
-//      last line `VERDICT CLEAN`, the call list EXACTLY [--version, canary, run, run]. STUB_MUTS M-NOCAN / M-RUN1 /
-//      M-RUNN / M-RUNX each fail all 3 VS rows; M-0 passes them.
+//   VS (S26 G1A2) VS-24 / VS-26 / VS-27: the root through a stub fake node (no real node: every leg), --runs 2 (VS-26:
+//      --runs 3, so a run loop pinned to `seq 1 2` is red): rc 0, last line `VERDICT CLEAN`, the call list EXACTLY
+//      [--version, canary, then one run per --runs]. STUB_MUTS M-NOCAN / M-RUN1 / M-RUNN / M-RUNX each fail all 3 VS
+//      rows; M-0 passes them.
 //   DC DIE census (text, no spawn): every refusal site of the root's CLI section (the `CLI PARSING & VALIDATION`
 //      header up to the first write, `TMP_DIR=$(mktemp`): each `die "..."`, each nl_refuse / nl_dir label, need,
 //      rep_refuse, v8fl_check, usage, self_test; keyed by its case arm and numbered when repeated) maps to >= 1 row id
@@ -75,7 +76,7 @@ const OPTS_FIX = join(PKG, 'test', 'fixtures', 'v8flags', 'v8-options.v26.8.2.tx
 const CI_STRICT = process.env.CI === 'true';
 const UID0 = typeof process.getuid === 'function' && process.getuid() === 0;
 const PERMSKIP = UID0 && !CI_STRICT ? 'uid 0: a chmod cannot deny root, the row cannot hold' : false;
-const PROTO_PIN = '0d66b3c', PROTO_SHA8 = '797aa224';
+const PROTO_PIN = '0d66b3c0947a42f4f246b35e5c5f25bdbfe0bfbb', PROTO_SHA8 = '797aa224';
 const PROTO_PATH = 'research/import-audit/import-audit.prototype.sh';
 const NLT = 'a newline or a CR is not allowed (it would forge report lines)';
 const T22 = 'Node 22: trackPromises unsupported, the PromiseHook guard cannot hold';
@@ -461,12 +462,14 @@ test('[HT-1] iaLive: major 22 on a v22 fake node -> refused (exact stderr, [--ve
     const c = mkCase('v22.22.0');
     const r = fakeRun(c, ['--out', c.o, c.mod], 'HT-1');
     assert.equal(iaLive(r, c, null, { major: 22, out: c.o }), 'refused');
+    tmpEmpty({ id: 'HT-1' }, c);
 });
 test('[HT-2] iaLive throws: major 22 on a v26 fake node (the run is not refused)', { skip }, () => {
     const c = mkCase('v26.8.2');
     const r = fakeRun(c, [c.mod], 'HT-2');
     assert.ok(r.status !== null && c.spawns().length >= 2, `HT-2 premise: the v26 run went past --version\n${msg(r)}`);
     assert.throws(() => iaLive(r, c, () => {}, { major: 22 }), { name: 'AssertionError' });
+    tmpEmpty({ id: 'HT-2' }, c);
 });
 test('[HT-3] iaLive throws: major 26 on a v22 fake node (a refusal text on a measured major)', { skip }, () => {
     const c = mkCase('v22.22.0');
@@ -474,6 +477,7 @@ test('[HT-3] iaLive throws: major 26 on a v22 fake node (a refusal text on a mea
     let called = 0;
     assert.throws(() => iaLive(r, c, () => { called++; }, { major: 26 }), /refusal text on a measured major/);
     assert.equal(called, 0, 'HT-3: verdict ran after the refusal text');
+    tmpEmpty({ id: 'HT-3' }, c);
 });
 test('[HT-4] iaLive: a timed-out r throws "timed out after" before any other check; r.error by its code', () => {
     const to = { timedOut: true, cap: 5, signal: 'SIGTERM', status: null, stdout: '', stderr: '', what: 'synthetic' };
@@ -623,9 +627,10 @@ test('[T5 M-22-A4] M-22 + a v22 fake node: iaLive(major 22) throws; the unmutate
 // The stub models the root's own self-test stub: on IA_MODULE_PATH */canary.mjs it prints the canary markers, the
 // ArraySpeciesLookupChain cell and fd3 `B .. / R ok`; on any other driver call the run markers and fd3. Its log line
 // is `$*` with the private TMP_DIR ($TMPDIR/import-audit.*) shown as `$T`, plus ` @${IA_MODULE_PATH##*/}` on a driver
-// call. A VS row wants rc 0, a last line `VERDICT CLEAN` and EXACTLY 4 calls (--version, the canary, 2 runs): the
-// V-24 / V-26 / V-27 oracle (>= 2 calls) cannot see a dropped canary or a run count off by one. STUB_MUTS go through
-// mutRoot in their own map (MUTS, the T4 / T5 sets untouched); each must fail all 3 VS rows, M-0 passes them.
+// call. A VS row wants rc 0, a last line `VERDICT CLEAN` and EXACTLY 2 + RUNS calls (--version, the canary, RUNS runs;
+// RUNS 2, VS-26 3, so `seq 1 2` survives no row): the V-24 / V-26 / V-27 oracle (>= 2 calls) cannot see a dropped
+// canary or a run count off by one. STUB_MUTS go through mutRoot in their own map (MUTS, the T4 / T5 sets
+// untouched); each must fail all 3 VS rows, M-0 passes them.
 const TF = '--trace-protector-invalidation --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 '
     + '--no-concurrent-recompilation';
 function stubText(log, ver) {
@@ -647,13 +652,14 @@ ORACLE.stub = (row, c, r) => {
     assert.equal(r.status, 0, `${row.id} ${why}`);
     assert.match(r.stdout, /\nVERDICT CLEAN\n$/, `${row.id}: the last line, ${why}`);
     const drv = (m) => `${TF} $T/audit.mjs @${m}`;
-    assert.deepEqual(c.spawns(), ['--version', drv('canary.mjs'), drv('Mod.mjs'), drv('Mod.mjs')],
+    assert.deepEqual(c.spawns(), ['--version', drv('canary.mjs'), ...Array(row.runs).fill(drv('Mod.mjs'))],
         `${row.id}: the stub node calls, ${why}`);
     tmpEmpty(row, c);
 };
-const VS_ROWS = ['v24.22.3', 'v26.8.2', 'v27.0.0-alpha.0.1.0'].map((v) => ({
-    id: `VS-${v.split('.')[0].slice(1)}`, title: `${v} through the stub node, --runs 2: rc 0 CLEAN, exactly 4 calls`,
-    kind: 'stub', fake: stubText, ver: v, args: (c) => ['--runs', '2', c.mod],
+const VS_ROWS = [['v24.22.3', 2], ['v26.8.2', 3], ['v27.0.0-alpha.0.1.0', 2]].map(([v, runs]) => ({
+    id: `VS-${v.split('.')[0].slice(1)}`, runs,
+    title: `${v} through the stub node, --runs ${runs}: rc 0 CLEAN, exactly ${2 + runs} calls`,
+    kind: 'stub', fake: stubText, ver: v, args: (c) => ['--runs', String(runs), c.mod],
     env: () => ({ IA_MODULE_PATH: undefined }),
 }));
 const VS_IDS = VS_ROWS.map((r) => r.id);

@@ -3,10 +3,12 @@
 // report-mode M-RPT + 4 ia-140 audit-mode M-AUD) on private mktemp copies (each with a revert control). Every runner
 // child uses capSync(..., { group: true }) from ./spawn-cap.mjs; A7's git reads use capSync with a GIT_*-stripped env.
 // s26 Unit B: A1 pins the import-audit corpus (--list == README catalogue == case dirs, 3 planted controls); A2 runs
-// the real import-audit.sh corpus against 3 C-G6BTEETH mutants on private copies (node >= 24; revert + forbid controls).
+// the real import-audit.sh corpus against 3 C-G6BTEETH mutants on private copies (a measured major only, iaRefusal;
+// revert + forbid controls).
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { iaRefusal } from './ia-live.mjs';
 import {
     mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, readdirSync, chmodSync, existsSync, cpSync,
 } from 'node:fs';
@@ -611,7 +613,8 @@ test(A1_CTRL, { skip }, () => {
 // Node 22 is the refusal leg: every case reads NO-VERDICT there (C-MOCKS22), so the mutants cannot be told apart.
 const IA_TEETH_CAP = 300000;
 const IA_MAJOR_HERE = Number(process.versions.node.split('.')[0]);
-const teethSkip = skip || (IA_MAJOR_HERE < 24 ? 'refusal leg: every case NO-VERDICT (C-MOCKS22)' : false);
+const teethSkip = skip
+    || (iaRefusal(IA_MAJOR_HERE) !== null ? 'refusal leg: every case NO-VERDICT (C-MOCKS22)' : false);
 const IA_SECRET = 'IA_SECRET_VALUE_MUST_NOT_LEAK';
 const decodeTsv = (s) => s.replace(/\\(n|t|\\)/g, (m, ch) => (ch === 'n' ? '\n' : ch === 't' ? '\t' : '\\'));
 function tsvMutant(id) {

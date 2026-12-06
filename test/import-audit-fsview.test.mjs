@@ -227,6 +227,10 @@ test('A4 identity control: an old == new edit (FV-M1 anchor) is byte-identical t
         const r = run(copy, `FV-ID-${name}`, fx(name));
         a5(r, `identity ${name}`);
         assert.equal(r.refused, false, `identity ${name}: refused on a measured major`);
+        // FILLER 387: a crashed / NO-VERDICT identity run also reads NOT-KILLED, so it must first read its live row
+        const lr = LIVE_ROWS.filter((x) => x[0] === name);
+        assert.equal(lr.length, 1, `identity ${name}: ${lr.length} LIVE_ROWS entries for the fixture, want 1`);
+        expect(r, lr[0][1], lr[0][2], lr[0][3], `identity ${name}`);
         for (const mu of mus) {
             const hit = r.out.includes(mu.token);
             t.diagnostic(`identity ${name} vs ${mu.id} [${mu.token}]: ${hit ? 'KILLED' : 'NOT-KILLED'}`);

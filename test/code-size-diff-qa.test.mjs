@@ -9,9 +9,10 @@
 //       mocks/code-size-diff/ is absent, exit 0 once cases land), never `unknown value`. Twin: the WANT_TOOLS entry dropped.
 //   L1  G4 A1 live TF A/A on v22 / v24 / v26 (C-17 node paths, CSDL_NODES_DIR override): natFn judged [turbo]; the
 //       `    maglev not reached on either side` sub-line exactly once iff the spec pins Maglev on for that node's major
-//       (FILLER 203: v22 off, v24 on, v26 on; not read from the binary's own --v8-options, which the root also reads; a
-//       major with no pin FAILS by name; the --v8-options default is kept only as a cross-check that must agree),
-//       absent with the mode line `tiers turbo` when it is off. EXACT nodes only
+//       (FILLER 203: v22 off, v24 on, v26 on; not read from the binary's own --v8-options, which the root also reads;
+//       an EXACT-row major with no pin FAILS by name (an off-table version skips first, C-4); the --v8-options default
+//       is kept only as a cross-check that must agree), absent with the mode line `tiers turbo` when it is off.
+//       EXACT nodes only
 //       (repro.txt TF same=20 marker=20, C-19); a node off the table or not on disk SKIPS with the reason (C-4 codes-only
 //       rows are code-size-diff-live.test.mjs's).
 //   O8  C-34 (PLAN A18-3): the out-input-refuse ROW 8 OLD twin -- the 21675f0 prototype reads an inherited OUT_NAMES and
@@ -462,7 +463,8 @@ test(`W1 history twin (csd-131a): the ${W1_OLD_PIN} copies of the 3 fixed files 
 test('W1 inline twins (csd-131a): each must-fail line is flagged exactly once, each must-pass line is not', () => {
     const bad = ['      list[t] = (t in list) ? (list[t] "," sz) : sz', 'a[k, j] = ((k, j) in a) ? 1 : 0',
         'n[x] += (x in n)', 'a[n] = length(a)',
-        'a[k] = (k\tin a)', 'a[i,j]=((i,j)in a)', 'a[b[k]] = (b[k] in a)'];   // FILLER 247: tab, `)in`, nested `]`
+        'a[k] = (k\tin a)', 'a[i,j]=((i,j)in a)', 'a[b[k]] = (b[k] in a)',    // FILLER 247: tab, `)in`, nested `]`
+        'a[k]\t=\t(k\tin\ta)'];   // E2: the csd-131a spelling, a tab in every gap
     const good = ['      ' + FIXED_STMT, '{ seen[$1] = 1 } END { for (k in seen) print k }', 'x = (a[k] == (k in a))',
         '# list[t] = (t in list) ? 1 : 0', 'b[t] = (t in list) ? 1 : 0'];
     for (const l of bad) assert.deepEqual(w1Scan(l), [1], `must-fail not flagged: ${l}`);

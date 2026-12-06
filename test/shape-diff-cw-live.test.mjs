@@ -162,8 +162,8 @@ function assertAudit(r, v, label) {
     assert.equal(lines(r, unaud(v)).length, 2, `${label}: 2 lines with ${unaud(v)} in all\n${r.out}`);
 }
 // in-memory control (FILLER 274): one line per side passes; one side only (passed the old `>= 1`) or a 3rd line is red
-test('V8AUDIT in-memory control: 1 unaudited line per side passes; 1 side only, a 2nd after line, a stray 3rd are red',
-    () => {
+test('V8AUDIT in-memory control: 1 unaudited line per side passes; 1 side only, a 2nd after line, after twice, '
+    + 'a stray 3rd are red', () => {
     const ln = (s) => `NO-VERDICT -- ${s}: ambiguous target function 'Box' defined at >1 location ${unaud('12.9')}`;
     const r = (L) => ({ status: 2, out: [...L, 'VERDICT NO-VERDICT', ''].join('\n') });
     assertAudit(r([ln('before'), ln('after')]), '12.9', 'ctl');

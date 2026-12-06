@@ -11,7 +11,8 @@
 //         (ZERO, or the ruled guard NO-VERDICT "trace lost 1 GC line" with young 0,0: Q-B97-L2ROW (a), canned pin + HEAD parity)
 //         (the twin and the `set +o posix` mutant exist on bash major < 4 only; the twin covers the five 57b93d1 roots,
 //         shape-diff's twin is the 4dc6a53 prototype, whose -h usage goes to stderr: red on every bash, b105 G-X B1 TASK 4;
-//         code-size-diff's twin is the 8f6d0b4 prototype, -h usage `cat >&2` too: red on every bash, csd-130 G3 TASK 3)
+//         code-size-diff's twin is the 8f6d0b4 prototype, -h usage `cat >&2` too: red on every bash, csd-130 G3 TASK 3;
+//         import-audit has no twin, ia-140 G1 T7)
 //   G-T5  bytecode-budget / deopt-diff --driver import check: comments refused, real imports accepted, known limits pinned
 // Results: bash 3.2 macOS host only (CI legs bash 5 / uutils / other nodes are not claimed here).
 import { test, before, after, beforeEach } from 'node:test';

@@ -73,12 +73,16 @@ function selftest(name, text) {
     const ledger = join(dir, 'ledger');
     writeFileSync(copy, text, 'latin1');
     chmodSync(copy, 0o755);
-    const r = capSync('/bin/bash', [copy, '--self-test'], { cwd: dir,
-        env: H.rowEnv(join(dir, 'tmp'), { IA_STUB_DETACH_LEDGER: ledger }), encoding: 'latin1',
-        stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, M.SELFTEST_CAP, `--self-test of ${copy}`);
-    const pids = existsSync(ledger)
-        ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '').map(Number) : [];
-    for (const p of pids) if (Number.isInteger(p) && p > 1) PIDS.add(p);
+    let r, pids = [];
+    try {
+        r = capSync('/bin/bash', [copy, '--self-test'], { cwd: dir,
+            env: H.rowEnv(join(dir, 'tmp'), { IA_STUB_DETACH_LEDGER: ledger }), encoding: 'latin1',
+            stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, M.SELFTEST_CAP, `--self-test of ${copy}`);
+    } finally {   // FILLER 373: a capSync throw (its cap) still hands the ledger's pids to after(); the throw stands
+        pids = existsSync(ledger)
+            ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '').map(Number) : [];
+        for (const p of pids) if (Number.isInteger(p) && p > 1) PIDS.add(p);
+    }
     const left = pids.filter((p) => {
         try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
     });

@@ -112,7 +112,7 @@ const killing = () => readFileSync(join(RESEARCH, 'mutants', 'MUTANTS.tsv'), 'la
 // `function row(id, ...)`; every row(...) id is r.id of a table loop (PROBE_ROWS lane L, the last `r.lane` / `x.lane`
 // test between the loop header and the call, laneFile(L) == file; ATTACK_ROWS / ASSERT_ROWS only in their file), a
 // quoted literal, or the var of a `for (const v of ['..'])` loop whose first statement is row(v, ...); literal ids =
-// those + `r.id === '..'` + the 4-space quoted keys of top-level const objects (BESPOKE, ANCHORS, LZ): literals and
+// those + `r.id === '..'` + the 4-space quoted keys of top-level const objects (core BESPOKE, premise LZ): literals and
 // table data rows (non-bespoke) are disjoint subsets of declaredFor(file) and, with H.META_IDS when the file runs
 // metaRow(r.id), cover it as TEXT (text coverage only: that each covered id really runs is enforced at runtime by
 // [lanes]); (3) the literal titles == the pinned set, none a ROW_FILE id; (4) one [lanes] test, the last test site,
@@ -847,8 +847,9 @@ describe('helper self rows', () => {
         }
     });
     // A10: an outer, ungated census shim first on PATH is what pidShim inside watchdogRow takes as the real cat /
-    // sleep, so every pid the row's own ledger logs that reached its exec is logged again here under the same pid (an
-    // independent copy of the own ledger); after each of 3 runs none of those pids is alive
+    // sleep (gate polls exec through it too), so every pid the row's own ledger logs that reached its exec is logged
+    // again here under the same pid (an independent copy of the own ledger); after each of 3 runs none of those pids
+    // is alive
     test('[NBW-retention] three watchdogRow(ROOT) runs each leave 0 own ledger pids alive', () => {
         const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
         const sv = process.env.PATH;
