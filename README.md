@@ -334,11 +334,16 @@ the function `mk` (name the functions to compare with `--fn`).
   root) ran 27 / 27 ok on ubuntu node 22 / 24 / 26 x default GNU Awk 5.3.2 / gawk / mawk 1.3.4 and on macOS node 26 x
   BSD awk / gawk (REPORTED, one dispatch, run 45521613713).
 - **Tier.** On a user driver the verdict is STATISTICAL (shape events follow warm-up and tier-up timing) and REPORTED
-  only, never gated here (S-5); `--self-test` is DETERMINISTIC: 58 rows with a fake node. Rows 41-44 replay real
+  only, never gated here (S-5); `--self-test` is DETERMINISTIC: 314 rows, no real node. Rows 41-44 replay real
   captures of node 22, 24, 26 and 27 (the golden MAP and SHAPE records, the excerpt vs the excerpt minus its
   `map,Normalize` line -> exit 1 DIFF naming the removed MAP_NORMALIZE record, `Point` SAME). Rows 45-53 are the
   audit-fix rows (M1 MAP_REPLACE, M2a, M2b RECONF, M3, M4 fold and tier-up, M7, M8, M12), row 54 the interpreted key
-  set, rows 55-58 the MapCreate single-hit rule and `map-move`.
+  set, rows 55-58 the MapCreate single-hit rule and `map-move`. Rows 59-314 (since 1.3.1) are the class-window rows:
+  59-226 and 238-271 the `CW<n>` cases (202 rows, mostly class identity and the tokenizer's `/`, line-separator and
+  number-dot readings, plus heritage and header cases), 227-237 `CWN1`-`CWN11` (among them audited and unaudited
+  V8, two targets, code-source-info pairing; row 237 uses rows of a real node 26.3.1 log), 272-311 the 40 `CWA`
+  canned logs with pinned outcomes (36 AMBIGUOUS, 4 ONE), 312-314 `CWB1`-`CWB3` (the heritage tripwire, its
+  control, the escape exact match).
 - **`--out DIR`** keeps `DIR/report.txt` and `DIR/raw/<side>/run.<k>.{log,out}`. A trailing `/` or `/.` is stripped
   before the symlink check, so `lnk/` and `lnk/.` are refused like `lnk`; a deeper form such as `lnk/sub/..` is not
   checked (`--out` is not a security boundary). A driver under a directory named `-` resolves as `./-/...` and never

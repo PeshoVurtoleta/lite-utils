@@ -223,9 +223,11 @@ generalizations, as multisets)? Attributed per function; unattributed instabilit
   `lnk/sub/..` is not checked: not a security boundary), a symlink or hard-linked `DIR/report.txt`, a
   non-empty `DIR/raw`, a driver that is `DIR/report.txt`, and an empty `--fn` are refused before any spawn.
 - No `@@LITE-MARK` window is used or needed; the driver runs whole.
-- Tier: `--self-test` is DETERMINISTIC (58 rows, a fake node, no real node; rows 41-44 replay captured excerpts of
+- Tier: `--self-test` is DETERMINISTIC (314 rows, a fake node, no real node; rows 41-44 replay captured excerpts of
   real node 22 / 24 / 26 / 27 and expect DIFF with the removed map record named, Point SAME; rows 45-53 are the
-  audit-fix rows, row 54 the interpreted key set, rows 55-58 MapCreate single-hit and map-move). A shape-diff verdict on a
+  audit-fix rows, row 54 the interpreted key set, rows 55-58 MapCreate single-hit and map-move, rows 59-314
+  the class-window rows added in 1.3.1: CW<n> 59-226 and 238-271, CWN1-CWN11 227-237 with row 237 from a real node
+  26.3.1 log, CWA 272-311 = 40 canned logs with pinned outcomes, CWB1-CWB3 312-314). A shape-diff verdict on a
   real node is REPORTED only (no statistical gate). REPORTED: shape-probe run 45521613713 on b07e739 (run-probes.sh against the research prototype, not the shipped
   root), 27 / 27 ok on
   11 / 11 runs (ubuntu node 22 / 24 / 26 x default GNU Awk 5.3.2 / gawk / mawk 1.3.4; macOS node 26 x BSD awk / gawk;

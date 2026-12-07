@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Docs: README and llms.txt said the shape-diff `--self-test` has 58 rows. It has printed 314 `ok` lines since 1.3.1
+  (rows 59-314 are the class-window rows; test/shape-diff.test.mjs pins the count). Both now say 314 and name the
+  row ranges. No script changed.
+
 ## [1.4.3] - 2026-12-06
 
 Patch for the two flake families of the 1.4.2 push CI (run 47614117063): the import-audit self-test re-runs a check
