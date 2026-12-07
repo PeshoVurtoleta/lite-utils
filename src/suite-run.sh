@@ -3,7 +3,8 @@
 # package's baseline, print what moved, and exit with the worst per-run verdict. A runner, not a tool: it decides
 # nothing itself and never judges a baseline move.
 #
-#   suite-run.sh [--tools DIR] [--baseline DIR] [--timeout SEC] [--node BIN] [--only NAME[,NAME]] PKG_DIR
+#   suite-run.sh [--tools DIR] [--baseline DIR] [--timeout SEC] [--node BIN] [--only NAME[,NAME]]
+#                [--before-ref REF --after-ref REF | --before FILE --after FILE] PKG_DIR
 #   suite-run.sh --self-test         canned checks on fake tools (exit 0 / 1); takes no other argument
 #   suite-run.sh -h | --help         this text
 #
@@ -19,12 +20,28 @@
 #                    (bytecode-budget's gate mode is not offered): a baseline is keyed on nothing.
 #   --only LIST      run only the named pairs (comma separated). Applied first: only the selected pairs are validated
 #                    and run; an unknown, duplicate or empty name is refused.
+#   --before-ref REF, --after-ref REF   the staged pairs' ref mode: each side's module is read from that commit of
+#                    the git repository around PKG_DIR (git cat-file: the work tree is never read).
+#   --before FILE, --after FILE         the staged pairs' file mode: the two module files. --before must be a FROZEN
+#                    copy (not git-tracked, not a link to a tracked file). A relative FILE is resolved against the
+#                    cwd, once; a FILE that starts with '-' is a name, never an option.
 #   --opt=value works for every valued option; a value (and an option name) takes no newline or CR.
 #
-# Pairs: PKG_DIR/bench/lite/<name>/, in LC_ALL=C glob order, each with before.mjs, after.mjs and lite.conf (the
-# two-driver form; a driver.mjs or a module= key is the staged form: refused, not built yet). lite.conf holds one
-# key=value per line; a `#` at column 0 starts a comment, blank lines are skipped; a CR, a NUL, a 0x1f byte, a
-# duplicate key, an empty value or an unknown key is refused.
+# Pairs: PKG_DIR/bench/lite/<name>/, in LC_ALL=C glob order, each with lite.conf and ONE of two forms:
+#   two-driver   before.mjs + after.mjs, no module= key: every tool gets those two files.
+#   staged       driver.mjs + module=<REL>: ONE driver that imports the module as './<its file name>', run against
+#                two versions of that module. REL is the module's path from the top of the git repository around
+#                PKG_DIR. The versions come from the command line, the same for every selected staged pair:
+#                --before-ref / --after-ref (two commits) or --before / --after (two files). Needs git on PATH
+#                and PKG_DIR inside a git work tree, in file mode too.
+# Refused before the first spawn: driver.mjs together with before.mjs / after.mjs, driver.mjs without module=,
+# module= in a two-driver pair, a staged pair selected with no staging option, a staging option with no staged pair
+# selected, file mode when the file name of module= is not that of --after, and (in both modes) a module= that is
+# not relative or that has an empty, '.' or '..' segment. (Ref and file options mixed, half an option pair, a bad
+# ref, a git-tracked --before and the other staging refusals come from the shared staging code, in its own words:
+# there --driver is the pair's driver.mjs, --module is module=, --repo is PKG_DIR and --out is BASE/<name>.)
+# lite.conf holds one key=value per line; a `#` at column 0 starts a comment, blank lines are skipped; a CR, a NUL,
+# a 0x1f byte, a duplicate key, an empty value or an unknown key is refused.
 #   tools=LIST        required: a comma list of allocation-diff, bytecode-budget, code-size-diff, deopt-diff, ic-diff,
 #                     inlining-budget-diff, shape-diff; run in that order; no duplicate, no empty element
 #   fn=LIST           --fn for each of the six tools that take it (all but allocation-diff), which need it (or a
@@ -33,16 +50,35 @@
 #   v8-flags=STR      --v8-flags for every tool, as one argument. Each tool's own allowlist checks it, so a bad flag
 #                     is the ONE refusal that comes after a spawn (that tool exits 2: its run is NO-VERDICT).
 #   runs=N            --runs for every tool, 2..20 (2..50 when tools= is inlining-budget-diff alone)
+#   module=REL        the staged form's key (see Pairs): a relative path with no empty, '.' or '..' segment, in ref
+#                     mode and in file mode; refused in a two-driver pair
 #   <tool>.<opt>[=V]  extras, passed in line order to a tool named in tools=: inlining-budget-diff.tiers=V,
 #                     .only-fn, .concurrent, .no-bytecode; code-size-diff.tiers=V; shape-diff.include-transitions
 # The runner owns --node, --out, the two positionals and bytecode-budget's --diff. Every selected pair is validated
-# before the first spawn: a refusal exits 2 with nothing spawned, made or written.
+# before the first spawn: a refusal by one of those checks exits 2 with nothing spawned, made or written. One kind
+# of refusal comes later: a stage that cannot be made or written when its pair's turn comes (it appeared after the
+# checks, or a staged file went away) exits 2 after the earlier pairs ran and stored their baselines.
 #
 # Per run: "$BASH" TOOLS/<tool>.sh --node ABS [--diff] [--fn F] [--v8-flags V] [--runs N] [extras] --out
-#   BASE/<name>/<tool>.out PAIR/before.mjs PAIR/after.mjs, with ME unset, TMPDIR set to a private directory (removed
-#   after the run), stdin /dev/null (no tool ever reads the caller's stdin) and every other variable inherited
-#   (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and CDPATH are unset first). The
-#   --out directory is stable: emptied before each run and kept after it as the raw evidence.
+#   BASE/<name>/<tool>.out PAIR/before.mjs PAIR/after.mjs (a staged pair: its two staged drivers,
+#   BASE/<name>/stage/before/driver.mjs BASE/<name>/stage/after/driver.mjs), with ME unset, TMPDIR set to a private
+#   directory (removed after the run), stdin /dev/null (no tool ever reads the caller's stdin) and every other
+#   variable inherited (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and CDPATH are
+#   unset first). The --out directory is stable: emptied before each run and kept after it as the raw evidence.
+#   The runner uses fd 9 around each spawn (its own stderr waits there while the two forks are made): an fd 9 the
+#   caller passed in is not handed to any tool, and is closed in the runner from the first spawn on.
+# A staged pair: before its first tool the runner writes BASE/<name>/stage/before and BASE/<name>/stage/after (each
+#   that side's module under the file name of module=, beside a copy of driver.mjs) and prints three stdout lines,
+#     <name> stage: before <ref @ commit  module, or file>  sha256/8 <8 hex>
+#     <name> stage: after <the same for the after side>
+#     <name> stage: driver <path>  sha256/8 <8 hex>
+#   and, when the two staged modules are byte-identical, a fourth:
+#     <name> stage: NOTE before and after modules are byte-identical: this run is a null control (expect SAME)
+#   For such a pair a conforming DIFF run is demoted to `VERDICT NO-VERDICT (exit 1), before and after modules are
+#   byte-identical: the DIFF is run-to-run noise` (status 2, baseline kept); its SAME runs stand. A two-driver pair
+#   is never demoted. In ref mode the two commits are resolved once, before the first spawn. The stage path is the
+#   same on every run: it is removed after the pair's last tool and on any refusal, exit or signal after it was
+#   made. A BASE/<name>/stage that exists at the start (left by an interrupted run) is refused: remove it first.
 # A run conforms when it exits 0 / 1 / 2 with exactly one stdout VERDICT SAME / DIFF / NO-VERDICT line that matches
 #   the exit, is the last stdout line, ends in a newline and follows a blank line, and no stderr VERDICT line; or
 #   when it exits 2 with no stdout VERDICT and exactly one stderr `VERDICT NO-VERDICT` (a refusal). Exit 2 with that
@@ -64,22 +100,26 @@ unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS   
 unset CDPATH ME   # before the prologue (SELF, every cd); ME: inlining-budget-diff would default --fn to $ME
 # @include lib/prologue.sh
 # @include lib/common.sh
+# @include lib/stage.sh
 
 # ---------------------------------------------------------------------------------------------
 # state, _sig, the EXIT chain (cold)
 # ---------------------------------------------------------------------------------------------
 REPORT=/dev/null   # say / die: the runner has no report file
-WORK=""; SIG_PGID=""; SIG_WPID=""; ST_D=""
+WORK=""; SIG_PGID=""; SIG_WPID=""; SIG_HOLD=""; SIG_PEND=""; ST_D=""; STAGE_DIR=""
 TOOL_NAMES="allocation-diff bytecode-budget code-size-diff deopt-diff ic-diff inlining-budget-diff shape-diff"
 US=$'\037'
-# sr_cleanup: the cleanup-trap hook (EXIT and _sig); G2 adds the stage removal here. ST_D = the --self-test directory
+# sr_cleanup: the cleanup-trap hook (EXIT and _sig). STAGE_DIR = the BASE/<name>/stage this invocation made and has
+# not removed yet (never a stage it found: that one is refused in pass 1). ST_D = the --self-test directory
 sr_cleanup() {
+  [[ -z "$STAGE_DIR" || ! -d "$STAGE_DIR" ]] || rm -rf -- "$STAGE_DIR"
   [[ -z "$WORK" || ! -d "$WORK" ]] || rm -rf -- "$WORK"
   [[ -z "$ST_D" || ! -d "$ST_D" ]] || { st_reap; rm -rf -- "$ST_D"; }
 }
 # _sig: lib/prologue.sh's, plus the SIGKILL of the watchdog / tool process groups and the WORK removal
 _sig() {
   [[ -z "$FINAL" ]] || return 0
+  [[ -z "$SIG_HOLD" ]] || { [[ -n "$SIG_PEND" ]] || SIG_PEND=$1; return 0; }
   trap '' INT TERM HUP
   if [[ -n "$SIG_WPID" ]]; then
     kill -KILL -- -"$SIG_WPID" 2>/dev/null || true
@@ -109,7 +149,9 @@ sr_exit_chain
 # options (every check below runs before any spawn, mkdir or write)
 # ---------------------------------------------------------------------------------------------
 TOOLS=""; BASE=""; TMO=600; NODE_ARG="${NODE:-node}"; ONLY=""; SELFTEST=0; POS=(); GOTOPT=" "
-OPTS="--tools --baseline --timeout --node --only --self-test --help"
+# the staged form (lib/stage.sh reads these eight and POS): the four options, then what pass 1 sets per staged pair
+BEFORE_REF=""; AFTER_REF=""; BEFORE_FILE=""; AFTER_FILE=""; MODULE=""; DRIVER=""; REPO=""; OUT=""
+OPTS="--tools --baseline --timeout --node --only --self-test --help --before-ref --after-ref --before --after"
 hint() {
   local o
   for o in $OPTS; do
@@ -122,8 +164,11 @@ while [[ $# -gt 0 ]]; do
   case "$a" in --*=*) v="${a#*=}"; a="${a%%=*}"; EQ=1 ;; esac
   case "$a" in
     -h|--help) [[ $EQ -eq 0 ]] || die "$a takes no value"; usage; DIED=1; exit 2 ;;
-    --self-test) [[ $EQ -eq 0 ]] || die "$a takes no value"; SELFTEST=1 ;;
-    --tools|--baseline|--timeout|--node|--only)
+    --self-test)
+      [[ $EQ -eq 0 ]] || die "$a takes no value"
+      [[ $SELFTEST -eq 0 ]] || die "$a given twice"
+      SELFTEST=1 ;;
+    --tools|--baseline|--timeout|--node|--only|--before-ref|--after-ref|--before|--after)
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice"
       GOTOPT="$GOTOPT $a "
       if [[ $EQ -eq 0 ]] && ! need "$@"; then shift; fi
@@ -131,7 +176,8 @@ while [[ $# -gt 0 ]]; do
       [[ -n "$v" ]] || die "$a needs a non-empty value"
       case "$a" in
         --tools) TOOLS="$v" ;; --baseline) BASE="$v" ;; --timeout) TMO="$v" ;; --node) NODE_ARG="$v" ;;
-        --only) ONLY="$v" ;;
+        --only) ONLY="$v" ;; --before-ref) BEFORE_REF="$v" ;; --after-ref) AFTER_REF="$v" ;;
+        --before) BEFORE_FILE="$v" ;; --after) AFTER_FILE="$v" ;;
       esac ;;
     -*$'\n'*|-*$'\r'*) nl_refuse "unknown option" "$a" ;;   # G-X6: never echo the option name
     -*) die "unknown option $a$(hint "$a") (see --help)" ;;
@@ -149,18 +195,19 @@ ST_KEPT=", baseline kept (no verdict)"
 # stdin, the --out directory as found, its pid), makes its --out directory as a tool does, then replays
 # ../ctl/<tool>.{out,err,rc}. ../ctl/<tool>.mode: grand = a grandchild `sleep 300`, then wait; grandterm = the same
 # with TERM ignored; termsame = on TERM print the canned stdout and exit 0. Those three log "<pid> <pgid>" for
-# themselves and for the grandchild in ../pids
+# themselves and for the grandchild in ../pids. ../ctl/<tool>.hook, when there, is sourced after the ledger block
+# with $q / $p = the last two arguments (the two drivers): a staged row copies the stage aside there, while it exists
 st_fake() {
   cat <<'ST_FAKE'
 #!/bin/bash
-t=${0##*/}; t=${t%.sh}; D=${0%/*}/..; c=$D/ctl/$t; o=""; p=""; m=plain
+t=${0##*/}; t=${t%.sh}; D=${0%/*}/..; c=$D/ctl/$t; o=""; p=""; q=""; m=plain
 if IFS= read -r -t 2 s || [ -n "$s" ]; then s=data; else s=eof; fi
 {
   printf '== %s\n' "$t"
   for x in "$@"; do
     printf 'arg %s\n' "$x"
     [ "$p" != --out ] || o=$x
-    p=$x
+    q=$p; p=$x
   done
   if [ "${ME+x}" = x ]; then echo "me set"; else echo "me unset"; fi
   echo "tmpdir ${TMPDIR-}"
@@ -173,6 +220,7 @@ if IFS= read -r -t 2 s || [ -n "$s" ]; then s=data; else s=eof; fi
   echo "pid $$"
 } >>"$D/led"
 [ -z "$o" ] || { mkdir -p "$o" && : >"$o/ev"; }
+[ ! -f "$c.hook" ] || . "$c.hook"
 [ ! -f "$c.mode" ] || m=$(cat "$c.mode")
 case $m in
   grand|grandterm|termsame)
@@ -218,6 +266,23 @@ st_tool() { # tool rc stdout [stderr] [mode]: what the fake <tool>.sh replays (a
   printf '%s\n' "$2" >"$c.rc"; printf '%s' "$3" | tr '\001' '\000' >"$c.out"
   [[ -z "${4:-}" ]] || printf '%s' "$4" >"$c.err"
   [[ -z "${5:-}" ]] || printf '%s\n' "$5" >"$c.mode"
+}
+st_spair() { # name conf [module file name]: one staged pair -- driver.mjs importing './M.js' (or that name) + lite.conf
+  local p="$ST_D/pkg/bench/lite/$1"
+  mkdir -p -- "$p"
+  printf "import { v } from './%s';\n" "${3:-M.js}" >"$p/driver.mjs"
+  printf '%s' "$2" >"$p/lite.conf"
+}
+st_sp() { st_pkg; rm -rf -- "$ST_D/aside"; }   # st_pkg, and no stage copy of an earlier row
+st_hook() { printf '%s\n' "$2" >"$ST_D/ctl/$1.hook"; }   # tool text: what that fake sources (see st_fake)
+st_ntxt() { printf '%s' "$(($(ls "$ST_D/base/$1"/*.txt 2>/dev/null | wc -l)))"; }   # name: its baseline *.txt files
+# tg: every git call of this self-test (the private repository of the staged rows): no editor, no global / system
+# config, no hooks, no signing, the six GIT_* variables stage_check refuses unset
+tg() {
+  env -u GIT_EDITOR -u EDITOR -u VISUAL -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY \
+    -u GIT_COMMON_DIR -u GIT_CEILING_DIRECTORIES GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    git -c core.hooksPath=/dev/null -c core.editor=false -c commit.gpgSign=false -c tag.gpgSign=false \
+    -c user.name=self-test -c user.email=self-test@example.invalid "$@"
 }
 st_ok() { OKT="head line"$'\n\n'"${2:-body line}"$'\n\n'"VERDICT $1"$'\n'; }   # word [body]: OKT = a conforming report
 # st_run0 args...: one runner invocation; R_RC, $ST_D/r.out, $ST_D/r.err. The runner gets a private TMPDIR, an exported
@@ -287,10 +352,18 @@ st_to() {
 }
 self_test() {
   local x t l w g a b seq bad wk nw same moved rmb mvb B RL S D N NV VN NC RN CM L
-  x=$(mktemp -d "${TMPDIR:-/tmp}/sr-st.XXXXXX" 2>/dev/null) || x=""
+  local k np sr=0 H1="" H2="" X1 X2 XD TOP="" T7 BA LL SM DM NT AS SB SA SA1 SDV RF VP slb rd MR MS
+  # no GIT_* repository variable in this shell or below it (stage_check refuses the six, and the runner invocations
+  # of the staged rows inherit this shell's environment), and no global / system git config
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  # ST_D is assigned by the mktemp command itself: a trap runs between commands, so no signal can find the directory
+  # made and ST_D still empty (sr_cleanup removes a relative ST_D too: this shell never leaves its cwd)
+  ST_D=$(mktemp -d "${TMPDIR:-/tmp}/sr-st.XXXXXX" 2>/dev/null) || ST_D=""
+  x=$ST_D
   if [[ -n $x ]]; then
     [[ $x == /* ]] || x="$PWD/$x"
-    ST_D=$x; x=$(cd -- "$x" 2>/dev/null && pwd) || x=""
+    x=$(cd -- "$x" 2>/dev/null && pwd) || x=""
   fi
   case "$x" in
     ""|*$'\n'*|*$'\r'*)
@@ -332,6 +405,13 @@ self_test() {
   st_ref R15 "--only names no pair" "--only: no pair named 'nosuch' under PKG_DIR/bench/lite/"
   st_pkg; st_pair a "$ST_G"; st_pair b "${ST_G}bogus=1"$'\n'; st_run
   st_ref R16 "V5 pair a valid, pair b not (nothing of pair a ran)" "b: lite.conf line 3: unknown key 'bogus'"
+  # R17 (F-S6): the inner TMPDIR does not exist, so a runner that accepted the pair would stop at its own S00
+  st_pkg; R_RC=0
+  env TMPDIR="$ST_D/no-such-dir" "$BASH" "$SELF" --self-test --self-test >"$ST_D/r.out" 2>"$ST_D/r.err" </dev/null \
+    || R_RC=$?
+  st_ref R17 "--self-test twice" "--self-test given twice"
+  st_r R18 "an unknown key that module starts with: the hint names module" "${ST_G}modul=src/M.js"$'\n' \
+    "a: lite.conf line 3: unknown key 'modul' (did you mean module?)"
 
   # ASSERTION 2: the 17 conformance cases, then C18 / C19 (D-6 non-blank, NUL) and C20 (two stderr VERDICT lines)
   NV=$'head line\n\nbody line\n'; VN=$'VERDICT NO-VERDICT\n'; NC=", nonconforming:"
@@ -436,6 +516,8 @@ self_test() {
   st_check "P06 five runs: every tool reads EOF on stdin (the runner's stdin carries data)" \
     "eof $(st_count '^stdin eof$' "$ST_D/led"), data $(st_count '^stdin data$' "$ST_D/led")" "eof 5, data 0"
   st_check "P07 five runs: afterwards 0 entries in the runner's TMPDIR" "tmp $(st_tmpn)" "tmp 0"
+  st_check "J02 five runs: the runner's own stderr is empty (no line of a set -m fork reaches it)" \
+    "exit $R_RC|stderr bytes $(($(wc -c <"$ST_D/r.err")))" "exit 0|stderr bytes 0"
 
   # A4: runs= up to 50 only when tools= is inlining-budget-diff alone
   st_pkg; st_pair a $'tools=inlining-budget-diff\nfn=add\nruns=50\n'; st_tool inlining-budget-diff 0 "$S"; st_run
@@ -474,6 +556,327 @@ self_test() {
   st_check "J01 set +m is restored after the spawn: the runner's own rm / mv stay in its process group" "$g" \
     "exit 0|rm / mv in the runner's process group: some|in a group of their own: 0"
 
+  # J03 - J05 (Q-LR5S-WDFD): the runner keeps its stderr on fd 9 around each spawn, and both forks close it. A PATH
+  # shim for sleep logs "<pid> <pgid>" for itself and for its parent in the pid ledger, then "sleep <arg>: fd 9 open"
+  # or "... closed" in fd9.led, and execs the real sleep: the watchdog's `sleep <--timeout>` shows what the watchdog
+  # subshell held, and the ledger is how J04 finds, and ends by pid, what a SIGKILLed runner left. The runners of
+  # J03 / J04 start with fd 9 closed: an fd 9 in a tool or in the watchdog can then only be the runner's own
+  slb=$(command -v sleep 2>/dev/null) || slb=""
+  a="no absolute sleep on PATH"; b=$a
+  if [[ "$slb" == /* ]]; then
+    mkdir -p -- "$ST_D/shim9"
+    {
+      echo '#!/bin/sh'
+      echo 'if ( : >&9 ) 2>/dev/null; then f=open; else f=closed; fi'
+      echo 'a=$(ps -o pgid= -p $$ | tr -d " "); b=$(ps -o pgid= -p $PPID | tr -d " ")'
+      echo 'echo "$$ $a" >>"${0%/*}/../pids"; echo "$PPID $b" >>"${0%/*}/../pids"'
+      echo 'echo "sleep $1: fd 9 $f" >>"${0%/*}/../fd9.led"'
+      printf 'exec %q "$@"\n' "$slb"
+    } >"$ST_D/shim9/sleep"
+    chmod +x "$ST_D/shim9/sleep"
+    # J03: the fake logs its own fd 9, then waits (bounded) until the watchdog's sleep 77 has logged
+    st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"; rm -f -- "$ST_D/fd9.led"
+    w='if ( : >&9 ) 2>/dev/null; then echo "fd9 open"; else echo "fd9 closed"; fi >>"$D/led"; k=0'
+    x='while ! grep -q "^sleep 77: " "$D/fd9.led" 2>/dev/null && [ "$k" -lt 50 ]; do sleep 0.1; k=$((k + 1)); done'
+    st_hook deopt-diff "$w"$'\n'"$x"
+    ST_PATH="$ST_D/shim9:$PATH"; st_run --timeout 77 9>&-; ST_PATH=$PATH
+    st_dead
+    a="exit $R_RC|the tool: $(st_led '^fd9 ')the watchdog's sleep: "
+    a="$a$(grep '^sleep 77: ' "$ST_D/fd9.led" 2>/dev/null | tr '\n' '|' || true)"
+    a="${a}open in any sleep $(st_count ' fd 9 open$' "$ST_D/fd9.led")|alive $ST_ALIVE"
+    # J04: the runner's stderr is a FIFO with a reader; SIGKILL to the runner pid while a tool runs. Nobody is left to
+    # run the kill lines, so the tool group and the watchdog live on: the reader must get EOF all the same (2 s, a
+    # bounded poll). The self-test shell never opens the FIFO itself; both openers are background jobs it ends by pid
+    st_pkg; st_pair a "$ST_G"; st_ok SAME; st_tool deopt-diff 0 "$OKT" "" grand
+    rm -f -- "$ST_D/fd9.led" "$ST_D/efifo"; b="no mkfifo"
+    if mkfifo "$ST_D/efifo" 2>/dev/null; then
+      cat "$ST_D/efifo" >"$ST_D/r.err" 2>/dev/null </dev/null &
+      rd=$!
+      TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_D/shim9:$PATH" "$BASH" "$SELF" --tools "$ST_D/tools" --node "$ST_D/node" \
+        --baseline "$ST_D/base" --timeout 8 "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/efifo" <"$ST_D/stdin.txt" 9>&- &
+      x=$!; k=0
+      while [[ $k -lt 100 && $(st_count '^sleep (8|300): ' "$ST_D/fd9.led") -lt 2 ]]; do sleep 0.1; k=$((k + 1)); done
+      b="the tool and the watchdog run"
+      [[ $(st_count '^sleep (8|300): ' "$ST_D/fd9.led") -eq 2 ]] || b="the tool or the watchdog never started"
+      kill -KILL "$x" 2>/dev/null || true
+      R_RC=0; wait "$x" 2>/dev/null || R_RC=$?
+      k=0
+      while kill -0 "$rd" 2>/dev/null && [[ $k -lt 20 ]]; do sleep 0.1; k=$((k + 1)); done
+      if kill -0 "$rd" 2>/dev/null; then b="$b|exit $R_RC|no EOF on the runner's stderr within 2 s"
+      else b="$b|exit $R_RC|EOF on the runner's stderr within 2 s"; fi
+      # what the killed runner left (the tool, its sleep 300, the watchdog subshell, its sleep 8): ended by ledger pid
+      cp -- "$ST_D/pids" "$ST_D/pids.k" 2>/dev/null || true
+      st_reap; np=none; [[ $ST_ALIVE -eq 0 ]] || np=some
+      [[ ! -f "$ST_D/pids.k" ]] || mv -f -- "$ST_D/pids.k" "$ST_D/pids"
+      st_dead
+      kill -KILL "$rd" 2>/dev/null || true
+      wait "$rd" 2>/dev/null || true
+      b="$b|stderr bytes $(($(wc -c <"$ST_D/r.err")))|orphans ended by ledger pid: $np, left $ST_ALIVE"
+      rm -f -- "$ST_D/efifo"
+    fi
+  fi
+  st_check "J03 fd 9 (the runner's stderr around a spawn) is closed in the tool and in the watchdog subshell" "$a" \
+    "exit 0|the tool: fd9 closed|the watchdog's sleep: sleep 77: fd 9 closed|open in any sleep 0|alive 0"
+  w="the tool and the watchdog run|exit 137|EOF on the runner's stderr within 2 s|stderr bytes 0"
+  st_check "J04 SIGKILL to the runner while a tool runs: a reader of the runner's stderr gets EOF within 2 s" "$b" \
+    "$w|orphans ended by ledger pid: some, left 0"
+  # J05: a runner started with fd 2 CLOSED has no stderr to keep on fd 9: it must run as it does with one
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"; R_RC=0
+  TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$SELF" --tools "$ST_D/tools" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>&- <"$ST_D/stdin.txt" || R_RC=$?
+  w="a deopt-diff: VERDICT SAME (exit 0), new baseline|suite-run: 1 run(s) over 1 pair(s): 1 SAME, 0 DIFF, 0 NO-VERDICT"
+  st_check "J05 a runner started with fd 2 closed (2>&-) runs as it does with a stderr: exit 0, VERDICT SAME" \
+    "exit $R_RC|$(st_flat "$ST_D/r.out")tmp $(st_tmpn)" "exit 0|$w|VERDICT SAME|tmp 0"
+
+  # ---- the staged form (PLAN-G2 ASSERTIONS 1 - 3, 5). ONE private git repository, $ST_D itself: $ST_D/pkg (the
+  # PKG_DIR of every row) lies BELOW its toplevel, so module=src/M.js is a path from the toplevel, not from PKG_DIR.
+  # r1 / r2 = two commits that change src/M.js and src/K.js (the second module: S11's pair b); frz/ = untracked
+  # copies for file mode (-b1.js and a1/M.js hold the r1 text of M.js, a2/M.js the r2 text). With no git on PATH, or
+  # a failed set-up, the 32 rows S01 - S32 are ONE FAIL line
+  if command -v git >/dev/null 2>&1; then
+    mkdir -p -- "$ST_D/src" "$ST_D/frz/a1" "$ST_D/frz/a2" "$ST_D/frz/n"
+    printf 'export const v = 1;\n' >"$ST_D/src/M.js"; printf 'export const k = 1;\n' >"$ST_D/src/K.js"
+    {
+      tg init -q "$ST_D" && tg -C "$ST_D" add src/M.js src/K.js && tg -C "$ST_D" commit -q -m r1 \
+        && tg -C "$ST_D" tag r1 && printf 'export const v = 2;\n' >"$ST_D/src/M.js" \
+        && printf 'export const k = 2;\n' >"$ST_D/src/K.js" && tg -C "$ST_D" commit -q -a -m r2 \
+        && tg -C "$ST_D" tag r2 && tg -C "$ST_D" tag mv r2 \
+        && tg -C "$ST_D" cat-file blob r1:src/M.js >"$ST_D/blob.r1" \
+        && tg -C "$ST_D" cat-file blob r2:src/M.js >"$ST_D/blob.r2" \
+        && tg -C "$ST_D" cat-file blob r1:src/K.js >"$ST_D/blob.k1" \
+        && tg -C "$ST_D" cat-file blob r2:src/K.js >"$ST_D/blob.k2" \
+        && H1=$(tg -C "$ST_D" rev-parse --verify 'r1^{commit}') \
+        && H2=$(tg -C "$ST_D" rev-parse --verify 'r2^{commit}') \
+        && TOP=$(tg -C "$ST_D" rev-parse --show-toplevel) \
+        && cp -- "$ST_D/blob.r1" "$ST_D/frz/-b1.js" && cp -- "$ST_D/blob.r1" "$ST_D/frz/a1/M.js" \
+        && cp -- "$ST_D/blob.r2" "$ST_D/frz/a2/M.js" && cp -- "$ST_D/blob.r2" "$ST_D/frz/n/N.js"
+    } >"$ST_D/git.log" 2>&1 || sr=$?
+  fi
+  if ! command -v git >/dev/null 2>&1; then
+    st_check "S01 - S32 the staged rows need git on PATH (no git fails closed)" "git not found on PATH" "git found"
+  elif [[ $sr -ne 0 ]]; then
+    st_check "S01 - S32 the staged rows: the private git repository (init, commits r1 r2, tags)" \
+      "git exited $sr: $(tail -n 1 "$ST_D/git.log")" "ok"
+  else
+    T7=${TOOL_NAMES// /,}; BA="$ST_D/base/a"; LL="$ST_D/pkg/bench/lite"; SM=$'fn=add\nmodule=src/M.js\n'
+    DM="VERDICT NO-VERDICT (exit 1), before and after modules are byte-identical: the DIFF is run-to-run noise$ST_KEPT"
+    NT="a stage: NOTE before and after modules are byte-identical: this run is a null control (expect SAME)"
+    AS='mkdir -p "$D/aside/$t" && cp -R "${q%/*}" "${p%/*}" "$D/aside/$t/"'   # the hook: the stage, copied aside
+    RF="--before-ref r1 --after-ref"; VP="VERDICT NO-VERDICT|"
+    st_sp; st_spair a "tools=$T7"$'\n'"$SM"
+    X1=$(sha8 "$ST_D/blob.r1"); X2=$(sha8 "$ST_D/blob.r2"); XD=$(sha8 "$LL/a/driver.mjs")
+    SB="a stage: before r1 @ ${H1:0:12}  src/M.js  sha256/8 $X1"
+    SA="a stage: after r2 @ ${H2:0:12}  src/M.js  sha256/8 $X2"
+    SA1="a stage: after r1 @ ${H1:0:12}  src/M.js  sha256/8 $X1"; SDV="a stage: driver $LL/a/driver.mjs  sha256/8 $XD"
+
+    # ASSERTION 3: the same ref twice, all seven tools, every fake a conforming DIFF -> seven demoted lines
+    for t in $TOOL_NAMES; do st_tool "$t" 1 "$D"; done
+    st_run $RF r1
+    w="$SB|$SA1|$SDV|$NT|"; for t in $TOOL_NAMES; do w="${w}a $t: $DM|"; done
+    st_check "S01 (A3) same ref twice, 7 DIFF fakes -> the NOTE, 7 demoted lines, exit 2, no baseline .txt, no stage" \
+      "exit $R_RC|$(st_flat "$ST_D/r.out").txt files $(st_ntxt a), stage $(st_has "$BA/stage")" \
+      "exit 2|${w}suite-run: 7 run(s) over 1 pair(s): 0 SAME, 0 DIFF, 7 NO-VERDICT|$VP.txt files 0, stage no"
+    for t in $TOOL_NAMES; do st_tool "$t" 0 "$S"; done
+    rm -rf -- "$ST_D/base"; st_run $RF r1
+    w="$SB|$SA1|$SDV|$NT|"; for t in $TOOL_NAMES; do w="${w}a $t: VERDICT SAME (exit 0), new baseline|"; done
+    st_check "S02 same ref twice, 7 SAME fakes -> the NOTE, no demotion (SAME stands), exit 0, baselines written" \
+      "exit $R_RC|$(st_flat "$ST_D/r.out").txt files $(st_ntxt a)" \
+      "exit 0|${w}suite-run: 7 run(s) over 1 pair(s): 7 SAME, 0 DIFF, 0 NO-VERDICT|VERDICT SAME|.txt files 14"
+    for t in $TOOL_NAMES; do st_tool "$t" 1 "$D"; done
+    rm -rf -- "$ST_D/base"; st_run $RF r2
+    w="$SB|$SA|$SDV|"; for t in $TOOL_NAMES; do w="${w}a $t: VERDICT DIFF (exit 1), new baseline|"; done
+    st_check "S03 two different refs, 7 DIFF fakes -> no NOTE, 7 DIFF lines (not demoted), exit 1, baselines written" \
+      "exit $R_RC|$(st_flat "$ST_D/r.out").txt files $(st_ntxt a)" \
+      "exit 1|${w}suite-run: 7 run(s) over 1 pair(s): 0 SAME, 7 DIFF, 0 NO-VERDICT|VERDICT DIFF|.txt files 14"
+
+    # ASSERTION 1: ref mode, two tools, two invocations of ONE fixture (S04 - S07)
+    st_sp; st_spair a "tools=deopt-diff,bytecode-budget"$'\n'"$SM"
+    for t in deopt-diff bytecode-budget; do st_tool "$t" 1 "$D"; st_hook "$t" "$AS"; done
+    st_run $RF r2
+    w="a deopt-diff: VERDICT DIFF (exit 1), new baseline|a bytecode-budget: VERDICT DIFF (exit 1), new baseline"
+    st_check "S04 ref mode r1 -> r2: three stage lines (ref @ commit, module, sha256/8), two DIFF lines, exit 1" \
+      "exit $R_RC|$(st_flat "$ST_D/r.out")" \
+      "exit 1|$SB|$SA|$SDV|$w|suite-run: 2 run(s) over 1 pair(s): 0 SAME, 2 DIFF, 0 NO-VERDICT|VERDICT DIFF|"
+    a=$(st_has "$BA/stage"); b=$(grep '^a stage: ' "$ST_D/r.out" | tr '\n' '|' || true)
+    st_run $RF r2
+    w="arg $BA/stage/before/driver.mjs|arg $BA/stage/after/driver.mjs|"
+    st_check "S05 each fake's two drivers are BASE/a/stage/before/driver.mjs and .../after/driver.mjs, both times" \
+      "spawns $(st_count '^== ' "$ST_D/led")|$(st_led '^arg .*[.]mjs$')" "spawns 4|$w$w$w$w"
+    g=""
+    for t in deopt-diff bytecode-budget; do
+      x="$ST_D/aside/$t"
+      g="$g$t: before $(st_eq "$x/before/M.js" "$ST_D/blob.r1"), after $(st_eq "$x/after/M.js" "$ST_D/blob.r2")"
+      g="$g, drivers $(st_eq "$x/before/driver.mjs" "$LL/a/driver.mjs")"
+      g="$g $(st_eq "$x/after/driver.mjs" "$LL/a/driver.mjs")|"
+    done
+    w="before equal, after equal, drivers equal equal|"
+    st_check "S06 the staged M.js is cmp-equal git cat-file blob <ref>:src/M.js per side; the driver is copied" \
+      "$g" "deopt-diff: ${w}bytecode-budget: $w"
+    g="stage after run 1 $a, after run 2 $(st_has "$BA/stage")|run 2 exit $R_RC, its stage lines"
+    x=$(grep '^a stage: ' "$ST_D/r.out" | tr '\n' '|' || true)
+    if [[ -n "$b" && "$b" == "$x" ]]; then g="$g the same"; else g="$g differ"; fi
+    st_check "S07 BASE/a/stage is absent after each run; the second invocation stages into the same path" "$g" \
+      "stage after run 1 no, after run 2 no|run 2 exit 1, its stage lines the same"
+
+    # file mode: frozen copies (S08 the same content -> demoted; S09 different, relative and '-'-led names)
+    st_sp; st_spair a "tools=deopt-diff,ic-diff"$'\n'"$SM"
+    for t in deopt-diff ic-diff; do st_tool "$t" 1 "$D"; st_hook "$t" "$AS"; done
+    st_run --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/a1/M.js"
+    w="a stage: before $ST_D/frz/-b1.js  sha256/8 $X1|a stage: after $ST_D/frz/a1/M.js  sha256/8 $X1|$SDV|$NT"
+    w="$w|a deopt-diff: $DM|a ic-diff: $DM|suite-run: 2 run(s) over 1 pair(s): 0 SAME, 0 DIFF, 2 NO-VERDICT|$VP"
+    st_check "S08 file mode, two frozen copies with the same content -> the NOTE, both DIFF runs demoted, exit 2" \
+      "exit $R_RC|$(st_flat "$ST_D/r.out").txt files $(st_ntxt a)" "exit 2|$w.txt files 0"
+    rm -rf -- "$ST_D/base" "$ST_D/aside"
+    R_RC=0; ( cd -- "$ST_D/frz" && st_run --before -b1.js --after a2/M.js; exit "$R_RC" ) || R_RC=$?
+    x="$ST_D/aside/ic-diff"
+    g="exit $R_RC|$(grep '^a stage: [ab]' "$ST_D/r.out" | tr '\n' '|' || true)"
+    g="${g}NOTE lines $(st_count '^a stage: NOTE ' "$ST_D/r.out")|staged before"
+    g="$g $(st_eq "$x/before/M.js" "$ST_D/frz/-b1.js"), after $(st_eq "$x/after/M.js" "$ST_D/frz/a2/M.js")"
+    w="a stage: before $ST_D/frz/-b1.js  sha256/8 $X1|a stage: after $ST_D/frz/a2/M.js  sha256/8 $X2"
+    st_check "S09 file mode, relative names from another cwd, --before -b1.js ('-'-led: a name) -> staged as M.js" \
+      "$g" "exit 1|$w|NOTE lines 0|staged before equal, after equal"
+
+    # mixed form: pair a staged (the same ref twice), pair b two-driver; the worst run (a) is not the last one
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_pair b "$ST_G"; st_tool deopt-diff 1 "$D"
+    st_run $RF r1
+    w="$SB|$SA1|$SDV|$NT|a deopt-diff: $DM|b deopt-diff: VERDICT DIFF (exit 1), new baseline"
+    w="$w|suite-run: 2 run(s) over 2 pair(s): 0 SAME, 1 DIFF, 1 NO-VERDICT|VERDICT NO-VERDICT|"
+    g="exit $R_RC|$(st_flat "$ST_D/r.out")$(st_led '^arg .*[.]mjs$').txt files a $(st_ntxt a), b $(st_ntxt b)"
+    w="${w}arg $BA/stage/before/driver.mjs|arg $BA/stage/after/driver.mjs|arg $LL/b/before.mjs|arg $LL/b/after.mjs|"
+    st_check "S10 mixed form: only the staged pair gets stage lines and the demotion; the other keeps its DIFF" \
+      "$g" "exit 2|$w.txt files a 0, b 2"
+
+    # two staged pairs, each with its OWN module and driver text (a: src/M.js, b: src/K.js and a driver that imports
+    # './K.js'): a pair staged from pair a's snapshot shows in its `b stage:` lines. Pair a's tool moves the tag `mv`
+    # from r2 to r1 while it runs (after pass 1 pinned the shas); the row checks that the tag DID move
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_spair b $'tools=ic-diff\nfn=add\nmodule=src/K.js\n' K.js
+    st_tool deopt-diff 1 "$D"; st_tool ic-diff 1 "$D"
+    st_hook deopt-diff 'git -C "$D" tag -f mv r1 >/dev/null 2>&1'
+    w='if [ -e "$D/base/a/stage" ]; then echo "astage yes"; else echo "astage no"; fi >>"$D/led"'
+    st_hook ic-diff "$AS"$'\n'"$w"
+    st_run $RF mv
+    x="$ST_D/aside/ic-diff"
+    g="exit $R_RC|$(grep '^[ab] stage: ' "$ST_D/r.out" | tr '\n' '|' || true)"
+    g="${g}NOTE lines $(st_count ' stage: NOTE ' "$ST_D/r.out")|b staged before"
+    g="$g $(st_eq "$x/before/K.js" "$ST_D/blob.k1"), after $(st_eq "$x/after/K.js" "$ST_D/blob.k2"), driver"
+    g="$g $(st_eq "$x/after/driver.mjs" "$LL/b/driver.mjs")|$(st_led '^astage ')"
+    g="${g}a $(st_has "$BA/stage"), b $(st_has "$ST_D/base/b/stage")"
+    a=$(tg -C "$ST_D" rev-parse --verify --quiet 'mv^{commit}' 2>/dev/null) || a=""
+    if [[ -n "$H1" && "$a" == "$H1" ]]; then g="$g|mv moved to r1"; else g="$g|mv NOT moved"; fi
+    tg -C "$ST_D" tag -f mv r2 >>"$ST_D/git.log" 2>&1 || true
+    w="$SB|a stage: after mv @ ${H2:0:12}  src/M.js  sha256/8 $X2|$SDV"
+    w="$w|b stage: before r1 @ ${H1:0:12}  src/K.js  sha256/8 $(sha8 "$ST_D/blob.k1")"
+    w="$w|b stage: after mv @ ${H2:0:12}  src/K.js  sha256/8 $(sha8 "$ST_D/blob.k2")"
+    w="$w|b stage: driver $LL/b/driver.mjs  sha256/8 $(sha8 "$LL/b/driver.mjs")"
+    st_check "S11 two staged pairs, each its own module and driver; the after ref moved while a ran: b keeps pass 1's" \
+      "$g" "exit 1|$w|NOTE lines 0|b staged before equal, after equal, driver equal|astage no|a no, b no|mv moved to r1"
+
+    # the stage after a timed-out run, an interrupted run and a die inside stage_write
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_tool deopt-diff 0 "$S" "" grand
+    st_run --timeout 1 $RF r2
+    np=$(st_count '' "$ST_D/pids"); st_dead
+    w="a deopt-diff: VERDICT NO-VERDICT (exit 143), timed out after 1 s (tool process group killed)$ST_KEPT"
+    st_check "S12 --timeout 1 on a staged pair -> timed out, BASE/a/stage absent afterwards" \
+      "exit $R_RC|$(st_line)|stage $(st_has "$BA/stage")|ledger pids $np, alive $ST_ALIVE|tmp $(st_tmpn)" \
+      "exit 2|$w|stage no|ledger pids 2, alive 0|tmp 0"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_tool deopt-diff 0 "$S" "" grand
+    TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$SELF" --tools "$ST_D/tools" --node "$ST_D/node" \
+      --baseline "$ST_D/base" $RF r2 "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" &
+    x=$!; k=0
+    while [[ ! -s "$ST_D/pids" && $k -lt 100 ]]; do sleep 0.1; k=$((k + 1)); done
+    g="the fake never started"; [[ ! -s "$ST_D/pids" ]] || g="stage $(st_has "$BA/stage") while the tool runs"
+    kill -TERM "$x" 2>/dev/null || true
+    R_RC=0; wait "$x" 2>/dev/null || R_RC=$?
+    st_dead
+    g="$g|exit $R_RC|$(st_flat "$ST_D/r.err")stage $(st_has "$BA/stage") afterwards|alive $ST_ALIVE|tmp $(st_tmpn)"
+    st_check "S13 SIGTERM to the runner while a staged pair's tool runs -> interrupted, BASE/a/stage removed" "$g" \
+      "stage yes while the tool runs|exit 2|suite-run: interrupted (SIGTERM)|${VP}stage no afterwards|alive 0|tmp 0"
+    st_sp; st_pair a "$ST_G"; st_spair b "tools=ic-diff"$'\n'"$SM"; st_tool deopt-diff 0 "$S"; st_tool ic-diff 0 "$S"
+    mkdir -p -- "$ST_D/frz/gone"; cp -- "$ST_D/blob.r2" "$ST_D/frz/gone/M.js"
+    st_hook deopt-diff 'rm -f "$D/frz/gone/M.js"'
+    st_run --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/gone/M.js"
+    g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+    w="a deopt-diff: VERDICT SAME (exit 0), new baseline|suite-run: cannot copy $ST_D/frz/gone/M.js"
+    st_check "S14 a die inside stage_write (pair a's tool removed --after) -> exit 2, the half-made BASE/b/stage gone" \
+      "$g|b stage $(st_has "$ST_D/base/b/stage")|tmp $(st_tmpn)" "exit 2|$w|spawns 1|b stage no|tmp 0"
+
+    # ASSERTION 2: the six runner refusals, then lib/stage.sh's own through the runner -> nothing spawned or made
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; printf 'export default 1;\n' >"$LL/a/before.mjs"; st_run $RF r2
+    st_ref S15 "driver.mjs together with before.mjs" \
+      "a: driver.mjs (the staged form) together with before.mjs (the two-driver form): keep one form"
+    st_sp; st_spair a "$ST_G"; st_run $RF r2
+    st_ref S16 "driver.mjs without module=" "a: driver.mjs (the staged form) needs a module=<REL> line in lite.conf"
+    st_r S17 "module= in a two-driver pair" "${ST_G}module=src/M.js"$'\n' \
+      "a: module= is the staged form's key (driver.mjs + module=<REL>): this pair has no driver.mjs"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_run
+    st_ref S18 "a staged pair selected, no staging option" \
+      "a: a staged pair (driver.mjs + module=) needs --before-ref REF --after-ref REF or --before FILE --after FILE"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_pair b "$ST_G"; st_run --only b $RF r2
+    st_ref S19 "a staging option, no staged pair selected (--only is applied first)" \
+      "--before-ref / --after-ref given, but no selected pair is a staged pair (driver.mjs + module=): nothing to stage"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_run --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/n/N.js"
+    w="a: file mode: module=src/M.js names the file 'M.js', --after is 'N.js'"
+    st_ref S20 "file mode, module= and --after differ in file name" \
+      "$w (the driver imports the module by that name: the two must be equal)"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; mkdir -p -- "$BA/stage/before"; : >"$BA/stage/before/M.js"
+    a=$(cd -- "$ST_D/base" 2>/dev/null && find . | sort | tr '\n' '|') || a="no BASE"; st_run $RF r2
+    g="exit $R_RC|$(st_flat "$ST_D/r.err")spawns $(st_count '^== ' "$ST_D/led")"
+    g="$g, stdout lines $(st_count '' "$ST_D/r.out"), BASE"
+    b=$(cd -- "$ST_D/base" 2>/dev/null && find . | sort | tr '\n' '|') || b="no BASE now"
+    if [[ "$a" == "$b" ]]; then g="$g unchanged"; else g="$g changed"; fi
+    w="${VP}spawns 0, stdout lines 0, BASE unchanged, the leftover file yes, tmp 0"
+    st_check "S21 a leftover BASE/a/stage -> refused, nothing spawned, the leftover still there" \
+      "$g, the leftover file $(st_has "$BA/stage/before/M.js"), tmp $(st_tmpn)" \
+      "exit 2|suite-run: a: $BA/stage exists, left by an interrupted run: remove it, then run again|$w"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_spair b "tools=deopt-diff"$'\n'"$SM" Other.js; st_run $RF r2
+    st_ref S22 "staged pair a valid, staged pair b not (nothing of pair a ran or was staged)" \
+      "--driver must import './M.js' (the staged module beside it): $LL/b/driver.mjs"
+    st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"
+    st_run $RF r2 --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/a2/M.js"
+    st_ref S23 "ref and file options mixed (lib/stage.sh)" \
+      "--before-ref/--after-ref (ref mode) and --before/--after (file mode) are exclusive: give one pair"
+    st_run --before-ref r1
+    st_ref S24 "half a ref pair (lib/stage.sh)" "--before-ref and --after-ref go together"
+    st_run $RF nosuch
+    st_ref S25 "a ref that is no commit (lib/stage.sh)" "--after-ref: 'nosuch' is not a commit in $TOP (git fetch?)"
+    st_run --before "$ST_D/src/M.js" --after "$ST_D/frz/a2/M.js"
+    st_ref S26 "a git-tracked --before (lib/stage.sh)" \
+      "--before is a git-tracked working-tree file ($ST_D/src/M.js): use a FROZEN copy (untracked) or --before-ref"
+    st_run0 --before-refs r1 "$ST_D/pkg"
+    st_ref S27 "an unknown option that --before-ref starts: the hint names --before-ref, not --before" \
+      "unknown option --before-refs (did you mean --before-ref?) (see --help)"
+
+    # the seventh runner refusal (Q-LR5S-MODSHAPE): the shape of module=, one rule for both modes, in the runner's
+    # words. The file-mode rows name a module= whose FILE NAME is --after's (M.js): refusal 6 cannot be what fires
+    MR="a: module= must be relative to the top of the git repository, got"
+    MS="a: module= must not have an empty, '.' or '..' segment, got"
+    st_sp; st_spair a $'tools=deopt-diff\nfn=add\nmodule=/no/such/dir/M.js\n'
+    st_run --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/a2/M.js"
+    st_ref S28 "file mode, an absolute module=" "$MR '/no/such/dir/M.js'"
+    st_sp; st_spair a $'tools=deopt-diff\nfn=add\nmodule=../x/M.js\n'
+    st_run --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/a2/M.js"
+    st_ref S29 "file mode, a '..' segment in module=" "$MS '../x/M.js'"
+    st_sp; st_spair a $'tools=deopt-diff\nfn=add\nmodule=src/../src/M.js\n'; st_run $RF r2
+    st_ref S30 "ref mode, a '..' segment in module= (the runner's words, not the shared staging code's)" \
+      "$MS 'src/../src/M.js'"
+    st_sp; st_spair a $'tools=deopt-diff\nfn=add\nmodule=src//M.js\n'
+    st_run --before "$ST_D/frz/-b1.js" --after "$ST_D/frz/a2/M.js"
+    st_ref S31 "file mode, an empty segment in module=" "$MS 'src//M.js'"
+
+    # a stage that APPEARS between the passes: pair a's tool makes BASE/b/stage/foreign while it runs. Pair b is then
+    # refused in pass 2 -- after a spawn and a baseline write -- and the stage this invocation did not make is left
+    # alone (sr_cleanup knows only a stage made here); the row removes it itself
+    st_sp; st_pair a "$ST_G"; st_spair b "tools=ic-diff"$'\n'"$SM"; st_tool deopt-diff 0 "$S"; st_tool ic-diff 0 "$S"
+    st_hook deopt-diff 'mkdir -p "$D/base/b/stage" && : >"$D/base/b/stage/foreign"'
+    st_run $RF r2
+    g="exit $R_RC|$(st_line)|$(st_flat "$ST_D/r.err")spawns $(st_count '^== ' "$ST_D/led")"
+    g="$g|the foreign file $(st_has "$ST_D/base/b/stage/foreign")|tmp $(st_tmpn)"
+    rm -rf -- "$ST_D/base/b/stage"
+    w="suite-run: b: cannot make $ST_D/base/b/stage (it appeared after the checks, or $ST_D/base/b is not writable)"
+    st_check "S32 a stage that appears after the checks -> pair b refused after a ran, the foreign stage left alone" \
+      "$g" "exit 2|a deopt-diff: VERDICT SAME (exit 0), new baseline|$w|${VP}spawns 1|the foreign file yes|tmp 0"
+  fi
+
   x="never started"; [[ ! -e "$ST_D/node.led" ]] || x="started $(st_count '' "$ST_D/node.led") time(s)"
   st_check "P08 the --node binary is never started (by the runner or by this self-test)" "$x" "never started"
 
@@ -491,6 +894,11 @@ nl_refuse "PKG_DIR" "${POS[0]}"
 nl_refuse "--node" "$NODE_ARG"
 nl_refuse "the cwd" "$PWD"
 [[ "$TMO" =~ ^[1-9][0-9]{0,4}$ ]] || die "--timeout must be an integer in [1, 99999] seconds, got '$TMO'"
+# the staged options. File-mode values become absolute here, once: a relative name is joined onto the cwd, so a
+# value that starts with '-' is a name from here on, never an option. Refs are left to stage_check (lib/stage.sh)
+STG_OPT=0; [[ -z "$BEFORE_REF$AFTER_REF$BEFORE_FILE$AFTER_FILE" ]] || STG_OPT=1
+[[ -z "$BEFORE_FILE" || "$BEFORE_FILE" == /* ]] || BEFORE_FILE="${PWD%/}/$BEFORE_FILE"
+[[ -z "$AFTER_FILE" || "$AFTER_FILE" == /* ]] || AFTER_FILE="${PWD%/}/$AFTER_FILE"
 
 # abs_dir label path: ABS = path as an absolute logical directory name, no trailing slash ("" = /); dies unless a dir
 abs_dir() {
@@ -567,7 +975,7 @@ extras_of() { # tool: the allowed <tool>.<opt> names (fn included: <tool>.fn= ov
 flag_only() { case "$1" in only-fn|concurrent|no-bytecode|include-transitions) return 0 ;; *) return 1 ;; esac; }
 conf_hint() { # key: a did-you-mean over the shared keys and every allowed extra
   local o t x
-  for o in tools fn v8-flags runs; do
+  for o in tools fn v8-flags runs module; do
     if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi
   done
   for t in $TOOL_NAMES; do
@@ -577,15 +985,54 @@ conf_hint() { # key: a did-you-mean over the shared keys and every allowed extra
     done
   done
 }
-# pair_form name dir module: the pair's form. G1: the two-driver form only (G2 replaces this hook with the staged
-# form). Sets PF_B / PF_A (the two driver paths every tool of the pair gets) and PF_SAME (1 = byte-identical stage)
+# pair_form name dir module: the pair's form, by what the pair holds. Staged = driver.mjs + module=<REL>; two-driver
+# = before.mjs + after.mjs and no module=. Sets PF_B / PF_A (the two driver paths every tool of a two-driver pair
+# gets; a staged pair gets its own in pass 2, from stage_write), PF_SAME (0 here; pass 2 sets 1 for a byte-identical
+# stage) and PF_SG (a staged pair: its index in the SG_* arrays; else empty).
+# The shape of module= is the runner's own refusal (Q-LR5S-MODSHAPE: one rule for both modes, lib/stage.sh's ref-mode
+# rule): relative, no empty, '.' or '..' segment. It comes before the staging-option checks and before stage_check.
+# A staged pair goes through stage_check (lib/stage.sh) HERE, in pass 1, with POS=(), DRIVER = its driver.mjs, REPO =
+# PKG_DIR, OUT = BASE/<name> and MODULE = module= (ref mode) or "" (file mode: the module name is --after's file
+# name): every refusal comes before the first spawn, and the snapshot pins the two ref shas, so a ref that moves
+# after pass 1 cannot change what pass 2 stages. BEFORE_FILE / AFTER_FILE are absolute already (stage_check leaves
+# them as they are) and are the same for every pair: they need no snapshot.
+SG_MODE=(); SG_NAME=(); SG_DRV=(); SG_AB=(); SG_AA=(); SG_SB=(); SG_SA=(); SG_REPO=(); SG_MOD=()
 pair_form() {
-  if [[ -e "$2/driver.mjs" || -L "$2/driver.mjs" || -n "$3" ]]; then
-    die "$1: a driver.mjs or a module= key is the staged form, not built yet (two-driver form only)"
+  local s="$BASE/$1/stage" x
+  PF_B=""; PF_A=""; PF_SAME=0; PF_SG=""
+  if [[ ! -e "$2/driver.mjs" && ! -L "$2/driver.mjs" ]]; then
+    [[ -z "$3" ]] || die "$1: module= is the staged form's key (driver.mjs + module=<REL>): this pair has no driver.mjs"
+    [[ -f "$2/before.mjs" ]] || die "$1: before.mjs is missing or not a regular file"
+    [[ -f "$2/after.mjs" ]] || die "$1: after.mjs is missing or not a regular file"
+    PF_B="$2/before.mjs"; PF_A="$2/after.mjs"
+    return 0
   fi
-  [[ -f "$2/before.mjs" ]] || die "$1: before.mjs is missing or not a regular file"
-  [[ -f "$2/after.mjs" ]] || die "$1: after.mjs is missing or not a regular file"
-  PF_B="$2/before.mjs"; PF_A="$2/after.mjs"; PF_SAME=0
+  for x in before.mjs after.mjs; do
+    [[ ! -e "$2/$x" && ! -L "$2/$x" ]] \
+      || die "$1: driver.mjs (the staged form) together with $x (the two-driver form): keep one form"
+  done
+  [[ -n "$3" ]] || die "$1: driver.mjs (the staged form) needs a module=<REL> line in lite.conf"
+  [[ "$3" != /* ]] || die "$1: module= must be relative to the top of the git repository, got '$3'"
+  case "/$3/" in
+    */./*|*/../*|*//*) die "$1: module= must not have an empty, '.' or '..' segment, got '$3'" ;;
+  esac
+  [[ $STG_OPT -eq 1 ]] || die "$1: a staged pair (driver.mjs + module=) needs --before-ref REF --after-ref REF" \
+    "or --before FILE --after FILE"
+  POS=(); DRIVER="$2/driver.mjs"; REPO=$PKG; OUT="$BASE/$1"; MODULE=$3
+  if [[ -z "$BEFORE_REF$AFTER_REF" ]]; then   # file mode (half an option pair is stage_check's refusal)
+    MODULE=""
+    [[ -z "$BEFORE_FILE" || -z "$AFTER_FILE" || "$(basename -- "$3")" == "$(basename -- "$AFTER_FILE")" ]] \
+      || die "$1: file mode: module=$3 names the file '$(basename -- "$3")', --after is" \
+        "'$(basename -- "$AFTER_FILE")' (the driver imports the module by that name: the two must be equal)"
+  fi
+  # the runner's own leftover check, before stage_check: any BASE/<name>/stage here was made by another invocation
+  # (a symlink is left to stage_check). It is refused and never removed: sr_cleanup knows only a stage made below
+  [[ ! -e "$s" || -L "$s" ]] || die "$1: $s exists, left by an interrupted run: remove it, then run again"
+  STAGE_ABS_B=""; STAGE_ABS_A=""; STAGE_SHA_B=""; STAGE_SHA_A=""
+  stage_check
+  PF_SG=${#SG_NAME[@]}
+  SG_MODE+=("$STAGE_MODE"); SG_NAME+=("$STAGE_NAME"); SG_DRV+=("$STAGE_DRIVER"); SG_AB+=("$STAGE_ABS_B")
+  SG_AA+=("$STAGE_ABS_A"); SG_SB+=("$STAGE_SHA_B"); SG_SA+=("$STAGE_SHA_A"); SG_REPO+=("$REPO"); SG_MOD+=("$MODULE")
 }
 
 ALL=()   # every pair name, glob order
@@ -611,6 +1058,7 @@ else
 fi
 
 NP=0; NPAIRS=0; PN=(); PT=(); PA=(); PD_B=(); PD_A=(); PSAME=()   # per-run parallel arrays (PA: argv, 0x1f-joined)
+PG=()   # per run: its staged pair's index in the SG_* arrays, or empty (a two-driver pair)
 for name in "${SEL[@]}"; do
   nl_refuse "pair name" "$name"
   pd="$LITE/$name"; conf="$pd/lite.conf"
@@ -690,15 +1138,20 @@ for name in "${SEL[@]}"; do
       j=$((j + 1))
     done
     if [[ ${#L[@]} -gt 0 ]]; then a=$(IFS=$US; printf '%s' "${L[*]}"); else a=""; fi
-    PN+=("$name"); PT+=("$t"); PA+=("$a"); PD_B+=("$PF_B"); PD_A+=("$PF_A"); PSAME+=("$PF_SAME")
+    PN+=("$name"); PT+=("$t"); PA+=("$a"); PD_B+=("$PF_B"); PD_A+=("$PF_A"); PSAME+=("$PF_SAME"); PG+=("$PF_SG")
     NP=$((NP + 1))
   done
   NPAIRS=$((NPAIRS + 1))
 done
 [[ $NP -gt 0 ]] || die "no run: no selected pair names a tool"
+if [[ $STG_OPT -eq 1 && ${#SG_NAME[@]} -eq 0 ]]; then
+  x=""
+  for a in --before-ref --after-ref --before --after; do [[ "$GOTOPT" != *" $a "* ]] || x="$x${x:+ / }$a"; done
+  die "$x given, but no selected pair is a staged pair (driver.mjs + module=): nothing to stage"
+fi
 
 # ---------------------------------------------------------------------------------------------
-# pass 2 helpers: argv builder, classifier, demotion hook, run-line printer
+# pass 2 helpers: argv builder, classifier, demotion (A3), the stage of a staged pair, run-line printer
 # ---------------------------------------------------------------------------------------------
 build_argv() { # i drv_before drv_after: ARGV = the tool argv of run i (--node first, the two drivers last)
   local X=()
@@ -740,7 +1193,34 @@ classify() {
   fi
   ST=$rc; WORD=$w
 }
-demote_same() { :; }   # i: the A3 hook (G2: a DIFF of a byte-identical staged pair -> NO-VERDICT); no-op in G1
+# demote_same i: A3 -- a conforming DIFF (ST 1) of a byte-identical staged pair is run-to-run noise: NO-VERDICT.
+# SAME, NO-VERDICT, nonconforming and timed-out runs are left as they are; PSAME is 0 for every two-driver pair
+demote_same() {
+  [[ ${PSAME[$1]} -eq 1 && $ST -eq 1 ]] || return 0
+  ST=2; WORD=NO-VERDICT; NOTE=", before and after modules are byte-identical: the DIFF is run-to-run noise"
+}
+# stage_pair i: before the first run of a staged pair -- restore the pair's pass-1 snapshot, write BASE/<name>/stage
+# (stage_write, lib/stage.sh), print the `<name> stage:` lines, give every run of the pair its two staged drivers.
+# The stage directory is made HERE (a plain mkdir: it fails on a stage that appeared after pass 1) and STAGE_DIR is
+# set before stage_write, so sr_cleanup removes exactly a stage this invocation made
+stage_pair() {
+  local g=${PG[$1]} n=${PN[$1]} j=$1
+  POS=(); OUT="$BASE/$n"; REPO=${SG_REPO[$g]}; MODULE=${SG_MOD[$g]}
+  STAGE_MODE=${SG_MODE[$g]}; STAGE_NAME=${SG_NAME[$g]}; STAGE_DRIVER=${SG_DRV[$g]}
+  STAGE_ABS_B=${SG_AB[$g]}; STAGE_ABS_A=${SG_AA[$g]}; STAGE_SHA_B=${SG_SB[$g]}; STAGE_SHA_A=${SG_SA[$g]}
+  mkdir -p -- "$OUT"
+  mkdir -- "$OUT/stage" 2>/dev/null || die "$n: cannot make $OUT/stage (it appeared after the checks, or" \
+    "$OUT is not writable)"
+  STAGE_DIR="$OUT/stage"
+  stage_write
+  printf '%s stage: before %s\n%s stage: after %s\n%s stage: driver %s\n' "$n" "$DESC_B" "$n" "$DESC_A" "$n" "$DESC_D"
+  [[ $STAGE_SAME -ne 1 ]] || printf '%s stage: NOTE %s\n' "$n" \
+    "before and after modules are byte-identical: this run is a null control (expect SAME)"
+  while [[ $j -lt $NP && "${PG[$j]}" == "$g" ]]; do
+    PD_B[$j]=$DRV_B; PD_A[$j]=$DRV_A; PSAME[$j]=$STAGE_SAME
+    j=$((j + 1))
+  done
+}
 run_line() { # name tool word rc note bnote
   printf '%s %s: VERDICT %s (exit %s)%s%s\n' "$1" "$2" "$3" "$4" "$5" "$6"
 }
@@ -757,10 +1237,20 @@ worst=0; nS=0; nD=0; nN=0; i=0
 while [[ $i -lt $NP ]]; do
   name=${PN[$i]}; t=${PT[$i]}; d="$BASE/$name"
   o="$WORK/run.$i.out"; e="$WORK/run.$i.err"; tf="$WORK/to.$i"; wf="$WORK/wf.$i"; tmpi="$WORK/tmp.$i"
+  [[ -z "${PG[$i]}" || ( $i -gt 0 && "${PG[$((i - 1))]}" == "${PG[$i]}" ) ]] || stage_pair "$i"
   mkdir -p -- "$d"; rm -rf -- "$d/$t.out"; mkdir -- "$tmpi"
   build_argv "$i" "${PD_B[$i]}" "${PD_A[$i]}"
+  # both forks are made with fd 2 on /dev/null (Q-LR4S-SETPGID): a `set -m` child of bash 3.2 can write "child
+  # setpgid (P to P): Operation not permitted" to the fd 2 it had AT FORK, before its own redirections. The real
+  # stderr waits on fd 9 (Q-LR5S-WDFD) and BOTH forks close it: fd 9 survives an exec, so the tool would hand it to
+  # everything it starts, and the watchdog subshell never execs, so it would hold it for --timeout + 3 s (a reader
+  # of the runner's stderr gets no EOF from a runner that died meanwhile). A runner started with fd 2 closed has no
+  # stderr to keep: the two `||` arms give the forks /dev/null all the same and close fd 2 again afterwards.
+  # Q-LR5S-SIGWRAP: a signal that lands in this window is held (_sig would print to /dev/null) and runs after it
+  SIG_HOLD=1
   set -m
-  env -u ME TMPDIR="$tmpi" "$BASH" "$TOOLS/$t.sh" "${ARGV[@]}" >"$o" 2>"$e" </dev/null &
+  exec 9>&2 2>/dev/null || exec 9>&- 2>/dev/null
+  env -u ME TMPDIR="$tmpi" "$BASH" "$TOOLS/$t.sh" "${ARGV[@]}" >"$o" 2>"$e" </dev/null 9>&- &
   SIG_PID=$!; SIG_PGID=$SIG_PID
   (
     sleep "$TMO" || printf '%s\n' "$?" >"$wf" || true
@@ -768,9 +1258,11 @@ while [[ $i -lt $NP ]]; do
     kill -TERM -- -"$SIG_PGID" 2>/dev/null || true
     sleep 3 || true
     kill -KILL -- -"$SIG_PGID" 2>/dev/null || true
-  ) >/dev/null 2>&1 </dev/null &
+  ) >/dev/null 2>&1 </dev/null 9>&- &
   SIG_WPID=$!
+  exec 2>&9 9>&- || exec 2>&-
   set +m
+  SIG_HOLD=""; [[ -z "$SIG_PEND" ]] || _sig "$SIG_PEND"
   rc=0; wait "$SIG_PID" 2>/dev/null || rc=$?
   kill -KILL -- -"$SIG_PGID" 2>/dev/null || true   # whatever the tool left in its group
   kill -KILL -- -"$SIG_WPID" 2>/dev/null || true
@@ -811,6 +1303,10 @@ while [[ $i -lt $NP ]]; do
   case $ST in 0) nS=$((nS + 1)) ;; 1) nD=$((nD + 1)) ;; *) nN=$((nN + 1)) ;; esac
   [[ $ST -le $worst ]] || worst=$ST
   i=$((i + 1))
+  # a staged pair's stage goes after its LAST run (the next invocation stages into the same, absent, path)
+  if [[ -n "$STAGE_DIR" && ( $i -eq $NP || "${PG[$i]}" != "${PG[$((i - 1))]}" ) ]]; then
+    rm -rf -- "$STAGE_DIR"; STAGE_DIR=""
+  fi
 done
 case $worst in 0) W=SAME ;; 1) W=DIFF ;; *) W=NO-VERDICT ;; esac
 printf 'suite-run: %s run(s) over %s pair(s): %s SAME, %s DIFF, %s NO-VERDICT\n' "$NP" "$NPAIRS" "$nS" "$nD" "$nN"
