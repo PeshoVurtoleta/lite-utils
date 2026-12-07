@@ -4,7 +4,7 @@
 # nothing itself and never judges a baseline move.
 #
 #   suite-run.sh [--tools DIR] [--baseline DIR] [--timeout SEC] [--node BIN] [--only NAME[,NAME]] PKG_DIR
-#   suite-run.sh --self-test         canned checks on fake tools (not built yet: exits 2 NO-VERDICT)
+#   suite-run.sh --self-test         canned checks on fake tools (exit 0 / 1); takes no other argument
 #   suite-run.sh -h | --help         this text
 #
 # Options
@@ -249,12 +249,13 @@ nl_dir() { # label dir: nl_refuse dir and the name the head prints for dir once 
 # state, _sig, the EXIT chain (cold)
 # ---------------------------------------------------------------------------------------------
 REPORT=/dev/null   # say / die: the runner has no report file
-WORK=""; SIG_PGID=""; SIG_WPID=""
+WORK=""; SIG_PGID=""; SIG_WPID=""; ST_D=""
 TOOL_NAMES="allocation-diff bytecode-budget code-size-diff deopt-diff ic-diff inlining-budget-diff shape-diff"
 US=$'\037'
-# sr_cleanup: the cleanup-trap hook (EXIT and _sig); G2 adds the stage removal here
+# sr_cleanup: the cleanup-trap hook (EXIT and _sig); G2 adds the stage removal here. ST_D = the --self-test directory
 sr_cleanup() {
   [[ -z "$WORK" || ! -d "$WORK" ]] || rm -rf -- "$WORK"
+  [[ -z "$ST_D" || ! -d "$ST_D" ]] || { st_reap; rm -rf -- "$ST_D"; }
 }
 # _sig: lib/prologue.sh's, plus the SIGKILL of the watchdog / tool process groups and the WORK removal
 _sig() {
@@ -323,9 +324,350 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# ---------------------------------------------------------------------------------------------
+# --self-test (cold): the runner itself ("$BASH" "$SELF") over fake tools; everything lives in ONE private dir, ST_D
+# ---------------------------------------------------------------------------------------------
+ST_OK=0; ST_BAD=0; ST_ALIVE=0; ST_PATH=$PATH; ST_G=$'tools=deopt-diff\nfn=add\n'; R_RC=0; OKT=""
+ST_KEPT=", baseline kept (no verdict)"
+# st_fake: the text of every fake <tool>.sh. It appends one block per spawn to ../led (argv one per line, ME, TMPDIR,
+# stdin, the --out directory as found, its pid), makes its --out directory as a tool does, then replays
+# ../ctl/<tool>.{out,err,rc}. ../ctl/<tool>.mode: grand = a grandchild `sleep 300`, then wait; grandterm = the same
+# with TERM ignored; termsame = on TERM print the canned stdout and exit 0. Those three log "<pid> <pgid>" for
+# themselves and for the grandchild in ../pids
+st_fake() {
+  cat <<'ST_FAKE'
+#!/bin/bash
+t=${0##*/}; t=${t%.sh}; D=${0%/*}/..; c=$D/ctl/$t; o=""; p=""; m=plain
+if IFS= read -r -t 2 s || [ -n "$s" ]; then s=data; else s=eof; fi
+{
+  printf '== %s\n' "$t"
+  for x in "$@"; do
+    printf 'arg %s\n' "$x"
+    [ "$p" != --out ] || o=$x
+    p=$x
+  done
+  if [ "${ME+x}" = x ]; then echo "me set"; else echo "me unset"; fi
+  echo "tmpdir ${TMPDIR-}"
+  if [ -d "${TMPDIR-}" ] && [ -z "$(ls -A "$TMPDIR")" ]; then echo "tmpok y"; else echo "tmpok n"; fi
+  echo "stdin $s"
+  echo "outarg $o"
+  if [ ! -e "$o" ] && [ ! -L "$o" ]; then echo "outstate absent"
+  elif [ -d "$o" ] && [ -z "$(ls -A "$o")" ]; then echo "outstate empty"
+  else echo "outstate stale"; fi
+  echo "pid $$"
+} >>"$D/led"
+[ -z "$o" ] || { mkdir -p "$o" && : >"$o/ev"; }
+[ ! -f "$c.mode" ] || m=$(cat "$c.mode")
+case $m in
+  grand|grandterm|termsame)
+    g=$(ps -o pgid= -p $$ | tr -d ' ')
+    [ "$m" != grandterm ] || trap '' TERM
+    [ "$m" != termsame ] || trap 'cat "$c.out"; exit 0' TERM
+    sleep 300 &
+    printf '%s %s\n%s %s\n' "$$" "$g" "$!" "$g" >>"$D/pids"
+    if [ "$m" = grandterm ]; then k=0; while [ "$k" -lt 15 ]; do sleep 1; k=$((k + 1)); done; exit 0; fi
+    wait
+    exit 0 ;;
+esac
+[ ! -f "$c.out" ] || cat "$c.out"
+[ ! -f "$c.err" ] || cat "$c.err" >&2
+r=0; [ ! -f "$c.rc" ] || r=$(cat "$c.rc")
+exit "$r"
+ST_FAKE
+}
+st_check() { # label got want: "ok <label>", or "FAIL <label>: <got>" + "  want: <want>"
+  if [[ "$2" == "$3" ]]; then ST_OK=$((ST_OK + 1)); echo "ok $1"
+  else ST_BAD=$((ST_BAD + 1)); echo "FAIL $1: $2"; echo "  want: $3"; fi
+}
+st_flat() { [[ ! -f "$1" ]] || tr '\n' '|' <"$1"; }   # file: its lines joined by | (a check value is one line)
+st_count() { local n=0; [[ ! -f "$2" ]] || n=$(grep -c -E -- "$1" "$2" || true); printf '%s' "$n"; }   # ERE file
+st_led() { [[ ! -f "$ST_D/led" ]] || { grep -E -- "$1" "$ST_D/led" || true; } | tr '\n' '|'; }   # ERE: ledger lines
+st_eq() { if cmp -s -- "$1" "$2" 2>/dev/null; then printf equal; else printf differs; fi; }
+st_has() { if [[ -e "$1" || -L "$1" ]]; then printf yes; else printf no; fi; }
+st_tmpn() { printf '%s' "$(($(ls -A "$ST_D/rtmp" 2>/dev/null | wc -l)))"; }   # entries left in the runner's TMPDIR
+st_line() { grep '^a deopt-diff: ' "$ST_D/r.out" || true; }   # the run line of pair a
+st_pkg() { # a fresh package, baseline root, control dir, runner TMPDIR and ledgers
+  rm -rf -- "$ST_D/pkg" "$ST_D/base" "$ST_D/ctl" "$ST_D/rtmp" "$ST_D/led" "$ST_D/pids"
+  mkdir -p -- "$ST_D/pkg/bench/lite" "$ST_D/ctl" "$ST_D/rtmp"
+}
+st_pair() { # name conf: one two-driver pair
+  local p="$ST_D/pkg/bench/lite/$1"
+  mkdir -p -- "$p"
+  printf 'export default 1;\n' >"$p/before.mjs"; printf 'export default 2;\n' >"$p/after.mjs"
+  printf '%s' "$2" >"$p/lite.conf"
+}
+st_tool() { # tool rc stdout [stderr] [mode]: what the fake <tool>.sh replays (a 0x01 byte in stdout stands for NUL)
+  local c="$ST_D/ctl/$1"
+  rm -f -- "$c.err" "$c.mode"
+  printf '%s\n' "$2" >"$c.rc"; printf '%s' "$3" | tr '\001' '\000' >"$c.out"
+  [[ -z "${4:-}" ]] || printf '%s' "$4" >"$c.err"
+  [[ -z "${5:-}" ]] || printf '%s\n' "$5" >"$c.mode"
+}
+st_ok() { OKT="head line"$'\n\n'"${2:-body line}"$'\n\n'"VERDICT $1"$'\n'; }   # word [body]: OKT = a conforming report
+# st_run0 args...: one runner invocation; R_RC, $ST_D/r.out, $ST_D/r.err. The runner gets a private TMPDIR, an exported
+# ME and a stdin that carries data (it must keep both from every tool). st_run: the same over the fixture of st_pkg
+st_run0() {
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$SELF" "$@" >"$ST_D/r.out" 2>"$ST_D/r.err" \
+    <"$ST_D/stdin.txt" || R_RC=$?
+}
+st_run() { st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/base" ${1+"$@"} "$ST_D/pkg"; }
+# st_reap: SIGKILL by pid what the fakes of a timeout row left ($ST_D/pids), a pid only while it is still in the
+# process group it logged (a recycled pid is never touched). ST_ALIVE = how many were still there. st_dead: the same
+# after waiting up to ~3 s for those pids to leave the process table (a killed orphan is reaped a moment later)
+st_reap() {
+  local p g
+  ST_ALIVE=0
+  [[ -f "$ST_D/pids" ]] || return 0
+  while read -r p g; do
+    case "$p$g" in ''|*[!0-9]*) continue ;; esac
+    kill -0 "$p" 2>/dev/null || continue
+    ST_ALIVE=$((ST_ALIVE + 1))
+    [[ "$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ')" != "$g" ]] || kill -KILL "$p" 2>/dev/null || true
+  done <"$ST_D/pids"
+  rm -f -- "$ST_D/pids"
+}
+st_dead() {
+  local p g k=0 any=1
+  while [[ $any -eq 1 && $k -lt 30 && -f "$ST_D/pids" ]]; do
+    any=0
+    while read -r p g; do
+      case "$p" in ''|*[!0-9]*) continue ;; esac
+      ! kill -0 "$p" 2>/dev/null || any=1
+    done <"$ST_D/pids"
+    [[ $any -eq 0 ]] || { sleep 0.1; k=$((k + 1)); }
+  done
+  st_reap
+}
+# st_ref id label msg: the last runner invocation was a refusal that touched nothing (ASSERTION 1)
+st_ref() {
+  local g="exit $R_RC|$(st_flat "$ST_D/r.err")spawns $(st_count '^== ' "$ST_D/led")"
+  g="$g, baseline dir $(st_has "$ST_D/base"), stdout lines $(st_count '' "$ST_D/r.out"), tmp $(st_tmpn)"
+  st_check "$1 $2 -> refused, nothing spawned or made" "$g" \
+    "exit 2|suite-run: $3|VERDICT NO-VERDICT|spawns 0, baseline dir no, stdout lines 0, tmp 0"
+}
+st_r() { st_pkg; st_pair a "$3"; st_run; st_ref "$1" "$2" "$4"; }   # id label conf msg: a one-pair refusal
+# st_c id label rc stdout stderr status word note: one deopt-diff run of pair a against the A5 classifier (ASSERTION 2)
+st_c() {
+  local g bn=$ST_KEPT wt=no
+  [[ $6 -eq 2 ]] || { bn=", new baseline"; wt=yes; }
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff "$3" "$4" "$5"; st_run
+  g="exit $R_RC|$(st_line)|last line $(tail -n 1 "$ST_D/r.out")|VERDICT lines $(st_count '^VERDICT ' "$ST_D/r.out")"
+  g="$g, .txt $(st_has "$ST_D/base/a/deopt-diff.txt")"
+  st_check "$1 $2" "$g" \
+    "exit $6|a deopt-diff: VERDICT $7 (exit $3)$8$bn|last line VERDICT $7|VERDICT lines 1, .txt $wt"
+}
+# st_to id label mode exit bound: `--timeout 1` against a fake that outlives it (ASSERTION 4); wall by $SECONDS
+st_to() {
+  local g t0 b="over $5 s" np w="timed out after 1 s (tool process group killed)"
+  st_pkg; st_pair a "$ST_G"; st_ok SAME; st_tool deopt-diff 0 "$OKT" "" "$3"
+  t0=$SECONDS; st_run --timeout 1
+  [[ $((SECONDS - t0)) -gt $5 ]] || b="within $5 s"
+  np=$(st_count '' "$ST_D/pids"); st_dead
+  g="exit $R_RC|$(st_line)|$b|ledger pids $np, alive $ST_ALIVE"
+  g="$g|job notices on stderr $(st_count 'Terminated|Killed|^\[[0-9]+\]' "$ST_D/r.err")|tmp $(st_tmpn)"
+  w="exit 2|a deopt-diff: VERDICT NO-VERDICT (exit $4), $w$ST_KEPT|within $5 s"
+  st_check "$1 $2" "$g" "$w|ledger pids 2, alive 0|job notices on stderr 0|tmp 0"
+}
+self_test() {
+  local x t l w g a b seq bad wk nw same moved rmb mvb B RL S D N NV VN NC RN CM L
+  x=$(mktemp -d "${TMPDIR:-/tmp}/sr-st.XXXXXX" 2>/dev/null) || x=""
+  if [[ -n $x ]]; then
+    [[ $x == /* ]] || x="$PWD/$x"
+    ST_D=$x; x=$(cd -- "$x" 2>/dev/null && pwd) || x=""
+  fi
+  case "$x" in
+    ""|*$'\n'*|*$'\r'*)
+      echo "FAIL S00 setup: mktemp -d (TMPDIR) gave no usable private directory"
+      echo "self-test: 1 check(s) FAILED (0 ok)"; FINAL=1; exit 1 ;;
+  esac
+  ST_D=$x
+  mkdir -p -- "$ST_D/tools" "$ST_D/shim"
+  st_fake >"$ST_D/tools/deopt-diff.sh"
+  for t in $TOOL_NAMES; do [[ $t == deopt-diff ]] || cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/tools/$t.sh"; done
+  printf '%s\n' '#!/bin/sh' 'echo "$$ $*" >>"${0%/*}/node.led"' 'exit 97' >"$ST_D/node"; chmod +x "$ST_D/node"
+  printf 'caller stdin line %s\n' 1 2 3 4 5 6 7 8 >"$ST_D/stdin.txt"
+  st_ok SAME; S=$OKT; st_ok DIFF; D=$OKT; st_ok NO-VERDICT; N=$OKT
+
+  # ASSERTION 1: 16 refusals -> exit 2, two stderr lines, nothing spawned, made or left
+  RN="runs= must be an integer in [2, 20] (50: tools=inlining-budget-diff alone), got"
+  CM="an empty element (a leading, trailing or doubled comma) in"
+  st_r R01 "V1 a fn tool with no fn=" $'tools=deopt-diff\n' "a: deopt-diff needs fn= (or deopt-diff.fn=)"
+  st_r R02 "V2 an unknown key" "${ST_G}bogus=1"$'\n' "a: lite.conf line 3: unknown key 'bogus'"
+  st_r R03 "V3 a runner-owned option as an extra" "${ST_G}deopt-diff.out=x"$'\n' \
+    "a: lite.conf line 3: deopt-diff.out is not an allowed extra (allowed: fn)"
+  st_r R04 "V4 a tool that is not a driver-pair tool" $'tools=import-audit\nfn=add\n' \
+    "a: tools=: 'import-audit' is not a driver-pair tool (one of: $TOOL_NAMES)"
+  st_pkg; st_pair a "$ST_G"; st_run0 --node "$ST_D/node" --baseline "$ST_D/base" "$ST_D/pkg" --tools
+  st_ref R05 "V6 --tools as the last argument" "--tools needs a value"
+  st_r R06 "A2 a space in the fn inlining-budget-diff gets" $'tools=inlining-budget-diff\nfn=a b\n' \
+    "a: inlining-budget-diff fn: a space is not allowed (it splits --fn on comma and space)"
+  st_r R07 "A2 an @ in a deopt-diff fn" $'tools=deopt-diff\nfn=add@1\n' \
+    "a: deopt-diff fn: '@' is not allowed (name@path targets are code-size-diff only)"
+  st_r R08 "A2 an empty fn=" $'tools=deopt-diff\nfn=\n' "a: lite.conf line 2: fn needs a non-empty value (fn=...)"
+  st_r R09 "A2 a trailing comma in fn=" $'tools=deopt-diff\nfn=add,\n' "a: fn=: $CM 'add,'"
+  st_r R10 "A2 a doubled comma in fn=" $'tools=deopt-diff\nfn=add,,sub\n' "a: fn=: $CM 'add,,sub'"
+  st_r R11 "A4 runs=1" "${ST_G}runs=1"$'\n' "a: $RN '1'"
+  st_r R12 "A4 runs=30 with deopt-diff" "${ST_G}runs=30"$'\n' "a: $RN '30'"
+  st_r R13 "a duplicate key" "${ST_G}fn=sub"$'\n' "a: lite.conf line 3: key 'fn' given twice"
+  st_r R14 "an extra for a tool that tools= does not name" "${ST_G}shape-diff.include-transitions"$'\n' \
+    "a: lite.conf: shape-diff.include-transitions names a tool that is not in tools="
+  st_pkg; st_pair a "$ST_G"; st_run --only nosuch
+  st_ref R15 "--only names no pair" "--only: no pair named 'nosuch' under PKG_DIR/bench/lite/"
+  st_pkg; st_pair a "$ST_G"; st_pair b "${ST_G}bogus=1"$'\n'; st_run
+  st_ref R16 "V5 pair a valid, pair b not (nothing of pair a ran)" "b: lite.conf line 3: unknown key 'bogus'"
+
+  # ASSERTION 2: the 17 conformance cases, then C18 / C19 (D-6 non-blank, NUL) and C20 (two stderr VERDICT lines)
+  NV=$'head line\n\nbody line\n'; VN=$'VERDICT NO-VERDICT\n'; NC=", nonconforming:"
+  st_c C01 "exit 0 + VERDICT SAME -> SAME" 0 "$S" "" 0 SAME ""
+  st_c C02 "exit 1 + VERDICT DIFF -> DIFF" 1 "$D" "" 1 DIFF ""
+  st_c C03 "exit 2 + stdout VERDICT NO-VERDICT -> NO-VERDICT, no note" 2 "$N" "" 2 NO-VERDICT ""
+  st_c C04 "the refusal shape -> NO-VERDICT, no note" 2 "" "tool: bad option"$'\n'"$VN" 2 NO-VERDICT ""
+  st_c C05 "D-11 the stdout verdict shape + one stderr VERDICT NO-VERDICT -> its note" 2 "$N" "$VN" 2 NO-VERDICT \
+    ", interrupted after the verdict line"
+  st_c C06 "exit 0 and no VERDICT line -> nonconforming" 0 "$NV" "" 2 NO-VERDICT \
+    "$NC exit 0 with no stdout VERDICT line"
+  st_c C07 "VERDICT DIFF with exit 0 -> nonconforming" 0 "$D" "" 2 NO-VERDICT "$NC VERDICT DIFF with exit 0"
+  st_c C08 "a VERDICT line on stderr only -> nonconforming" 0 "$NV" $'VERDICT SAME\n' 2 NO-VERDICT \
+    "$NC exit 0 with no stdout VERDICT line"
+  st_c C09 "two stdout VERDICT lines -> nonconforming" 0 "$S"$'\nVERDICT SAME\n' "" 2 NO-VERDICT \
+    "$NC 2 stdout VERDICT lines"
+  st_c C10 "exit 3 -> nonconforming" 3 "$S" "" 2 NO-VERDICT "$NC exit 3 (a tool exits 0, 1 or 2)"
+  st_c C11 "exit 137 -> nonconforming" 137 "$S" "" 2 NO-VERDICT "$NC exit 137 (a tool exits 0, 1 or 2)"
+  st_c C12 "exit 2 and no output -> nonconforming" 2 "" "" 2 NO-VERDICT \
+    "$NC exit 2 with no stdout VERDICT and 0 stderr VERDICT line(s) (a refusal has 1)"
+  st_c C13 "X1 (D-5) exit 0 + VERDICT SAME + a stderr VERDICT line -> nonconforming" 0 "$S" "$VN" 2 NO-VERDICT \
+    "$NC 1 stderr VERDICT line(s) beside the stdout verdict"
+  st_c C14 "X2 (D-6) a VERDICT line alone, no blank line before it -> nonconforming" 0 $'VERDICT SAME\n' "" 2 \
+    NO-VERDICT "$NC no blank line before the VERDICT line"
+  st_ok ZERO
+  st_c C15 "X5 (D-5) VERDICT ZERO -> nonconforming" 0 "$OKT" "" 2 NO-VERDICT \
+    "$NC a VERDICT word other than SAME, DIFF or NO-VERDICT"
+  st_c C16 "a line after the VERDICT line -> nonconforming" 0 "${S}trailing line"$'\n' "" 2 NO-VERDICT \
+    "$NC the VERDICT line is not the last stdout line"
+  x=${S%$'\n'}
+  st_c C17 "no trailing newline -> nonconforming" 0 "$x" "" 2 NO-VERDICT \
+    "$NC stdout does not end in a newline"
+  st_c C18 "(D-6) a non-blank line before the VERDICT line -> nonconforming" 0 "${NV}VERDICT SAME"$'\n' "" 2 \
+    NO-VERDICT "$NC no blank line before the VERDICT line"
+  st_c C19 "a NUL byte in stdout -> nonconforming" 0 $'head line\n\nbody\001line\n\nVERDICT SAME\n' "" 2 NO-VERDICT \
+    "$NC a NUL byte in stdout"
+  st_c C20 "exit 2, no stdout VERDICT, TWO stderr VERDICT NO-VERDICT lines -> nonconforming" 2 "" "$VN$VN" 2 \
+    NO-VERDICT "$NC exit 2 with no stdout VERDICT and 2 stderr VERDICT line(s) (a refusal has 1)"
+
+  # ASSERTION 3: the exit is the worst run; the baseline (one fixture, five invocations, E03 - E09)
+  st_pkg; st_pair a $'tools=deopt-diff,ic-diff\nfn=add\n'; st_tool deopt-diff 0 "$S"; st_tool ic-diff 1 "$D"; st_run
+  st_check "E01 SAME + DIFF -> exit 1, last line VERDICT DIFF" "exit $R_RC|$(tail -n 2 "$ST_D/r.out" | tr '\n' '|')" \
+    "exit 1|suite-run: 2 run(s) over 1 pair(s): 1 SAME, 1 DIFF, 0 NO-VERDICT|VERDICT DIFF|"
+  st_pkg; st_pair a $'tools=deopt-diff,shape-diff,ic-diff\nfn=add\n'
+  st_tool deopt-diff 0 "$S"; st_tool ic-diff 1 "$D"; st_tool shape-diff 2 "$N"; st_run
+  st_check "E02 SAME + NO-VERDICT + DIFF (the worst run in the middle) -> exit 2, last line VERDICT NO-VERDICT" \
+    "exit $R_RC|$(tail -n 2 "$ST_D/r.out" | tr '\n' '|')" \
+    "exit 2|suite-run: 3 run(s) over 1 pair(s): 1 SAME, 1 DIFF, 1 NO-VERDICT|VERDICT NO-VERDICT|"
+  B="$ST_D/base/a/deopt-diff"; RL="a deopt-diff: VERDICT"
+  st_pkg; st_pair a "$ST_G"; st_ok SAME "body one"; st_tool deopt-diff 0 "$OKT"; st_run
+  st_check "E03 a first run -> new baseline: .txt = stdout after its first blank line, .head.txt = the head" \
+    "exit $R_RC|$(st_line)|$(st_flat "$B.txt")$(st_flat "$B.head.txt")" \
+    "exit 0|$RL SAME (exit 0), new baseline|body one||VERDICT SAME|head line|"
+  cp -- "$B.txt" "$ST_D/b1" 2>/dev/null || true
+  mkdir -p -- "$B.out"; : >"$B.out/stale"
+  st_run
+  st_check "E04 A/A, the same bytes again -> no note, .txt cmp-equal, no .prev.txt" \
+    "exit $R_RC|$(st_line)|.txt $(st_eq "$B.txt" "$ST_D/b1")|.prev.txt $(st_has "$B.prev.txt")" \
+    "exit 0|$RL SAME (exit 0)|.txt equal|.prev.txt no"
+  st_check "E05 (A1) --out is exactly BASE/<name>/<tool>.out on both invocations" "$(st_led '^outarg ')" \
+    "outarg $B.out|outarg $B.out|"
+  st_check "E06 (A1) a stale entry planted in the --out directory is gone when the tool starts" \
+    "$(st_led '^outstate ')planted entry $(st_has "$B.out/stale"), the tool's own $(st_has "$B.out/ev")" \
+    "outstate absent|outstate absent|planted entry no, the tool's own yes"
+  st_tool deopt-diff 0 $'other head\n\nbody one\n\nVERDICT SAME\n'; st_run
+  g="exit $R_RC|$(st_line)|.txt $(st_eq "$B.txt" "$ST_D/b1")|.prev.txt $(st_has "$B.prev.txt")"
+  st_check "E07 a head-only change moves nothing" "$g|$(st_flat "$B.head.txt")" \
+    "exit 0|$RL SAME (exit 0)|.txt equal|.prev.txt no|other head|"
+  st_ok SAME "body two"; st_tool deopt-diff 0 "$OKT"; st_run
+  g="exit $R_RC|$(grep '^    [<>] ' "$ST_D/r.out" | tr '\n' '|')$(st_line)"
+  st_check "E08 a body move keeps the exit: the indented diff, the note, .prev.txt cmp-equal the old body" \
+    "$g|.prev.txt $(st_eq "$B.prev.txt" "$ST_D/b1")|$(st_flat "$B.txt")" \
+    "exit 0|    < body one|    > body two|$RL SAME (exit 0), baseline moved|.prev.txt equal|body two||VERDICT SAME|"
+  cp -- "$B.txt" "$ST_D/b2" 2>/dev/null || true
+  st_ok NO-VERDICT "body three"; st_tool deopt-diff 2 "$OKT"; st_run
+  g="exit $R_RC|$(st_line)|.txt $(st_eq "$B.txt" "$ST_D/b2")|.prev.txt $(st_eq "$B.prev.txt" "$ST_D/b1")"
+  st_check "E09 a status-2 run leaves .txt cmp-equal (baseline kept); .log is its raw stdout" \
+    "$g|.log $(st_eq "$B.log" "$ST_D/ctl/deopt-diff.out")" \
+    "exit 2|$RL NO-VERDICT (exit 2)$ST_KEPT|.txt equal|.prev.txt equal|.log equal"
+
+  # ASSERTION 4: process / disk census, by ledger pid only
+  st_to P01 "--timeout 1 vs a fake waiting on a grandchild sleep 300 -> timed out, both pids dead" grand 143 6
+  st_to P02 "--timeout 1 vs a TERM-ignoring fake -> timed out, both pids dead after the KILL" grandterm 137 10
+  st_to P03 "--timeout 1 vs a fake that prints VERDICT SAME on TERM and exits 0 -> still timed out" termsame 0 6
+  st_pkg; st_pair a $'tools=bytecode-budget,code-size-diff,deopt-diff,ic-diff,shape-diff\nfn=add\n'
+  for t in bytecode-budget code-size-diff deopt-diff ic-diff shape-diff; do st_tool "$t" 0 "$S"; done
+  st_run
+  seq=""; bad=0; wk=" "; nw=0
+  grep '^tmpdir ' "$ST_D/led" >"$ST_D/x" 2>/dev/null || true
+  while IFS= read -r l; do
+    w=${l#"tmpdir $ST_D/rtmp/suite-run."}; x=${w%%/*}
+    if [[ "$w" == "$l" || "$w" != */tmp.* || -z $x || $x == *[!A-Za-z0-9]* ]]; then bad=$((bad + 1)); continue; fi
+    [[ "$wk" == *" $x "* ]] || { wk="$wk$x "; nw=$((nw + 1)); }
+    seq="$seq ${w#*/tmp.}"
+  done <"$ST_D/x"
+  g="exit $R_RC|runs $(st_count '^== ' "$ST_D/led")|tmp.<i>$seq|work dirs $nw|other $bad"
+  st_check "P04 five runs: each tool's TMPDIR is <runner TMPDIR>/suite-run.XXXXXX/tmp.<i>, existing and empty" \
+    "$g|existing and empty $(st_count '^tmpok y$' "$ST_D/led")" \
+    "exit 0|runs 5|tmp.<i> 0 1 2 3 4|work dirs 1|other 0|existing and empty 5"
+  st_check "P05 five runs: ME is unset in every tool (the runner's environment exports it)" \
+    "unset $(st_count '^me unset$' "$ST_D/led"), set $(st_count '^me set$' "$ST_D/led")" "unset 5, set 0"
+  st_check "P06 five runs: every tool reads EOF on stdin (the runner's stdin carries data)" \
+    "eof $(st_count '^stdin eof$' "$ST_D/led"), data $(st_count '^stdin data$' "$ST_D/led")" "eof 5, data 0"
+  st_check "P07 five runs: afterwards 0 entries in the runner's TMPDIR" "tmp $(st_tmpn)" "tmp 0"
+
+  # A4: runs= up to 50 only when tools= is inlining-budget-diff alone
+  st_pkg; st_pair a $'tools=inlining-budget-diff\nfn=add\nruns=50\n'; st_tool inlining-budget-diff 0 "$S"; st_run
+  L="$ST_D/pkg/bench/lite/a"
+  g="arg --node|arg $ST_D/node|arg --fn|arg add|arg --runs|arg 50|arg --out|arg $ST_D/base/a/inlining-budget-diff.out"
+  st_check "N01 runs=50 with tools=inlining-budget-diff alone -> accepted, the tool gets --runs 50" \
+    "exit $R_RC|$(st_led '^arg ')" "exit 0|$g|arg $L/before.mjs|arg $L/after.mjs|"
+  st_r N02 "runs=50 with two tools" $'tools=inlining-budget-diff,deopt-diff\nfn=add\nruns=50\n' "a: $RN '50'"
+  st_r N03 "runs=21 with deopt-diff" "${ST_G}runs=21"$'\n' "a: $RN '21'"
+
+  # J01 (F-S2): `set +m` is back after the spawn. PATH shims for rm and mv log "<own pgid> <parent pgid>" and exec the
+  # real binary (resolved first): a top-level rm / mv of the runner must stay in the runner's process group (with job
+  # control left on, each would lead a group of its own)
+  rmb=$(command -v rm 2>/dev/null) || rmb=""; mvb=$(command -v mv 2>/dev/null) || mvb=""
+  same=0; moved=0; g="no absolute rm and mv on PATH"
+  if [[ "$rmb" == /* && "$mvb" == /* ]]; then
+    for x in "$rmb" "$mvb"; do
+      {
+        echo '#!/bin/sh'
+        echo 'a=$(ps -o pgid= -p $$ | tr -d " "); b=$(ps -o pgid= -p $PPID | tr -d " ")'
+        echo 'echo "$a $b" >>"${0%/*}/../setm.led"'
+        printf 'exec %q "$@"\n' "$x"
+      } >"$ST_D/shim/${x##*/}"
+      chmod +x "$ST_D/shim/${x##*/}"
+    done
+    st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+    ST_PATH="$ST_D/shim:$PATH"; st_run; ST_PATH=$PATH
+    if [[ -f "$ST_D/setm.led" ]]; then
+      while read -r a b; do
+        if [[ -n $a && "$a" == "$b" ]]; then same=$((same + 1)); else moved=$((moved + 1)); fi
+      done <"$ST_D/setm.led"
+    fi
+    [[ $same -eq 0 ]] || same=some
+    g="exit $R_RC|rm / mv in the runner's process group: $same|in a group of their own: $moved"
+  fi
+  st_check "J01 set +m is restored after the spawn: the runner's own rm / mv stay in its process group" "$g" \
+    "exit 0|rm / mv in the runner's process group: some|in a group of their own: 0"
+
+  x="never started"; [[ ! -e "$ST_D/node.led" ]] || x="started $(st_count '' "$ST_D/node.led") time(s)"
+  st_check "P08 the --node binary is never started (by the runner or by this self-test)" "$x" "never started"
+
+  if [[ $ST_BAD -eq 0 ]]; then echo "self-test: $ST_OK check(s) ok"; FINAL=1; exit 0; fi
+  echo "self-test: $ST_BAD check(s) FAILED ($ST_OK ok)"; FINAL=1; exit 1
+}
+
 if [[ $SELFTEST == 1 ]]; then
   [[ -z "${GOTOPT// /}" && ${#POS[@]} -eq 0 ]] || die "--self-test takes no other argument"
-  die "--self-test: not built yet (PLAN-G1 B2)"
+  self_test
 fi
 [[ ${#POS[@]} -gt 0 ]] || die "PKG_DIR is required (see --help)"
 [[ ${#POS[@]} -eq 1 ]] || die "exactly one PKG_DIR, got ${#POS[@]} positional arguments"
