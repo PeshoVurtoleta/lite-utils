@@ -1,4 +1,4 @@
-// test/suite-run-audit.test.mjs -- suite-run audit fixes SR-B1 (burst sr-150-fix, helper H-A): rows A1-A8 + A8b.
+// test/suite-run-audit.test.mjs -- suite-run audit fixes SR-B1 (burst sr-150-fix, helper H-A): rows A1-A8 + A8b; SR-B2 (helper) appends rows A9-A17.
 // Oracle = PLAN-A ASSERTIONS A1-A8 and the ruling Q-SR150-HIDDEN-ONLY (a), written from the spec texts X7 / X2 / X1,
 // never from the runner's code. Tier: DETERMINISTIC (fake tools in a private mkdtemp dir, `--node /bin/sh`, no node
 // started by the runner). Every spawn goes through capSync (a timeout is a named failure first).
@@ -12,8 +12,8 @@
 // The rows strip BASHOPTS / BASH_ENV / SHELLOPTS from the child env and claim no host-independence.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, existsSync, readdirSync, symlinkSync, rmSync, mkdtempSync, realpathSync }
-    from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readdirSync, symlinkSync, rmSync, mkdtempSync, realpathSync, statSync,
+    chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -57,10 +57,10 @@ function pairAt(pkg, name) {
 }
 const lite = (e) => join(e.pkg, 'bench', 'lite');
 
-function runRoot(root, e, { tools = e.tools, pkg = e.pkg, extra = [] } = {}, what) {
+function runRoot(root, e, { tools = e.tools, pkg = e.pkg, extra = [], base = e.base } = {}, what) {
     const env = cleanEnv({ TMPDIR: e.rtmp, SRG1_LEDGER: e.ledger, SRG1_CTL: e.ctl, ME: 'm9',
         BASHOPTS: undefined, BASH_ENV: undefined, SHELLOPTS: undefined });
-    const r = capSync('bash', [root, '--tools', tools, '--node', '/bin/sh', '--baseline', e.base, ...extra, pkg],
+    const r = capSync('bash', [root, '--tools', tools, '--node', '/bin/sh', '--baseline', base, ...extra, pkg],
         { encoding: 'utf8', env, cwd: e.d, maxBuffer: 1 << 24, input: 'caller stdin line\n' }, CAP, what);
     r.outLines = r.stdout.split('\n');
     if (r.outLines[r.outLines.length - 1] === '') r.outLines.pop();
@@ -72,12 +72,12 @@ function runRoot(root, e, { tools = e.tools, pkg = e.pkg, extra = [] } = {}, wha
 }
 
 // REF(m): the refusal shape of PLAN-A's legend
-function assertRef(r, e, m) {
+function assertRef(r, e, m, baseMade = false) {
     assert.equal(r.status, 2, `exit status; stderr: ${r.stderr}`);
     assert.deepEqual(r.errLines, [`suite-run: ${m}`, 'VERDICT NO-VERDICT'], 'stderr, exactly two lines');
     assert.equal(r.stdout, '', 'stdout is empty');
     assert.equal(r.spawns, 0, 'no tool spawned');
-    assert.equal(existsSync(e.base), false, 'no baseline directory was made');
+    if (!baseMade) assert.equal(existsSync(e.base), false, 'no baseline directory was made');
     assert.deepEqual(readdirSync(e.rtmp), [], "the run's TMPDIR is empty");
 }
 // a run that went through: exit 0, last stdout line VERDICT SAME, n spawns, `over n pair(s)` in the summary when given
@@ -215,4 +215,262 @@ for (const [bn, getRoot, isOld] of BUILDS) {
         const e = fxA4();
         try { assertRan(runRoot(root, e, { extra: ['--only', 'a'] }, `A8b-dangling ${b}`), 1); } finally { e.cleanup(); }
     });
+}
+
+// ======================================================================================================================
+// SR-B2 rows A9-A17 (burst sr-150-fix, unit SR-B2). Oracle = PLAN ASSERTIONS A9-A17 + ruling Q-SR150-B2-A17VI (a).
+// Every row runs on NEW and OLD (925c893). Each teeth row asserts the exact REF on NEW and the measured OLD outcome.
+// REF = exit 2, stderr exactly two lines, stdout empty, 0 spawns, the run's TMPDIR empty (assertRef).
+// Host guard G: P/bench/LITE is a directory (a case-folding file system), read after the fixture is built.
+const XL = (n, p) => `${n}: ${p} is a symlink (refused: the writes would follow it)`;
+const X3 = (n, b) => `${n}: its baseline directory ${b}/${n} is PKG_DIR/bench/lite or inside it (give another --baseline)`;
+const XF = (n, p) => `${n}: ${p} exists and is not a regular file`;
+const XB = (b) => `--baseline must not be PKG_DIR/bench/lite or inside it: ${b}`;
+const XD = (n, p) => `${n}: ${p} exists and is not a directory`;
+const XR = (p) => `--baseline: cannot resolve ${p}`;
+const GHOST = (() => { const d = realpathSync(mkdtempSync(join(tmpdir(), 'srg-')));
+    try { mkdirSync(join(d, 'lite')); return statSync(join(d, 'LITE')).isDirectory(); } catch { return false; } finally { rmSync(d, { recursive: true, force: true }); } })();
+const hostFolds = (e) => { try { return statSync(join(e.pkg, 'bench', 'LITE')).isDirectory(); } catch { return false; } };
+const tree = (d) => readdirSync(d, { recursive: true }).sort();
+const readTxt = (p) => readFileSync(p, 'utf8');
+const hasTxt = (r, s) => `${r.stdout}\n${r.stderr}`.includes(s);
+
+// row(id, what, setup(e) -> ctx {opts}, onNew(r, e, ctx), onOld(r, e, ctx)): one NEW test and one OLD test
+function row(id, what, setup, onNew, onOld) {
+    test(`${id} NEW build: ${what}`, () => withEnv(mkEnv, (e) => {
+        const c = setup(e);
+        onNew(runRoot(LIVE, e, c.opts, `${id} new`), e, c);
+    }));
+    test(`${id} OLD build ${OLD_COMMIT}/${OLD_SHA_PREFIX}: ${what} (the must-fail control)`,
+        { skip: histSkip(haveOld) }, () => withEnv(mkEnv, (e) => {
+            const c = setup(e);
+            onOld(runRoot(getOld(), e, c.opts, `${id} old`), e, c);
+        }));
+}
+
+// A9: baseline P/bench + pair `lite` -> the pair's baseline dir is bench/lite itself. Kills: no containment check.
+row('A9', '--baseline P/bench with a pair named lite is refused', (e) => {
+    pairAt(e.pkg, 'lite');
+    return { opts: { base: join(e.pkg, 'bench') } };
+}, (r, e) => {
+    assertRef(r, e, X3('lite', join(e.pkg, 'bench')));
+    assert.deepEqual(readdirSync(lite(e)), ['lite'], 'bench/lite untouched');
+}, (r, e) => {
+    assertRan(r, 1);
+    assert.ok(existsSync(join(lite(e), 'deopt-diff.txt')), 'OLD wrote baseline files into bench/lite');
+});
+
+// A10: baseline P/BENCH. G true: same refusal (kills a case-sensitive containment check); G false: plain run, no teeth.
+row('A10', '--baseline P/BENCH with a pair named lite (host guard G picks the want)', (e) => {
+    pairAt(e.pkg, 'lite');
+    return { opts: { base: join(e.pkg, 'BENCH') }, g: hostFolds(e) };
+}, (r, e, c) => {
+    if (c.g) {
+        assertRef(r, e, X3('lite', join(e.pkg, 'BENCH')));
+        assert.deepEqual(readdirSync(lite(e)), ['lite']);
+    } else {
+        assertRan(r, 1);
+        assert.ok(existsSync(join(e.pkg, 'BENCH', 'lite', 'deopt-diff.txt')));
+        assert.deepEqual(readdirSync(lite(e)), ['lite']);
+    }
+}, (r, e, c) => {
+    assertRan(r, 1);
+    if (c.g) assert.ok(existsSync(join(lite(e), 'deopt-diff.txt')), 'OLD wrote into bench/lite');
+    else { assert.ok(existsSync(join(e.pkg, 'BENCH', 'lite', 'deopt-diff.txt'))); assert.deepEqual(readdirSync(lite(e)), ['lite']); }
+});
+
+// A11: baseline P/bench/LITE/x. G true: refused by XB (kills a case-sensitive prefix test); G false: plain run.
+row('A11', '--baseline P/bench/LITE/x with a pair a (host guard G picks the want)', (e) => {
+    pairAt(e.pkg, 'a');
+    return { opts: { base: join(e.pkg, 'bench', 'LITE', 'x') }, g: hostFolds(e) };
+}, (r, e, c) => {
+    if (c.g) assertRef(r, e, XB(join(e.pkg, 'bench', 'LITE', 'x')));
+    else { assertRan(r, 1); assert.ok(existsSync(join(e.pkg, 'bench', 'LITE', 'x', 'a', 'deopt-diff.txt'))); }
+    assert.deepEqual(readdirSync(lite(e)), ['a'], 'bench/lite holds only the pair');
+}, (r, e, c) => {
+    assertRan(r, 1);
+    if (c.g) assert.ok(existsSync(join(e.pkg, 'bench', 'lite', 'x', 'a', 'deopt-diff.txt')), 'OLD wrote into bench/lite/x/a');
+    else assert.ok(existsSync(join(e.pkg, 'bench', 'LITE', 'x', 'a', 'deopt-diff.txt')));
+});
+
+// A12: D/base/a -> D/victim: a symlinked per-pair baseline dir. Kills: writes follow the link (and delete deopt-diff.out/*).
+row('A12', 'D/base/a is a symlink to a victim dir: refused, the victim untouched', (e) => {
+    pairAt(e.pkg, 'a');
+    const v = join(e.d, 'victim');
+    mkdirSync(join(v, 'deopt-diff.out'), { recursive: true });
+    writeFileSync(join(v, 'keep'), 'keep\n');
+    writeFileSync(join(v, 'deopt-diff.out', 'keep'), 'keep\n');
+    mkdirSync(e.base);
+    symlinkSync(v, join(e.base, 'a'));
+    return { opts: {}, v, before: tree(v) };
+}, (r, e, c) => {
+    assertRef(r, e, XL('a', join(e.base, 'a')), true);
+    assert.equal(c.before.length, 3, 'fixture: 3 entries');
+    assert.deepEqual(tree(c.v), c.before, 'victim unchanged');
+    assert.equal(readTxt(join(c.v, 'keep')), 'keep\n');
+}, (r, e, c) => {
+    assertRan(r, 1);
+    assert.ok(existsSync(join(c.v, 'deopt-diff.txt')), 'OLD wrote into the victim');
+    assert.equal(existsSync(join(c.v, 'deopt-diff.out', 'keep')), false, 'OLD deleted deopt-diff.out/keep');
+});
+
+// A13: pairs a b, D/base/b dangling: refuse BEFORE pair a runs. Kills: per-pair check done lazily inside the loop.
+row('A13', 'D/base/b is a dangling link: refused before pair a runs', (e) => {
+    pairAt(e.pkg, 'a'); pairAt(e.pkg, 'b');
+    mkdirSync(e.base);
+    symlinkSync('nowhere', join(e.base, 'b'));
+    return { opts: {} };
+}, (r, e) => {
+    assertRef(r, e, XL('b', join(e.base, 'b')), true);
+    assert.equal(existsSync(join(e.base, 'a')), false, 'pair a made no baseline dir');
+}, (r, e) => {
+    assert.ok(r.spawns >= 1, `OLD ran pair a first (spawns ${r.spawns})`);
+    assert.ok(hasTxt(r, 'unexpected error (exit 1)'), `OLD: unexpected error (exit 1) in:\n${r.stderr}`);
+    assert.equal(hasTxt(r, XL('b', join(e.base, 'b'))), false, 'OLD has no refusal text');
+});
+
+// A14: control, both builds: D/bl -> D/rb/ (a real dir) is a legal baseline.
+for (const [bn, getRoot, isOld] of BUILDS) {
+    test(`A14 control: --baseline D/bl, a symlink to a real directory, works [${bn}]`,
+        { skip: isOld ? histSkip(haveOld) : false }, () => withEnv(mkEnv, (e) => {
+            pairAt(e.pkg, 'a');
+            mkdirSync(join(e.d, 'rb'));
+            symlinkSync(`${join(e.d, 'rb')}/`, join(e.d, 'bl'));
+            assertRan(runRoot(getRoot(), e, { base: join(e.d, 'bl') }, `A14 ${bn}`), 1);
+            assert.ok(existsSync(join(e.d, 'rb', 'a', 'deopt-diff.txt')), 'written through the link');
+        }));
+}
+
+// A15: a DIRECTORY at D/base/a/deopt-diff.NAME. Kills: a check for only some of the six written names.
+const NAMES = ['txt', 'txt.new', 'head.txt', 'prev.txt', 'log', 'err'];
+for (const nm of NAMES) {
+    row(`A15 ${nm}`, `a directory at base/a/deopt-diff.${nm} is refused`, (e) => {
+        pairAt(e.pkg, 'a');
+        mkdirSync(join(e.base, 'a', `deopt-diff.${nm}`), { recursive: true });
+        return { opts: {}, at: join(e.base, 'a', `deopt-diff.${nm}`) };
+    }, (r, e, c) => assertRef(r, e, XF('a', c.at), true), (r, e, c) => {
+        assert.ok(r.spawns >= 1, `not the refusal: >= 1 spawn (${r.spawns})`);
+        assert.equal(hasTxt(r, XF('a', c.at)), false, 'OLD has no refusal text');
+        if (nm === 'txt') { assert.equal(r.status, 0); assert.ok(hasTxt(r, 'new baseline'), 'OLD: new baseline each run'); }
+    });
+}
+
+// A16: a symlink at D/base/a/deopt-diff.NAME -> D/v.txt. Kills: a symlink check for only some of the six names.
+for (const nm of NAMES) {
+    row(`A16 ${nm}`, `a symlink at base/a/deopt-diff.${nm} is refused, v.txt kept`, (e) => {
+        pairAt(e.pkg, 'a');
+        const v = join(e.d, 'v.txt');
+        writeFileSync(v, 'keep');
+        mkdirSync(join(e.base, 'a'), { recursive: true });
+        symlinkSync(v, join(e.base, 'a', `deopt-diff.${nm}`));
+        return { opts: {}, v, at: join(e.base, 'a', `deopt-diff.${nm}`) };
+    }, (r, e, c) => {
+        assertRef(r, e, XL('a', c.at), true);
+        assert.equal(readTxt(c.v), 'keep', 'v.txt untouched');
+    }, (r, e, c) => {
+        assert.ok(r.spawns >= 1, `not the refusal: >= 1 spawn (${r.spawns})`);
+        assert.equal(hasTxt(r, XL('a', c.at)), false, 'OLD has no refusal text');
+        if (nm === 'head.txt' || nm === 'txt.new') assert.notEqual(readTxt(c.v), 'keep', 'OLD overwrote v.txt');
+    });
+}
+
+// A17 (i): the 2nd tool of a pair is checked too. Kills: "first tool only".
+row('A17i', 'a directory at base/a/ic-diff.txt (2nd tool) is refused', (e) => {
+    const p = pairAt(e.pkg, 'a');
+    writeFileSync(join(p, 'lite.conf'), 'tools=deopt-diff,ic-diff\nfn=add\n');
+    mkdirSync(join(e.base, 'a', 'ic-diff.txt'), { recursive: true });
+    return { opts: {}, at: join(e.base, 'a', 'ic-diff.txt') };
+}, (r, e, c) => assertRef(r, e, XF('a', c.at), true), (r, e, c) => {
+    assert.ok(r.spawns >= 1, `not the refusal (${r.spawns})`);
+    assert.equal(hasTxt(r, XF('a', c.at)), false);
+});
+// A17 (ii): the 2nd pair is checked too. Kills: "first pair only".
+row('A17ii', 'a directory at base/b/deopt-diff.txt (2nd pair) is refused', (e) => {
+    pairAt(e.pkg, 'a'); pairAt(e.pkg, 'b');
+    mkdirSync(join(e.base, 'b', 'deopt-diff.txt'), { recursive: true });
+    return { opts: {}, at: join(e.base, 'b', 'deopt-diff.txt') };
+}, (r, e, c) => assertRef(r, e, XF('b', c.at), true), (r, e, c) => {
+    assert.ok(r.spawns >= 1, `not the refusal (${r.spawns})`);
+    assert.equal(hasTxt(r, XF('b', c.at)), false);
+});
+// A17 (iii): a DANGLING link at a written name is a symlink refusal. Kills: -L replaced by -e.
+row('A17iii', 'a dangling link at base/a/deopt-diff.log is refused', (e) => {
+    pairAt(e.pkg, 'a');
+    mkdirSync(join(e.base, 'a'), { recursive: true });
+    symlinkSync('nowhere', join(e.base, 'a', 'deopt-diff.log'));
+    return { opts: {}, at: join(e.base, 'a', 'deopt-diff.log') };
+}, (r, e, c) => assertRef(r, e, XL('a', c.at), true), (r, e, c) => {
+    assert.ok(r.spawns >= 1, `not the refusal (${r.spawns})`);
+    assert.equal(hasTxt(r, XL('a', c.at)), false);
+});
+for (const [bn, getRoot, isOld] of BUILDS) {
+    const t = (name, fn) => test(`${name} [${bn}]`, { skip: isOld ? histSkip(haveOld) : false }, () => withEnv(mkEnv, (e) => fn(getRoot(), e)));
+    // A17 (iv): parity: a LINK at D/base/a to a regular file keeps the old text XD on both builds (XD is tested before XL).
+    t('A17iv parity: D/base/a is a link to a regular file -> XD, not XL', (root, e) => {
+        pairAt(e.pkg, 'a');
+        mkdirSync(e.base);
+        writeFileSync(join(e.d, 'f.txt'), 'x\n');
+        symlinkSync(join(e.d, 'f.txt'), join(e.base, 'a'));
+        assertRef(runRoot(root, e, {}, `A17iv ${bn}`), e, XD('a', join(e.base, 'a')), true);
+        assert.equal(readTxt(join(e.d, 'f.txt')), 'x\n', 'the file behind the link is untouched');
+    });
+    // A17 (v): parity: --baseline P/bench/LITE is refused by XB on a case-folding host; elsewhere only a passing run.
+    t(`A17v parity: --baseline P/bench/LITE (G=${GHOST}; G true: refused; G false: only a passing run is asserted)`, (root, e) => {
+        pairAt(e.pkg, 'a');
+        const b = join(e.pkg, 'bench', 'LITE');
+        const g = hostFolds(e);
+        const r = runRoot(root, e, { base: b }, `A17v ${bn}`);
+        if (g) assertRef(r, e, XB(b));
+        else assertRan(r, 1);
+    });
+}
+// A17 (vii): order pin: a link to an existing DIRECTORY is answered XL, not XF. Kills: non-regular test before the link test.
+row('A17vii', 'a link at base/a/deopt-diff.txt to an existing directory is refused as a symlink (XL, not XF)', (e) => {
+    pairAt(e.pkg, 'a');
+    const sd = join(e.d, 'somedir');
+    mkdirSync(sd);
+    mkdirSync(join(e.base, 'a'), { recursive: true });
+    symlinkSync(sd, join(e.base, 'a', 'deopt-diff.txt'));
+    return { opts: {}, sd, at: join(e.base, 'a', 'deopt-diff.txt') };
+}, (r, e, c) => {
+    assertRef(r, e, XL('a', c.at), true);
+    assert.deepEqual(readdirSync(c.sd), [], 'somedir still empty');
+}, (r, e, c) => {
+    assert.ok(r.spawns >= 1, `not the refusal: >= 1 spawn (${r.spawns})`);
+    assert.equal(hasTxt(r, XL('a', c.at)), false, 'OLD has no XL text');
+});
+// A17 (viii): a FIFO at a written name is a non-regular file too. Kills: the non-regular test narrowed to directories.
+// The cell is .log: the OLD build renames over it and ends; at .head.txt or .txt.new it would block on the open.
+row('A17viii', 'a FIFO at base/a/deopt-diff.log is refused as not a regular file', (e) => {
+    pairAt(e.pkg, 'a');
+    mkdirSync(join(e.base, 'a'), { recursive: true });
+    const at = join(e.base, 'a', 'deopt-diff.log');
+    const m = capSync('mkfifo', [at], { encoding: 'utf8', env: cleanEnv() }, CAP, 'A17viii mkfifo');
+    assert.equal(m.status, 0, `fixture: mkfifo: ${m.stderr}`);
+    return { opts: {}, at };
+}, (r, e, c) => {
+    assertRef(r, e, XF('a', c.at), true);
+    assert.equal(statSync(c.at).isFIFO(), true, 'the FIFO is still there');
+}, (r, e, c) => {
+    assert.ok(r.spawns >= 1, `not the refusal: >= 1 spawn (${r.spawns})`);
+    assert.equal(hasTxt(r, XF('a', c.at)), false, 'OLD has no refusal text');
+});
+// A17 (vi): RULED (Q-SR150-B2-A17VI (a)): an unreadable D/base/a -> `--baseline: cannot resolve`. Kills: a silent pass.
+const root0 = typeof process.getuid === 'function' && process.getuid() === 0;
+for (const [bn, getRoot, isOld] of BUILDS) {
+    const skip = root0 ? 'uid 0: mode 000 stays searchable, the row cannot bite' : (isOld ? histSkip(haveOld) : false);
+    test(`A17vi D/base/a with mode 000 is ${isOld ? 'not refused (must-fail control)' : 'refused as cannot resolve'} [${bn}]`, { skip }, () => withEnv(mkEnv, (e) => {
+        pairAt(e.pkg, 'a');
+        const a = join(e.base, 'a');
+        mkdirSync(a, { recursive: true });
+        chmodSync(a, 0o000);
+        try {
+            const r = runRoot(getRoot(), e, {}, `A17vi ${bn}`);
+            if (!isOld) assertRef(r, e, XR(a), true);
+            else {
+                assert.equal(hasTxt(r, XR(a)), false, 'OLD has no refusal text');
+                assert.ok(r.spawns >= 1 || r.status !== 2, `OLD: not the NEW refusal (status ${r.status}, spawns ${r.spawns})`);
+            }
+        } finally { chmodSync(a, 0o755); }
+    }));
 }

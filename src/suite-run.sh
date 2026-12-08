@@ -364,6 +364,12 @@ st_dd() {
   cp -R -- "$ST_D/pkg" "$ST_D/real/pkg" 2>/dev/null || true
   ln -s real/sub "$ST_D/l" 2>/dev/null || true
 }
+# st_bw: the check value of the rows W01 - W08: exit code, stderr, the run and summary lines of stdout, the counts
+st_bw() {
+  printf 'exit %s|%s%sspawns %s, stdout lines %s, tmp %s' "$R_RC" "$(st_flat "$ST_D/r.err")" \
+    "$({ grep -E ' deopt-diff: |^suite-run: ' "$ST_D/r.out" || true; } | tr '\n' '|')" \
+    "$(st_count '^== ' "$ST_D/led")" "$(st_count '' "$ST_D/r.out")" "$(st_tmpn)"
+}
 self_test() {
   local x t l w g a b seq bad wk nw same moved rmb mvb B RL S D N NV VN NC RN CM L
   local k np sr=0 H1="" H2="" X1 X2 XD TOP="" T7 BA LL SM DM NT AS SB SA SA1 SDV RF VP slb rd MR MS
@@ -1159,6 +1165,85 @@ self_test() {
   st_check "U09 --only a beside the dangling link of U04 (control): not selected, not looked at" \
     "$g|tmp $(st_tmpn)" "$w"
 
+  # W01 - W08: where a run would write. A pair's baseline directory BASE/<name> is refused when it is PKG_DIR/bench/lite
+  # or inside it (W01 - W03) or a link (W04, W05; BASE itself may be one: W06), and so is each of the six files of a
+  # tool under it that is a link or no regular file (W07, W08: one cell per file name). W02 and W03 spell a directory
+  # in another case: on a file system that folds case that IS bench/lite (refused), elsewhere it is a new directory
+  # (the pair runs). The row reads which one this host has, after the fixture and before the run; it is never skipped
+  b="$ST_D/pkg/bench/lite"; l="VERDICT NO-VERDICT|spawns 0, stdout lines 0, tmp 0"
+  w="is PKG_DIR/bench/lite or inside it (give another --baseline)"
+  x="suite-run: 1 run(s) over 1 pair(s): 1 SAME, 0 DIFF, 0 NO-VERDICT|spawns 1, stdout lines 3, tmp 0"
+  st_pkg; st_pair lite "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/pkg/bench" "$ST_D/pkg"
+  st_check "W01 --baseline PKG_DIR/bench and a pair named lite: its baseline directory is PKG_DIR/bench/lite" \
+    "$(st_bw)|bench/lite holds $(ls -A "$b" 2>/dev/null | tr '\n' ' ')" \
+    "exit 2|suite-run: lite: its baseline directory $ST_D/pkg/bench/lite $w|$l|bench/lite holds lite "
+  st_pkg; st_pair lite "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="exit 0|lite deopt-diff: VERDICT SAME (exit 0), new baseline|$x|bench/lite holds lite |.txt yes"
+  [[ ! -d "$ST_D/pkg/bench/LITE" ]] \
+    || a="exit 2|suite-run: lite: its baseline directory $ST_D/pkg/BENCH/lite $w|$l|bench/lite holds lite |.txt no"
+  st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/pkg/BENCH" "$ST_D/pkg"
+  g="$(st_bw)|bench/lite holds $(ls -A "$b" 2>/dev/null | tr '\n' ' ')"
+  st_check "W02 --baseline PKG_DIR/BENCH and a pair named lite: refused where BENCH is bench, a run elsewhere" \
+    "$g|.txt $(st_has "$ST_D/pkg/BENCH/lite/deopt-diff.txt")" "$a"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|$x|bench/lite holds a |.txt yes"
+  if [[ -d "$ST_D/pkg/bench/LITE" ]]; then
+    a="exit 2|suite-run: --baseline must not be PKG_DIR/bench/lite or inside it: $ST_D/pkg/bench/LITE/x"
+    a="$a|$l|bench/lite holds a |.txt no"
+  fi
+  st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/pkg/bench/LITE/x" "$ST_D/pkg"
+  g="$(st_bw)|bench/lite holds $(ls -A "$b" 2>/dev/null | tr '\n' ' ')"
+  st_check "W03 --baseline PKG_DIR/bench/LITE/x: refused where LITE is lite, a run elsewhere" \
+    "$g|.txt $(st_has "$ST_D/pkg/bench/LITE/x/a/deopt-diff.txt")" "$a"
+  w="is a symlink (refused: the writes would follow it)"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  rm -rf -- "$ST_D/victim"; mkdir -p -- "$ST_D/victim/deopt-diff.out" "$ST_D/base"
+  : >"$ST_D/victim/keep"; : >"$ST_D/victim/deopt-diff.out/keep"
+  ln -s "$ST_D/victim" "$ST_D/base/a" 2>/dev/null || true
+  st_run
+  g="$(st_bw)|the directory behind it holds $(ls -A "$ST_D/victim" 2>/dev/null | tr '\n' ' ')"
+  g="$g/ $(ls -A "$ST_D/victim/deopt-diff.out" 2>/dev/null | tr '\n' ' ')"
+  rm -rf -- "$ST_D/victim"
+  st_check "W04 the baseline directory of pair a is a link to a directory -> refused, nothing written behind it" \
+    "$g" "exit 2|suite-run: a: $ST_D/base/a $w|$l|the directory behind it holds deopt-diff.out keep / keep "
+  st_pkg; st_pair a "$ST_G"; st_pair b "$ST_G"; st_tool deopt-diff 0 "$S"
+  mkdir -p -- "$ST_D/base"; ln -s nowhere "$ST_D/base/b" 2>/dev/null || true
+  st_run
+  st_check "W05 the baseline directory of pair b is a dangling link -> refused, nothing of pair a ran or was made" \
+    "$(st_bw)|base/a $(st_has "$ST_D/base/a")" "exit 2|suite-run: b: $ST_D/base/b $w|$l|base/a no"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  rm -rf -- "$ST_D/bl" "$ST_D/rb"; mkdir -p -- "$ST_D/rb"; ln -s "$ST_D/rb" "$ST_D/bl" 2>/dev/null || true
+  st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/bl" "$ST_D/pkg"
+  g="$(st_bw)|.txt behind the link $(st_has "$ST_D/rb/a/deopt-diff.txt")"
+  rm -rf -- "$ST_D/bl" "$ST_D/rb"
+  st_check "W06 --baseline itself is a link to a directory (control): the pair runs, its baseline behind the link" \
+    "$g" "exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|$x|.txt behind the link yes"
+  bad=""
+  for t in txt txt.new head.txt prev.txt log err; do
+    st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+    mkdir -p -- "$ST_D/base/a/deopt-diff.$t"
+    st_run
+    g=$(st_bw)
+    [[ "$g" == "exit 2|suite-run: a: $ST_D/base/a/deopt-diff.$t exists and is not a regular file|$l" ]] \
+      || bad="$bad[.$t: $g] "
+  done
+  st_check "W07 a directory where a baseline file of the tool goes (.txt .txt.new .head.txt .prev.txt .log .err)" \
+    "${bad:-six of six refused, nothing spawned or made}" "six of six refused, nothing spawned or made"
+  bad=""
+  for t in txt txt.new head.txt prev.txt log err; do
+    st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+    mkdir -p -- "$ST_D/base/a"; printf 'keep\n' >"$ST_D/v.txt"
+    ln -s "$ST_D/v.txt" "$ST_D/base/a/deopt-diff.$t" 2>/dev/null || true
+    st_run
+    g="$(st_bw)|the file behind it: $(st_flat "$ST_D/v.txt")"
+    [[ "$g" == "exit 2|suite-run: a: $ST_D/base/a/deopt-diff.$t $w|$l|the file behind it: keep|" ]] \
+      || bad="$bad[.$t: $g] "
+  done
+  rm -f -- "$ST_D/v.txt"
+  st_check "W08 a link where a baseline file of the tool goes (the same six names) -> refused, its target untouched" \
+    "${bad:-six of six refused, nothing spawned or made}" "six of six refused, nothing spawned or made"
+
   if [[ $ST_BAD -eq 0 ]]; then echo "self-test: $ST_OK check(s) ok"; FINAL=1; exit 0; fi
   echo "self-test: $ST_BAD check(s) FAILED ($ST_OK ok)"; FINAL=1; exit 1
 }
@@ -1259,7 +1344,18 @@ base_phys() { # path: BASE_P = its physical name (the deepest existing ancestor 
 }
 base_phys "$BASE"
 LITE_P=$(cd -P -- "$LITE" 2>/dev/null && pwd -P) || die "cannot resolve $LITE"
-if [[ "$BASE" -ef "$LITE" || "$BASE_P" == "$LITE_P" || "$BASE_P" == "$LITE_P"/* ]]; then
+# lite_in phys: 0 iff the physical path is PKG_DIR/bench/lite or below it. The text compare, then every physical
+# ancestor by -ef (device + inode): a case-folding or normalizing file system gives one directory many spellings
+lite_in() {
+  local x="$1"
+  [[ "$x" != "$LITE_P" && "$x" != "$LITE_P"/* ]] || return 0
+  while [[ -n $x ]]; do
+    [[ ! "$x" -ef "$LITE" ]] || return 0
+    x=${x%/*}
+  done
+  return 1
+}
+if [[ "$BASE" -ef "$LITE" ]] || lite_in "$BASE_P"; then
   die "--baseline must not be PKG_DIR/bench/lite or inside it: $BASE"
 fi
 BASE=${BASE%/}
@@ -1397,6 +1493,11 @@ for name in "${SEL[@]}"; do
   [[ -f "$conf" ]] || die "$name: lite.conf is missing or not a regular file"
   tr -d '\000' <"$conf" | cmp -s - "$conf" || die "$name: lite.conf contains a NUL byte"
   [[ ! -e "$BASE/$name" || -d "$BASE/$name" ]] || die "$name: $BASE/$name exists and is not a directory"
+  # the pair's baseline directory: never a link (BASE itself may be one), never PKG_DIR/bench/lite or inside it
+  [[ ! -L "$BASE/$name" ]] || die "$name: $BASE/$name is a symlink (refused: the writes would follow it)"
+  base_phys "$BASE/$name"
+  [[ ! "$BASE/$name" -ef "$LITE" ]] && ! lite_in "$BASE_P" \
+    || die "$name: its baseline directory $BASE/$name is PKG_DIR/bench/lite or inside it (give another --baseline)"
   tools=""; fn=""; v8=""; runs=""; module=""; keys=" "; EXT=(); EXO=(); EXV=(); EXH=(); ln=0
   while IFS= read -r line || [[ -n $line ]]; do
     ln=$((ln + 1))
@@ -1431,6 +1532,12 @@ for name in "${SEL[@]}"; do
     ! in_list "$t" "$seen" || die "$name: tools=: '$t' given twice"
     seen="$seen$t "
     [[ -f "$TOOLS/$t.sh" ]] || die "$name: no $t.sh (a regular file) under $TOOLS"
+    # the six files a run of this tool writes or renames under the pair's baseline directory: no link, no non-file
+    for bf in txt txt.new head.txt prev.txt log err; do
+      bf="$BASE/$name/$t.$bf"
+      [[ ! -L "$bf" ]] || die "$name: $bf is a symlink (refused: the writes would follow it)"
+      [[ ! -e "$bf" || -f "$bf" ]] || die "$name: $bf exists and is not a regular file"
+    done
   done
   j=0
   while [[ $j -lt ${#EXT[@]} ]]; do
