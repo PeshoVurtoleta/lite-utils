@@ -5,11 +5,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- suite-run (`suite-run.sh`, `bin: suite-run`, in `files[]`): a new, tenth command. It is the runner, not a tool: it
+  decides nothing itself and never judges a baseline move. `suite-run.sh [--tools DIR] [--baseline DIR] [--timeout SEC]
+  [--node BIN] [--only NAME[,NAME]] [--before-ref REF --after-ref REF | --before FILE --after FILE] PKG_DIR` runs the
+  seven driver-pair tools (allocation-diff, bytecode-budget, code-size-diff, deopt-diff, ic-diff,
+  inlining-budget-diff, shape-diff) over every pair under `PKG_DIR/bench/lite/<name>/`, keeps each tool's report body
+  as a baseline, prints what moved and exits with the highest per-run status (2 > 1 > 0); the last stdout line is
+  `VERDICT SAME|DIFF|NO-VERDICT`. A pair has a `lite.conf` (`tools=`, `fn=`, `<tool>.fn=`, `v8-flags=`, `runs=`,
+  `module=`, per-tool extras; a duplicate or unknown key is refused) and one of two forms: two-driver (`before.mjs` +
+  `after.mjs`) or staged (`driver.mjs` + `module=REL`, run against two versions of the module from
+  `--before-ref` / `--after-ref` or `--before` / `--after`; a conforming DIFF on two byte-identical staged modules is
+  demoted to NO-VERDICT). Baselines live in `PKG_DIR/bench/lite-baseline` (`--baseline`): `<tool>.txt` is the report
+  body, with the notes `new baseline`, `baseline moved` (old body kept as `<tool>.prev.txt`) and `baseline kept (no
+  verdict)`; a move never changes the exit. `--timeout SEC` (1..99999, default 600) kills the tool's whole process
+  group on expiry and names that run NO-VERDICT. `--tools DIR` defaults to the directory of the script with its own
+  symlinks followed, so `./node_modules/.bin/suite-run PKG_DIR` and `npx suite-run PKG_DIR` need no `--tools`. Every
+  tool run gets stdin `/dev/null` and a private `TMPDIR`. There is no `--node-version`; a baseline is keyed on nothing.
+  A pair whose `tools=` names ic-diff ends NO-VERDICT on node 22 and 24 (ic-diff's own limit), so the whole run exits 2
+  there. Locking is the caller's: hold ONE lock around the whole run. It does not run import-audit or alloc-per-op.
+  `--self-test` runs canned checks on fake tools (exit 0 / 1), `-h` exits 2. Tier: the runner's logic is
+  DETERMINISTIC; a verdict on a real pair is STATISTICAL (REPORTED only). bash >= 3.2.
+- CI (ci.yml / nightly.yml): a new `suite-run --self-test` step in each workflow. package.json's description now reads
+  "nine bash scripts, one node tool".
+
 ### Fixed
 
 - Docs: README and llms.txt said the shape-diff `--self-test` has 58 rows. It has printed 314 `ok` lines since 1.3.1
   (rows 59-314 are the class-window rows; test/shape-diff.test.mjs pins the count). Both now say 314 and name the
   row ranges. No script changed.
+
+### Tests
+
+- The runner's test files, 133 tests in five files. `test/suite-run.test.mjs` (66): staged pairs and the P0 rows (the
+  five defects of the frozen research draft, each non-null on the draft (P0-a only under bash < 4.4)).
+  `test/suite-run-g1.test.mjs` (44): the runner core (refusals, conformance cases, worst-exit rule, baseline moves, the
+  timeout census, the exact argv order for all seven tools). `test/suite-run-selftest.test.mjs` (3): the gate of
+  `suite-run.sh --self-test`, which prints 105 `ok` lines. `test/suite-run-stage.test.mjs` (9): the seventh refusal and
+  the two-pair stage probe. `test/suite-run-mutants.test.mjs` (11): the mutants, each making exactly its pinned checks
+  non-null. `test/suite-run-rows.mjs` and `test/suite-run-g1-rows.mjs` are helpers with no tests of their own.
+- `test/pack.test.mjs`: new rows for the packaging (the `suite-run` bin / `files[]` / description pins, one
+  `suite-run --self-test` step per workflow, and the installed `node_modules/.bin/suite-run` default `--tools` row
+  with its must-fail twin on the 5434177 root); test count 47 -> 53.
 
 ## [1.4.3] - 2026-12-06
 

@@ -355,6 +355,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      Q-SR (a), 2026-12-06; addenda A1-A10 bind), with PLAN-G1 / PLAN-G2 in .handoff/research/post-1.0/suite-run/;
      LEAD-5 (the matrix on one ref pair) ships with 1.5.0, LEAD-1 (ref / file modes inside the other tools) stays
      separate.
+     Audit before the release (Q-150-AUDIT, maintainer 2026-12-07): a triple audit by three independent auditors
+     (Opus, Fable, and neon = Antigravity, the outside agent), in the shape of the earlier audit waves, of both
+     import-audit (shipped, 1.4.x: findings go to the next patch) and suite-run (findings are fixed before 1.5.0
+     is released).
   7. heap-count-diff (L5 below): KEPT (Q-HCD (a), maintainer 2026-11-22), after 1.5.0 suite-run.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
@@ -384,7 +388,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   mocks/<tool>/ set.
 - Audit before each minor ships (Q-M-AUDIT (a)): alloc-per-op gets the full two-model audit (Opus +
   Fable, reproduced-only, then a cross-check), because another package's releases gate on it; every
-  other minor gets one reviewer + a cross-check.
+  other minor gets one reviewer + a cross-check. 1.5.0 is audited wider, by Q-150-AUDIT (post-1.0 item 6).
 - The L1-L6 notes below (2026-11-03) are leads, the input to each tool's research burst, not plans. Each
   tool starts with a TASK 0 probe on the node of that day (a flag listed by `--v8-options` is not proof
   it works). No timing-based tool here (that is lite-perf-gate's job).

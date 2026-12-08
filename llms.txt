@@ -1,13 +1,16 @@
 # @zakkster/lite-utils
 
-Nine standalone CLIs: eight bash tools (seven compare two JavaScript builds through V8's own
+Ten commands: nine standalone CLIs and one runner. The nine tools are eight bash tools (seven compare two JavaScript
+builds through V8's own
 traces -- bytecode length, deopts, inline caches, inlining decisions, young-GC
 event counts, object shapes / elements kinds / field generalizations, compiled native code size -- and
 `import-audit` audits ONE module's import for side effects) that end every run with a fail-closed verdict line
 (SAME / DIFF / NO-VERDICT, or WITHIN / OVER, ZERO / NONZERO, REPORTED, OK, CLEAN / DIRTY). Each
 bash tool is one self-contained script that drives `node` and reads its trace
 output. The ninth, `alloc-per-op`, is a node script that measures steady-state
-on-heap bytes per op of a synchronous lane (PASS / FAIL, SAME / DIFF, NO VERDICT).
+on-heap bytes per op of a synchronous lane (PASS / FAIL, SAME / DIFF, NO VERDICT). The tenth command, `suite-run`, is
+a bash runner, not a tool: it runs the seven driver-pair tools over every pair a package declares, keeps each tool's
+report as a baseline and prints what moved (the last stdout line is `VERDICT SAME|DIFF|NO-VERDICT`).
 This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports serve its tests and carry no contract).
 
 ## Status
@@ -19,11 +22,12 @@ Install (instructions; pick one):
 - `npm i -D @zakkster/lite-utils`
 - `npm i -D git+https://github.com/PeshoVurtoleta/lite-utils.git`
 - copy ONE root script into your project and run it with `bash <script>` (alloc-per-op: `node alloc-per-op.mjs`); a
-  root never sources or imports another package file at run time.
+  root never sources or imports another package file at run time. The runner `suite-run.sh` copied alone needs the
+  scripts of the tools its pairs name in its own directory (or `--tools DIR`).
 
 After an npm install the commands are in `./node_modules/.bin/`:
 `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`, `deopt-diff`,
-`ic-diff`, `import-audit`, `inlining-budget-diff`, `shape-diff`.
+`ic-diff`, `import-audit`, `inlining-budget-diff`, `shape-diff`, `suite-run`.
 
 ## Rules for a caller (read first)
 
@@ -34,8 +38,12 @@ After an npm install the commands are in `./node_modules/.bin/`:
 - Exit 0 and 1 are verdicts; the verdict word names which (see each tool).
 - `--self-test` exit 1 means a `FAIL <label>` line was printed (alloc-per-op: a row printed `MISS`; its exit 2 = a
   selfCheck miss). It is NOT DIFF.
-- `-h` / `--help` prints the header and exits 2 (all nine). Do not use it as a
+- `-h` / `--help` prints the header and exits 2 (all nine tools and the runner). Do not use it as a
   liveness probe that expects 0.
+- The runner `suite-run`: require its last stdout line `VERDICT SAME|DIFF|NO-VERDICT`; its exit is the highest per-run
+  status (2 > 1 > 0). A refusal is `suite-run: <why>` + `VERDICT NO-VERDICT` on stderr, exit 2.
+- `suite-run`: hold ONE lock around the whole run (the caller's; the runner takes none; recipe under Composability). A
+  `baseline moved` note never changes the exit. Never gate a build on a real-pair verdict (STATISTICAL, REPORTED only).
 - An unexpected failure inside a tool exits 2 NO-VERDICT, never 1.
 - A refused argument exits 2 before any node is spawned, with these named
   exceptions: a `--v8-flags` flag outside the allowlist is refused after one
@@ -371,6 +379,84 @@ Question: how many ON-HEAP BYTES does one op of a synchronous lane allocate, ste
   PRELIMINARY data only); read set and driver re-frozen by S-A51 (CI run 44945969102); both REPORTED tier (hosted CI,
   one run each). Needs node only (no bash, no awk).
 
+### suite-run (suite-run.sh)
+
+The runner, not a tool: it decides nothing itself and never judges a baseline move. Question it
+answers: what did each tool's report body do since the last run, over every pair a package declares?
+
+    suite-run.sh [--tools DIR] [--baseline DIR] [--timeout SEC] [--node BIN] [--only NAME[,NAME]]
+                 [--before-ref REF --after-ref REF | --before FILE --after FILE] PKG_DIR
+    suite-run.sh --self-test         # takes no other argument
+    suite-run.sh -h | --help
+
+- Pairs: `PKG_DIR/bench/lite/<name>/`, in LC_ALL=C glob order, each with `lite.conf` and ONE of two forms. Two-driver:
+  `before.mjs` + `after.mjs`, no `module=` key; every tool gets those two files. Staged: `driver.mjs` + `module=<REL>`
+  (REL = the module's path from the top of the git repository around PKG_DIR): ONE driver run against two versions of
+  that module, the same for every selected staged pair, from `--before-ref` / `--after-ref` (two commits) or
+  `--before` / `--after` (two files; `--before` must be a FROZEN copy, not git-tracked). Needs git on PATH and PKG_DIR
+  inside a git work tree, in file mode too.
+- `lite.conf`: one `key=value` per line; `#` at column 0 is a comment; a CR, a NUL, a 0x1f byte, a duplicate key, an
+  empty value or an unknown key is refused. Keys: `tools=LIST` (required; from allocation-diff, bytecode-budget,
+  code-size-diff, deopt-diff, ic-diff, inlining-budget-diff, shape-diff; run in the order the list gives; no
+  duplicate, no empty element), `fn=LIST` (--fn for the six tools that take it; each needs it or a `<tool>.fn=`),
+  `<tool>.fn=LIST`,
+  `v8-flags=STR` (--v8-flags for every tool; a bad flag is the one refusal that comes after a spawn: that tool exits 2,
+  its run is NO-VERDICT), `runs=N` (2..20; 2..50 when tools= is inlining-budget-diff alone), `module=REL` (staged form
+  only), and extras passed in line order to a tool named in tools=: `inlining-budget-diff.tiers=V`, `.only-fn`,
+  `.concurrent`, `.no-bytecode`, `code-size-diff.tiers=V`, `shape-diff.include-transitions`.
+- Refused before the first spawn (exit 2, nothing spawned, made or written): driver.mjs together with before.mjs /
+  after.mjs, driver.mjs without `module=`, `module=` in a two-driver pair, a staged pair selected with no staging
+  option, a staging option with no staged pair selected, a `module=` that is not relative or has an empty, `.` or `..`
+  segment, and every other `lite.conf` rule above. One refusal comes later: a stage that cannot be made or written when
+  its pair's turn comes exits 2 after the earlier pairs ran and stored their baselines.
+- `--tools DIR`: the directory of the seven tool scripts. Default: the PHYSICAL directory of the script itself, its own
+  symlinks followed, so `./node_modules/.bin/suite-run PKG_DIR` and `npx suite-run PKG_DIR` find the sibling tool
+  scripts with no `--tools`; an explicit `--tools` wins. If the runner cannot name that directory it refuses with
+  `suite-run: the default --tools (the directory of this script): cannot name it (give --tools DIR)` (or `cannot enter
+  it`). Each tool runs as `"$BASH" DIR/<tool>.sh`, never through PATH.
+- Other options: `--baseline DIR` (the baseline root, `BASE` here; default `PKG_DIR/bench/lite-baseline`; refused when
+  it is, or is inside, `PKG_DIR/bench/lite`), `--timeout SEC` (1..99999, default 600: on expiry the tool's whole process
+  group gets TERM, then KILL 3 s later, and that run is NO-VERDICT `timed out after SEC s (tool process group killed)`),
+  `--node BIN` (default `$NODE`, else `node`; resolved once to an absolute executable file and passed to every tool as
+  `--node ABS`; the runner never starts node), `--only LIST` (the named pairs only; an unknown, duplicate or empty name
+  is refused), `--opt=value` for every valued option. There is no `--node-version`: bytecode-budget's gate mode is not
+  offered.
+- Per run: `"$BASH" TOOLS/<tool>.sh --node ABS [--diff] [--fn F] [--v8-flags V] [--runs N] [extras] --out
+  BASE/<name>/<tool>.out BEFORE AFTER`, with `ME` unset, `TMPDIR` set to a private directory (removed after the run),
+  stdin `/dev/null` (no tool reads the caller's stdin), NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
+  NODE_REDIRECT_WARNINGS / CDPATH unset, every other variable inherited. The runner owns `--node`, `--out`, the two
+  positionals and bytecode-budget's `--diff`. The `--out` directory is emptied before each run and kept as raw evidence.
+- A staged pair: before its first tool the runner writes `BASE/<name>/stage/before` and `.../after` and prints stdout
+  lines `<name> stage: before <...>  sha256/8 <8 hex>`, `<name> stage: after <...>`, `<name> stage: driver <path>
+  sha256/8 <8 hex>`, and, when the two staged modules are byte-identical,
+  `<name> stage: NOTE before and after modules are byte-identical: this run is a null control (expect SAME)`. For such a
+  pair a conforming DIFF run is demoted to `VERDICT NO-VERDICT (exit 1), before and after modules are byte-identical:
+  the DIFF is run-to-run noise` (status 2, baseline kept); its SAME runs stand. A two-driver pair is never demoted. The
+  stage is removed after the pair's last tool; one left by an interrupted run is refused.
+- A run conforms when it exits 0 / 1 / 2 with exactly one stdout `VERDICT SAME|DIFF|NO-VERDICT` line that matches the
+  exit, is the last stdout line, ends in a newline and follows a blank line, and no stderr VERDICT line; or when it
+  exits 2 with no stdout VERDICT and exactly one stderr `VERDICT NO-VERDICT` (a refusal). Exit 2 with that full stdout
+  shape plus exactly one stderr `VERDICT NO-VERDICT` is NO-VERDICT `interrupted after the verdict line`. Anything else
+  is that run's NO-VERDICT `nonconforming: <why>`.
+- One stdout line per run: `<name> <tool>: VERDICT <word> (exit <rc>)[, <note>][, <baseline note>]` (rc = the tool's raw
+  exit status).
+- Baseline: `BASE/<name>/<tool>.txt` = the tool's stdout after its first blank line (the head goes to
+  `<tool>.head.txt` and is never compared); `<tool>.log` / `<tool>.err` = raw stdout / stderr of every run. Notes:
+  `new baseline`; `baseline moved` after the diff (the diff is indented 4 spaces; the old body is kept as
+  `<tool>.prev.txt`); `baseline kept (no verdict)` for a NO-VERDICT run, which never replaces the `.txt`. A move never
+  changes the exit.
+- Last two stdout lines: a summary, then `VERDICT SAME|DIFF|NO-VERDICT`. Exit: the highest per-run status, 2 > 1 > 0.
+  A refusal or an interrupt: `suite-run: <why>` + `VERDICT NO-VERDICT` on stderr, exit 2.
+- A pair whose `tools=` names ic-diff ends NO-VERDICT for that run on node 22 and 24 (ic-diff's own limit), so the
+  whole run exits 2 there, by design.
+- Not run here: import-audit and alloc-per-op (one module / bench modules with no VERDICT line): run them directly.
+- `--self-test`: canned checks on fake tools; the last line is `self-test: <N> check(s) ok` (exit 0) or
+  `self-test: <B> check(s) FAILED (<N> ok)` (exit 1). `-h` / `--help` prints the header and exits 2.
+- Locking is the caller's: hold ONE lock around the whole run (all pairs, all tools), e.g.
+  `quiet-lock run "<pkg> suite-run" -- ./node_modules/.bin/suite-run PKG_DIR`. `quiet-lock` is this suite's own host
+  lock wrapper and is NOT shipped in the package: use any wrapper that runs one command under one lock.
+- Tier: the runner's logic is DETERMINISTIC; a verdict on a real pair is STATISTICAL (REPORTED only). Needs bash >= 3.2.
+
 ## Exit codes and the VERDICT line
 
 | tool                  | 0                  | 1                 | 2          |
@@ -389,7 +475,11 @@ For the eight bash tools: every run that reaches a verdict ends in a `VERDICT <v
 `<tool>: <why>` and `VERDICT NO-VERDICT` on stderr and exits 2; a SIGINT /
 SIGTERM / SIGHUP during a run ends NO-VERDICT, exit 2; `--self-test` exits 0 (all checks ok) or 1 (a FAIL line), and
 that 1 is not DIFF. alloc-per-op: a refusal prints `alloc-per-op: <why>` only; its exits are in its row above and its
-section. `-h` exits 2 (all nine).
+section. `-h` exits 2 (all ten commands: the nine tools and the runner).
+
+The runner suite-run is not a row above: its exit is the highest per-run status (2 > 1 > 0), and its last stdout line
+is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VERDICT NO-VERDICT` on stderr, exit 2; its
+`--self-test` exits 0 (all checks ok) or 1 (a FAIL line; not DIFF).
 
 ## Tiers
 
@@ -405,10 +495,12 @@ section. `-h` exits 2 (all nine).
   deopt-diff tier section, allocation-diff counts line, code-size-diff sizes, import-audit young-GC counts). A
   shape-diff verdict on a real node is REPORTED
   (its `--self-test` is DETERMINISTIC).
+- The runner suite-run: its own logic is DETERMINISTIC (`--self-test`); a verdict on a real pair is STATISTICAL and
+  REPORTED only.
 
 ## Requirements
 
-- bash >= 3.2 (the eight bash tools; alloc-per-op needs only node).
+- bash >= 3.2 (the eight bash tools and the runner suite-run; alloc-per-op needs only node).
 - A POSIX awk (BSD awk and the ubuntu-latest awk are what the CI matrix uses;
   other awks are not claimed).
 - node >= 22, with the ic-diff and inlining-budget-diff caveats above; import-audit is the exception: node 24, 26 and
@@ -419,7 +511,8 @@ section. `-h` exits 2 (all nine).
 
 ## Known limits
 
-Each bullet names its LEDGER id.
+Each bullet names its LEDGER id where it has one; the suite-run bullets are the runner's design limits (its section
+above) and only the ic-diff one has an id.
 
 - an inherited SHELLOPTS=noexec runs nothing and exits 0; callers must require the VERDICT line, not only the exit code
   (#124)
@@ -504,6 +597,15 @@ Each bullet names its LEDGER id.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)
 - Not a security boundary: the argument refusals are fail-closed hygiene, not a sandbox.
+- suite-run (the runner): a pair whose `tools=` names ic-diff ends NO-VERDICT for that run on node 22 and 24 (ic-diff's
+  own limit, #83), so the whole run exits 2 there, by design.
+- suite-run: there is no `--node-version` (bytecode-budget's gate mode is not offered); a baseline is keyed on nothing.
+- suite-run: it does not run import-audit or alloc-per-op (one module / bench modules with no VERDICT line); run them
+  directly.
+- suite-run: locking is the caller's. It never takes a lock; hold ONE around the whole run (all pairs, all tools).
+- suite-run: a `BASE/<name>/stage` left by an interrupted run is refused (exit 2); remove it first.
+- suite-run: a verdict on a real pair is STATISTICAL (tier-up and GC timing): run it on a quiet host, report it, do not
+  gate a build on it. A baseline move never changes the exit.
 
 ## Composability
 
@@ -518,6 +620,13 @@ artifact, and fail the job if the `VERDICT` line is missing:
 
 A statistical verdict is a report, not a build gate. Call installed tools as
 `./node_modules/.bin/<name>`.
+
+The runner runs the seven driver-pair tools over every pair under `PKG_DIR/bench/lite/<name>/` in one call. Hold ONE
+lock around the whole run (`quiet-lock` is this suite's own host lock wrapper and is NOT shipped in the package:
+substitute any wrapper that runs one command under one lock), report the verdict and do not gate on it, and keep the
+baseline directory (default `PKG_DIR/bench/lite-baseline`) between runs:
+
+    quiet-lock run "<pkg> suite-run" -- ./node_modules/.bin/suite-run PKG_DIR
 
 ## License
 

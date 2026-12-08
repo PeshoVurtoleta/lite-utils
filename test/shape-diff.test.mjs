@@ -79,7 +79,7 @@ ENV.NODE_V8_COVERAGE = undefined;
 const BASE_PATH = '/usr/bin:/bin';
 const REAL_AWK = ['/usr/bin/awk', '/bin/awk'].find((p) => existsSync(p));
 
-// The 58 self-test rows in print order, exact labels (CODER-GE-B2 output, rows 17 / 40 per CODER-GE-B2-fix1, row 22 per
+// The self-test rows (1-58 here; 59-314 per the C comment above) in print order, exact labels (CODER-GE-B2 output, rows 17 / 40 per CODER-GE-B2-fix1, row 22 per
 // SPEC A12 (ii), rows 41-44 copied by script from the built root's (edecd742) self-test output, G-E2 B2; rows 45-54 = the 2026-11-26 audit-fix rows (E-B2 b112),
 // copied by script from the built root's (59c44fff) `--self-test` stdout lines 45-54, b113 E-B3; row 45's new label + rows 55-58 (E-B5 b115, C-30) copied by script from the built root's (e7cfaa9d = 2478f409's lines 45, 55-58) stdout lines 45, 55-58, b115 E-B3b).
 const ROW = [null,
