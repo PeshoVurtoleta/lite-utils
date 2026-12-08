@@ -9,8 +9,8 @@
 #   suite-run.sh -h | --help         this text
 #
 # Options
-#   --tools DIR      the directory of the seven tool scripts (default: the directory of this script). Each tool runs
-#                    as "$BASH" DIR/<tool>.sh, never through PATH.
+#   --tools DIR      the directory of the seven tool scripts (default: the directory of this script, its own symlinks
+#                    followed). Each tool runs as "$BASH" DIR/<tool>.sh, never through PATH.
 #   --baseline DIR   the baseline root (default: PKG_DIR/bench/lite-baseline); refused when it is, or is inside,
 #                    PKG_DIR/bench/lite.
 #   --timeout SEC    per-run cap, 1..99999 (default 600): on expiry the tool's whole process group gets TERM, then
@@ -419,11 +419,16 @@ sr_cleanup() {
   [[ -z "$WORK" || ! -d "$WORK" ]] || rm -rf -- "$WORK"
   [[ -z "$ST_D" || ! -d "$ST_D" ]] || { st_reap; rm -rf -- "$ST_D"; }
 }
-# _sig: lib/prologue.sh's, plus the SIGKILL of the watchdog / tool process groups and the WORK removal
+# _sig: lib/prologue.sh's, plus the SIGKILL of the watchdog / tool process groups and the WORK removal. F-CI-S13:
+# from its first kill to its last wait the real stderr waits on fd 9 (as around a spawn; a runner with fd 2 closed
+# takes the two `||` arms). bash >= 5 writes the notice of a job this handler killed ("line N: PID Killed ...") to
+# fd 2 when it forks a later $( ), and that line is not the runner's: every $( ) in between runs on /dev/null. The
+# first exec stays BELOW the SIG_HOLD guard: above it, a held signal would overwrite the fd 9 of the spawn window
 _sig() {
   [[ -z "$FINAL" ]] || return 0
   [[ -z "$SIG_HOLD" ]] || { [[ -n "$SIG_PEND" ]] || SIG_PEND=$1; return 0; }
   trap '' INT TERM HUP
+  exec 9>&2 2>/dev/null || exec 9>&- 2>/dev/null
   if [[ -n "$SIG_WPID" ]]; then
     kill -KILL -- -"$SIG_WPID" 2>/dev/null || true
     kill -KILL "$SIG_WPID" 2>/dev/null || true
@@ -436,6 +441,7 @@ _sig() {
     [[ $k == *" $p "* ]] || { k="$k$p "; kill -KILL "$p" 2>/dev/null || true; }
   done
   for p in $k; do wait "$p" 2>/dev/null || true; done
+  exec 2>&9 9>&- || exec 2>&-
   sr_cleanup
   die "interrupted (SIG$1)"
 }
@@ -934,6 +940,201 @@ self_test() {
   w="a deopt-diff: VERDICT SAME (exit 0), new baseline|suite-run: 1 run(s) over 1 pair(s): 1 SAME, 0 DIFF, 0 NO-VERDICT"
   st_check "J05 a runner started with fd 2 closed (2>&-) runs as it does with a stderr: exit 0, VERDICT SAME" \
     "exit $R_RC|$(st_flat "$ST_D/r.out")tmp $(st_tmpn)" "exit 0|$w|VERDICT SAME|tmp 0"
+  # J06 (F-CI-S13): SIGTERM while a tool runs, with the runner's `kill` slowed from OUTSIDE: an exported function
+  # that runs the builtin, logs the call and then pauses 0.2 s in a command substitution. The pause lets bash reap
+  # the job it just killed, so the handler's next substitution is where bash >= 5 writes that job's notice
+  # ("line N: PID Killed ..."). The whole stderr of the RUNNER is pinned: its own two lines and nothing else. bash
+  # 3.2 writes no notice there (the row is a control on it); "the slowed kill ran" shows the instrument was in place
+  st_pkg; st_pair a "$ST_G"; st_ok SAME; st_tool deopt-diff 0 "$OKT" "" grand; rm -f -- "$ST_D/kill.led"
+  (
+    kill() { local r=0; builtin kill "$@" || r=$?; printf 'k\n' >>"$SR_KLED"; : "$(sleep 0.2)"; return "$r"; }
+    export -f kill
+    export SR_KLED="$ST_D/kill.led" TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH"
+    exec "$BASH" "$SELF" --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/base" "$ST_D/pkg"
+  ) >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" &
+  x=$!; k=0
+  while [[ ! -s "$ST_D/pids" && $k -lt 100 ]]; do sleep 0.1; k=$((k + 1)); done
+  g="the fake never started"; [[ ! -s "$ST_D/pids" ]] || g="the tool runs"
+  kill -TERM "$x" 2>/dev/null || true
+  R_RC=0; wait "$x" 2>/dev/null || R_RC=$?
+  st_dead
+  b=no; [[ ! -s "$ST_D/kill.led" ]] || b=yes
+  g="$g|the slowed kill ran: $b|exit $R_RC|$(st_flat "$ST_D/r.err")alive $ST_ALIVE|tmp $(st_tmpn)"
+  rm -f -- "$ST_D/kill.led"
+  w="the tool runs|the slowed kill ran: yes|exit 2|suite-run: interrupted (SIGTERM)|VERDICT NO-VERDICT"
+  st_check "J06 SIGTERM to a runner whose kill is slowed from outside: its stderr is its two lines, no job notice" \
+    "$g" "$w|alive 0|tmp 0"
+  # J07 (Q-LR6P-BINTOOLS (a)): with no --tools the tools directory is the PHYSICAL directory of this script, its own
+  # symlink chain followed. The runner starts as lb/suite-run -> d/suite-run.sh with d -> ../rt (an npm .bin link
+  # behind a symlinked directory); rt/ holds a COPY of this script beside one fake (a chain that ended at $SELF would
+  # reach the real tools) and is a direct child of the private directory, where the fake looks for its ledger. The
+  # fake logs the $0 it ran as. ln / cp / cd failures leave the row to FAIL: they never end the self-test
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  rm -rf -- "$ST_D/rt" "$ST_D/lb"; mkdir -p -- "$ST_D/rt" "$ST_D/lb"
+  cp -- "$SELF" "$ST_D/rt/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/rt/deopt-diff.sh" 2>/dev/null || true
+  ln -s ../rt "$ST_D/lb/d" 2>/dev/null || true
+  ln -s d/suite-run.sh "$ST_D/lb/suite-run" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  a=$(cd -P -- "$ST_D/rt" 2>/dev/null && pwd -P) || a="no rt"
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$ST_D/lb/suite-run" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/rt" "$ST_D/lb"
+  st_check "J07 no --tools, the runner started through a symlink chain: the tools come from its physical directory" \
+    "$g" "exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline||ran as $a/deopt-diff.sh|spawns 1|tmp 0"
+  # J08 (Q-LR7E-NLROWS (a), the reviewer's a10): with no --tools, a newline INSIDE the name of this script's directory
+  # is refused before anything runs, as in every other name the runner prints (G-X6). J07's form: a copy of this
+  # script beside one fake, in "nl<NL>x". The old engine took that directory and ran its fake (exit 0, VERDICT SAME)
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/nl"$'\n'"x"; rm -rf -- "$a"; mkdir -p -- "$a" 2>/dev/null || true
+  cp -- "$SELF" "$a/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$a/deopt-diff.sh" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$a/suite-run.sh" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$a"
+  w="suite-run: the default --tools (the directory of this script)"
+  st_check "J08 no --tools, the script in a directory with a newline in its name: refused, nothing spawned" \
+    "$g" "exit 2||$w: a newline or a CR is not allowed (it would forge report lines)|spawns 0|tmp 0"
+  # J09 (Q-LR7E-NLROWS (a), the reviewer's a11): the runner starts as dl/suite-run.sh with dl -> "X<NL>", a directory
+  # whose PHYSICAL name ENDS in a newline. `pwd -P` in a $( ) drops that newline and names the sibling X, which holds
+  # only a decoy fake. The old engine kept the logical name and ran the fake through the link (exit 0); an engine
+  # with `pwd -P` and no `ABS -ef TOOLS` test runs the decoy: a name that cannot be kept is refused, never replaced
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/X"$'\n'; rm -rf -- "$ST_D/dl" "$a" "$ST_D/X"; mkdir -p -- "$a" "$ST_D/X" 2>/dev/null || true
+  cp -- "$SELF" "$a/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$a/deopt-diff.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/X/deopt-diff.sh" 2>/dev/null || true
+  ln -s "X"$'\n' "$ST_D/dl" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$ST_D/dl/suite-run.sh" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/dl" "$a" "$ST_D/X"
+  st_check "J09 no --tools, a symlinked directory whose physical name ends in a newline: refused, the decoy not run" \
+    "$g" "exit 2||$w: cannot name it (give --tools DIR)|spawns 0|tmp 0"
+  # J10 (Q-LR7E-SELFNL (a), the reviewer's d1): the runner starts DIRECTLY as "X<NL>"/suite-run.sh. SELF was built in
+  # a $( ), which dropped the newline: it names X/suite-run.sh (another copy) beside the decoy fake of the sibling X.
+  # The old engine took SELF's directory and ran the decoy (exit 0, "ran as .../X/deopt-diff.sh"); `SELF -ef $0` refuses
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/X"$'\n'; rm -rf -- "$a" "$ST_D/X"; mkdir -p -- "$a" "$ST_D/X" 2>/dev/null || true
+  cp -- "$SELF" "$a/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$a/deopt-diff.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/X/deopt-diff.sh" 2>/dev/null || true
+  cp -- "$SELF" "$ST_D/X/suite-run.sh" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$a/suite-run.sh" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$a" "$ST_D/X"
+  st_check "J10 no --tools, the runner started directly from a directory whose name ends in a newline: refused" \
+    "$g" "exit 2||$w: cannot name it (give --tools DIR)|spawns 0|tmp 0"
+  # J11 (Q-LR7E-LINKNL (a), the reviewer's d3): the runner starts as yl/lnk with yl -> "ya<NL>" and "ya<NL>"/lnk ->
+  # suite-run.sh. resolve_links joins that link onto a `pwd -P` built in a $( ), which drops the newline: the chain
+  # ends at ya/suite-run.sh (another copy) beside the decoy fake of the sibling ya. `TOOLS -ef SELF` refuses. The old
+  # engine took the directory of $0 and ran the right fake through yl (exit 0, "ran as .../yl/deopt-diff.sh")
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/ya"$'\n'; rm -rf -- "$ST_D/yl" "$a" "$ST_D/ya"; mkdir -p -- "$a" "$ST_D/ya" 2>/dev/null || true
+  cp -- "$SELF" "$a/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$a/deopt-diff.sh" 2>/dev/null || true
+  ln -s suite-run.sh "$a/lnk" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/ya/deopt-diff.sh" 2>/dev/null || true
+  cp -- "$SELF" "$ST_D/ya/suite-run.sh" 2>/dev/null || true
+  ln -s "ya"$'\n' "$ST_D/yl" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$ST_D/yl/lnk" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/yl" "$a" "$ST_D/ya"
+  st_check "J11 no --tools, a link of the chain in a directory whose name ends in a newline: refused, no decoy run" \
+    "$g" "exit 2||$w: cannot name it (give --tools DIR)|spawns 0|tmp 0"
+  # J12 (Q-LR7E-A12ROW (a), the reviewer's a12): the runner starts as ml/suite-run.sh with ml -> "mb<NL>k". Just the
+  # PHYSICAL name of the directory holds the newline (the path of $0 and the chain are clean): only the last
+  # nl_refuse, on the `pwd -P` name, sees it. The old engine kept the name through ml and ran that fake (exit 0)
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/mb"$'\n'"k"; rm -rf -- "$ST_D/ml" "$a"; mkdir -p -- "$a" 2>/dev/null || true
+  cp -- "$SELF" "$a/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$a/deopt-diff.sh" 2>/dev/null || true
+  ln -s "mb"$'\n'"k" "$ST_D/ml" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$ST_D/ml/suite-run.sh" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/ml" "$a"
+  st_check "J12 no --tools, a symlinked directory with a newline inside its physical name: refused, nothing spawned" \
+    "$g" "exit 2||$w: a newline or a CR is not allowed (it would forge report lines)|spawns 0|tmp 0"
+  # J13 (Q-LR7E-D6TEXT (a), the reviewer's d6): the runner starts as gl/a6 with a6 -> "g<NL>", "g<NL>" ->
+  # ../gr/suite-run.sh and g -> nowhere/zz. resolve_links reads a6's text in a $( ), which drops the newline, and
+  # follows g to no file: `TOOLS -ef SELF` refuses. The old engine refuses here too, with another text (its default,
+  # the directory of $0, holds no tool): this row's own teeth are the mutant without that test (`cannot enter it`)
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  rm -rf -- "$ST_D/gr" "$ST_D/gl"; mkdir -p -- "$ST_D/gr" "$ST_D/gl" 2>/dev/null || true
+  cp -- "$SELF" "$ST_D/gr/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/gr/deopt-diff.sh" 2>/dev/null || true
+  ln -s ../gr/suite-run.sh "$ST_D/gl/g"$'\n' 2>/dev/null || true
+  ln -s nowhere/zz "$ST_D/gl/g" 2>/dev/null || true
+  ln -s "g"$'\n' "$ST_D/gl/a6" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$ST_D/gl/a6" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/gr" "$ST_D/gl"
+  st_check "J13 no --tools, a link of the chain whose text ends in a newline: refused, nothing spawned" \
+    "$g" "exit 2||$w: cannot name it (give --tools DIR)|spawns 0|tmp 0"
+  # J14 (Q-LR7E-N1N2ROWS (a), the planner's n1): the runner starts as "pa<NL>p"/go with "pa<NL>p" -> pr and pr/go ->
+  # suite-run.sh. Just the path of $0 holds the newline (pr, where the chain ends, is clean): only the first
+  # nl_refuse, on SELF, sees it. The old engine ran pr's fake through that alias (exit 0, a ledger line cut at the
+  # newline)
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/pa"$'\n'"p"; rm -rf -- "$a" "$ST_D/pr"; mkdir -p -- "$ST_D/pr" 2>/dev/null || true
+  cp -- "$SELF" "$ST_D/pr/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/pr/deopt-diff.sh" 2>/dev/null || true
+  ln -s suite-run.sh "$ST_D/pr/go" 2>/dev/null || true
+  ln -s pr "$a" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$a/go" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$a" "$ST_D/pr"
+  st_check "J14 no --tools, the runner started through an alias with a newline in its name: refused, nothing spawned" \
+    "$g" "exit 2||$w: a newline or a CR is not allowed (it would forge report lines)|spawns 0|tmp 0"
+  # J15 (Q-LR7E-N1N2ROWS (a), the planner's n2): the runner starts as ql/s with s -> "../qa<NL>q/suite-run.sh" and
+  # "qa<NL>q" -> qr. Just the text of that link holds the newline: only the second nl_refuse, on the end of the
+  # chain, sees it. The old engine refuses here too, with another text (its default, the directory of $0, holds no
+  # tool): this row's own teeth are the mutant without that nl_refuse, which runs qr's fake
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  a="$ST_D/qa"$'\n'"q"; rm -rf -- "$a" "$ST_D/qr" "$ST_D/ql"; mkdir -p -- "$ST_D/qr" "$ST_D/ql" 2>/dev/null || true
+  cp -- "$SELF" "$ST_D/qr/suite-run.sh" 2>/dev/null || true
+  cp -- "$ST_D/tools/deopt-diff.sh" "$ST_D/qr/deopt-diff.sh" 2>/dev/null || true
+  ln -s qr "$a" 2>/dev/null || true
+  ln -s "../qa"$'\n'"q/suite-run.sh" "$ST_D/ql/s" 2>/dev/null || true
+  st_hook deopt-diff 'echo "ran as $0" >>"$D/led"'
+  R_RC=0
+  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$ST_D/ql/s" --node "$ST_D/node" \
+    --baseline "$ST_D/base" "$ST_D/pkg" >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.err" || true)|$(st_led '^ran as ')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$a" "$ST_D/qr" "$ST_D/ql"
+  st_check "J15 no --tools, a link of the chain whose text holds a newline inside: refused, nothing spawned" \
+    "$g" "exit 2||$w: a newline or a CR is not allowed (it would forge report lines)|spawns 0|tmp 0"
 
   # ---- the staged form (PLAN-G2 ASSERTIONS 1 - 3, 5). ONE private git repository, $ST_D itself: $ST_D/pkg (the
   # PKG_DIR of every row) lies BELOW its toplevel, so module=src/M.js is a path from the toplevel, not from PKG_DIR.
@@ -1217,7 +1418,39 @@ abs_dir() {
   nl_refuse "$1" "$ABS"
 }
 abs_dir "PKG_DIR" "${POS[0]}"; PKG=$ABS
-if [[ -n "$TOOLS" ]]; then abs_dir "--tools" "$TOOLS"; TOOLS=$ABS; else TOOLS=${SELF%/*}; fi
+if [[ -n "$TOOLS" ]]; then abs_dir "--tools" "$TOOLS"; TOOLS=$ABS
+else
+  # Q-LR6P-BINTOOLS (a): the default is the PHYSICAL directory of this script, the symlink chain of $0 followed (a
+  # package manager's bin link lives in another directory than the tools). A $( ) drops the newlines a name ENDS
+  # in, and the name left over is another file or directory, or none. Each $( ) on the way from $0 to TOOLS is
+  # therefore followed by a test that what came out is still the file or directory that went in:
+  #   SELF -ef $0     (the prologue's $( )): the script was started directly from such a directory (J10);
+  #   TOOLS -ef SELF  (the $( ) in and around resolve_links): a link of the chain lies in such a directory (J11),
+  #                   or its text ends in a newline (J13);
+  #   ABS -ef TOOLS   (the $( ) below): the script is a plain file behind a symlinked directory whose PHYSICAL
+  #                   name is such a name (J09). `ABS == /*` cannot be false once that $( ) worked: no row.
+  # NOT caught (later unit): the name left over is a HARD LINK of this script -- that directory's tools run.
+  # A newline INSIDE one of the three names kept on the way is refused by nl_refuse, as in every name the runner
+  # prints (G-X6): SELF, the end of the chain, the physical name. In the directory of a directly started script
+  # all three see it (J08). Each is also the only one somewhere: the first in J14 (just the path of $0 holds
+  # it), the second in J15 (just a link's text), the third in J12 (just the physical name). In J14 and J15 the
+  # directory itself is clean: the refusal is for the path to it. A newline in none of the three (a `..` in $0
+  # steps over it, or a middle link is followed on to a clean name) is not refused: the right tools run.
+  # No row reaches `cannot enter it`: once `TOOLS -ef SELF` holds, the directory of TOOLS was just searched, so
+  # only a directory that changes in between, or a `pwd -P` that fails, gets there (J13 did, before that test).
+  # No row for the exit after a resolve_links die (Q-LR7E-NOROW (a)): its text prints the path, newline and
+  # all (lib unit), and a row from the reviewer's d5 would pin a forged line. A loop behind a dropped newline
+  # gets to that exit with a clean text (`symlink chain too long`): no row either, until the lib unit.
+  DT="the default --tools (the directory of this script)"
+  nl_refuse "$DT" "$SELF"
+  [[ "$SELF" -ef "$0" ]] || die "$DT: cannot name it (give --tools DIR)"
+  TOOLS=$(resolve_links "$SELF") || { DIED=1; exit 2; }   # its die ran in the $( ): the refuse_live idiom
+  [[ "$TOOLS" -ef "$SELF" ]] || die "$DT: cannot name it (give --tools DIR)"
+  nl_refuse "$DT" "$TOOLS"; TOOLS=${TOOLS%/*}/
+  ABS=$(cd -P -- "$TOOLS" 2>/dev/null && pwd -P) || die "$DT: cannot enter it (give --tools DIR)"
+  [[ "$ABS" == /* && "$ABS" -ef "$TOOLS" ]] || die "$DT: cannot name it (give --tools DIR)"
+  TOOLS=${ABS%/}; nl_refuse "$DT" "$TOOLS"
+fi
 
 # node: resolved once, never started here
 if [[ "$NODE_ARG" == */* ]]; then NODE_BIN=$NODE_ARG
