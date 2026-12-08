@@ -663,6 +663,14 @@ st_to() {
   w="exit 2|a deopt-diff: VERDICT NO-VERDICT (exit $4), $w$ST_KEPT|within $5 s"
   st_check "$1 $2" "$g" "$w|ledger pids 2, alive 0|job notices on stderr 0|tmp 0"
 }
+# st_dd stdout: the fixture of the rows U01 - U03 (a symlink before '..'): st_pkg with pair a and a deopt-diff fake
+# that replays stdout, a copy of that package as real/pkg, an EMPTY real/tools, and the link l -> real/sub
+st_dd() {
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$1"
+  rm -rf -- "$ST_D/real" "$ST_D/l"; mkdir -p -- "$ST_D/real/sub" "$ST_D/real/tools"
+  cp -R -- "$ST_D/pkg" "$ST_D/real/pkg" 2>/dev/null || true
+  ln -s real/sub "$ST_D/l" 2>/dev/null || true
+}
 self_test() {
   local x t l w g a b seq bad wk nw same moved rmb mvb B RL S D N NV VN NC RN CM L
   local k np sr=0 H1="" H2="" X1 X2 XD TOP="" T7 BA LL SM DM NT AS SB SA SA1 SDV RF VP slb rd MR MS
@@ -1388,6 +1396,76 @@ self_test() {
   x="never started"; [[ ! -e "$ST_D/node.led" ]] || x="started $(st_count '' "$ST_D/node.led") time(s)"
   st_check "P08 the --node binary is never started (by the runner or by this self-test)" "$x" "never started"
 
+  # U01 - U03: a directory option whose path has a symlink before '..' (abs_dir). l -> real/sub, so the kernel reads
+  # l/../pkg as real/pkg while bash's cd reads it as pkg. U01 has both packages and U02 both tools directories (the
+  # one behind the link is empty): the old engine checked the first and ran the second. In U03 only real/pkg is
+  # there, the two readings are one directory, and that package runs (the fake logs the driver it was given)
+  # Each row builds its own fixture (st_dd): a row that fails leaves a baseline and a ledger the next must not see
+  w="cannot resolve the directory (a symlink before '..'?):"
+  st_dd "$S"
+  st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/base" "$ST_D/l/../pkg"
+  st_ref U01 "PKG_DIR with a symlink before '..', a second package where bash's cd lands" \
+    "PKG_DIR: $w $ST_D/l/../pkg"
+  st_dd "$S"
+  st_run0 --tools "$ST_D/l/../tools" --node "$ST_D/node" --baseline "$ST_D/base" "$ST_D/pkg"
+  st_ref U02 "--tools with a symlink before '..', the fakes where bash's cd lands" "--tools: $w $ST_D/l/../tools"
+  st_dd "$S"; rm -rf -- "$ST_D/pkg"
+  a=$(cd -P -- "$ST_D/real/pkg" 2>/dev/null && pwd -P) || a="no real/pkg"
+  st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/base" "$ST_D/l/../pkg"
+  g="exit $R_RC|$(st_line)|last line $(tail -n 1 "$ST_D/r.out")|$(st_led '^arg .*/before\.mjs$')"
+  g="${g}spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/real" "$ST_D/l"
+  w="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|last line VERDICT SAME"
+  st_check "U03 PKG_DIR with a symlink before '..' and one package only (control): the package the kernel names runs" \
+    "$g" "$w|arg $a/bench/lite/a/before.mjs|spawns 1|tmp 0"
+
+  # U04 - U09: what a run without --only does with the entries under bench/lite that the pair glob passes over
+  # (Q-SR150-HIDDEN, Q-SR150-HIDDEN-ONLY). Refused: a dangling link under a plain name (U04), a dot-named directory
+  # that is a complete pair (U05). Controls: dot-named entries that are no pair and a plain file (U06), a link to a
+  # complete pair elsewhere (U07), and the fixtures of U05 and U04 with --only a (U08, U09: an entry --only does not
+  # select is not looked at). These rows run with the shell options this self-test was started with
+  b="$ST_D/pkg/bench/lite"; x="suite-run: 1 run(s) over 1 pair(s): 1 SAME, 0 DIFF, 0 NO-VERDICT"
+  w="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|$x|spawns 1|tmp 0"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  ln -s nowhere "$b/b" 2>/dev/null || true
+  st_run
+  st_ref U04 "no --only, a dangling link under a plain name beside pair a" \
+    "b: a dangling symlink under PKG_DIR/bench/lite is not a pair (remove it or repair it)"
+  st_pkg; st_pair a "$ST_G"; st_pair .c "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_run
+  st_ref U05 "no --only, a dot-named directory that is a complete pair beside pair a" \
+    ".c: a hidden directory with a lite.conf is never run (rename it, or move it out of bench/lite)"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  mkdir -p -- "$b/.cache"; : >"$b/.cache/f"; : >"$b/.keep"; : >"$b/notes.txt"
+  ln -s nowhere "$b/.#x" 2>/dev/null || true
+  st_run
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_check "U06 no --only, a dot-named directory with no lite.conf, a dot-named dangling link, two files (control)" \
+    "$g|tmp $(st_tmpn)" "$w"
+  st_pkg; st_pair a "$ST_G"; st_pair b "$ST_G"; st_tool deopt-diff 0 "$S"
+  rm -rf -- "$ST_D/else"; mkdir -p -- "$ST_D/else"
+  cp -R -- "$b/b" "$ST_D/else/b" 2>/dev/null || true
+  rm -rf -- "$b/b"; ln -s "$ST_D/else/b" "$b/b" 2>/dev/null || true
+  st_run
+  g="exit $R_RC|$({ grep ' deopt-diff: ' "$ST_D/r.out" || true; } | tr '\n' '|')"
+  g="$g$(grep '^suite-run: ' "$ST_D/r.out" || true)"
+  g="$g|spawns $(st_count '^== ' "$ST_D/led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/else"
+  x="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|b deopt-diff: VERDICT SAME (exit 0), new baseline"
+  st_check "U07 no --only, a link to a complete pair elsewhere beside pair a (control): both run" \
+    "$g" "$x|suite-run: 2 run(s) over 2 pair(s): 2 SAME, 0 DIFF, 0 NO-VERDICT|spawns 2|tmp 0"
+  st_pkg; st_pair a "$ST_G"; st_pair .c "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_run --only a
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_check "U08 --only a beside the dot-named pair of U05 (control): not selected, not looked at" \
+    "$g|tmp $(st_tmpn)" "$w"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  ln -s nowhere "$b/b" 2>/dev/null || true
+  st_run --only a
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_check "U09 --only a beside the dangling link of U04 (control): not selected, not looked at" \
+    "$g|tmp $(st_tmpn)" "$w"
+
   if [[ $ST_BAD -eq 0 ]]; then echo "self-test: $ST_OK check(s) ok"; FINAL=1; exit 0; fi
   echo "self-test: $ST_BAD check(s) FAILED ($ST_OK ok)"; FINAL=1; exit 1
 }
@@ -1414,6 +1492,10 @@ abs_dir() {
   [[ $p != -* ]] || p="./$p"
   [[ -d "$p" ]] || die "$1: not a directory: $2"
   ABS=$(cd -- "$p" 2>/dev/null && pwd) || die "$1: cannot enter the directory: $2"
+  # two readings of $p: [[ -d ]] asked the kernel, which follows a link and THEN takes '..'; bash's cd cancels
+  # '<link>/..' as text. Where the two name different directories, the one checked is not the one ABS names (its
+  # same-named neighbour would be run): refused unless ABS is the directory as given (lib/stage.sh does the same)
+  [[ "$ABS" -ef "$p" ]] || die "$1: cannot resolve the directory (a symlink before '..'?): $2"
   ABS=${ABS%/}
   nl_refuse "$1" "$ABS"
 }
@@ -1594,6 +1676,23 @@ if [[ -n "$ONLY" ]]; then
   done
   for x in "${ALL[@]}"; do [[ "$seen" != *"$US$x$US"* ]] || SEL+=("$x"); done
 else
+  # a run without --only (Q-SR150-HIDDEN, Q-SR150-HIDDEN-ONLY): two kinds of entry the `*/` glob above passes over
+  # in silence are refused here, before any spawn. A link under a plain name that leads nowhere: a pair somebody
+  # meant to have. A dot-named directory that carries a lite.conf: a pair that would never be run. Every other
+  # dot-named entry is no pair and is left alone (an editor's `.#name` lock link, a cache directory, a plain file).
+  # A pattern that matched nothing arrives as its own text, which names no entry: neither test holds for it
+  for d in "$LITE"/* "$LITE"/.[!.]* "$LITE"/..?*; do
+    x=${d##*/}
+    if [[ $x == .* ]]; then
+      if [[ -d "$d" ]] && [[ -e "$d/lite.conf" || -L "$d/lite.conf" ]]; then
+        nl_refuse "pair name" "$x"
+        die "$x: a hidden directory with a lite.conf is never run (rename it, or move it out of bench/lite)"
+      fi
+    elif [[ -L "$d" && ! -e "$d" ]]; then
+      nl_refuse "pair name" "$x"
+      die "$x: a dangling symlink under PKG_DIR/bench/lite is not a pair (remove it or repair it)"
+    fi
+  done
   SEL=("${ALL[@]}")
 fi
 
