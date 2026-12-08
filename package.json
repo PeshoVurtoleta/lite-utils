@@ -1,7 +1,7 @@
 {
   "name": "@zakkster/lite-utils",
   "version": "1.4.3",
-  "description": "Standalone V8-diagnostic CLIs (eight bash scripts, one node tool) with fail-closed verdicts",
+  "description": "Standalone V8-diagnostic CLIs (nine bash scripts, one node tool) with fail-closed verdicts",
   "type": "module",
   "sideEffects": false,
   "bin": {
@@ -13,7 +13,8 @@
     "ic-diff": "ic-diff.sh",
     "import-audit": "import-audit.sh",
     "inlining-budget-diff": "inlining-budget-diff.sh",
-    "shape-diff": "shape-diff.sh"
+    "shape-diff": "shape-diff.sh",
+    "suite-run": "suite-run.sh"
   },
   "files": [
     "alloc-per-op.mjs",
@@ -25,6 +26,7 @@
     "import-audit.sh",
     "inlining-budget-diff.sh",
     "shape-diff.sh",
+    "suite-run.sh",
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
