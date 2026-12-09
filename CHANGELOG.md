@@ -5,6 +5,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Tests
+
+- Repo-only; no shipped script changed. 12 new real-V8 mocks (`mocks/`, not in `npm test`; the maintainer's release
+  run): `ic-diff` `poly-to-mega-diff-offset` and `homomorphic-to-mega`, `inlining-budget-diff` `maglev-turbo-split`,
+  `import-audit` `nv-t2-01` .. `nv-t2-07` (7), `bytecode-budget` `array-destructure-grew` and
+  `using-vs-try-finally-grew` (Node 22 cannot parse `using`: its `expect_by_major` 22 is the documented driver-exit
+  NO-VERDICT, ruling A21). Corpus 244 -> 256 cases (ic-diff 20, inlining-budget-diff 17, bytecode-budget 21,
+  import-audit 93). 8 cases are held until the tools document their per-major / per-flag variance in `-h`
+  (rulings A16, A22).
+- `test/ic-diff-fixtures.test.mjs` (13 tests) and `test/allocation-diff-fixtures.test.mjs` (13 tests): the S-9
+  real-trace fixtures, replaying v26.8.2 captures through the built roots with a fake node (`replay-node.sh`).
+- `test/live-premises.test.mjs` (3 tests): the ArrayBufferDetaching DIRTY row on node 24 / 26, the turbolev
+  implication premise, one real-node suite-run round trip.
+- `test/mocks-runner.test.mjs`: the import-audit pins now count 93 cases.
+
 ## [1.5.0] - 2026-12-09
 
 Minor: suite-run, a tenth command, with the fixes of its 2026-12-08 audit. It is a runner over the seven

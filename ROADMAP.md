@@ -134,6 +134,10 @@ belong here.
   Status (code-size-diff, csd-130, 1.3.0): no `--fixtures` flag (`--self-test` takes no other argument).
   `test/code-size-diff-fixtures.test.mjs` replays 18 v26.8.2 `--log-code` traces (`test/fixtures/code-size-diff/node-26.8.2/`,
   node version and capture command in its PROVENANCE.txt) through the built root with `replay-node.sh`, a fake node.
+  Status (ic-diff + allocation-diff, neon-1209): no `--fixtures` flag. `test/ic-diff-fixtures.test.mjs` (13 tests) replays
+  6 v26.8.2 traces (`test/fixtures/ic-diff/node-26.8.2/`) and `test/allocation-diff-fixtures.test.mjs` (13 tests) replays
+  6 v26.8.2 runs (`test/fixtures/allocation-diff/node-26.8.2/`), each through the built root with its own `replay-node.sh`,
+  a fake node; node version and capture command in each PROVENANCE.txt.
 - S-10 ASCII-only sources and docs (U+00D7 and U+00B5 excepted). MIT (c) Zahary Shinikchiev.
 - S-11 LiteSignal keeps a vendored copy of `inlining-budget-diff.sh`; LiteUtils is the source of truth.
   LiteSignal pins it by sha256 in a test (the maintainer coordinates the LiteSignal side).
