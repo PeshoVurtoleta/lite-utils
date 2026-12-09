@@ -1,0 +1,84 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "diff",
+  "class": "LoadIC homomorphic -> megamorphic: a seventh map at another field offset (B 2.2.2)",
+  "kind": "change",
+  "claim": "ic-diff -h (Q-B123-H): > 4 maps sharing one Smi field handler end homomorphic (H) on V8 15.6, and a later map at another offset makes the site megamorphic (N) -> DIFF there; V8 14.6 has no H state, so N -> N reads SAME",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "get",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "get:",
+        "SAME"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      "get\tLoadIC\tx\tH"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "SAME --",
+        "DIFF --"
+      ]
+    },
+    "27": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "get:",
+          "DIFF"
+        ],
+        [
+          "before=1 after=0",
+          "get\tLoadIC\tx\tH"
+        ],
+        [
+          "before=0 after=1",
+          "get\tLoadIC\tx\tN"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --"
+      ]
+    }
+  }
+}

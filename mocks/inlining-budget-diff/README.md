@@ -1,4 +1,4 @@
-# `mocks/inlining-budget-diff/` -- inlining-budget-diff.sh (16 cases)
+# `mocks/inlining-budget-diff/` -- inlining-budget-diff.sh (17 cases)
 
 TurboFan and Maglev inlining decision diff.
 
@@ -18,6 +18,7 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool inlining-budget-diff
 | `guard-turbolev-refused` | `guard` | --v8-flags --turbolev refused before driver spawn (IB-G3) | inlining-budget-diff -h: --turbolev in --v8-flags is refused with exit 2 before any driver spawn | `NO-VERDICT` |
 | `limit-node22-maglev` | `limit` | Node 22 default tiers lack Maglev inlining trace (IB-L1) | inlining-budget-diff README: default tiers on node 22 read NO-VERDICT for maglev; use --tiers turbo on 22 | `SAME (v22:NO-VERDICT, v24:NO-VERDICT, v27:NO-VERDICT)` |
 | `lowered-budget-flag` | `change` | --v8-flags lowered max-inlined-bytecode-size separates tiny vs medium callee (IB-C4) | inlining-budget-diff -h: --v8-flags tuning applies to both sides and gates inlining decisions -> DIFF | `DIFF` |
+| `maglev-turbo-split` | `change` | callee between the Maglev max-size and the TurboFan bytecode limit: tiers split (B 2.4.1) | inlining-budget-diff -h: each tier is judged on its own trace; a callee that grows past Maglev's max-size but stays under TurboFan's max-inlined-bytecode-size reads TurboFan SAME and Maglev DIFF (cannot inline: big function) -> DIFF | `DIFF (v22:NO-VERDICT, v24:NO-VERDICT, v27:NO-VERDICT)` |
 | `only-fn-ignores-sibling` | `same` | --only-fn narrows verdict to target compile unit | inlining-budget-diff -h: --only-fn narrows verdict to lines naming --fn or made while compiling --fn -> SAME | `SAME` |
 | `poly-call-blocks-inline` | `change` | megamorphic callback blocks TurboFan inlining vs monomorphic call (V8 polymorphic call site) | inlining-budget-diff -h: monomorphic callback inlines into m0 while megamorphic 5-target callback does not -> DIFF | `DIFF` |
 | `teeth-wrong-expect` | `teeth` | runner teeth: deliberately wrong expectation must trip DIFF | PROPOSAL section 5: runner teeth control verifies a real DIFF is caught when SAME is expected | `SAME (teeth_got=DIFF)` |

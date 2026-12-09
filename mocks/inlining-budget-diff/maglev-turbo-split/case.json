@@ -1,0 +1,124 @@
+{
+  "tool": "inlining-budget-diff.sh",
+  "mode": "diff",
+  "class": "callee between the Maglev max-size and the TurboFan bytecode limit: tiers split (B 2.4.1)",
+  "kind": "change",
+  "claim": "inlining-budget-diff -h: each tier is judged on its own trace; a callee that grows past Maglev's max-size but stays under TurboFan's max-inlined-bytecode-size reads TurboFan SAME and Maglev DIFF (cannot inline: big function) -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "m0",
+    "--out",
+    "{out}",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "guard ok:",
+        "m0"
+      ],
+      [
+        "all decision lines: SAME --"
+      ],
+      [
+        "all decision lines: DIFF --"
+      ],
+      [
+        "before=0",
+        "[m0@ML]",
+        "cannot inline",
+        "SharedFunctionInfo g>",
+        "big function"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "null control",
+      "[m0@TF] Cannot consider"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: SAME --"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "no inlining decisions at all",
+          "does not run Maglev by default"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "null control",
+        "VERDICT DIFF",
+        "VERDICT SAME",
+        "[m0@TF] Cannot consider"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: SAME --"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "does not print non-small eager inlines",
+          "probe: 0 of 2"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "null control",
+        "VERDICT DIFF",
+        "VERDICT SAME",
+        "[m0@TF] Cannot consider",
+        "no inlining decisions at all"
+      ]
+    },
+    "27": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "guard ok:",
+          "m0"
+        ],
+        [
+          "all decision lines: SAME --"
+        ],
+        [
+          "=== maglev: NO-VERDICT",
+          "does not print non-small eager inlines",
+          "probe: 0 of 2"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "null control",
+        "VERDICT DIFF",
+        "VERDICT SAME",
+        "[m0@TF] Cannot consider",
+        "no inlining decisions at all"
+      ]
+    }
+  }
+}
