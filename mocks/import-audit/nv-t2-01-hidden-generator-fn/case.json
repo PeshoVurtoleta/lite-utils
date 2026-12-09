@@ -1,0 +1,63 @@
+{
+  "tool": "import-audit.sh",
+  "mode": "audit",
+  "class": "NV-T2-01 hidden %GeneratorFunction% own key added",
+  "kind": "change",
+  "claim": "import-audit: a key added on %GeneratorFunction% (HIDDEN intrinsic row) -> DIRTY G proto %GeneratorFunction%.__ia_gf [added], never CLEAN (kills a tool that lost the %GeneratorFunction% HIDDEN row)",
+  "files": {
+    "module": {
+      "src": "hidden-generator-fn.mjs",
+      "dir": "m",
+      "name": "m.mjs"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "{module}"
+  ],
+  "expect": {
+    "verdict": "DIRTY",
+    "text": [
+      [
+        "  G proto %GeneratorFunction%.__ia_gf [added] x1"
+      ]
+    ],
+    "forbid": [
+      "  G added ",
+      "  G changed ",
+      "  G deleted ",
+      "  G ctor ",
+      "  G static ",
+      "  G extensible",
+      "  G prototype",
+      "  H ",
+      "  E ",
+      "  L ",
+      "  M ",
+      "  P ",
+      "NO-VERDICT",
+      "[changed]",
+      "[deleted]",
+      "[extensible]",
+      "[prototype]"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        {
+          "stream": "stderr",
+          "all": [
+            "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold"
+          ]
+        }
+      ],
+      "forbid": [
+        "import-audit  node ",
+        "  NO-VERDICT -- "
+      ]
+    }
+  }
+}

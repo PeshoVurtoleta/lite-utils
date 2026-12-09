@@ -1,0 +1,47 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "array destructuring vs indexed reads bytecode growth (iterator protocol)",
+  "kind": "change",
+  "claim": "bytecode-budget -h: `const x = a[0], y = a[1]` -> `const [x, y] = a` (array destructuring runs the iterator protocol) grows bytecode length -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--fn",
+    "pick",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "pick: before 1 match(es):"
+      ],
+      [
+        "pick: after  1 match(es):"
+      ],
+      [
+        "pick:",
+        "DIFF",
+        "length multiset differs"
+      ],
+      [
+        "before=1 after=0"
+      ],
+      [
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)"
+    ]
+  }
+}

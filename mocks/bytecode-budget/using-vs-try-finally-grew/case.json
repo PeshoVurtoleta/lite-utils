@@ -1,0 +1,63 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "explicit resource management: try/finally dispose vs `using` declaration bytecode growth",
+  "kind": "change",
+  "claim": "bytecode-budget -h: try/finally dispose -> `using` declaration grows bytecode length -> DIFF; a driver that exits non-zero (Node 22 cannot parse `using`) reads NO-VERDICT (-h verdict reasons: 'driver exited <rc> in run <k>')",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--fn",
+    "useRes",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "useRes: before 1 match(es):"
+      ],
+      [
+        "useRes: after  1 match(es):"
+      ],
+      [
+        "useRes:",
+        "DIFF",
+        "length multiset differs"
+      ],
+      [
+        "before=1 after=0"
+      ],
+      [
+        "before=0 after=1"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "useRes:",
+          "NO-VERDICT",
+          "driver exited"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "SAME --"
+      ]
+    }
+  }
+}

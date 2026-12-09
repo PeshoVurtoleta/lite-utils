@@ -1,4 +1,4 @@
-# `mocks/bytecode-budget/` -- bytecode-budget.sh (19 cases)
+# `mocks/bytecode-budget/` -- bytecode-budget.sh (21 cases)
 
 Ignition bytecode length diff and --max gate.
 
@@ -9,6 +9,7 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool bytecode-budget
 | Case | Kind | Class | Claim | Expect |
 |---|---|---|---|---|
 | `aa-copy` | `aa` | A/A identical bytes in short vs long directory with non-zero bytecode length | bytecode-budget -h: byte-identical drivers read SAME with identical non-zero length multiset | `SAME` |
+| `array-destructure-grew` | `change` | array destructuring vs indexed reads bytecode growth (iterator protocol) | bytecode-budget -h: `const x = a[0], y = a[1]` -> `const [x, y] = a` (array destructuring runs the iterator protocol) grows bytecode length -> DIFF | `DIFF` |
 | `async-vs-sync-grew` | `change` | async function generator-frame bytecode overhead vs sync function (test262 AsyncFunction) | bytecode-budget -h: converting sync function to async function increases bytecode length -> DIFF | `DIFF` |
 | `default-param-grew` | `change` | default parameter and destructuring bytecode growth (test262 language/function-code) | bytecode-budget -h: adding default parameter and destructuring grows bytecode length -> DIFF | `DIFF` |
 | `file-mode-grew` | `change` | frozen-file mode (--before/--after --driver) function grew (11.A A8) | bytecode-budget -h: file mode stages frozen --before and --after modules beside --driver -> DIFF | `DIFF` |
@@ -26,4 +27,5 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool bytecode-budget
 | `rename-local` | `same` | rename local variable and add comments (BB-S1) | bytecode-budget -h: identical bytecode lengths after renaming local / comments -> SAME | `SAME` |
 | `same-name-order-swapped` | `same` | order of two same-name functions swapped (BB-S3) | bytecode-budget -h: lengths are compared as an order-free multiset -> SAME | `SAME` |
 | `shrank` | `change` | function bytecode shrank (BB-C2) | bytecode-budget -h: length multiset differs when function shrinks -> DIFF | `DIFF` |
+| `using-vs-try-finally-grew` | `change` | explicit resource management: try/finally dispose vs `using` declaration bytecode growth | bytecode-budget -h: try/finally dispose -> `using` declaration grows bytecode length -> DIFF; a driver that exits non-zero (Node 22 cannot parse `using`) reads NO-VERDICT (-h verdict reasons: 'driver exited <rc> in run <k>') | `DIFF (v22:NO-VERDICT)` |
 | `teeth-wrong-expect` | `teeth` | runner teeth: deliberately wrong expectation must trip DIFF | PROPOSAL section 5: runner teeth control verifies a real DIFF is caught when SAME is expected | `SAME (teeth_got=DIFF)` |

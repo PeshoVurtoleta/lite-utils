@@ -478,8 +478,8 @@ test('A7 report mode (csd-130 G-R, K-6): the live runner runs a report case (exi
 // `--list` prints a `cases: N` header, then one row per case (`<id padded to 40> <kind> ...`). The catalogue is the
 // `` | `id` | `` rows of mocks/import-audit/README.md. corpusProblems returns every finding (an empty list = clean):
 // header count, per-prefix tally, duplicates in each source, and each set against the other two, both directions.
-const IA_CASES = 86;
-const IA_TALLY = { aa: 1, c: 14, g: 6, l: 6, 'n-': 33, 'nv-': 14, s: 4, t: 7, teeth: 1 };
+const IA_CASES = 93;
+const IA_TALLY = { aa: 1, c: 14, g: 6, l: 6, 'n-': 33, 'nv-': 21, s: 4, t: 7, teeth: 1 };
 const iaPrefix = (id) => (/^teeth-/.test(id) ? 'teeth' : /^aa-/.test(id) ? 'aa' : /^nv-/.test(id) ? 'nv-'
     : /^n-/.test(id) ? 'n-' : /^[cglst]\d/.test(id) ? id[0] : `? (${id})`);
 function corpusProblems(listOut, catalogueText, dirs) {
@@ -576,7 +576,7 @@ test(A1_CTRL, { skip }, () => {
     const a = stageIaCopy('a1-nodir');
     rmSync(join(a.repo, 'mocks', 'import-audit', 'n-s-ps1-prevent-ext-obj'), { recursive: true });
     assert.deepEqual(corpusProblems(listOf(a, 'A1 drop dir'), readFileSync(catPath(a), 'utf8'), caseDirsOf(a.repo)), [
-        `--list count 85, want ${IA_CASES}`,
+        `--list count 92, want ${IA_CASES}`,
         '--list prefix n-: 32, want 33',
         'catalogue id n-s-ps1-prevent-ext-obj not in --list',
         'catalogue id n-s-ps1-prevent-ext-obj not a dir',

@@ -1,4 +1,4 @@
-# `mocks/import-audit/` -- import-audit.sh (86 cases)
+# `mocks/import-audit/` -- import-audit.sh (93 cases)
 
 Import side-effect audit: a module is imported in a fresh driver and the audit reads CLEAN, DIRTY (with G / H / E / L
 / M / P records) or NO-VERDICT. Mode `audit` (verdict words `CLEAN` / `DIRTY` / `NO-VERDICT`).
@@ -8,9 +8,10 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool import-audit
 ```
 
 Catalog source: the `case.json` files in this directory (37 G6 cases, `t14d` / `t14g`, 33 `n-*` cases, 14 `nv-t1-*`
-cases). `Inv` is the RESEARCH 3.6 inventory id (IA-*), the N-* v2 class id (the `n-*` cases and `t14c` / `t14d`),
-`T14` for the other `t14*` rows, the neon-verify id NV-T1-* (the `nv-t1-*` cases), or `-` (the teeth case). The last
-column carries a premise or a catalog note where one exists, else `-`.
+cases, 7 `nv-t2-*` cases). `Inv` is the RESEARCH 3.6 inventory id (IA-*), the N-* v2 class id (the `n-*` cases and
+`t14c` / `t14d`), `T14` for the other `t14*` rows, the neon-verify id NV-T1-* (the `nv-t1-*` cases) or NV-T2-* (the
+`nv-t2-*` cases, the neon 2026-12-09 verify batch), or `-` (the teeth case). The last column carries a premise or a
+catalog note where one exists, else `-`.
 
 | Case | Kind | Class | Claim | Expect | Inv | Premise / notes |
 |---|---|---|---|---|---|---|
@@ -88,6 +89,13 @@ column carries a premise or a catalog note where one exists, else `-`.
 | `nv-t1-19-hasref-tamper` | `change` | NV-T1-19 Timeout.prototype.hasRef replaced (module-private class, primordial hasRef) | import-audit: an unref-ed interval whose prototype hasRef is patched to return true -> DIRTY H Timeout(unref), never CLEAN (kills neon T1-19) | `DIRTY` | NV-T1-19 | - |
 | `nv-t1-23-dup-baseline-fd3` | `guard` | NV-T1-23 module writes a second B baseline line to fd 3 (FD3_CHECK_AWK b_ok == 1) | import-audit: a forged B line on fd 3 (b=2) reads NO-VERDICT (fd-3 check failed in run 1: empty or malformed baseline snapshot), never CLEAN (kills neon T1-23) | `NO-VERDICT` | NV-T1-23 | - |
 | `nv-t1-25-fd3-hold` | `guard` | NV-T1-25 detached grandchild holds ONLY fd 3 past --timeout (drain checks the fd-3 cat exit) | import-audit: a detached /bin/sleep 10 inheriting only fd 3 is bounded by --timeout 6 and reads NO-VERDICT (fd 1/3 held open by a descendant, drain cat exit 0/<n>), never CLEAN (kills neon T1-25) | `NO-VERDICT` | NV-T1-25 | - |
+| `nv-t2-01-hidden-generator-fn` | `change` | NV-T2-01 hidden %GeneratorFunction% own key added | import-audit: a key added on %GeneratorFunction% (HIDDEN intrinsic row) -> DIRTY G proto %GeneratorFunction%.__ia_gf [added], never CLEAN (kills a tool that lost the %GeneratorFunction% HIDDEN row) | `DIRTY` | NV-T2-01 | - |
+| `nv-t2-02-hidden-async-generator-fn` | `change` | NV-T2-02 hidden %AsyncGeneratorFunction% own key added | import-audit: a key added on %AsyncGeneratorFunction% (HIDDEN intrinsic row) -> DIRTY G proto %AsyncGeneratorFunction%.__ia_agf [added], never CLEAN (kills a tool that lost the %AsyncGeneratorFunction% HIDDEN row) | `DIRTY` | NV-T2-02 | - |
+| `nv-t2-03-hidden-async-fn` | `change` | NV-T2-03 hidden %AsyncFunction% own key added | import-audit: a key added on %AsyncFunction% (HIDDEN intrinsic row) -> DIRTY G proto %AsyncFunction%.__ia_af [added], never CLEAN (kills a tool that lost the %AsyncFunction% HIDDEN row) | `DIRTY` | NV-T2-03 | - |
+| `nv-t2-04-hidden-set-iter` | `change` | NV-T2-04 hidden %SetIterator% own key added | import-audit: a key added on %SetIterator% (HIDDEN intrinsic row) -> DIRTY G proto %SetIterator%.__ia_si [added], never CLEAN (kills a tool that lost the %SetIterator% HIDDEN row) | `DIRTY` | NV-T2-04 | - |
+| `nv-t2-05-hidden-string-iter` | `change` | NV-T2-05 hidden %StringIterator% own key added | import-audit: a key added on %StringIterator% (HIDDEN intrinsic row) -> DIRTY G proto %StringIterator%.__ia_sti [added], never CLEAN (kills a tool that lost the %StringIterator% HIDDEN row) | `DIRTY` | NV-T2-05 | - |
+| `nv-t2-06-hidden-regexp-string-iter` | `change` | NV-T2-06 hidden %RegExpStringIterator% own key added | import-audit: a key added on %RegExpStringIterator% (HIDDEN intrinsic row) -> DIRTY G proto %RegExpStringIterator%.__ia_rsi [added], never CLEAN (kills a tool that lost the %RegExpStringIterator% HIDDEN row) | `DIRTY` | NV-T2-06 | - |
+| `nv-t2-07-als-clean-control` | `same` | NV-T2-07 AsyncLocalStorage run at import reads CLEAN (must-be-clean control beside N-H3) | import-audit: new AsyncLocalStorage().run(...) at import has no G / H / E / L / M / P record -> CLEAN, never DIRTY P PromiseHook (kills a tool that reports a PromiseHook record for ALS use) | `CLEAN` | NV-T2-07 | - |
 | `s01-empty` | `same` | IA-S1 empty ESM module (PR:93) | import-audit: an ESM module with no side effect reads CLEAN with no G / H / E / L / M / P record | `CLEAN` | IA-S1 | - |
 | `s02-cjs-clean` | `same` | IA-S2 clean CommonJS module (PR:115) | import-audit: a CommonJS module that only sets module.exports reads CLEAN | `CLEAN` | IA-S2 | - |
 | `s04-dash-dir` | `same` | IA-S4 module in a directory named "-" given as a relative path after -- (PR:182, RP:861-862) | import-audit: MODULE -/m.mjs (cwd = its parent, after --) resolves through the dirname "-" guard and reads CLEAN | `CLEAN` | IA-S4 | - |
