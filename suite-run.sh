@@ -636,23 +636,40 @@ st_run0() {
   ST_ENV=(); ST_CWD=""
 }
 st_run() { st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/base" ${1+"$@"} "$ST_D/pkg"; }
+# st_live pid: 0 iff the pid answers kill -0 AND ps shows it in a state other than Z. kill -0 answers for a zombie
+# too, and a killed orphan stays one until its new parent reaps it (later still on a loaded host); an empty ps answer
+# is unmeasured: live while the pid still answers kill -0
+st_live() {
+  local s
+  kill -0 "$1" 2>/dev/null || return 1
+  s=$(ps -o stat= -p "$1" 2>/dev/null) || s=""
+  s=${s// /}
+  [[ -n $s ]] || { kill -0 "$1" 2>/dev/null; return; }
+  [[ $s != Z* ]]
+}
 # st_reap: SIGKILL by pid what the fakes of a timeout row left ($ST_D/pids), a pid only while it is still in the
-# process group it logged (a recycled pid is never touched). ST_ALIVE = how many were still there. st_dead: the same
-# after waiting up to ~3 s for those pids to leave the process table (a killed orphan is reaped a moment later)
+# process group it logged (a recycled pid is never touched). ST_ALIVE = how many were still there (st_live), ST_LEFT
+# their command names. Pass 1 STOPs every verified pid, pass 2 KILLs them: a ledger process must not act on a
+# sibling's death (killed one by one, the watchdog subshell whose sleep died first ran on, into a `sleep 3` of its own
+# that no ledger line named). st_dead: the same after waiting up to ~3 s for those pids to leave the process table
+# (a killed orphan is reaped a moment later)
 # st_reap first gives back the mode a row still holds (st_unlock): sr_cleanup calls it just before its rm -rf of
 # ST_D, and rm cannot empty a directory this uid may not read -- a self-test that ends between a row's st_lock and
 # its st_unlock would leave that directory behind
 st_reap() {
-  local p g
+  local p g c ks=()
   st_unlock
-  ST_ALIVE=0
+  ST_ALIVE=0; ST_LEFT=""
   [[ -f "$ST_D/pids" ]] || return 0
   while read -r p g; do
     case "$p$g" in ''|*[!0-9]*) continue ;; esac
-    kill -0 "$p" 2>/dev/null || continue
+    st_live "$p" || continue
     ST_ALIVE=$((ST_ALIVE + 1))
-    [[ "$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ')" != "$g" ]] || kill -KILL "$p" 2>/dev/null || true
+    c=$(ps -o comm= -p "$p" 2>/dev/null) || c=""
+    c=${c##*/}; ST_LEFT="${ST_LEFT:+$ST_LEFT }${c:-?}"
+    [[ "$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ')" != "$g" ]] || { kill -STOP "$p" 2>/dev/null || true; ks+=("$p"); }
   done <"$ST_D/pids"
+  for p in ${ks[@]+"${ks[@]}"}; do kill -KILL "$p" 2>/dev/null || true; done
   rm -f -- "$ST_D/pids"
 }
 st_dead() {
@@ -661,7 +678,7 @@ st_dead() {
     any=0
     while read -r p g; do
       case "$p" in ''|*[!0-9]*) continue ;; esac
-      ! kill -0 "$p" 2>/dev/null || any=1
+      ! st_live "$p" || any=1
     done <"$ST_D/pids"
     [[ $any -eq 0 ]] || { sleep 0.1; k=$((k + 1)); }
   done
@@ -988,6 +1005,7 @@ self_test() {
       kill -KILL "$rd" 2>/dev/null || true
       wait "$rd" 2>/dev/null || true
       b="$b|stderr bytes $(($(wc -c <"$ST_D/r.err")))|orphans ended by ledger pid: $np, left $ST_ALIVE"
+      [[ $ST_ALIVE -eq 0 ]] || b="$b ($ST_LEFT)"
       rm -f -- "$ST_D/efifo"
     fi
   fi

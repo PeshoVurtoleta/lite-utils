@@ -52,13 +52,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Tests
 
-- The runner's test files, 316 tests in six files. `test/suite-run-audit.test.mjs` (183): the 2026-12-08 audit rows
+- The runner's test files, 317 tests in six files. `test/suite-run-audit.test.mjs` (183): the 2026-12-08 audit rows
   (the teeth rows also run on the 925c893 root read from history).
   `test/suite-run.test.mjs` (66): staged pairs and the P0 rows (the
   five defects of the frozen research draft, each non-null on the draft (P0-a only under bash < 4.4)).
   `test/suite-run-g1.test.mjs` (44): the runner core (refusals, conformance cases, worst-exit rule, baseline moves, the
-  timeout census, the exact argv order for all seven tools). `test/suite-run-selftest.test.mjs` (3): the gate of
-  `suite-run.sh --self-test`, which prints 138 `ok` lines. `test/suite-run-stage.test.mjs` (9): the seventh refusal and
+  timeout census, the exact argv order for all seven tools). `test/suite-run-selftest.test.mjs` (4): the gate of
+  `suite-run.sh --self-test`, which prints 138 `ok` lines, and row SR-CI1: a PATH `ps` shim makes the self-test's
+  cleanup race certain (red on the fd5e719 root). `test/suite-run-stage.test.mjs` (9): the seventh refusal and
   the two-pair stage probe. `test/suite-run-mutants.test.mjs` (11): the mutants, each making exactly its pinned checks
   non-null. `test/suite-run-rows.mjs` and `test/suite-run-g1-rows.mjs` are helpers with no tests of their own.
 - `test/pack.test.mjs`: new rows for the packaging (the `suite-run` bin / `files[]` / description pins, one

@@ -459,7 +459,16 @@ row('A17viii', 'a FIFO at base/a/deopt-diff.log is refused as not a regular file
     assert.equal(hasTxt(r, XF('a', c.at)), false, 'OLD has no refusal text');
 });
 // A17 (vi): RULED (Q-SR150-B2-A17VI (a)): an unreadable D/base/a -> `--baseline: cannot resolve`. Kills: a silent pass.
+// The OLD control asserts only what was measured (ruling A8), two legs: macOS rm -rf in a mode-000 dir exits 0, the tool spawns
+// (<= 1) and the run dies on a write; a GNU / uutils rm errors on EACCES before the spawn (0). The 2nd leg plants a GNU-like rm.
 const root0 = typeof process.getuid === 'function' && process.getuid() === 0;
+const A17_TAIL = ['suite-run: unexpected error (exit 1)', 'VERDICT NO-VERDICT'];
+function a17Old(r, a, spawnsOk, what) {
+    assert.equal(hasTxt(r, XR(a)), false, `${what}: OLD has no refusal text; stderr: ${r.stderr}`);
+    assert.equal(r.status, 2, `${what}: status; stderr: ${r.stderr}`);
+    assert.deepEqual(r.errLines.slice(-2), A17_TAIL, `${what}: stderr ends; stderr: ${r.stderr}`);
+    assert.ok(spawnsOk(r.spawns), `${what}: spawns ${r.spawns}; stderr: ${r.stderr}`);
+}
 for (const [bn, getRoot, isOld] of BUILDS) {
     const skip = root0 ? 'uid 0: mode 000 stays searchable, the row cannot bite' : (isOld ? histSkip(haveOld) : false);
     test(`A17vi D/base/a with mode 000 is ${isOld ? 'not refused (must-fail control)' : 'refused as cannot resolve'} [${bn}]`, { skip }, () => withEnv(mkEnv, (e) => {
@@ -470,11 +479,28 @@ for (const [bn, getRoot, isOld] of BUILDS) {
         try {
             const r = runRoot(getRoot(), e, {}, `A17vi ${bn}`);
             if (!isOld) assertRef(r, e, XR(a), true);
-            else {
-                assert.equal(hasTxt(r, XR(a)), false, 'OLD has no refusal text');
-                assert.ok(r.spawns >= 1 || r.status !== 2, `OLD: not the NEW refusal (status ${r.status}, spawns ${r.spawns})`);
-            }
+            else a17Old(r, a, (n) => n <= 1, 'OLD host rm');
         } finally { chmodSync(a, 0o755); }
+        if (!isOld) return;
+        // 2nd leg: a GNU-like rm first on PATH (its wording is ours): EACCES under -f is an error before the spawn
+        const sh = realpathSync(mkdtempSync(join(tmpdir(), 'sra-rm-')));
+        const realRm = existsSync('/bin/rm') ? '/bin/rm' : '/usr/bin/rm';
+        const dn = existsSync('/usr/bin/dirname') ? '/usr/bin/dirname' : '/bin/dirname';
+        writeFileSync(join(sh, 'rm'), `#!/bin/bash\nfor a in "$@"; do case $a in -*) continue ;; esac; d=$(${dn} -- "$a")\n` +
+            `  if [ -d "$d" ] && [ ! -x "$d" ]; then echo "rm: cannot remove '$a': Permission denied" >&2; exit 1; fi; done\nexec ${realRm} "$@"\n`, { mode: 0o755 });
+        try {
+            withEnv(mkEnv, (e2) => {
+                pairAt(e2.pkg, 'a');
+                const a2 = join(e2.base, 'a');
+                mkdirSync(a2, { recursive: true });
+                chmodSync(a2, 0o000);
+                try {
+                    const r2 = runRoot(getRoot(), e2, { env: { PATH: `${sh}:${process.env.PATH}` } }, `A17vi ${bn} gnu-rm`);
+                    a17Old(r2, a2, (n) => n === 0, 'OLD GNU-like rm');
+                    assert.equal(r2.errLines[0], `rm: cannot remove '${join(a2, 'deopt-diff.out')}': Permission denied`, `shim line first; stderr: ${r2.stderr}`);
+                } finally { chmodSync(a2, 0o755); }
+            });
+        } finally { rmSync(sh, { recursive: true, force: true }); }
     }));
 }
 

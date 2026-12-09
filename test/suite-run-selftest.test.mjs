@@ -12,13 +12,25 @@
 //        (the runner then accepts VERDICT ZERO): exit 1, a `FAIL C15` line (the ZERO conformance row), 0 entries left.
 //   ST3  `--self-test` takes no other argument: four argument shapes each rc 2, stdout empty, stderr exactly
 //        2 lines (`suite-run: ...`, `VERDICT NO-VERDICT`), and no self-test dir made.
+//   SR-CI1 (sr-150-ci unit B, ruling Q-SR150CI-J04): J04's reap of what a SIGKILLed runner left must not let one
+//        ledger process act on the death of a sibling. A POSIX sh `ps` shim first on PATH widens the race window at
+//        the one point it exists: while J04's st_reap examines the watchdog subshell W (pids.k present, fd9.led holds
+//        the `sleep 8` and `sleep 300` lines, the real `ps -o command=` of the pid names suite-run) the shim logs
+//        `reap-wait` and holds that ps call until an EVENT: W ran on (its own `sleep 3` reached the shim in the
+//        runner tree: `ran-on` + srci.s3, logged `s3`), or W or a child of W is stopped (`stopped` /
+//        `child-stopped`); 10 s without either logs `bound`. NEW (the LIVE root): exit 0, `self-test: 138 check(s)
+//        ok`, >= 1 reap-wait, 0 ran-on, 0 bound. Teeth: the fd5e719 root from git history (sha256 prefix pinned;
+//        CI=true fails a missing history, locally it is a skip with the reason) under the same shim: >= 1 ran-on.
+//        Race 2 of the ruling (kill -0 answers for a zombie that a loaded host reaps late) has NO deterministic gate
+//        here: st_live's stat check is REPORTED by CI only (Q-SR150CI-J04).
 // The 14 B2 mutants of PLAN-G1 TASK 8 live in the lane evidence (not in npm test).
 // Spawns only via capSync (spawn-cap.mjs; S5 census).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { capSync } from './spawn-cap.mjs';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync, readdirSync }
-    from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync, readdirSync,
+    accessSync, constants as FS } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -131,4 +143,99 @@ test('ST3 --self-test takes no other argument: four shapes each rc 2, empty stdo
         assert.equal(E[1], 'VERDICT NO-VERDICT', what);
         assert.deepEqual(entries(tmp), [], `${JSON.stringify(args)}: entries left in the private TMPDIR`);
     }
+});
+
+// ---- SR-CI1 (J04 reap races) ------------------------------------------------------------------------------------
+const OLD_COMMIT = 'fd5e719';
+const OLD_SHA_PREFIX = '42e3d93f';
+const CI_STRICT = process.env.CI === 'true';
+const SRCI_CAP = 300000;
+const oldShow = skip ? null : capSync('git', ['-C', PKG, 'show', `${OLD_COMMIT}:suite-run.sh`],
+    { env: cleanEnv(), maxBuffer: 1 << 26 }, 30000, `git show ${OLD_COMMIT}:suite-run.sh`);
+const haveOld = oldShow !== null && oldShow.status === 0
+    ? true : `no git history with ${OLD_COMMIT}:suite-run.sh: the teeth leg not checked, never passed`;
+// the first executable <name> on an absolute PATH entry, resolved when the shim is written
+function which(name) {
+    for (const d of (process.env.PATH || '').split(delimiter)) {
+        if (!d.startsWith('/')) continue;
+        const p = join(d, name);
+        try { accessSync(p, FS.X_OK); return p; } catch { /* next entry */ }
+    }
+    return null;
+}
+// the ps shim of SR-CI1 (header): runner-tree context = TMPDIR ends in /rtmp; any other context reacts to a -p query
+function psShim(ps, sl) {
+    return [
+        '#!/bin/sh',
+        `R='${ps}'; Z='${sl}'`,
+        'case "${TMPDIR-}" in',
+        '  */rtmp)',
+        '    S=${TMPDIR%/rtmp}',
+        '    if [ -f "$S/pids.k" ] && grep -q \'^sleep 8: \' "$S/fd9.led" 2>/dev/null &&',
+        '        grep -q \'^sleep 300: \' "$S/fd9.led" 2>/dev/null; then',
+        '      echo ran-on >>"$SRCI_LOG"; : >"$S/srci.s3"',
+        '    fi ;;',
+        '  *)',
+        '    q=""; x=""',
+        '    for a in "$@"; do [ "$x" != -p ] || q=$a; x=$a; done',
+        '    if [ -n "$q" ]; then',
+        '      for k in "${TMPDIR:-/tmp}"/*/pids.k; do',
+        '        [ -f "$k" ] || continue',
+        '        S=${k%/pids.k}',
+        '        grep -q \'^sleep 8: \' "$S/fd9.led" 2>/dev/null && grep -q \'^sleep 300: \' "$S/fd9.led" 2>/dev/null ||',
+        '          continue',
+        '        case $("$R" -o command= -p "$q" 2>/dev/null) in *suite-run*) ;; *) continue ;; esac',
+        '        echo reap-wait >>"$SRCI_LOG"; n=0',
+        '        while :; do',
+        '          if [ -f "$S/srci.s3" ]; then echo s3 >>"$SRCI_LOG"; break; fi',
+        '          case $("$R" -o stat= -p "$q" 2>/dev/null | tr -d \' \') in T*) echo stopped >>"$SRCI_LOG"; break ;; esac',
+        '          if "$R" -A -o ppid= -o stat= 2>/dev/null | awk -v p="$q" \'$1 == p && $2 ~ /^T/ { f = 1 } END { exit !f }\'',
+        '          then echo child-stopped >>"$SRCI_LOG"; break; fi',
+        '          if [ "$n" -ge 100 ]; then echo bound >>"$SRCI_LOG"; break; fi',
+        '          "$Z" 0.1; n=$((n + 1))',
+        '        done',
+        '        break',
+        '      done',
+        '    fi ;;',
+        'esac',
+        'exec "$R" "$@"',
+        '',
+    ].join('\n');
+}
+function srciRun(root, what) {
+    const ps = which('ps'), sl = which('sleep');
+    assert.ok(ps !== null && sl !== null, `no absolute ps / sleep on PATH (ps ${ps}, sleep ${sl})`);
+    const d = mk('srci');
+    assert.ok(!/suite-run|'/.test(d + ps + sl), `a path names suite-run or holds a quote: ${d} ${ps} ${sl}`);
+    const shim = join(d, 'shim'), tmp = join(d, 'tmp'), log = join(d, 'srci.log'), cwd = mk('cwd');
+    mkdirSync(shim); mkdirSync(tmp);
+    writeFileSync(join(shim, 'ps'), psShim(ps, sl)); chmodSync(join(shim, 'ps'), 0o755);
+    const env = cleanEnv({ PWD: cwd, TMPDIR: tmp, SRCI_LOG: log, PATH: shim + delimiter + (process.env.PATH || '') });
+    const r = capSync(BASH, [root, '--self-test'], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 }, SRCI_CAP, what);
+    const L = existsSync(log) ? lines(readFileSync(log, 'utf8')) : [];
+    return { r, L, n: (w) => L.filter((l) => l === w).length, pic: `SRCI_LOG: ${JSON.stringify(L)}\n${msg(r)}` };
+}
+
+test('SR-CI1 J04 reap: no ledger process runs on after a sibling is killed (PATH ps shim)', { skip }, (t) => {
+    const a = srciRun(ROOT, 'suite-run --self-test (SR-CI1 NEW, ps shim)');
+    assert.equal(a.r.status, 0, a.pic);
+    const L = lines(a.r.stdout);
+    assert.equal(L[L.length - 1], 'self-test: 138 check(s) ok', a.pic);
+    assert.ok(a.n('reap-wait') >= 1, `NEW: the shim never held a ps call on the watchdog subshell\n${a.pic}`);
+    assert.equal(a.n('ran-on'), 0, `NEW: a ledger process ran on after a sibling was killed\n${a.pic}`);
+    assert.equal(a.n('bound'), 0, `NEW: a held ps call ended by its 10 s bound, not by an event\n${a.pic}`);
+    t.diagnostic(`SR-CI1 NEW SRCI_LOG: ${JSON.stringify(a.L)}`);
+    // teeth: the fd5e719 root (st_reap KILLs in ledger order) under the same shim
+    if (haveOld !== true) {
+        if (CI_STRICT) assert.fail(`${haveOld} (CI=true: a history row fails, never skips)`);
+        t.skip(haveOld);
+        return;
+    }
+    const sha = createHash('sha256').update(oldShow.stdout).digest('hex');
+    assert.ok(sha.startsWith(OLD_SHA_PREFIX), `${OLD_COMMIT}:suite-run.sh is sha256 ${sha}, want a prefix of ${OLD_SHA_PREFIX}`);
+    const old = join(mk('old'), 'suite-run.sh');
+    writeFileSync(old, oldShow.stdout); chmodSync(old, 0o755);
+    const o = srciRun(old, `suite-run --self-test (SR-CI1 teeth, ${OLD_COMMIT}, ps shim)`);
+    t.diagnostic(`SR-CI1 ${OLD_COMMIT} SRCI_LOG: ${JSON.stringify(o.L)}`);
+    assert.ok(o.n('ran-on') >= 1, `${OLD_COMMIT}: no ran-on (the watchdog did not run on after its sleep was killed)\n${o.pic}`);
 });
