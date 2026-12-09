@@ -1,6 +1,6 @@
 {
   "name": "@zakkster/lite-utils",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "description": "Standalone V8-diagnostic CLIs (nine bash scripts, one node tool) with fail-closed verdicts",
   "type": "module",
   "sideEffects": false,

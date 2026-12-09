@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-09
+
+Minor: suite-run, a tenth command, with the fixes of its 2026-12-08 audit. It is a runner over the seven
+driver-pair tools, not a tool. No other shipped script changed; no flag, exit-code meaning, verdict or reason string
+of the nine tools changed.
+
 ### Added
 
 - suite-run (`suite-run.sh`, `bin: suite-run`, in `files[]`): a new, tenth command. It is the runner, not a tool: it
@@ -27,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   there. Locking is the caller's: hold ONE lock around the whole run. It does not run import-audit or alloc-per-op.
   `--self-test` runs canned checks on fake tools (exit 0 / 1), `-h` exits 2. Tier: the runner's logic is
   DETERMINISTIC; a verdict on a real pair is STATISTICAL (REPORTED only). bash >= 3.2.
-  The 2026-12-08 audit fixes are part of this entry (suite-run is unreleased). New refusals, exit 2 with nothing
+  The 2026-12-08 audit fixes are part of this entry (first released in 1.5.0). New refusals, exit 2 with nothing
   spawned: on a run without `--only`, a hidden (dot-named) directory that holds a `lite.conf` or cannot be searched
   (a name that starts with '.' is never a pair; a hidden directory without a `lite.conf` and a hidden dangling link are
   ignored), and a dangling link under a plain name; a `PKG_DIR` or `--tools` path with a symlink before `..` that names

@@ -31,7 +31,7 @@ A tenth command, `suite-run`, is a runner and not a tool (its own section): it d
 driver-pair tools over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.4.3), three ways:
+Install (version 1.5.0), three ways:
 
 ```bash
 # 1. from the npm registry

@@ -38,8 +38,14 @@ push CI (run 47614117063). The import-audit self-test re-runs a stub check once 
 60s bound (7da3c45, Q-LR3C-F1 (a), LEDGER #214; a real audit still reads NO-VERDICT naming the kill), and the
 alloc-per-op-fixb A-B7 gate row runs inside the --n 100000 band (test only, LEDGER #215). The stall cause stays a
 host fact (not reproduced locally).
-Next: the L12 bytecode-context and L9 deopt-dependent minors. The guard fix F-H1 is
-PARKED per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d mechanism (UNVERIFIED).
+1.5.0 RELEASED 2026-12-09 (release step prepared by rel-150; the maintainer tags v1.5.0 on the commit that carries
+this line and publishes npm 1.5.0): suite-run, the tenth command (post-1.0 item 6, L6), a runner over the seven
+driver-pair tools, with the fixes of its 2026-12-08 audit (19189d7, 02f5d92, aa213aa, 5ad23bd, fd5e719) and of its
+two hosted-CI reds on aa213aa (c5222eb: the A17vi control row, the self-test reap). QM-2 (a): the import-audit
+audit fixes ship as 1.5.1.
+Next: 1.5.1 (the import-audit audit fixes), then the L12 bytecode-context and L9 deopt-dependent minors. The guard
+fix F-H1 is PARKED per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d
+mechanism (UNVERIFIED).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
 ## 0. Scope
