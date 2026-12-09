@@ -98,6 +98,16 @@
 
 unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS   # Q-ENV: no tool run sees one
 unset CDPATH ME   # before the prologue (SELF, every cd); ME: inlining-budget-diff would default --fn to $ME
+# What the caller's shell hands down must not change this runner's greps, redirects or globs. GREP_OPTIONS: BSD grep
+# still reads it (an inherited -o emptied the head split and moved every baseline). SHELLOPTS, or a BASH_ENV file,
+# can start this shell with noglob / noclobber / dotglob / nullglob / failglob on: the pair glob then finds nothing
+# or too much, `>file` refuses a baseline file that exists, and the hidden scan needs an unmatched pattern to stay
+# as its own text. All off before the prologue, so before the first glob and the first redirect.
+# Q-B3A-SHELLOPTS-TOOLS (accepted): bash rewrites an exported SHELLOPTS / BASHOPTS on these two lines, so a tool
+# started below does not inherit those five options either
+unset GREP_OPTIONS
+set +f +C
+shopt -u dotglob nullglob failglob
 # @include lib/prologue.sh
 # @include lib/common.sh
 # @include lib/stage.sh
@@ -121,10 +131,13 @@ sr_cleanup() {
 # takes the two `||` arms). bash >= 5 writes the notice of a job this handler killed ("line N: PID Killed ...") to
 # fd 2 when it forks a later $( ), and that line is not the runner's: every $( ) in between runs on /dev/null. The
 # first exec stays BELOW the SIG_HOLD guard: above it, a held signal would overwrite the fd 9 of the spawn window
+# QUIT, USR1, USR2 and ALRM come here too: lib's sig_arm keeps INT / TERM / HUP, the other four are armed on the
+# line after the sr_exit_chain call, the first point where this _sig and the EXIT chain both exist. Untrapped, one
+# of them ended the runner at once (bash >= 5 just ignores QUIT) and left the tool's group and the watchdog running
 _sig() {
   [[ -z "$FINAL" ]] || return 0
   [[ -z "$SIG_HOLD" ]] || { [[ -n "$SIG_PEND" ]] || SIG_PEND=$1; return 0; }
-  trap '' INT TERM HUP
+  trap '' INT TERM HUP QUIT USR1 USR2 ALRM
   exec 9>&2 2>/dev/null || exec 9>&- 2>/dev/null
   if [[ -n "$SIG_WPID" ]]; then
     kill -KILL -- -"$SIG_WPID" 2>/dev/null || true
@@ -150,6 +163,7 @@ sr_exit_chain() {
   trap "sr_rc=\$?; set +e; sr_cleanup; (exit \$sr_rc); $old" EXIT
 }
 sr_exit_chain
+trap '_sig QUIT' QUIT; trap '_sig USR1' USR1; trap '_sig USR2' USR2; trap '_sig ALRM' ALRM
 
 # ---------------------------------------------------------------------------------------------
 # options (every check below runs before any spawn, mkdir or write)
@@ -1315,7 +1329,7 @@ fi
 # node: resolved once, never started here
 if [[ "$NODE_ARG" == */* ]]; then NODE_BIN=$NODE_ARG
 else NODE_BIN=$(command -v -- "$NODE_ARG" 2>/dev/null) || die "--node: '$NODE_ARG' not found on PATH"; fi
-[[ "$NODE_BIN" == /* ]] || { [[ "$NODE_ARG" == */* ]] || die "--node: '$NODE_ARG' is not an executable file on PATH"
+[[ "$NODE_BIN" == /* ]] || { [[ "$NODE_BIN" == */* ]] || die "--node: '$NODE_ARG' is not an executable file on PATH"
   NODE_BIN="$PWD/$NODE_BIN"; }
 nl_refuse "--node" "$NODE_BIN"
 [[ -f "$NODE_BIN" && -x "$NODE_BIN" ]] || die "--node is not an executable file: $NODE_BIN"
@@ -1415,6 +1429,7 @@ pair_form() {
     [[ -z "$3" ]] || die "$1: module= is the staged form's key (driver.mjs + module=<REL>): this pair has no driver.mjs"
     [[ -f "$2/before.mjs" ]] || die "$1: before.mjs is missing or not a regular file"
     [[ -f "$2/after.mjs" ]] || die "$1: after.mjs is missing or not a regular file"
+    [[ -r "$2/before.mjs" && -r "$2/after.mjs" ]] || die "$1: before.mjs or after.mjs is not readable"
     PF_B="$2/before.mjs"; PF_A="$2/after.mjs"
     return 0
   fi
@@ -1455,24 +1470,38 @@ done
 SEL=()
 if [[ -n "$ONLY" ]]; then
   split_csv "--only" "$ONLY"
-  seen=$US
+  # SEEN_ONLY: the names given so far, each compared whole. (One 0x1f-joined string also "held" a pair whose own
+  # name has a 0x1f byte between two given names.) The ${A[@]+...} form: bash 3.2 + set -u on an empty array
+  SEEN_ONLY=()
   for n in "${CSV[@]}"; do
-    [[ "$seen" != *"$US$n$US"* ]] || die "--only: '$n' given twice"
-    seen="$seen$n$US"
+    for x in ${SEEN_ONLY[@]+"${SEEN_ONLY[@]}"}; do
+      [[ "$x" != "$n" ]] || die "--only: '$n' given twice"
+    done
+    SEEN_ONLY+=("$n")
     ok=0
     for x in "${ALL[@]}"; do [[ "$x" != "$n" ]] || ok=1; done
     [[ $ok -eq 1 ]] || die "--only: no pair named '$n' under PKG_DIR/bench/lite/"
   done
-  for x in "${ALL[@]}"; do [[ "$seen" != *"$US$x$US"* ]] || SEL+=("$x"); done
+  for x in "${ALL[@]}"; do   # SEL keeps ALL's order
+    for n in ${SEEN_ONLY[@]+"${SEEN_ONLY[@]}"}; do [[ "$x" != "$n" ]] || { SEL+=("$x"); break; }; done
+  done
 else
-  # a run without --only (Q-SR150-HIDDEN, Q-SR150-HIDDEN-ONLY): two kinds of entry the `*/` glob above passes over
-  # in silence are refused here, before any spawn. A link under a plain name that leads nowhere: a pair somebody
-  # meant to have. A dot-named directory that carries a lite.conf: a pair that would never be run. Every other
-  # dot-named entry is no pair and is left alone (an editor's `.#name` lock link, a cache directory, a plain file).
-  # A pattern that matched nothing arrives as its own text, which names no entry: neither test holds for it
+  # a run without --only (Q-SR150-HIDDEN, Q-SR150-HIDDEN-ONLY, Q-B1-HIDDEN000): three kinds of entry the `*/` glob
+  # above passes over in silence are refused here, before any spawn. A link under a plain name that leads nowhere:
+  # a pair somebody meant to have. A dot-named directory that carries a lite.conf: a pair that would never be run.
+  # A dot-named directory (or a dot-named link to one) without the search bit: whether it carries a lite.conf
+  # cannot be seen, so it is refused, never guessed (uid 0 searches any directory: there the lite.conf test decides).
+  # What is left alone, as no pair: a searchable dot-named directory with no lite.conf (a cache), an editor's
+  # `.#name` lock link, a plain file, and a dot-named link whose target cannot be stat-ed, which reads as a dangling
+  # link (Q-B3A-HIDDENLINK-UNSTAT).
+  # A pattern that matched nothing arrives as its own text, which names no entry: no test holds for it
   for d in "$LITE"/* "$LITE"/.[!.]* "$LITE"/..?*; do
     x=${d##*/}
     if [[ $x == .* ]]; then
+      if [[ -d "$d" && ! -x "$d" ]]; then
+        nl_refuse "pair name" "$x"
+        die "$x: a hidden directory that cannot be searched is never run (fix its mode, or move it out of bench/lite)"
+      fi
       if [[ -d "$d" ]] && [[ -e "$d/lite.conf" || -L "$d/lite.conf" ]]; then
         nl_refuse "pair name" "$x"
         die "$x: a hidden directory with a lite.conf is never run (rename it, or move it out of bench/lite)"
@@ -1491,6 +1520,7 @@ for name in "${SEL[@]}"; do
   nl_refuse "pair name" "$name"
   pd="$LITE/$name"; conf="$pd/lite.conf"
   [[ -f "$conf" ]] || die "$name: lite.conf is missing or not a regular file"
+  [[ -r "$conf" ]] || die "$name: lite.conf is not readable"   # else the NUL check below reports it
   tr -d '\000' <"$conf" | cmp -s - "$conf" || die "$name: lite.conf contains a NUL byte"
   [[ ! -e "$BASE/$name" || -d "$BASE/$name" ]] || die "$name: $BASE/$name exists and is not a directory"
   # the pair's baseline directory: never a link (BASE itself may be one), never PKG_DIR/bench/lite or inside it
@@ -1532,6 +1562,7 @@ for name in "${SEL[@]}"; do
     ! in_list "$t" "$seen" || die "$name: tools=: '$t' given twice"
     seen="$seen$t "
     [[ -f "$TOOLS/$t.sh" ]] || die "$name: no $t.sh (a regular file) under $TOOLS"
+    [[ -r "$TOOLS/$t.sh" ]] || die "$name: $t.sh under $TOOLS is not readable"   # else its run is a late exit 126
     # the six files a run of this tool writes or renames under the pair's baseline directory: no link, no non-file
     for bf in txt txt.new head.txt prev.txt log err; do
       bf="$BASE/$name/$t.$bf"
