@@ -1,0 +1,10 @@
+@@LITE-MARK start
+@@LITE-MARK end
+[15733:0x761b40c000]       12 ms: Scavenge 4.8 (6.1) -> 4.1 (6.6) MB, pooled: 0.0 MB, 0.25 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15733:0x761b40c000]       12 ms: Scavenge 4.8 (7.1) -> 4.0 (7.4) MB, pooled: 0.0 MB, 0.11 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15733:0x761b40c000]       13 ms: Scavenge 5.0 (7.4) -> 4.0 (7.4) MB, pooled: 0.0 MB, 0.04 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15733:0x761b40c000]       13 ms: Scavenge 5.0 (7.4) -> 4.0 (7.4) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15733:0x761b40c000]       14 ms: Scavenge 5.0 (7.4) -> 4.0 (7.4) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15733:0x761b40c000]       14 ms: Scavenge 5.0 (7.4) -> 4.0 (7.4) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15733:0x761b40c000]       14 ms: Scavenge 5.0 (7.4) -> 4.0 (7.4) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+@@LITE-MARK gcn

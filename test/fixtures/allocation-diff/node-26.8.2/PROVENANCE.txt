@@ -1,0 +1,31 @@
+# allocation-diff S-9 real-run fixtures: provenance (neon-1209 U3a). key=value; one file= line per captured file.
+node=v26.8.2
+v8=14.6.202.34-node.28
+platform-arch=darwin-arm64
+bin=/opt/homebrew/bin/node
+date=2026-12-09T17:40:41Z
+load=1.62 (load1, quiet-lock run line)
+capdir=/private/tmp/adf-fx-node-26.8.2.pe7XL7NR/
+flags=--trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation --no-allocation-site-pretenuring
+command=cd <capdir> && env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE TMPDIR=<capdir> /bin/bash <repo>/allocation-diff.sh --node <capdir>/rec-node --runs 3 --out <capdir>/O ./zero/driver.js ./alloc/driver.js (rec-node: a bash wrapper that logs cwd + argv, runs /opt/homebrew/bin/node with the same argv, stdout / stderr / fd 3 to files, then plays them back; before = zero, after = alloc; that run printed VERDICT DIFF, exit 1)
+run-argv=cwd <capdir>/<drv>: /opt/homebrew/bin/node --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation --no-allocation-site-pretenuring --require <capdir>/allocation-diff.<X>/gcn.cjs ./driver.js 3><count file>
+drivers=zero.driver.js was <capdir>/zero/driver.js, alloc.driver.js was <capdir>/alloc/driver.js
+verbatim=every file is whole: <drv>.run<k>.out = the run's stdout, .fd3 = what the guard wrote to fd 3, .rc = the exit code; every run's stderr was empty (no .err file)
+file=zero.run1.out lines=10 sha256=fe1cc0915128e1e724afc60b22da16b276db99d3fb40eebd9bef8e6a276e307f
+file=zero.run1.fd3 lines=1 sha256=10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58
+file=zero.run1.rc lines=1 sha256=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa
+file=zero.run2.out lines=10 sha256=5ffc82a25d1626e7b17243c087e3fd8ad6a38b238276d5c87fda936a620cab29
+file=zero.run2.fd3 lines=1 sha256=10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58
+file=zero.run2.rc lines=1 sha256=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa
+file=zero.run3.out lines=10 sha256=ee86d586bb4a93cf839bf3feb5a24f47fad763cb86702c877b0a08ea924ad6a0
+file=zero.run3.fd3 lines=1 sha256=10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58
+file=zero.run3.rc lines=1 sha256=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa
+file=alloc.run1.out lines=19 sha256=0b4c4282af61005e8f20dcd17984dd5609c38b7c7de9e456c28bd78cbd5681ea
+file=alloc.run1.fd3 lines=1 sha256=238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f
+file=alloc.run1.rc lines=1 sha256=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa
+file=alloc.run2.out lines=19 sha256=061307afc81d649c32b5cf2fcbcc09288da6a16bf16ad591da76a819e1c27e5b
+file=alloc.run2.fd3 lines=1 sha256=238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f
+file=alloc.run2.rc lines=1 sha256=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa
+file=alloc.run3.out lines=19 sha256=d66d43acac61cc36631dab78035732f25a7cf4c8c2f8c6bd87c044fb298e917b
+file=alloc.run3.fd3 lines=1 sha256=238903180cc104ec2c5d8b3f20c5bc61b389ec0a967df8cc208cdc7cd454174f
+file=alloc.run3.rc lines=1 sha256=9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa

@@ -1,0 +1,19 @@
+@@LITE-MARK start
+[15672:0x779d40c000]       11 ms: Scavenge 4.7 (5.9) -> 4.1 (6.4) MB, pooled: 0.0 MB, 0.24 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       12 ms: Scavenge 4.7 (6.9) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.10 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       12 ms: Scavenge 5.0 (7.1) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       13 ms: Scavenge 5.0 (7.1) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.02 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       13 ms: Scavenge 5.0 (7.1) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       13 ms: Scavenge 5.0 (7.1) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.05 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       13 ms: Scavenge 5.0 (7.1) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.05 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       14 ms: Scavenge 5.0 (7.1) -> 4.0 (7.1) MB, pooled: 0.0 MB, 0.05 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+@@LITE-MARK end
+[15672:0x779d40c000]       14 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.07 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       15 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.05 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       15 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       15 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       16 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       16 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.04 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+[15672:0x779d40c000]       17 ms: Scavenge 5.0 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 
+@@LITE-MARK gcn
+[15672:0x779d40c000]       17 ms: Scavenge 4.9 (7.1) -> 4.1 (7.1) MB, pooled: 0.0 MB, 0.03 / 0.00 ms (average mu = 1.000, current mu = 1.000) allocation failure; 

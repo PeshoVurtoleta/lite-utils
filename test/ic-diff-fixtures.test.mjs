@@ -1,0 +1,291 @@
+// test/ic-diff-fixtures.test.mjs -- the S-9 real-trace fixtures of ic-diff (neon-1209 U3a; ROADMAP S-9).
+// The 6 logs of test/fixtures/ic-diff/node-26.8.2/ are REAL node v26.8.2 --log-ic logs (excerpts: see its README.md).
+// Here they are replayed through the BUILT root ../ic-diff.sh with `--node test/fixtures/ic-diff/replay-node.sh`: no
+// real node spawn. The replay node answers exactly the root's spawns (one --version, two --v8-options, the trace runs)
+// and fails closed on any other argv. A staged side dir holds driver.js and run.<k>.log (the log of the k-th trace run
+// of that side).
+// ORACLE: a JS parse of the fixture logs (independent of the tool's awk): each IC line joined newest-first to the
+// code-creation entry whose [start, start+size) holds its pc gives the IC sites of `get` and their final state. The
+// texts the rows match are copied from src/ic-diff.sh, each with its src line, never from output.
+// TEETH: every verdict row has a twin -- an edited log (one IC state changed) flips the verdict; the replay node's
+// fail-closed arms are rows of their own, and one reaches the root (a missing staged log reads NO-VERDICT).
+// ICDF_ROOT=<path> points the rows at another root (revert checks).
+// Spawns: capSync only, TOOL_CAP per root run. cwd and TMPDIR are private `icdf-` dirs, removed in `finally`.
+// Env: NODE, NODE_OPTIONS, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and the editor variables are dropped;
+// NODE_V8_COVERAGE = undefined (node re-adds a deleted key).
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { capSync } from './spawn-cap.mjs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+beforeEach(() => new Promise((r) => setImmediate(r)));
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = process.env.ICDF_ROOT || join(HERE, '..', 'ic-diff.sh');
+const FX = join(HERE, 'fixtures', 'ic-diff');
+const LOGDIR = join(FX, 'node-26.8.2');
+const REPLAY = join(FX, 'replay-node.sh');
+const TOOL_CAP = 300000;
+const PREFIX = 'icdf-';
+const TB = '\t';
+const MADE = []; // every dir withTmp made; the retention row checks only these
+
+function withTmp(fn) {
+  const d = mkdtempSync(join(tmpdir(), PREFIX)); MADE.push(d);
+  try { return fn(d); } finally { rmSync(d, { recursive: true, force: true }); }
+}
+function cleanEnv(extra) {
+  const e = { ...process.env };
+  for (const k of ['NODE', 'NODE_OPTIONS', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS', 'GIT_EDITOR', 'GIT_SEQUENCE_EDITOR', 'EDITOR', 'VISUAL']) delete e[k];
+  e.NODE_V8_COVERAGE = undefined;
+  return { ...e, ...(extra || {}) };
+}
+
+test('ENV override of this file (diagnostic only): ICDF_ROOT when set', (t) => {
+  if (process.env.ICDF_ROOT !== undefined) t.diagnostic(`ICDF_ROOT=${process.env.ICDF_ROOT}`);
+});
+
+// ---- PROVENANCE + oracle ------------------------------------------------------------------------------------------
+function parseProv(text) {
+  const p = { files: new Map() };
+  for (const l of text.split('\n')) {
+    let m;
+    if ((m = /^file=(\S+) lines=(\d+) sha256=([0-9a-f]{64})$/.exec(l))) p.files.set(m[1], { lines: +m[2], sha: m[3] });
+    else if ((m = /^(node|v8|platform-arch|flags)=(.+)$/.exec(l)) && !(m[1] in p)) p[m[1]] = m[2];
+  }
+  return p;
+}
+const PROV = parseProv(readFileSync(join(LOGDIR, 'PROVENANCE.txt'), 'utf8'));
+const logBuf = (name) => readFileSync(join(LOGDIR, name));
+
+function identityProblems(dir, prov) {
+  const bad = [];
+  for (const [name, f] of prov.files) {
+    let b;
+    try { b = readFileSync(join(dir, name)); } catch { bad.push(`${name}: missing`); continue; }
+    const sha = createHash('sha256').update(b).digest('hex');
+    let nl = 0;
+    for (let i = 0; i < b.length; i++) if (b[i] === 10) nl++;
+    if (sha !== f.sha) bad.push(`${name}: sha256 ${sha.slice(0, 8)} != ${f.sha.slice(0, 8)}`);
+    if (nl !== f.lines) bad.push(`${name}: ${nl} lines != ${f.lines}`);
+  }
+  for (const n of readdirSync(dir)) if (n.endsWith('.log') && !prov.files.has(n)) bad.push(`${n}: no file= line`);
+  return bad;
+}
+
+// IC sites of function `fn` of driver.js: Map(site key -> { kind, key, final, line (0-based index of its LAST IC line) }).
+// code-creation,<type>,<kind>,<ts>,<start>,<size>,<name>[,<sfi>,<marker>]; <IC kind>,<pc>,<ts>,<line>,<col>,<old>,<new>,
+// <map>,<key>,<modifier>,<slow>. A pc joins the NEWEST code-creation entry holding it (src/ic-diff.sh header, Records).
+const IC_KINDS = new Set(['KeyedLoadIC', 'KeyedStoreIC', 'LoadGlobalIC', 'LoadIC', 'StoreIC', 'StoreInArrayLiteralIC', 'StoreGlobalIC']);
+const KEYED = new Set(['KeyedLoadIC', 'KeyedStoreIC', 'StoreInArrayLiteralIC']);
+function sitesOf(text, fn) {
+  const code = []; // [start, end, name]
+  const sites = new Map();
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const f = lines[i].split(',');
+    if (f[0] === 'code-creation') { const s = parseInt(f[4], 16); code.push([s, s + +f[5], f[6]]); continue; }
+    if (!IC_KINDS.has(f[0])) continue;
+    const pc = parseInt(f[1], 16);
+    let owner = null;
+    for (let j = code.length - 1; j >= 0; j--) if (code[j][0] <= pc && pc < code[j][1]) { owner = code[j][2]; break; }
+    if (owner === null || !owner.startsWith(fn + ' ') || !owner.includes('/driver.js:')) continue;
+    const key = KEYED.has(f[0]) ? '[]' : f[8];
+    sites.set(`${f[0]}|${f[3]}:${f[4]}|${key}`, { kind: f[0], key, final: f[6], line: i });
+  }
+  return sites;
+}
+const finals = (name) => [...sitesOf(logBuf(name).toString('latin1'), 'get').values()].map((s) => `${s.kind}|${s.key}|${s.final}`);
+
+// one log with the final state of every `get` IC site set to `state` (the site's LAST IC line, its <new> field)
+function editFinal(name, state) {
+  const text = logBuf(name).toString('latin1');
+  const lines = text.split('\n');
+  let edits = 0;
+  for (const s of sitesOf(text, 'get').values()) {
+    const f = lines[s.line].split(',');
+    f[6] = state; lines[s.line] = f.join(','); edits++;
+  }
+  return { buf: Buffer.from(lines.join('\n'), 'latin1'), edits };
+}
+
+// ---- staging + root runs ------------------------------------------------------------------------------------------
+// entries: [name | Buffer] -> run.1.log, run.2.log ... (the k-th trace run of the side replays run.<k>.log)
+function stage(dir, side, driver, entries) {
+  const d = join(dir, side);
+  mkdirSync(d);
+  copyFileSync(join(LOGDIR, driver + '.driver.js'), join(d, 'driver.js'));
+  entries.forEach((e, i) => writeFileSync(join(d, `run.${i + 1}.log`), Buffer.isBuffer(e) ? e : logBuf(e)));
+  return join(d, 'driver.js');
+}
+const runs = (drv, ks) => ks.map((k) => `${drv}.run${k}.log`);
+function runRoot(dir, args, what, extraEnv) {
+  const env = cleanEnv({ TMPDIR: dir, ...(extraEnv || {}) });
+  const r = capSync('/bin/bash', [ROOT, '--node', REPLAY, '--runs', '3', ...args], { cwd: dir, env, encoding: 'utf8' }, TOOL_CAP, what);
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+const verdicts = (out) => out.split('\n').filter((l) => /^VERDICT /.test(l));
+const has = (out, line) => out.split('\n').includes(line);
+// src/ic-diff.sh:317 / :319 (the SAME / DIFF lines), header :131 (`  before=<a> after=<b>  <V>`), :138-139 (NO-VERDICT form)
+const SAME_LINE = '  get: SAME -- identical IC multiset (before 1 | after 1 site(s))';
+const DIFF_LINE = '  get: DIFF -- IC multiset differs (before 1 | after 1 site(s))';
+const V_MONO = `get${TB}LoadIC${TB}x${TB}1`;
+const V_POLY = `get${TB}LoadIC${TB}x${TB}P`;
+
+// ---- rows ---------------------------------------------------------------------------------------------------------
+test('identity: each fixture log equals its PROVENANCE sha256 + line count, both directions; a one-byte-edited copy is red', () => {
+  assert.equal(PROV.files.size, 6, 'PROVENANCE names 6 logs');
+  assert.deepEqual(identityProblems(LOGDIR, PROV), []);
+  withTmp((d) => {
+    for (const n of readdirSync(LOGDIR)) if (n.endsWith('.log')) copyFileSync(join(LOGDIR, n), join(d, n));
+    assert.deepEqual(identityProblems(d, PROV), [], 'the plain copy is green');
+    const b = readFileSync(join(d, 'mono.run1.log'));
+    b[b.length - 2] = b[b.length - 2] === 0x41 ? 0x42 : 0x41;
+    writeFileSync(join(d, 'mono.run1.log'), b);
+    const bad = identityProblems(d, PROV);
+    assert.equal(bad.length, 1, bad.join('; '));
+    assert.match(bad[0], /^mono\.run1\.log: sha256 /);
+    writeFileSync(join(d, 'extra.log'), 'x\n');
+    assert.ok(identityProblems(d, PROV).includes('extra.log: no file= line'));
+    rmSync(join(d, 'poly.run3.log'));
+    assert.ok(identityProblems(d, PROV).includes('poly.run3.log: missing'));
+  });
+});
+
+test('oracle (JS, independent of the tool awk): get has ONE LoadIC site, key x, final 1 (mono) / P (poly) in all 3 runs; the excerpt holds no script-source / code-source-info / code-move line', () => {
+  for (const k of [1, 2, 3]) {
+    assert.deepEqual(finals(`mono.run${k}.log`), ['LoadIC|x|1'], `mono run ${k}`);
+    assert.deepEqual(finals(`poly.run${k}.log`), ['LoadIC|x|P'], `poly run ${k}`);
+    for (const n of [`mono.run${k}.log`, `poly.run${k}.log`]) {
+      const t = logBuf(n).toString('latin1');
+      assert.equal(/^(script-source|code-source-info|code-move),/m.test(t), false, n);
+      assert.equal(t.split('\n').filter((l) => l.startsWith('v8-version,')).length, 1, n + ': one v8-version line');
+      assert.ok(t.endsWith('\n'), n + ': final newline');
+    }
+  }
+  assert.equal(PROV.flags, '--log-ic --no-concurrent-recompilation --no-node-snapshot', 'the trace flags the replay node checks');
+});
+
+test('SAME: mono A/A, AFTER staged in rotated order run2, run3, run1 -> exit 0, the SAME line, one VERDICT SAME', () => withTmp((d) => {
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', runs('mono', [2, 3, 1]))], 'icdf-same');
+  assert.equal(r.status, 0, r.out + r.err);
+  assert.ok(has(r.out, SAME_LINE), r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT SAME']);
+}));
+
+test('SAME (poly A/A) -> exit 0; its twin: the 3 AFTER logs with the get site final state P -> 1 -> exit 1 DIFF', () => withTmp((d) => {
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'poly', runs('poly', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [3, 1, 2]))], 'icdf-same-poly');
+  assert.equal(r.status, 0, r.out + r.err);
+  assert.deepEqual(verdicts(r.out), ['VERDICT SAME']);
+  const ed = [1, 2, 3].map((k) => editFinal(`poly.run${k}.log`, '1'));
+  assert.deepEqual(ed.map((e) => e.edits), [1, 1, 1], 'one IC line edited per log');
+  const t = runRoot(d, ['--fn', 'get', stage(d, 'c', 'poly', runs('poly', [1, 2, 3])), stage(d, 'e', 'poly', ed.map((e) => e.buf))], 'icdf-same-twin');
+  assert.equal(t.status, 1, t.out + t.err);
+  assert.ok(has(t.out, `  before=1 after=0  ${V_POLY}`), t.out);
+  assert.ok(has(t.out, `  before=0 after=1  ${V_MONO}`), t.out);
+  assert.deepEqual(verdicts(t.out), ['VERDICT DIFF']);
+}));
+
+test('DIFF: mono vs poly -> exit 1, the DIFF line and the two before= / after= lines of the oracle V; header names v26.8.2 from PROVENANCE', () => withTmp((d) => {
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [1, 2, 3]))], 'icdf-diff');
+  assert.equal(r.status, 1, r.out + r.err);
+  assert.ok(has(r.out, DIFF_LINE), r.out);
+  assert.ok(has(r.out, `  before=1 after=0  ${V_MONO}`), r.out);
+  assert.ok(has(r.out, `  before=0 after=1  ${V_POLY}`), r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT DIFF']);
+  // header :132 `ic-diff  node <ver>  <abs node>  (...)`
+  assert.ok(r.out.split('\n')[0].startsWith(`ic-diff  node ${PROV.node}  ${REPLAY}  (`), r.out.split('\n')[0]);
+}));
+
+test('DIFF twin: the 3 poly logs with the get site final state P -> 1 -> mono vs edited poly reads exit 0 SAME', () => withTmp((d) => {
+  const ed = [1, 2, 3].map((k) => editFinal(`poly.run${k}.log`, '1'));
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', ed.map((e) => e.buf))], 'icdf-diff-twin');
+  assert.equal(r.status, 0, r.out + r.err);
+  assert.ok(has(r.out, SAME_LINE), r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT SAME']);
+}));
+
+test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:295)', () => withTmp((d) => {
+  const r = runRoot(d, ['--fn', 'nosuch', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [1, 2, 3]))], 'icdf-nosuch');
+  assert.equal(r.status, 2, r.out + r.err);
+  const why = "no IC site of 'nosuch' in run 1 (no such name, never called, or no feedback vector yet: try --v8-flags=--no-lazy-feedback-allocation)";
+  // header :117 "per side, the first that applies": both sides name it
+  assert.ok(has(r.out, `  nosuch: NO-VERDICT -- before: ${why}`), r.out);
+  assert.ok(has(r.out, `  nosuch: NO-VERDICT -- after: ${why}`), r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
+}));
+
+test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:290); before passes', () => withTmp((d) => {
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', ['mono.run1.log', 'poly.run1.log', 'mono.run2.log'])], 'icdf-nc');
+  assert.equal(r.status, 2, r.out + r.err);
+  assert.ok(r.out.split('\n').some((l) => l.startsWith('  get: NO-VERDICT -- after: null control: run 2 differs from run 1 (')), r.out);
+  assert.equal(r.out.includes(' -- before: '), false, r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
+}));
+
+test('spawn count: a --runs 3 diff = 9 replay calls -- --version, --v8-options, --v8-options, then 6 trace argvs (PROVENANCE flags=, --logfile=<abs>, ./driver.js)', () => withTmp((d) => {
+  const calls = join(d, 'calls');
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [1, 2, 3]))], 'icdf-calls', { ICDF_CALLS: calls });
+  assert.equal(r.status, 1, r.out + r.err);
+  const c = readFileSync(calls, 'utf8').split('\n').filter(Boolean);
+  assert.equal(c.length, 9, c.join('\n'));
+  assert.deepEqual(c.slice(0, 3), ['--version', '--v8-options', '--v8-options']);
+  for (const l of c.slice(3)) assert.match(l, new RegExp(`^${PROV.flags} --logfile=/\\S+/run\\.log \\./driver\\.js$`), l);
+}));
+
+// ---- the replay node fails closed -----------------------------------------------------------------------------------
+function replay(cwd, args, env) {
+  const r = capSync('/bin/bash', [REPLAY, ...args], { cwd, env: cleanEnv(env), encoding: 'utf8' }, 60000, 'icdf-replay');
+  return { status: r.status, out: r.stdout, err: r.stderr };
+}
+test('replay node: exit 9 with a named stderr line on every argv it must not answer; exit 7 on a leaked env var', () => withTmp((d) => {
+  const side = join(d, 's');
+  mkdirSync(side);
+  writeFileSync(join(side, 'run.1.log'), logBuf('mono.run1.log'));
+  const lf = `--logfile=${d}/run.log`;
+  const fl = PROV.flags.split(' ');
+  const rows = [
+    [[], /^replay-node: no arguments/],
+    [['--version', 'x'], /^replay-node: --version takes no other argument/],
+    [['--v8-options', 'x'], /^replay-node: --v8-options takes no other argument/],
+    [['-p', 'process.version'], /^replay-node: eval \/ print is not a trace run/],
+    [['-e', '1'], /^replay-node: eval \/ print is not a trace run/],
+    [['--allow-natives-syntax', ...fl, lf, './driver.js'], /^replay-node: not the root's trace argv/],
+    [[...fl.slice(0, 2), lf, './driver.js'], /^replay-node: not the root's trace argv/],
+    [[...fl, '--logfile=rel/run.log', './driver.js'], /^replay-node: trace run needs an absolute --logfile/],
+    [[...fl, lf, 'driver.js'], /^replay-node: the driver is not \.\/<file>/],
+    [['--run', 'x'], /^replay-node: not the root's trace argv/],
+  ];
+  for (const [args, re] of rows) {
+    const r = replay(side, args);
+    assert.equal(r.status, 9, `${args.join(' ')}: ${r.status} ${r.err}`);
+    assert.match(r.err, re, args.join(' '));
+  }
+  // the first good trace run is answered (exit 0, one isolate file); the second has no staged log -> exit 9
+  assert.equal(replay(side, [...fl, lf, './driver.js']).status, 0);
+  assert.equal(readdirSync(d).filter((n) => /^isolate-0x7508000000-\d+-run\.log$/.test(n)).length, 1);
+  const r2 = replay(side, [...fl, lf, './driver.js']);
+  assert.equal(r2.status, 9);
+  assert.match(r2.err, /^replay-node: no staged log \.\/run\.2\.log/);
+  for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS']) {
+    const r = replay(side, ['--version'], { [k]: '' });
+    assert.equal(r.status, 7, k);
+    assert.equal(r.out, 'env leaked\n', k);
+  }
+  assert.deepEqual([replay(side, ['--version']).status, replay(side, ['--version']).out], [0, `${PROV.node}\n`]);
+}));
+
+test('replay fail-closed through the root: AFTER staged with only run.1.log -> the replay exits 9 on run 2, the root reads NO-VERDICT (driver exited 9 in run 2), never a verdict', () => withTmp((d) => {
+  const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', runs('mono', [1]))], 'icdf-missing');
+  assert.equal(r.status, 2, r.out + r.err);
+  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:275
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
+}));
+
+test('retention: no icdf- dir is left in os.tmpdir() by this file', () => {
+  assert.ok(MADE.length > 0, 'withTmp ran'); assert.deepEqual(MADE.filter((p) => existsSync(p)), []);
+});
