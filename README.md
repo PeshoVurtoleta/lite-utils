@@ -605,6 +605,16 @@ the runner cannot name that directory it refuses with `cannot name it (give --to
   `--before` / `--after` (two files; `--before` must be a FROZEN copy, not git-tracked, not a link to a tracked file).
   A staged pair selected with no staging option, or a staging option with no staged pair selected, is refused before
   the first spawn (`--only` selects).
+- **Hidden names, dangling links, `..` after a link.** A name that starts with '.' is never a pair. On a run without
+  `--only`, a hidden directory (or a hidden link to one) that holds a lite.conf, or that cannot be searched, is
+  refused; a hidden directory without a lite.conf and a hidden dangling link are ignored. The refusals read
+  `<name>: a hidden directory with a lite.conf is never run (rename it, or move it out of bench/lite)` and
+  `<name>: a hidden directory that cannot be searched is never run (fix its mode, or move it out of bench/lite)`. A
+  dangling link under a plain (not hidden) name is refused too, on a run without `--only`:
+  `<name>: a dangling symlink under PKG_DIR/bench/lite is not a pair (remove it or repair it)`. Under `--only` an
+  unselected entry is not looked at. A directory option (`PKG_DIR`, `--tools`) whose path has a symlink before a `..`
+  is checked as the directory the kernel names, not the one a textual `..` would give (the two are compared with
+  `-ef`); where they differ it is refused: `<label>: cannot resolve the directory (a symlink before '..'?): <path>`.
 - **Staged pairs.** Before its first tool the runner writes `BASE/<name>/stage/before` and `BASE/<name>/stage/after`
   (each that side's module under the file name of `module=`, beside a copy of `driver.mjs`) and prints three stdout
   lines, `<name> stage: before ...  sha256/8 <8 hex>`, `<name> stage: after ...` and
@@ -630,7 +640,10 @@ the runner cannot name that directory it refuses with `cannot name it (give --to
   A CR, a NUL, a 0x1f byte, a duplicate key, an empty value or an unknown key is refused. The runner owns `--node`,
   `--out`, the two positionals and `bytecode-budget`'s `--diff`.
 - **Options.** `--tools DIR` (above). `--baseline DIR`: the baseline root (`BASE` in this section), default
-  `PKG_DIR/bench/lite-baseline`; refused when it is, or is inside, `PKG_DIR/bench/lite`. `--timeout SEC`: per-run cap,
+  `PKG_DIR/bench/lite-baseline`; refused when it is, or is inside, `PKG_DIR/bench/lite`, by any spelling of that path
+  (`--baseline must not be PKG_DIR/bench/lite or inside it: <BASE>`, or, for a pair whose own directory lands there,
+  `<name>: its baseline directory <BASE>/<name> is PKG_DIR/bench/lite or inside it (give another --baseline)`).
+  `--timeout SEC`: per-run cap,
   1..99999, default 600; on expiry the tool's whole process group gets TERM, then KILL 3 s later, and that run is
   `NO-VERDICT` `timed out after SEC s (tool process group killed)`. `--node BIN`: default `$NODE`, else `node`, resolved
   ONCE to an absolute executable file and passed to every tool as `--node ABS`; the runner itself never starts node.
@@ -641,8 +654,10 @@ the runner cannot name that directory it refuses with `cannot name it (give --to
 - **Each run.** `"$BASH" TOOLS/<tool>.sh --node ABS [--diff] [--fn F] [--v8-flags V] [--runs N] [extras] --out
   BASE/<name>/<tool>.out BEFORE AFTER` (a staged pair gets its two staged drivers). `ME` is unset, `TMPDIR` is a
   private directory removed after the run, stdin is `/dev/null` (no tool ever reads the caller's stdin), and
-  `NODE_OPTIONS`, `NODE_V8_COVERAGE`, `NODE_COMPILE_CACHE`, `NODE_REDIRECT_WARNINGS` and `CDPATH` are unset first; every
-  other variable is inherited. The `--out` directory is emptied before each run and kept after it as the raw evidence.
+  `NODE_OPTIONS`, `NODE_V8_COVERAGE`, `NODE_COMPILE_CACHE`, `NODE_REDIRECT_WARNINGS`, `CDPATH` and `GREP_OPTIONS` are
+  unset first; every other variable is inherited. The runner turns noglob, noclobber, dotglob, nullglob and failglob off
+  for itself; a tool it starts no longer inherits them from an exported SHELLOPTS / BASHOPTS. The `--out` directory is
+  emptied before each run and kept after it as the raw evidence.
   The runner uses fd 9 around each spawn: an fd 9 the caller passed in is not handed to any tool.
 - **Output.** One stdout line per run: `<name> <tool>: VERDICT <word> (exit <rc>)[, <note>][, <baseline note>]`, where
   `rc` is the tool's raw exit status. The last two stdout lines are a summary, then `VERDICT SAME`, `VERDICT DIFF` or
@@ -656,13 +671,26 @@ the runner cannot name that directory it refuses with `cannot name it (give --to
   goes to `<tool>.head.txt` and is never compared); `<tool>.log` and `<tool>.err` are the raw stdout and stderr of
   every run; `<tool>.out/` is the tool's `--out` directory. The baseline note is `new baseline`; `baseline moved` after
   the diff (indented 4 spaces), with the old body kept as `<tool>.prev.txt`; or `baseline kept (no verdict)` for a
-  `NO-VERDICT` run, which never replaces the `.txt`. A baseline move never changes the exit.
+  `NO-VERDICT` run, which never replaces the `.txt`. A baseline move never changes the exit. Where a run writes is
+  checked before the first spawn: a per-pair directory `BASE/<name>` that exists must be a real directory (`BASE` itself
+  may be a link): a link there to a directory, or a dangling one, is refused with
+  `<name>: <BASE>/<name> is a symlink (refused: the writes would follow it)`, any other non-directory (a link to a file
+  included) with `<name>: <BASE>/<name> exists and is not a directory`; each of the six files of a
+  tool under it (`<tool>.txt`, `.txt.new`, `.head.txt`, `.prev.txt`, `.log`, `.err`) that is a link is refused with
+  `<name>: <file> is a symlink (refused: the writes would follow it)`, and one that exists and is no regular file with
+  `<name>: <file> exists and is not a regular file` (0 spawns). Three more refusals, each after its regular-file test:
+  `<name>: lite.conf is not readable`, `<name>: before.mjs or after.mjs is not readable` and
+  `<name>: <tool>.sh under <TOOLS> is not readable`.
 - **Exit.** The highest per-run status, 2 > 1 > 0: 0 every run `SAME`, 1 a `DIFF` and no `NO-VERDICT`, 2 any
   `NO-VERDICT`. A refusal or an interrupt writes `suite-run: <why>` and `VERDICT NO-VERDICT` to stderr and exits 2.
+  The runner handles SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2 and SIGALRM: each kills the running tool's
+  process group, removes the run's private TMPDIR and ends `suite-run: interrupted (SIG<NAME>)` +
+  `VERDICT NO-VERDICT` on stderr, exit 2.
   Every selected pair is validated before the first spawn: a refusal there exits 2 with nothing spawned, made or
-  written. Two kinds of failure come later: a bad `v8-flags=` is refused by each tool's own allowlist after a spawn
-  (that tool exits 2, so its run is `NO-VERDICT`), and a stage that cannot be made or written when its pair's turn comes
-  exits 2 after the earlier pairs ran and stored their baselines.
+  written. Two kinds of failure come later: a bad flag in `v8-flags=` is a value only a tool can judge (as a bad
+  `tiers=` or an `fn` the tool does not take), so that tool refuses it after its spawn (it exits 2: its run is
+  `NO-VERDICT`); and a stage that cannot be made or written when its pair's turn comes exits 2 after the earlier pairs
+  ran and stored their baselines.
 - **Limits.** `import-audit` and `alloc-per-op` are not run here (one module, or bench modules with no `VERDICT`
   line): run them directly. There is no `--node-version`: `bytecode-budget`'s gate mode is not offered, and a baseline
   is keyed on nothing. A pair whose `tools=` names `ic-diff` ends `NO-VERDICT` for that run on node 22 and 24 (the

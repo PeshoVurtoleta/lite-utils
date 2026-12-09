@@ -314,6 +314,23 @@ before the version read (C-HELP). Gates that fail on the accept-every->=24 proto
 / V-28 + M-MAJ (SPEC C-MAJORS). Tier: DETERMINISTIC. Evidence (local, untracked): `.handoff/ia-140/SPEC.md` (C-MAJORS,
 C-HELP, section 3 Q-IA-MAJORS / Q-IA-NF1SPAWN). Root 2152dacf at b7115c3.
 
+**#216 suite-run: three designs declined in the 1.5.0 audit-fix stack (Q-SR150-HIDDEN (a), Q-SR150-NODEPATH (a),
+Q-AUD-LIBENV (a)).** (1) Dot-named pairs run by `shopt -s dotglob` (Q-SR150-HIDDEN option (b), "a dot-named directory is
+a pair like any other"): declined; the ruled (a) is that a name starting with '.' is never a pair, a hidden directory
+holding a lite.conf is refused, and `shopt -u dotglob` makes that the same on every host (src/suite-run.sh:115). The
+triage's measured cost of (b): a stray `.cache/` under bench/lite would refuse every run; (b) was not run against any
+test file. (2) Keep refusing a bare `--node` name found through a relative, empty or '.' PATH entry, with a true text
+(Q-SR150-NODEPATH option (b)): declined; (a) is ruled: the name is joined to the caller's cwd once and handed to every
+tool as one absolute path, as the seven tools already accept it, and `--node true` keeps its refusal (M14; the old text
+was false for that input). (3) One lib/prologue.sh scrub in this release (Q-AUD-LIBENV option (b)): declined; it would
+rebuild all nine bash roots, move every root sha pin and need a GREP_OPTIONS row per root, and nobody had probed the
+siblings. Ruled (a): suite-run keeps its own `unset GREP_OPTIONS` and `set +f +C` (src/suite-run.sh:113-115); a later
+unit probes each sibling's verdict path under GREP_OPTIONS / SHELLOPTS and then moves the lines into lib/prologue.sh.
+Rule: a scrub that rebuilds every root waits for a probe of every root. Ruled "All (a) as recommended" (maintainer,
+2026-12-08, lu-main-2 hand-over; RULINGS items 2, 3, 6). Tier: design (the dotglob cost is a triage measurement,
+REPORTED, one run). Line numbers at 5ad23bd (src 44acb726). Evidence (local, untracked):
+`.handoff/RULINGS-audit-fix-150-144.md` items 2, 3, 6; `audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` section 4.
+
 ---
 
 ## B. Defects found and fixed
@@ -956,6 +973,86 @@ cat exit 137/0` = the canary fd-1 cat, so either cat can hang), 0 in 8 ubuntu le
 `.handoff/lanes-r3/C/ci-47614117063-failed.log`, `.handoff/lanes-r3/C/ci-47614119213-failed.log`,
 `.handoff/lanes-r3/C/probes/p5-drain-hang.sh`, `.handoff/lanes-r3/C/evidence/p5-big/`,
 `.handoff/lanes-r3/C/evidence/p5-big.log`, `.handoff/lanes-r3/C/RULINGS.md`, `.handoff/lanes-r3/C/f1/`.
+
+**#217 suite-run: an entry the `*/` glob does not take is silently not run (class 1; fixed in 1.5.0, Q-SR150-HIDDEN (a),
+Q-SR150-HIDDEN-ONLY (a)).** A dot-named pair directory (M1) and a dangling pair link (M2) under PKG_DIR/bench/lite were
+skipped: exit 0, `VERDICT SAME`, `over 1 pair(s)` beside a DIFF pair (src:1272 `"$LITE"/*/` at 925c893, src 76ff2cde;
+fake tools, bash 3.2, macOS; CONFIRMED by two auditors and two cross-checkers; `--only .b` answered `no pair named`).
+Fixed in 19189d7: a pass-1 scan after the pair list refuses, exit 2 with 0 spawns, a dangling link under a plain name
+("a dangling symlink under PKG_DIR/bench/lite is not a pair") and a dot-named directory that holds a lite.conf ("a
+hidden directory with a lite.conf is never run"); every other dot-named entry (a searchable directory without a
+lite.conf, `.#name`, a plain file) is ignored (src/suite-run.sh:1666-1690). Q-SR150-HIDDEN-ONLY (a) narrows it: both
+refusals apply on a run without --only; under `--only a` an unselected hidden or dangling entry is not looked at, and
+`--only .c` stays `no pair named '.c'` (the planners had found -h saying only selected pairs are validated). A hidden
+LINK to a directory with a lite.conf is refused too (Q-B1-HIDDENLINK (a), docs only); a hidden link whose target cannot
+be stat-ed stays ignored (Q-B3A-HIDDENLINK-UNSTAT (a), maintainer's words "Leave it ignored", 2026-12-09; one control
+row). Rule: every entry under bench/lite is run, refused by name, or ignored by a rule the docs state (law 3). Ruled
+Q-SR150-HIDDEN (a) (maintainer, 2026-12-08, "All (a) as recommended"); Q-SR150-HIDDEN-ONLY (a) (maintainer, 2026-12-08,
+session sr-150-fix, AskUserQuestion). Tier: DETERMINISTIC rows (self-test U01-U09; test/suite-run-audit.test.mjs; U01,
+U02, U04, U05 fail on the old root 5589a996). Line numbers at 925c893 for the cause, at 5ad23bd (src 44acb726) for the
+fix. Evidence (local, untracked): `audit/2026-12-08-suite-run/` (opus, fable, crosscheck, orchestrator/TRIAGE.md),
+`.handoff/sr-150-fix/REVIEW-b1-r1.md`, `.handoff/sr-150-fix/COMMIT_MSG-sr150-b1.txt`; commit 19189d7.
+
+**#218 suite-run: abs_dir joined a symlink before `..` logically and ran a same-named sibling (class 1; fixed in 1.5.0,
+Q-SR150-SCOPE (a)).** `l/../pkg` with `l -> real/sub` ran `pkg` beside `l`, not `real/pkg`: `VERDICT SAME`, exit 0
+(src:1105-1112 `cd -- "$p" && pwd` at 925c893; the same for `--tools`; M7, CONFIRMED by two cross-checkers). The `[[ -d
+]]` test asks the kernel, which follows the link and then takes `..`; bash's cd cancels `<link>/..` as text, so the
+directory checked was not the directory named. Fixed in 19189d7: abs_dir refuses unless the directory entered is the
+directory given, by `-ef` ("cannot resolve the directory (a symlink before '..'?)", src/suite-run.sh:1459-1469;
+lib/stage.sh does the same). Rule: a directory argument is one directory by -ef or it is refused (law 5). Ruled
+Q-SR150-SCOPE (a) (maintainer, 2026-12-08, "All (a) as recommended"). Tier: DETERMINISTIC. Line numbers at 925c893 (src
+76ff2cde) for the cause, at 5ad23bd (src 44acb726) for the fix. Evidence (local, untracked):
+`audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` section 1, M7; `.handoff/sr-150-fix/COMMIT_MSG-sr150-b1.txt`; commit
+19189d7.
+
+**#219 suite-run: a hidden directory that cannot be searched read as "no lite.conf" and was ignored (class 1; fixed in
+1.5.0, Q-B1-HIDDEN000 (a)).** A reviewer nit of SR-B1: under bench/lite a dot-named directory of mode 000 cannot be
+searched, so its lite.conf cannot be seen and the scan above treated it as no pair (same as 5589a996). Fixed in aa213aa:
+on a run without --only a dot-named directory (or a dot-named link to one) without the search bit is refused, exit 2, 0
+spawns ("a hidden directory that cannot be searched is never run (fix its mode, or move it out of bench/lite)",
+src/suite-run.sh:1678-1681); uid 0 searches any directory, so there the lite.conf test decides (the rows print `(not
+run: uid 0)`, UNVERIFIED under uid 0: read and simulated only). The refusal text is the option's own "e.g." text, used
+unchanged. Rule: a state that cannot be verified is refused, never guessed (law 5, "null is not zero"). Ruled
+Q-B1-HIDDEN000 (a) "Refuse it" (maintainer, 2026-12-08, session sr-150-fix-2, AskUserQuestion; declined: "Keep,
+document"). Tier: DETERMINISTIC (self-test U10-U14, node rows). Line numbers at 5ad23bd (src 44acb726). Evidence (local,
+untracked): `.handoff/RULINGS-audit-fix-150-144.md` section E A3, `.handoff/sr-150-fix/PLAN-B3a-DELTA.md`,
+`.handoff/sr-150-fix/COMMIT_MSG-sr150-b3a.txt`; commit aa213aa.
+
+**#220 suite-run: the class 2 / 3 audit rows M3-M5 and M8-M14, one grouped entry (fixed in 1.5.0 across 02f5d92,
+aa213aa, 5ad23bd; Q-SR150-CLASS3 (a), Q-SR150-BASELINK (a), Q-SR150-NODEPATH (a)).** All in src/suite-run.sh (lib/
+untouched, the other nine roots byte-equal); causes at 925c893 (src 76ff2cde) unless stated, each CONFIRMED by the
+cross-checkers in the triage. M3: `--baseline PKG_DIR/bench` with a pair named `lite` wrote into bench/lite; now every
+selected pair's baseline directory is checked against bench/lite ("... is PKG_DIR/bench/lite or inside it (give another
+--baseline)"). M4: the --baseline test compared path text, so on a case-folding file system `PKG_DIR/bench/LITE/x`
+passed and the baselines landed among the pairs; lite_in now also tests the path and every ancestor by `-ef` (the triage
+showed a stack's text compare was bypassed by the letter-case spelling). M5: QUIT, USR1, USR2 and ALRM were untrapped,
+so each ended the runner at once and left the tool running (up to 600 s after Ctrl-\; bash >= 5 ignored QUIT); they now
+go through `_sig` (src/suite-run.sh:142-171: exit 2, `interrupted (SIG<NAME>)`, the tool's group and the watchdog
+killed, the work directory removed; the handler ignores all seven signals while it runs). M6: -h called a bad --v8-flags
+"the ONE refusal" after a spawn; it is one of several values only a tool can judge (a bad tiers=, an fn the tool does
+not take), and -h now says so (5ad23bd; the -h sentences H1-H3 are binding texts, Q-SR150-HTEXT (a), 2026-12-08). M8:
+both --only loops now compare whole names; the 0x1f-joined string selected a pair whose own name holds that byte between
+two given names. M9: `unset GREP_OPTIONS` first (an inherited -o emptied the head split under BSD grep and moved every
+baseline; src/suite-run.sh:113). M10: `set +f +C` and `shopt -u dotglob nullglob failglob` before the prologue
+(src:114-115; an inherited noglob found no pair, noclobber refused an existing baseline file, dotglob took a hidden
+entry as a pair, failglob broke the hidden scan); accepted side effect (Q-B3A-SHELLOPTS-TOOLS, option 1): through an
+exported SHELLOPTS / BASHOPTS a tool no longer inherits those five options either (row B3t; one ruled sentence in README
+/ llms.txt). M11: a symlink at BASE/<name> is refused in pass 1 with the words of lib/stage.sh ("is a symlink (refused:
+the writes would follow it)"); the run used to write behind it and delete the target's <tool>.out; BASE itself may stay
+a link (Q-SR150-BASELINK (a)). M12: for every tool of a pair the six names .txt, .txt.new, .head.txt, .prev.txt, .log
+and .err are checked (a link gets the symlink text, anything else not a regular file "exists and is not a regular
+file"). M13: three refusals before the first spawn, each after its regular-file test: "lite.conf is not readable",
+"before.mjs or after.mjs is not readable", "<tool>.sh under <TOOLS> is not readable" (src/suite-run.sh:1609, 1700, 1742;
+the last was a late exit 126). M14: see #216 (2). A BASE/<name> that cannot be entered keeps the existing text
+"--baseline: cannot resolve <path>" (Q-SR150-B2-A17VI (a)). Rule: a pass-1 check that guards a write or a delete tests
+the kind of the thing (regular file, not a link, not inside bench/lite), by -ef where two spellings can name one
+directory, before the first spawn. Ruled Q-SR150-SCOPE / Q-SR150-CLASS3 (a) (maintainer, 2026-12-08, "All (a) as
+recommended"); BASH_ENV stays a documented limit (#228). Tier: DETERMINISTIC (self-test 105 -> 138 ok lines;
+test/suite-run-audit.test.mjs 32 -> 181 tests, the file new in 19189d7; every row runs on the new root and on 925c893's
+root read from history, or is a named control). Line numbers at 5ad23bd (src 44acb726). Evidence (local, untracked):
+`audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` sections 1 and 4, `.handoff/sr-150-fix/COMMIT_MSG-sr150-b2.txt`,
+`-b3a.txt`, `-b3b.txt`, `.handoff/sr-150-fix/REVIEW-b2-r1.md`, `REVIEW-b3a-r1.md`, `REVIEW-b3b-r1.md`; commits 02f5d92,
+aa213aa, 5ad23bd.
 
 ---
 
@@ -1747,6 +1844,77 @@ window noise on every leg, and assert the arithmetic it relies on. Tier: DETERMI
 (one run). Line numbers at d8907b0 (the tree of the red run). Evidence (local, untracked):
 `.handoff/lanes-r3/C/ci-47614117063-failed.log`, `.handoff/lanes-r3/C/f2/`.
 
+**#221 suite-run SR-B3a r1 B1: a retention check placed after the helper's own cleanup can never fail (B14; fixed in the
+test, 1.5.0).** test/suite-run-audit.test.mjs:636 asserted "0 logged pids are alive" AFTER sigRun's own `finally` had
+SIGKILLed the logged pids, so the line could not fail: mutants SU1 / SU2 / SA (the USR1 / USR2 / ALRM trap dropped) left
+B14 GREEN and only `B1 <SIG> NEW` was red (B14 was red for QUIT alone, through its TMPDIR clause). Fixed in the round:
+B14 asserts `r.gone`, measured before the helper's cleanup; SU1 / SU2 / SA then turn `B1 <SIG>` and B14 red. Rule: a
+"still alive" or "still there" check is read before the helper's own cleanup runs; a check read after it is vacuous, so
+the review plants the mutant that leaves the thing alive. Ruled: in-burst LITERAL fix (law 11; no question id). Tier:
+DETERMINISTIC. Line numbers as the review read them (the SR-B3a head, before aa213aa). Evidence (local, untracked):
+`.handoff/sr-150-fix/REVIEW-b3a-r1.md` B1, mutant table.
+
+**#222 suite-run SR-B3a r1 B2: an exact-compare fix needs a substring, a prefix, a swapped-operand and an order mutant,
+each with a row (M8).** After the M8 fix, six mutants passed every gate (82 / 82 node, 122 / 122 self-test): O1S, O1P
+(the given-twice loop with a substring / prefix compare), O1R (operands swapped), O1US (that loop back on the
+0x1f-joined string, so only one of the two loops was exact), O3R (the SEL loop, swapped-operand substring) and OORD (SEL
+built in --only order); the existing B6 only pinned the SEL loop against a<0x1f>b. Fixed in the round: rows B6b-e pin
+both loops (engine src/suite-run.sh:1478 and :1485-1487 at aa213aa, the lines the review read) and the bench/lite order;
+B6b-d are controls the old build already answers. Rule: a fix that turns a loose compare into an exact one is gated by
+one row per way of being loose (substring, prefix, swapped operands, the old joined string, and the order of the
+result), in each loop that compares. Ruled: in-burst LITERAL fix (law 11). Tier: DETERMINISTIC. Evidence (local,
+untracked): `.handoff/sr-150-fix/REVIEW-b3a-r1.md` B2, mutant table.
+
+**#223 suite-run SR-B3a: a fake tool must survive errexit / nounset / pipefail when a row exports SHELLOPTS
+(Q-B3A-ERREXIT-LEAK, option 1).** Rows B-3 / B-4 (SHELLOPTS=noclobber / noglob) were red on the new build for a reason
+unrelated to the fix: when the caller EXPORTS SHELLOPTS, the runner's own `set -euo pipefail` (and `monitor`) is written
+into it, so every tool starts with errexit / nounset / pipefail / monitor on; the shared test fake died under errexit
+(`read -t 2` at EOF). The same on 925c893. The orchestrator's note also corrects Q-B3A-OLDLEGS point (5): the old run
+failed at run 1 because the shared fake inherited errexit, not noclobber. Rule: a row that exports SHELLOPTS gets its
+own fake tool that survives errexit, nounset and pipefail; the shared fake is not used there. Ruled Q-B3A-ERREXIT-LEAK
+option 1 "Rows use an errexit-safe fake" (maintainer, 2026-12-09, session sr-150-fix-3, AskUserQuestion; declined: "Also
+plan an engine fix", "Stop B-3 / B-4"). The leak itself is #229. Tier: DETERMINISTIC rows. Evidence (local, untracked):
+`.handoff/RULINGS-audit-fix-150-144.md` section E A9; `.handoff/sr-150-fix/b3a/RULED-in-burst.md`.
+
+**#224 suite-run SR-B2 r1: a non-regular-file test needs a non-directory kind, and a new line needs an order row against
+its neighbour (mutants NOTD, ORD0).** The SR-B2 review's two TEST-ONLY LITERAL blockers: (1) the engine line `[[ ! -e
+"$bf" || -f "$bf" ]] || die ... exists and is not a regular file` (src/suite-run.sh:1539 at 02f5d92, root :1846) was
+only ever fed a DIRECTORY; the mutant NOTD (`[[ ! -d "$bf" ]]`) passed 122 / 122 self-test and 82 / 82 node, and on NOTD
+a FIFO at base/a/deopt-diff.head.txt blocked the runner after the tool spawn (pid alive at 6 s; head refuses it with 0
+spawns). Fixed: row A17viii plants a FIFO at the `.log` cell (the old build only renames over that name, so the OLD leg
+cannot hang). (2) Nothing pinned the new T5a line (src:1497) against the existing XD line (src:1495): the mutant ORD0
+(T5a moved above XD) passed everything, yet a link to a regular file answers XL there and XD on head; row A17iv now
+plants the link. Both fixes validated in a private copy: head 84 / 84; NOTD -> only A17viii NEW red; ORD0 -> only A17iv
+[NEW] red; the pre-B2 root 23 red. Rule: a predicate-narrowing mutant of an added line is planted for every kind the
+predicate must refuse (directory, FIFO, link), and two refusals that can both fire on one input get a row for which
+fires first; a blocking kind (FIFO) goes on a cell the OLD build cannot open. Ruled: in-burst LITERAL fix (law 11).
+Tier: DETERMINISTIC. Line numbers at 02f5d92 (src :1495, :1497, :1539; root :1846). Evidence (local, untracked):
+`.handoff/sr-150-fix/REVIEW-b2-r1.md` B1, B2, mutant table; `REVIEW-b2-r2.md`.
+
+**#225 suite-run SR-B3b r1 B1: a GREP_OPTIONS row that plants only -o cannot see a late unset; add a -v leg (Y01).**
+With `unset GREP_OPTIONS` (src/suite-run.sh:113) moved after the classifier's first `grep -c '^VERDICT '` (g-late) or to
+just before the head-split grep (g-late2), every gate stayed green: self-test 138 ok on bash 3.2 and 5.3,
+suite-run-audit 181 / 181, suite-run 66 / 66, suite-run-g1 44 / 44. `-o` does not change a `grep -c` count, and both Y01
+and node row B2 used only `-o`; the mutants are not equivalent: under `GREP_OPTIONS=-v` that build ends `a deopt-diff:
+VERDICT NO-VERDICT (exit 0), nonconforming: 4 stdout VERDICT lines`, exit 2. Fixed in the round (self-test row only, no
+count change: 138): Y01 gains a third run under `GREP_OPTIONS=-v` (src/suite-run.sh:1350-1352); with the fix g-late,
+g-late2 and m9 each fail Y01 on both bashes. The Y01 GNU-grep behaviour is plausible but UNVERIFIED (not run; BSD grep
+only). Rule: a row for an inherited-option scrub plants one option per way grep's output can change (-o changes lines,
+-v changes counts), so the unset's position is bitten by each use after it. Ruled: in-burst LITERAL fix (law 11). Tier:
+DETERMINISTIC. Line numbers at 5ad23bd (src 44acb726); the review read Y01 at src :1347-1350 (root :1654-1657 by
+rebuild), before the -v leg. Evidence (local, untracked): `.handoff/sr-150-fix/REVIEW-b3b-r1.md` B1.
+
+**#226 suite-run SR-B3b r1 B2: a teeth claim in a row comment is a claim; name the exact line the mutant edits, and say
+an equivalent neighbour survives (A6b).** The A6b comment (test/suite-run-audit.test.mjs:1007-1008) said the hidden
+scan's `[[ -d "$d" ...` weakened to `-e` would be treated as a hidden directory "(refused as unsearchable, or its
+missing lite.conf read)", naming two lines. Only the XU line is killed (A6b NEW red, U06 red); on the lite.conf line the
+same change survives everything (A6b green, 138 ok) because it is equivalent, so the comment claimed a kill that
+survives. Fixed in the round, comment only (helper; present at test/suite-run-audit.test.mjs:1006-1009 at 5ad23bd): the
+comment names the XU line and says the lite.conf-line neighbour is equivalent and survives. Rule: every "Kills:" comment
+names the one line the mutant edits and the row that goes red; a neighbour the mutant leaves equivalent is said to
+survive. Ruled: in-burst LITERAL fix (law 11). Tier: DETERMINISTIC (the comment is a doc claim about the gate). Evidence
+(local, untracked): `.handoff/sr-150-fix/REVIEW-b3b-r1.md` B2, mutant table (h-e).
+
 ---
 
 ## E. Process lessons
@@ -1919,6 +2087,15 @@ armCap) kills the process group; (c) after every mutant / revert batch, check `p
 (3b3fccb runs the replay spawns in their own process group under a 20 s cap; capSync has the opt-in `opts.group`, b72,
 test/spawn-cap.mjs :23-30); (c) done every burst since csd-130l. Memory `capsync-orphan-awk`. Tier: process rule; the
 process count and RSS are REPORTED (one session). Evidence (local, untracked): the mkmut.mjs path above.
+
+**#227 audit 2026-12-08 (suite-run): a verified fix stack is verified only for the findings its author saw (K-1).** The
+cross-checker's stack (b850ac12) closed 11 findings and three test files passed on it; it never saw the opus auditor's
+SR-opus-1, and its per-pair baseline check (a text compare) is bypassed by that finding's letter-case spelling
+(`--baseline PKG/BENCH` with a pair named `lite`: exit 0, files in bench/lite; measured by the triage session). The
+sr-150-fix unit therefore started from the stack but took M3 through `lite_in` (by -ef) instead of its text compare
+(#220 M3, M4). Rule: before a fix unit starts from a cross-checker's stack, run every OTHER auditor's reproduction on
+it. Tier: DETERMINISTIC (fake tools). Evidence (local, untracked): `audit/2026-12-08-suite-run/orchestrator/TRIAGE.md`
+sections 2 and 7.
 
 ---
 
@@ -2689,3 +2866,52 @@ FILLER 344).** M8 (the shim PATH without the mawk prefix) survives every G3 row;
 awk calls through `IA_TEST_AWK_DIR` on head and 0 under M8, so C-MAWK holds in head. Known limit (the other option in
 the FILLER is a G3 control). Tier: design; the 3 vs 0 probe is REPORTED (one probe). Evidence (local, untracked):
 `.handoff/ia-140/g4/s7/REVIEW-G3SCOPE-R1.md` :12-15, :31-33.
+
+**#228 suite-run: an inherited BASH_ENV file stays a documented limit (class 3, known limit; Q-SR150-CLASS3 (a),
+Q-SR150-SCOPE (a); family #89 (b), #101 (e), #124).** A file named by BASH_ENV is sourced by every non-interactive bash
+the runner starts, before any line of the script runs, so the runner's scrub (src/suite-run.sh:113-115) comes after it:
+it undoes a dotglob a BASH_ENV file sets (one of the self-test rows Y01-Y11 plants that), but nothing in the script can
+undo what such a file does before the script's first line, as #89 (b) and #124 show for sibling roots. The same family:
+#89 (b) `readonly FINAL=1` through BASH_ENV made bytecode-budget exit 1 with no VERDICT; #101 (e) GREP_OPTIONS=-P makes
+`--self-test` fail closed; #124 SHELLOPTS=noexec makes a root run nothing and exit 0. Ruled with the class 3 fixes:
+"BASH_ENV: one llms.txt limit line" (maintainer, 2026-12-08, "All (a) as recommended"); the llms.txt line is the SR-B4
+docs batch's. Tier: design (known limit; the BASH_ENV mechanism is READ, not run in this entry's sources). Evidence
+(local, untracked): `.handoff/RULINGS-audit-fix-150-144.md` items 1, 4;
+`audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` section 1 (M10).
+
+**#229 suite-run: a tool started under an exported SHELLOPTS inherits the runner's errexit / nounset / pipefail /
+monitor (known limit, a LEAD; Q-B3A-ERREXIT-LEAK option 1).** MEASURED in SR-B3a on bash 3.2.57 and 5.3.20: when the
+caller exports SHELLOPTS, the runner's own `set -euo pipefail` (and `monitor`) is written into it, so every tool starts
+with those four on; the same on 925c893, not an audit row. The eight real tools set -euo pipefail themselves
+(lib/prologue.sh:8), so for them only `monitor` is new; the shared test fake died under errexit (#223). The fix `export
+-n SHELLOPTS` before the spawn was measured to work on both bashes (the child then sees
+braceexpand:hashall:interactive-comments only) and DECLINED for now. Docs rule (binding on SR-B4): the ruled sentence
+speaks of noglob, noclobber, dotglob, nullglob and failglob only; no shipped text says a tool inherits no shell option.
+Ruled Q-B3A-ERREXIT-LEAK option 1 (maintainer, 2026-12-09, session sr-150-fix-3, AskUserQuestion; declined: "Also plan
+an engine fix"). Tier: REPORTED measurement (two bashes, one run each). Evidence (local, untracked):
+`.handoff/RULINGS-audit-fix-150-144.md` section E A9; `.handoff/sr-150-fix/b3a/RULED-in-burst.md`.
+
+**#230 suite-run: bash >= 5 ignores an untrapped SIGQUIT and runs another signal's trap inside a handler; bash 3.2 does
+neither (platform fact; Q-B3A-OLDLEGS option 1).** Measured in SR-B3a on the old build 925c893: bash 5.3 ignores an
+untrapped SIGQUIT, so the old runner did not die there (bash 3.2: exit 131); the old runner left a TMPDIR entry after
+QUIT only, not after USR1 / USR2 / ALRM. On bash 5.3.20 a second signal arriving inside a handler ran its own trap (a
+nested trap; the `rm` inside the handler is the deterministic hook), and `_sig` ignores all seven signals while it runs
+(`trap '' INT TERM HUP QUIT USR1 USR2 ALRM`, src/suite-run.sh:145; row B1n has teeth on bash >= 5 only). The OLD legs of
+the signal rows therefore assert only what was measured: QUIT = killed by the signal OR still alive with no
+`interrupted` line (a probe picks the branch), never a skip; the TMPDIR leftover is asserted on the NEW leg only. Rule:
+a signal row's OLD leg is derived from a probe of the host bash, with a must-fail branch for each outcome. Ruled
+Q-B3A-OLDLEGS option 1 "Rows follow the measured facts" (maintainer, 2026-12-09, session sr-150-fix-3, AskUserQuestion).
+Tier: DETERMINISTIC rows; the bash facts are REPORTED (bash 3.2.57 and 5.3.20, one run each; Linux not run). Line
+numbers at 5ad23bd (src 44acb726). Evidence (local, untracked): `.handoff/RULINGS-audit-fix-150-144.md` section E A8;
+`.handoff/sr-150-fix/b3a/RULED-in-burst.md`, `.handoff/sr-150-fix/REVIEW-b3a-r1.md` (MC1, MC3).
+
+**#231 suite-run: the `nullglob` token of `shopt -u dotglob nullglob failglob` is kept with no gate (Q-B3A-OLDLEGS
+option 1, item 4 of the ruling).** Measured in SR-B3a: nullglob changes nothing on any build, so no row can bite it (of
+the 57 mutants of the SR-B3a r1 review, this token is the one survivor left ungated, by ruling: M5A and the six
+--only-loop mutants survived too and were gated in the round (#222, #230), and H_SWAP is an equivalent reordering). It
+stays in src/suite-run.sh:115 as defence by the ruling; failglob has a NEW-only row (B5f) whose teeth are shown by a
+reverted-hunk build, because failglob breaks the unpushed 02f5d92 build (`no match`, exit 2) but not 925c893. Known
+limit: a mutant that drops the token survives, by ruling. Rule: a defence token with no observable effect is recorded as
+defence in the ledger, not given a row that cannot fail. Ruled Q-B3A-OLDLEGS option 1 (maintainer, 2026-12-09, session
+sr-150-fix-3). Tier: design (no gate). Line numbers at 5ad23bd (src 44acb726). Evidence (local, untracked):
+`.handoff/RULINGS-audit-fix-150-144.md` section E A8; `.handoff/sr-150-fix/REVIEW-b3a-r1.md`.

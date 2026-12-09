@@ -27,6 +27,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   there. Locking is the caller's: hold ONE lock around the whole run. It does not run import-audit or alloc-per-op.
   `--self-test` runs canned checks on fake tools (exit 0 / 1), `-h` exits 2. Tier: the runner's logic is
   DETERMINISTIC; a verdict on a real pair is STATISTICAL (REPORTED only). bash >= 3.2.
+  The 2026-12-08 audit fixes are part of this entry (suite-run is unreleased). New refusals, exit 2 with nothing
+  spawned: on a run without `--only`, a hidden (dot-named) directory that holds a `lite.conf` or cannot be searched
+  (a name that starts with '.' is never a pair; a hidden directory without a `lite.conf` and a hidden dangling link are
+  ignored), and a dangling link under a plain name; a `PKG_DIR` or `--tools` path with a symlink before `..` that names
+  another directory than the one checked; a link at `BASE/<name>` (`BASE` itself may be a link) or at any of the six
+  baseline files of a tool, and a baseline file that exists and is no regular file; `--baseline` inside
+  `PKG_DIR/bench/lite` by any spelling, also through a pair's own baseline directory; and three `is not readable`
+  refusals (`lite.conf`, `before.mjs` / `after.mjs`, `<tool>.sh`). The runner handles SIGINT, SIGTERM, SIGHUP, SIGQUIT,
+  SIGUSR1, SIGUSR2 and SIGALRM (each kills the tool's process group, removes the private TMPDIR and ends
+  `suite-run: interrupted (SIG<NAME>)` + `VERDICT NO-VERDICT`, exit 2). It unsets `GREP_OPTIONS` and turns noglob,
+  noclobber, dotglob, nullglob and failglob off for itself; a tool it starts no longer inherits those five options from
+  an exported SHELLOPTS / BASHOPTS. A bare `--node` name found through a relative, empty or `.` PATH entry is joined to
+  the cwd once and handed on as one absolute path. `--only` compares whole names. `-h` says a bad flag in `v8-flags=`
+  is a value only a tool can judge, lists `GREP_OPTIONS` among the unset variables and states the hidden-name rule.
 - CI (ci.yml / nightly.yml): a new `suite-run --self-test` step in each workflow. package.json's description now reads
   "nine bash scripts, one node tool".
 
@@ -38,11 +52,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Tests
 
-- The runner's test files, 133 tests in five files. `test/suite-run.test.mjs` (66): staged pairs and the P0 rows (the
+- The runner's test files, 316 tests in six files. `test/suite-run-audit.test.mjs` (183): the 2026-12-08 audit rows
+  (the teeth rows also run on the 925c893 root read from history).
+  `test/suite-run.test.mjs` (66): staged pairs and the P0 rows (the
   five defects of the frozen research draft, each non-null on the draft (P0-a only under bash < 4.4)).
   `test/suite-run-g1.test.mjs` (44): the runner core (refusals, conformance cases, worst-exit rule, baseline moves, the
   timeout census, the exact argv order for all seven tools). `test/suite-run-selftest.test.mjs` (3): the gate of
-  `suite-run.sh --self-test`, which prints 105 `ok` lines. `test/suite-run-stage.test.mjs` (9): the seventh refusal and
+  `suite-run.sh --self-test`, which prints 138 `ok` lines. `test/suite-run-stage.test.mjs` (9): the seventh refusal and
   the two-pair stage probe. `test/suite-run-mutants.test.mjs` (11): the mutants, each making exactly its pinned checks
   non-null. `test/suite-run-rows.mjs` and `test/suite-run-g1-rows.mjs` are helpers with no tests of their own.
 - `test/pack.test.mjs`: new rows for the packaging (the `suite-run` bin / `files[]` / description pins, one

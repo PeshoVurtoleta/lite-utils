@@ -400,8 +400,9 @@ answers: what did each tool's report body do since the last run, over every pair
   code-size-diff, deopt-diff, ic-diff, inlining-budget-diff, shape-diff; run in the order the list gives; no
   duplicate, no empty element), `fn=LIST` (--fn for the six tools that take it; each needs it or a `<tool>.fn=`),
   `<tool>.fn=LIST`,
-  `v8-flags=STR` (--v8-flags for every tool; a bad flag is the one refusal that comes after a spawn: that tool exits 2,
-  its run is NO-VERDICT), `runs=N` (2..20; 2..50 when tools= is inlining-budget-diff alone), `module=REL` (staged form
+  `v8-flags=STR` (--v8-flags for every tool; a bad flag is a value only a tool can judge (as a bad tiers= or an fn the
+  tool does not take), so that tool refuses it after its spawn (it exits 2: its run is NO-VERDICT)),
+  `runs=N` (2..20; 2..50 when tools= is inlining-budget-diff alone), `module=REL` (staged form
   only), and extras passed in line order to a tool named in tools=: `inlining-budget-diff.tiers=V`, `.only-fn`,
   `.concurrent`, `.no-bytecode`, `code-size-diff.tiers=V`, `shape-diff.include-transitions`.
 - Refused before the first spawn (exit 2, nothing spawned, made or written): driver.mjs together with before.mjs /
@@ -409,6 +410,24 @@ answers: what did each tool's report body do since the last run, over every pair
   option, a staging option with no staged pair selected, a `module=` that is not relative or has an empty, `.` or `..`
   segment, and every other `lite.conf` rule above. One refusal comes later: a stage that cannot be made or written when
   its pair's turn comes exits 2 after the earlier pairs ran and stored their baselines.
+- A name that starts with '.' is never a pair. On a run without --only, a hidden directory (or a hidden link to one)
+  that holds a lite.conf, or that cannot be searched, is refused; a hidden directory without a lite.conf and a hidden
+  dangling link are ignored. Refusals: `<name>: a hidden directory with a lite.conf is never run (rename it, or move it
+  out of bench/lite)`, `<name>: a hidden directory that cannot be searched is never run (fix its mode, or move it out
+  of bench/lite)`, and, for a dangling link under a plain name, `<name>: a dangling symlink under PKG_DIR/bench/lite is
+  not a pair (remove it or repair it)`. Under --only an unselected entry is not looked at. A PKG_DIR or --tools path
+  with a symlink before a `..` is compared by -ef with the directory bash enters; where they differ it is refused:
+  `<label>: cannot resolve the directory (a symlink before '..'?): <path>`.
+- Where a run writes (refused before the first spawn): a `BASE/<name>` that exists must be a real directory (BASE
+  itself may be a link): a link to a directory or a dangling link is refused with
+  `<name>: <BASE>/<name> is a symlink (refused: the writes would follow it)`, any other non-directory with
+  `<name>: <BASE>/<name> exists and is not a directory`; each of the six files of a tool
+  under it (`<tool>.txt`, `.txt.new`, `.head.txt`, `.prev.txt`, `.log`, `.err`) that is a link is refused the same way
+  and one that exists and is no regular file with `<name>: <file> exists and is not a regular file`. `--baseline` inside
+  PKG_DIR/bench/lite is refused by any spelling: `--baseline must not be PKG_DIR/bench/lite or inside it: <BASE>`, or
+  `<name>: its baseline directory <BASE>/<name> is PKG_DIR/bench/lite or inside it (give another --baseline)`. Also
+  refused, each after its regular-file test: `<name>: lite.conf is not readable`, `<name>: before.mjs or after.mjs is
+  not readable`, `<name>: <tool>.sh under <TOOLS> is not readable`.
 - `--tools DIR`: the directory of the seven tool scripts. Default: the PHYSICAL directory of the script itself, its own
   symlinks followed, so `./node_modules/.bin/suite-run PKG_DIR` and `npx suite-run PKG_DIR` find the sibling tool
   scripts with no `--tools`; an explicit `--tools` wins. If the runner cannot name that directory it refuses with
@@ -423,8 +442,12 @@ answers: what did each tool's report body do since the last run, over every pair
   offered.
 - Per run: `"$BASH" TOOLS/<tool>.sh --node ABS [--diff] [--fn F] [--v8-flags V] [--runs N] [extras] --out
   BASE/<name>/<tool>.out BEFORE AFTER`, with `ME` unset, `TMPDIR` set to a private directory (removed after the run),
-  stdin `/dev/null` (no tool reads the caller's stdin), NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
-  NODE_REDIRECT_WARNINGS / CDPATH unset, every other variable inherited. The runner owns `--node`, `--out`, the two
+  stdin `/dev/null` (no tool reads the caller's stdin), every other variable inherited (NODE_OPTIONS, NODE_V8_COVERAGE,
+  NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS, CDPATH and GREP_OPTIONS are unset first). The runner turns
+  noglob, noclobber, dotglob, nullglob and failglob off for itself; a tool it starts no longer inherits them from an
+  exported SHELLOPTS / BASHOPTS. A BASH_ENV file is a known limit: bash runs it before the
+  runner's first line; what it sets stays in effect unless the runner resets it as above.
+  The runner owns `--node`, `--out`, the two
   positionals and bytecode-budget's `--diff`. The `--out` directory is emptied before each run and kept as raw evidence.
 - A staged pair: before its first tool the runner writes `BASE/<name>/stage/before` and `.../after` and prints stdout
   lines `<name> stage: before <...>  sha256/8 <8 hex>`, `<name> stage: after <...>`, `<name> stage: driver <path>
@@ -446,7 +469,9 @@ answers: what did each tool's report body do since the last run, over every pair
   `<tool>.prev.txt`); `baseline kept (no verdict)` for a NO-VERDICT run, which never replaces the `.txt`. A move never
   changes the exit.
 - Last two stdout lines: a summary, then `VERDICT SAME|DIFF|NO-VERDICT`. Exit: the highest per-run status, 2 > 1 > 0.
-  A refusal or an interrupt: `suite-run: <why>` + `VERDICT NO-VERDICT` on stderr, exit 2.
+  A refusal or an interrupt: `suite-run: <why>` + `VERDICT NO-VERDICT` on stderr, exit 2. The runner handles SIGINT,
+  SIGTERM, SIGHUP, SIGQUIT, SIGUSR1, SIGUSR2 and SIGALRM: each kills the running tool's process group, removes the
+  run's private TMPDIR and ends `suite-run: interrupted (SIG<NAME>)` + `VERDICT NO-VERDICT` on stderr, exit 2.
 - A pair whose `tools=` names ic-diff ends NO-VERDICT for that run on node 22 and 24 (ic-diff's own limit), so the
   whole run exits 2 there, by design.
 - Not run here: import-audit and alloc-per-op (one module / bench modules with no VERDICT line): run them directly.

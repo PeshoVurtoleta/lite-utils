@@ -797,6 +797,10 @@ xrow('B6e', 'pairs a, b and a<0x1f>b with --only a<0x1f>b,a: no given-twice, 2 r
     (e) => { pairAt(e.pkg, 'a'); pairAt(e.pkg, 'b'); pairAt(e.pkg, 'a\x1fb'); return { opts: { extra: ['--only', 'a\x1fb,a'] } }; },
     (r) => { assertRan(r, 2, 2); assert.deepEqual(runsOf(r).sort(), ['a', 'a\x1fb'], 'the two runs'); },
     (r, e) => assertRef(r, e, "--only: 'a' given twice"), { r0: false });
+// B6f (review b3b-r1 NIT 1): a name given twice is refused on the NEW build too (B6e's OLD leg pinned it on 925c893 only).
+crow('B6f', '--only a,a: refused, given twice',
+    (e) => { pairAt(e.pkg, 'a'); return { opts: { extra: ['--only', 'a,a'] } }; },
+    (r, e) => assertRef(r, e, "--only: 'a' given twice"));
 
 // ---- B-7 / B-8 / B-9: unreadable files; ORDER cells against the -f tests --------------------------------------------------
 const NOTREAD_CONF = 'a: lite.conf is not readable';

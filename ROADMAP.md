@@ -359,6 +359,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      (Opus, Fable, and neon = Antigravity, the outside agent), in the shape of the earlier audit waves, of both
      import-audit (shipped, 1.4.x: findings go to the next patch) and suite-run (findings are fixed before 1.5.0
      is released).
+     State (2026-12-09): the suite-run findings are fixed in commits 19189d7, 02f5d92, aa213aa and 5ad23bd (their
+     docs land in the sr-150-fix SR-B4 burst); the import-audit findings follow as 1.5.1 (QM-2 (a), maintainer:
+     "shipping 1.5.0 first and the import-audit fixes as 1.5.1").
   7. heap-count-diff (L5 below): KEPT (Q-HCD (a), maintainer 2026-11-22), after 1.5.0 suite-run.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
