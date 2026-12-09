@@ -956,3 +956,62 @@ crow('A18u', 'a hidden link .l to D/locked/inner (D/locked mode 000, outside ben
         symlinkSync(join(l, 'inner'), join(lite(e), '.l'));
         return { modes: [[l, 0o000]] };
     }, (r) => assertRan(r, 1, 1), { r0: true });
+
+// ======================================================================================================================
+// SR-B3b rows (burst sr-150-fix-4, helper). Oracle = PLAN-B assertion B-12 and ruling Q-SR150-HTEXT (A5: the three -h sentences
+// H1 H2 H3, verbatim) + review nit 2 of SR-B3a; never the runner's code. -h is measured on the pre-B3b root first: it prints the
+// help on STDOUT, exit 2, stderr empty, plain text (no comment prefix); the line wraps are re-flowed, so the text is collapsed.
+const helpOf = (root, what) => {
+    const r = capSync('bash', [root, '-h'], { encoding: 'utf8', env: cleanEnv({ BASHOPTS: undefined, BASH_ENV: undefined, SHELLOPTS: undefined }),
+        cwd: tmpdir(), maxBuffer: 1 << 24 }, CAP, what);
+    r.text = `${r.stdout}\n${r.stderr}`.replace(/\s+/g, ' ');
+    return r;
+};
+const H1 = "--v8-flags for every tool, as one argument. Each tool's own allowlist checks it: a bad flag is a value only a tool can judge (as a bad tiers= or an fn the tool does not take), so that tool refuses it after its spawn (it exits 2: its run is NO-VERDICT).";
+const H2 = 'NODE_REDIRECT_WARNINGS, CDPATH and GREP_OPTIONS are unset first)';
+const H2FULL = 'NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS, CDPATH and GREP_OPTIONS are unset first)';
+const H3 = "A name that starts with '.' is never a pair. On a run without --only, a hidden directory (or a hidden link to one) that holds a lite.conf, or that cannot be searched, is refused; a hidden directory without a lite.conf and a hidden dangling link are ignored.";
+const times = (s, sub) => s.split(sub).length - 1;
+let helpNew = null;
+const hNew = () => (helpNew === null ? (helpNew = helpOf(LIVE, 'B12 new -h')) : helpNew);
+test('B12a NEW build: -h exits 2 with the help on stdout and nothing on stderr (as the pre-B3b root does)', () => {
+    const r = hNew();
+    assert.equal(r.status, 2, `exit status; stderr: ${r.stderr}`);
+    assert.equal(r.stderr, '', 'stderr is empty');
+    assert.ok(r.stdout.startsWith('suite-run.sh -- '), 'stdout starts with the help title');
+});
+test('B12b NEW build: -h no longer says "the ONE refusal"', () => {
+    assert.equal(hNew().text.includes('the ONE refusal'), false);
+});
+test('B12c NEW build: -h has the ruled v8-flags sentence H1 exactly once', () => {
+    assert.equal(times(hNew().text, H1), 1, `H1 count in:\n${hNew().text}`);
+});
+test('B12d NEW build: -h has the ruled env sentence H2 (ends with GREP_OPTIONS) exactly once', () => {
+    assert.equal(times(hNew().text, H2), 1, `H2 count in:\n${hNew().text}`);
+});
+test('B12e NEW build: -h has the ruled hidden-name sentence H3 exactly once', () => {
+    assert.equal(times(hNew().text, H3), 1, `H3 count in:\n${hNew().text}`);
+});
+test('B12f NEW build: the H2 sentence keeps every other name (doc drift cell)', () => {
+    assert.equal(times(hNew().text, H2FULL), 1, `full env list in:\n${hNew().text}`);
+});
+test(`B12 OLD build ${OLD_COMMIT}/${OLD_SHA_PREFIX}: -h says "the ONE refusal" and has no GREP_OPTIONS and no "is never a pair" (the must-fail control)`,
+    { skip: histSkip(haveOld) }, () => {
+        const r = helpOf(getOld(), 'B12 old -h');
+        assert.equal(r.text.includes('the ONE refusal'), true, 'OLD has "the ONE refusal"');
+        assert.equal(r.text.includes('GREP_OPTIONS'), false, 'OLD lacks GREP_OPTIONS');
+        assert.equal(r.text.includes('is never a pair'), false, 'OLD lacks "is never a pair"');
+    });
+
+// A6b (SR-B3a review nit 2): dot-named PLAIN FILES beside pair a are ignored; the run is normal (exit 0, 1 spawn, over 1 pair(s)).
+// Kills (engine mutant): the hidden scan's `[[ -d "$d" && ! -x "$d" ]]` weakened to `-e` -- a plain file .keep (no x bit) would then
+// be refused as a hidden directory that cannot be searched. The `-d` of the NEXT line (the lite.conf test) weakened to `-e` is
+// equivalent and survives: nothing has a lite.conf under a non-directory. ..keep is the ..?* pattern.
+crow('A6b', 'dot-named plain files .keep and ..keep beside pair a are ignored (not hidden directories)',
+    (e) => {
+        pairAt(e.pkg, 'a');
+        writeFileSync(join(lite(e), '.keep'), 'plain file\n');
+        writeFileSync(join(lite(e), '..keep'), 'plain file\n');
+        return {};
+    },
+    (r) => assertRan(r, 1, 1));

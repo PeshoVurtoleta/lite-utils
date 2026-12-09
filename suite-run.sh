@@ -34,6 +34,9 @@
 #                PKG_DIR. The versions come from the command line, the same for every selected staged pair:
 #                --before-ref / --after-ref (two commits) or --before / --after (two files). Needs git on PATH
 #                and PKG_DIR inside a git work tree, in file mode too.
+# A name that starts with '.' is never a pair. On a run without --only, a hidden directory (or a hidden link to one)
+# that holds a lite.conf, or that cannot be searched, is refused; a hidden directory without a lite.conf and a hidden
+# dangling link are ignored.
 # Refused before the first spawn: driver.mjs together with before.mjs / after.mjs, driver.mjs without module=,
 # module= in a two-driver pair, a staged pair selected with no staging option, a staging option with no staged pair
 # selected, file mode when the file name of module= is not that of --after, and (in both modes) a module= that is
@@ -47,8 +50,9 @@
 #   fn=LIST           --fn for each of the six tools that take it (all but allocation-diff), which need it (or a
 #                     <tool>.fn=); no empty element; no space for inlining-budget-diff; '@' only for code-size-diff
 #   <tool>.fn=LIST    a per-tool override of fn= (same refusals)
-#   v8-flags=STR      --v8-flags for every tool, as one argument. Each tool's own allowlist checks it, so a bad flag
-#                     is the ONE refusal that comes after a spawn (that tool exits 2: its run is NO-VERDICT).
+#   v8-flags=STR      --v8-flags for every tool, as one argument. Each tool's own allowlist checks it: a bad flag is
+#                     a value only a tool can judge (as a bad tiers= or an fn the tool does not take), so that tool
+#                     refuses it after its spawn (it exits 2: its run is NO-VERDICT).
 #   runs=N            --runs for every tool, 2..20 (2..50 when tools= is inlining-budget-diff alone)
 #   module=REL        the staged form's key (see Pairs): a relative path with no empty, '.' or '..' segment, in ref
 #                     mode and in file mode; refused in a two-driver pair
@@ -63,8 +67,9 @@
 #   BASE/<name>/<tool>.out PAIR/before.mjs PAIR/after.mjs (a staged pair: its two staged drivers,
 #   BASE/<name>/stage/before/driver.mjs BASE/<name>/stage/after/driver.mjs), with ME unset, TMPDIR set to a private
 #   directory (removed after the run), stdin /dev/null (no tool ever reads the caller's stdin) and every other
-#   variable inherited (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and CDPATH are
-#   unset first). The --out directory is stable: emptied before each run and kept after it as the raw evidence.
+#   variable inherited (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS, CDPATH and
+#   GREP_OPTIONS are unset first). The --out directory is stable: emptied before each run and kept after it as
+#   the raw evidence.
 #   The runner uses fd 9 around each spawn (its own stderr waits there while the two forks are made): an fd 9 the
 #   caller passed in is not handed to any tool, and is closed in the runner from the first spawn on.
 # A staged pair: before its first tool the runner writes BASE/<name>/stage/before and BASE/<name>/stage/after (each
@@ -518,6 +523,7 @@ done
 # ---------------------------------------------------------------------------------------------
 ST_OK=0; ST_BAD=0; ST_ALIVE=0; ST_PATH=$PATH; ST_G=$'tools=deopt-diff\nfn=add\n'; R_RC=0; OKT=""
 ST_KEPT=", baseline kept (no verdict)"
+ST_ENV=(); ST_CWD=""; ST_LK=""   # the two hooks of st_run0; the entry a mode row has locked (st_lock)
 # st_fake: the text of every fake <tool>.sh. It appends one block per spawn to ../led (argv one per line, ME, TMPDIR,
 # stdin, the --out directory as found, its pid), makes its --out directory as a tool does, then replays
 # ../ctl/<tool>.{out,err,rc}. ../ctl/<tool>.mode: grand = a grandchild `sleep 300`, then wait; grandterm = the same
@@ -614,17 +620,31 @@ tg() {
 st_ok() { OKT="head line"$'\n\n'"${2:-body line}"$'\n\n'"VERDICT $1"$'\n'; }   # word [body]: OKT = a conforming report
 # st_run0 args...: one runner invocation; R_RC, $ST_D/r.out, $ST_D/r.err. The runner gets a private TMPDIR, an exported
 # ME and a stdin that carries data (it must keep both from every tool). st_run: the same over the fixture of st_pkg
+# Two hooks, each for the NEXT invocation only (both are emptied on the way out, so no later row gets one it did not
+# ask for). ST_ENV: more words for the `env` line, after PATH= (a row can so replace PATH itself). ST_CWD: the
+# directory the runner starts in, entered in a subshell (this shell never leaves its cwd); a cd that fails leaves
+# its message in r.err and a non-zero R_RC, so the row reads as a FAIL
 st_run0() {
   R_RC=0
-  env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" "$BASH" "$SELF" "$@" >"$ST_D/r.out" 2>"$ST_D/r.err" \
-    <"$ST_D/stdin.txt" || R_RC=$?
+  if [[ -z "$ST_CWD" ]]; then
+    env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" ${ST_ENV[@]+"${ST_ENV[@]}"} "$BASH" "$SELF" "$@" \
+      >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  else
+    ( cd -- "$ST_CWD" && exec env TMPDIR="$ST_D/rtmp" ME=m9 PATH="$ST_PATH" ${ST_ENV[@]+"${ST_ENV[@]}"} \
+        "$BASH" "$SELF" "$@" ) >"$ST_D/r.out" 2>"$ST_D/r.err" <"$ST_D/stdin.txt" || R_RC=$?
+  fi
+  ST_ENV=(); ST_CWD=""
 }
 st_run() { st_run0 --tools "$ST_D/tools" --node "$ST_D/node" --baseline "$ST_D/base" ${1+"$@"} "$ST_D/pkg"; }
 # st_reap: SIGKILL by pid what the fakes of a timeout row left ($ST_D/pids), a pid only while it is still in the
 # process group it logged (a recycled pid is never touched). ST_ALIVE = how many were still there. st_dead: the same
 # after waiting up to ~3 s for those pids to leave the process table (a killed orphan is reaped a moment later)
+# st_reap first gives back the mode a row still holds (st_unlock): sr_cleanup calls it just before its rm -rf of
+# ST_D, and rm cannot empty a directory this uid may not read -- a self-test that ends between a row's st_lock and
+# its st_unlock would leave that directory behind
 st_reap() {
   local p g
+  st_unlock
   ST_ALIVE=0
   [[ -f "$ST_D/pids" ]] || return 0
   while read -r p g; do
@@ -655,6 +675,21 @@ st_ref() {
     "exit 2|suite-run: $3|VERDICT NO-VERDICT|spawns 0, baseline dir no, stdout lines 0, tmp 0"
 }
 st_r() { st_pkg; st_pair a "$3"; st_run; st_ref "$1" "$2" "$4"; }   # id label conf msg: a one-pair refusal
+# The mode rows: a fixture entry (a directory or a file) gets a mode that keeps this uid out of it.
+# st_lock mode path / st_unlock: ST_LK names the entry from before the chmod until the owner's bits are back. A row
+# calls st_unlock straight after its run, before its check and before the next st_pkg (which must empty the fixture).
+# Whether the mode BINDS is read by the row while it is planted (y / n): uid 0 passes every mode, so there the engine
+# takes another path and the row cannot be judged. st_nb label: the row of a mode that did not bind -- uid 0: its
+# `ok`, marked as not run (every uid prints the same number of checks); any other uid: a FAIL, the fixture is not
+# what the row says. st_mref / st_mchk bound ...: st_ref / st_check when it bound, else st_nb under the same label
+st_lock() { ST_LK=$2; chmod "$1" "$2" 2>/dev/null || true; }
+st_unlock() { [[ -z "$ST_LK" ]] || chmod u+rwx "$ST_LK" 2>/dev/null || true; ST_LK=""; }
+st_nb() {
+  if [[ $EUID -eq 0 ]]; then st_check "$1 (not run: uid 0)" "" ""
+  else st_check "$1" "fixture: the mode did not bind" "a mode that keeps uid $EUID out"; fi
+}
+st_mref() { if [[ $1 == y ]]; then st_ref "$2" "$3" "$4"; else st_nb "$2 $3 -> refused, nothing spawned or made"; fi; }
+st_mchk() { if [[ $1 == y ]]; then st_check "$2" "$3" "$4"; else st_nb "$2"; fi; }
 # st_c id label rc stdout stderr status word note: one deopt-diff run of pair a against the A5 classifier (ASSERTION 2)
 st_c() {
   local g bn=$ST_KEPT wt=no
@@ -1443,7 +1478,9 @@ self_test() {
   # (Q-SR150-HIDDEN, Q-SR150-HIDDEN-ONLY). Refused: a dangling link under a plain name (U04), a dot-named directory
   # that is a complete pair (U05). Controls: dot-named entries that are no pair and a plain file (U06), a link to a
   # complete pair elsewhere (U07), and the fixtures of U05 and U04 with --only a (U08, U09: an entry --only does not
-  # select is not looked at). These rows run with the shell options this self-test was started with
+  # select is not looked at). U10 - U14 below: the dot-named directory that cannot be searched. The runner turns
+  # noglob, dotglob, nullglob and failglob off for itself (the top of this file), so these rows read the same
+  # whatever options the shell that started this self-test had; Y03 and Y04 start a runner with two of them on
   b="$ST_D/pkg/bench/lite"; x="suite-run: 1 run(s) over 1 pair(s): 1 SAME, 0 DIFF, 0 NO-VERDICT"
   w="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|$x|spawns 1|tmp 0"
   st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
@@ -1485,6 +1522,41 @@ self_test() {
   g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
   st_check "U09 --only a beside the dangling link of U04 (control): not selected, not looked at" \
     "$g|tmp $(st_tmpn)" "$w"
+  # U10 - U14 (Q-B1-HIDDEN000): a dot-named directory WITHOUT the search bit. Whether it holds a lite.conf cannot be
+  # seen, so a run without --only refuses it: a complete pair of mode 000 (U10) and an empty directory of mode 400
+  # (U11: readable, not searchable -- a test on the read bit would let it through). Controls: mode 100 (U12:
+  # searchable, not readable: the lookup works and finds no lite.conf, so the entry is left alone as in U06), the
+  # fixture of U10 with --only a (U13: not looked at), and a PLAIN name of mode 000 (U14: the pair glob takes it, so
+  # it is a pair whose lite.conf cannot be seen, refused in the words that were there before).
+  # Each mode goes on with st_lock and comes off straight after the run. k = it binds, read while it is planted:
+  # 000 / 400 by `-e DIR/.` (false when DIR cannot be searched); that test is true at mode 100, where binding means
+  # searchable AND unreadable. A mode that does not bind (uid 0): st_nb
+  l=".z: a hidden directory that cannot be searched is never run (fix its mode, or move it out of bench/lite)"
+  st_pkg; st_pair a "$ST_G"; st_pair .z "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_lock 000 "$b/.z"; k=y; [[ ! -e "$b/.z/." ]] || k=n
+  st_run; st_unlock
+  st_mref "$k" U10 "no --only, a dot-named complete pair of mode 000 beside pair a" "$l"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"; mkdir -p -- "$b/.z"
+  st_lock 400 "$b/.z"; k=y; [[ ! -e "$b/.z/." ]] || k=n
+  st_run; st_unlock
+  st_mref "$k" U11 "no --only, an empty dot-named directory of mode 400 (readable, not searchable) beside pair a" "$l"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"; mkdir -p -- "$b/.z"
+  st_lock 100 "$b/.z"; k=n; [[ ! -x "$b/.z" || -r "$b/.z" ]] || k=y
+  st_run; st_unlock
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_mchk "$k" "U12 no --only, an empty dot-named directory of mode 100 (control): searchable, left alone" \
+    "$g|tmp $(st_tmpn)" "$w"
+  st_pkg; st_pair a "$ST_G"; st_pair .z "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_lock 000 "$b/.z"; k=y; [[ ! -e "$b/.z/." ]] || k=n
+  st_run --only a; st_unlock
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_mchk "$k" "U13 --only a beside the mode-000 dot-named pair of U10 (control): not selected, not looked at" \
+    "$g|tmp $(st_tmpn)" "$w"
+  st_pkg; st_pair a "$ST_G"; st_pair b "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_lock 000 "$b/b"; k=y; [[ ! -e "$b/b/." ]] || k=n
+  st_run; st_unlock
+  st_mref "$k" U14 "no --only, a PLAIN-named complete pair of mode 000 (control): a pair, its lite.conf not seen" \
+    "b: lite.conf is missing or not a regular file"
 
   # W01 - W08: where a run would write. A pair's baseline directory BASE/<name> is refused when it is PKG_DIR/bench/lite
   # or inside it (W01 - W03) or a link (W04, W05; BASE itself may be one: W06), and so is each of the six files of a
@@ -1564,6 +1636,111 @@ self_test() {
   rm -f -- "$ST_D/v.txt"
   st_check "W08 a link where a baseline file of the tool goes (the same six names) -> refused, its target untouched" \
     "${bad:-six of six refused, nothing spawned or made}" "six of six refused, nothing spawned or made"
+
+  # Y01 - Y11: what the caller's environment, a pair name and the file modes of a package must not change.
+  # Y01 - Y04 start the runner with a variable set (ST_ENV) that used to change one of its own greps, redirects or
+  # globs. In Y02 / Y03 SHELLOPTS is EXPORTED, so the runner's own errexit, nounset, pipefail and monitor ride on it
+  # into the fake tool as well: st_fake keeps every test it makes inside an `if` or a `||` list and reads no unset
+  # variable, and it runs to its end there (measured on bash 3.2 and 5.3) -- these rows need no other fake.
+  # Y01: GREP_OPTIONS=-o. BSD grep reads it: the head split came out empty and the unchanged body counted as moved.
+  # GNU grep >= 3.6 ignores the variable, so there this row holds with or without the unset (no teeth, not skipped)
+  b="$ST_D/pkg/bench/lite"; B="$ST_D/base/a/deopt-diff"; RL="a deopt-diff: VERDICT"
+  x="suite-run: 1 run(s) over 1 pair(s): 1 SAME, 0 DIFF, 0 NO-VERDICT"
+  w="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|$x|spawns 1|tmp 0"
+  st_pkg; st_pair a "$ST_G"; st_ok SAME "body one"; st_tool deopt-diff 0 "$OKT"; rm -f -- "$ST_D/b1"
+  ST_ENV=(GREP_OPTIONS=-o); st_run; a=$R_RC
+  cp -- "$B.txt" "$ST_D/b1" 2>/dev/null || true
+  st_tool deopt-diff 0 $'other head\n\nbody one\n\nVERDICT SAME\n'
+  ST_ENV=(GREP_OPTIONS=-o); st_run
+  g="exits $a $R_RC|$(st_line)|.txt $(st_eq "$B.txt" "$ST_D/b1")|.prev.txt $(st_has "$B.prev.txt")"
+  g="$g|$(st_flat "$B.head.txt")"
+  # a third run under GREP_OPTIONS=-v: an unset that came after the first grep of a run (the VERDICT counts of the
+  # classifier, which -o does not change) would count the other lines there and end as NO-VERDICT
+  ST_ENV=(GREP_OPTIONS=-v); st_run
+  x="exits 0 0|$RL SAME (exit 0)|.txt equal|.prev.txt no|other head||-v: exit 0|$RL SAME (exit 0)"
+  st_check "Y01 GREP_OPTIONS=-o in the caller's environment, a second run with another head: no move, the head kept" \
+    "$g|-v: exit $R_RC|$(st_line)" "$x"
+  # Y02: noclobber. The second run writes over the baseline files of the first: a `>file` that refuses an existing
+  # file ended it with bash's own "cannot overwrite" line. Y03: noglob. The pair glob stayed its own text: no pair
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  ST_ENV=(SHELLOPTS=noclobber); st_run; a=$R_RC
+  ST_ENV=(SHELLOPTS=noclobber); st_run
+  g="exits $a $R_RC|$(st_line)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_check "Y02 SHELLOPTS=noclobber in the caller's environment, two identical runs: the second writes over the first" \
+    "$g|stderr lines with 'cannot overwrite' $(st_count 'cannot overwrite' "$ST_D/r.err")|tmp $(st_tmpn)" \
+    "exits 0 0|$RL SAME (exit 0)|spawns 2|stderr lines with 'cannot overwrite' 0|tmp 0"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  ST_ENV=(SHELLOPTS=noglob); st_run
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_check "Y03 SHELLOPTS=noglob in the caller's environment: the pair glob still finds pair a" "$g|tmp $(st_tmpn)" "$w"
+  # Y04: a BASH_ENV file is read by every bash that runs a script, this runner too. With dotglob on, the pair glob
+  # took the empty directory .c for a pair (and refused it: no lite.conf)
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"; mkdir -p -- "$b/.c"
+  printf 'shopt -s dotglob\n' >"$ST_D/benv"
+  ST_ENV=(BASH_ENV="$ST_D/benv"); st_run
+  rm -f -- "$ST_D/benv"
+  g="exit $R_RC|$(st_line)|$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  st_check "Y04 a BASH_ENV file that sets dotglob, an empty dot-named directory beside pair a: it is no pair" \
+    "$g|tmp $(st_tmpn)" "$w"
+  # Y05: --node as a bare name that PATH answers through a RELATIVE entry. The runner starts in the private
+  # directory (ST_CWD) with relbin first on PATH: bash names the file relbin/fakenode, a path with a slash, and the
+  # runner makes it absolute. (The old test looked at the name as GIVEN, which has no slash, and refused.) Only the
+  # shape is pinned -- the tool's --node starts with / and is that file -- not bash's spelling of it.
+  # Y06 (control): a name bash answers with no path at all, here a builtin, is still refused, in the same words
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  rm -rf -- "$ST_D/relbin"; mkdir -p -- "$ST_D/relbin"
+  cp -- "$ST_D/node" "$ST_D/relbin/fakenode"; chmod +x "$ST_D/relbin/fakenode"
+  ST_CWD=$ST_D; ST_ENV=(PATH="relbin:$ST_PATH")
+  st_run0 --tools "$ST_D/tools" --node fakenode --baseline "$ST_D/base" "$ST_D/pkg"
+  x=$(st_led '^arg '); x=${x#"arg --node|arg "}; x=${x%%"|"*}
+  a="not absolute, or not that file: $x"
+  [[ "$x" != /* || ! "$x" -ef "$ST_D/relbin/fakenode" ]] || a="absolute, that file"
+  g="exit $R_RC|$(st_line)|spawns $(st_count '^== ' "$ST_D/led")|the tool's --node: $a"
+  g="$g|that node started: $(st_has "$ST_D/relbin/node.led")|tmp $(st_tmpn)"
+  rm -rf -- "$ST_D/relbin"
+  x="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|spawns 1|the tool's --node: absolute, that file"
+  st_check "Y05 --node fakenode, found through a relative PATH entry (relbin, from the cwd): absolute, the pair runs" \
+    "$g" "$x|that node started: no|tmp 0"
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_run0 --tools "$ST_D/tools" --node true --baseline "$ST_D/base" "$ST_D/pkg"
+  st_ref Y06 "--node true, a name bash answers with no path (control)" \
+    "--node: 'true' is not an executable file on PATH"
+  # Y07: --only a,b beside a third pair whose own name is a, a 0x1f byte, b. The old duplicate check kept the given
+  # names in one 0x1f-joined string, which "held" that name too: a third run started. This row comes straight after
+  # the two that set ST_ENV / ST_CWD last, and it also reads what its two tools were handed (a hook in the fake logs
+  # their cwd and PATH): both must be this self-test's own, so a hook that st_run0 did not empty shows here
+  st_pkg; st_pair a "$ST_G"; st_pair b "$ST_G"; st_pair "a${US}b" "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_hook deopt-diff 'echo "cwd $(pwd -P)" >>"$D/led"; echo "path $PATH" >>"$D/led"'
+  st_run --only a,b
+  x="cwd $(pwd -P)|path $ST_PATH|"; l=$(st_led '^(cwd|path) ')
+  a="this self-test's own"; [[ "$l" == "$x$x" ]] || a="NOT this self-test's own: $l"
+  g="exit $R_RC|$({ grep ' deopt-diff: ' "$ST_D/r.out" || true; } | tr '\n' '|')"
+  g="$g$(grep '^suite-run: ' "$ST_D/r.out" || true)|spawns $(st_count '^== ' "$ST_D/led")"
+  g="$g|the third pair is there: $(st_has "$b/a${US}b/lite.conf")|cwd and PATH of the two tools: $a|tmp $(st_tmpn)"
+  x="exit 0|a deopt-diff: VERDICT SAME (exit 0), new baseline|b deopt-diff: VERDICT SAME (exit 0), new baseline"
+  x="$x|suite-run: 2 run(s) over 2 pair(s): 2 SAME, 0 DIFF, 0 NO-VERDICT|spawns 2|the third pair is there: yes"
+  st_check "Y07 --only a,b beside a pair named a<0x1f>b: two runs, not three (and no hook of an earlier row)" \
+    "$g" "$x|cwd and PATH of the two tools: this self-test's own|tmp 0"
+  # Y08 - Y11: a file this uid cannot read, mode 000 (st_lock; k = `-r` is false while it is planted). Each is
+  # refused before the first spawn, by name: the lite.conf (it used to reach the NUL check, behind bash's own
+  # "Permission denied"), either driver (a tool was started on a file it could not read), and the script of a tool a
+  # LATER pair names (pair a ran first, then that tool's run ended as a late exit 126)
+  st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+  st_lock 000 "$b/a/lite.conf"; k=y; [[ ! -r "$b/a/lite.conf" ]] || k=n
+  st_run; st_unlock
+  st_mref "$k" Y08 "the lite.conf of pair a is mode 000" "a: lite.conf is not readable"
+  for t in before after; do
+    st_pkg; st_pair a "$ST_G"; st_tool deopt-diff 0 "$S"
+    st_lock 000 "$b/a/$t.mjs"; k=y; [[ ! -r "$b/a/$t.mjs" ]] || k=n
+    st_run; st_unlock
+    x=Y09; [[ $t == before ]] || x=Y10
+    st_mref "$k" "$x" "the $t.mjs of pair a is mode 000" "a: before.mjs or after.mjs is not readable"
+  done
+  st_pkg; st_pair a "$ST_G"; st_pair b $'tools=ic-diff\nfn=add\n'; st_tool deopt-diff 0 "$S"; st_tool ic-diff 0 "$S"
+  st_lock 000 "$ST_D/tools/ic-diff.sh"; k=y; [[ ! -r "$ST_D/tools/ic-diff.sh" ]] || k=n
+  st_run; st_unlock
+  st_mref "$k" Y11 "the ic-diff.sh that pair b names is mode 000 (pair a is valid: nothing of it ran)" \
+    "b: ic-diff.sh under $ST_D/tools is not readable"
 
   if [[ $ST_BAD -eq 0 ]]; then echo "self-test: $ST_OK check(s) ok"; FINAL=1; exit 0; fi
   echo "self-test: $ST_BAD check(s) FAILED ($ST_OK ok)"; FINAL=1; exit 1
