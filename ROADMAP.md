@@ -43,9 +43,12 @@ this line and publishes npm 1.5.0): suite-run, the tenth command (post-1.0 item 
 driver-pair tools, with the fixes of its 2026-12-08 audit (19189d7, 02f5d92, aa213aa, 5ad23bd, fd5e719) and of its
 two hosted-CI reds on aa213aa (c5222eb: the A17vi control row, the self-test reap). QM-2 (a): the import-audit
 audit fixes ship as 1.5.1.
-Next: 1.5.1 (the import-audit audit fixes), then the L12 bytecode-context and L9 deopt-dependent minors. The guard
-fix F-H1 is PARKED per Q-B103-FH1 (a) (2026-11-25): no F-H1 planner until a probe after 1.2.0 names the H3d
-mechanism (UNVERIFIED).
+Next: 1.5.1 (the import-audit audit fixes), then the L12 bytecode-context and L9 deopt-dependent minors, then
+heap-count-diff. Release order after 1.5.1 = L12 bytecode-context -> L9 deopt-dependent -> heap-count-diff
+(maintainer 2026-12-10, verbatim "L12, then L9"; amends Q-HCD-SLOT (a)). The guard fix F-H1 is CLOSED per
+Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332 CI
+tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (research
+fh2-sandwich next, Q-FH1-H2 (b)); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
 ## 0. Scope
@@ -373,9 +376,14 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      docs land in the sr-150-fix SR-B4 burst); the import-audit findings follow as 1.5.1 (QM-2 (a), maintainer:
      "shipping 1.5.0 first and the import-audit fixes as 1.5.1").
   7. heap-count-diff (L5 below): KEPT (Q-HCD (a), maintainer 2026-11-22), after 1.5.0 suite-run.
+     STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
+     -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
+     planner pass PENDING (maintainer's word); TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+     LEDGER #232.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
   ablation-run (L3 below) is not a minor: if ever wanted, a mode of deopt-diff / allocation-diff.
+  (L3 status: research DONE, RULED 6 / 6 (a), planner PENDING; see the L3 entry below, LEDGER #235.)
   Known-answer corpus (maintainer 2026-11-26, after 1.2.0: "different mock tests - different shape changes, detection,
   same for all scripts. Easily can detect bugs and anyone can run to see"): a set of small runnable programs, each
   with a known answer, covering every tool (bytecode-budget, inlining-budget-diff, deopt-diff, allocation-diff, ic-diff,
@@ -431,6 +439,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
 - L3 optimization-ablation mode for deopt-diff / allocation-diff (not a new script): run with one
   optimization off (`--no-turbo-escape`, inlining off); indirect answer to the deferred
   escape-analysis item. Probe that the `--no-` forms are accepted.
+  STATUS: research DONE 2026-12-10 (r-l3); PROPOSAL-l3-ablation.md RULED 6 / 6 (a) (Q-L3-SHAPE / -VERDICT /
+  -INLONLY / -FLAGS / -LIVENESS / -SLOT); claims review APPROVED r3; Q-L3-SLOT's condition (L8 ruled) is met (L8 RULED
+  2026-12-10); planner pass PENDING (maintainer's word); LEDGER #235.
 - L4 optimized-code size diff: machine-code size per function per tier from `--log-code` records;
   reuses ic-diff's code-creation parser.
   C6 real-code rung input (LiteSignal, research/signal/README.md, UNVERIFIED claim of a 2026-11-26 audit):
@@ -453,6 +464,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   Note (2026-11-28, LiteSignal Law 7 / #27): `--trace-gc-nvp` prints per-GC records with `promoted`,
   `new_space_survived` and `promotion_ratio` (LiteSignal's report, v26.8.2; not re-run here), which separate die-young
   allocation from survival / promotion. GC-timing dependent: REPORTED only, never a verdict (S-5).
+  STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
+  -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
+  planner pass PENDING (maintainer's word); TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+  LEDGER #232.
 - L6 suite-wide runner: run the shipped bash tools over every package's drivers; store the
   REPORTED tables as a per-package baseline.
 - L7 Turbolev default-on readiness (maintainer 2026-11-27: "Yes, add"; a watch item, not a minor). Turbolev = the
@@ -478,9 +493,20 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   non-ASCII glyph even to a file, with `[ML:<id>]` / `[TLV:<id>]` prefixes, without `--turbolev`. On v24 (V8 13.6) and
   v27a (V8 15.6) it prints no line for a non-small eager inline, so the maglev tier read SAME while blind; now the
   probe makes it NO-VERDICT (use `--tiers turbo`).
+  STATUS: "Researched 2026-12-10 (r-l7, PROPOSAL-l7-turbolev.md): no WRONG verdict with Turbolev visible outside
+  deopt-diff's documented 'Not detected' limit (v27a detached-buffer, F-5); ibd / csd refuse (NO-VERDICT), six tools
+  RIGHT, alloc-per-op corpus shifts; Turbolev code is indistinguishable by record; csd reads it as [turbo] if
+  `--v8-options` ever hides it. First signal: nightly latest leg." Lead F-6 (Q-L7-APVOID (a): lead only, no probe
+  now): on v27a alloc-per-op ab-closure-vs-zero DIFF -> NO-VERDICT, 3/3 (lane B VOID every window); mechanism
+  unprobed (0 scavenges + incremental Mark-Compacts under Turbolev; pretenured closures?); fail-closed, never WRONG.
+  RULED (PROPOSAL section 6): Q-L7-STANCE / -CSDBLIND / -TRIPWIRE / -CORPUS / -L9LINK / -APVOID, all (a); claims
+  review r1 + r2 REJECTED, DESIGN items ruled in chat, last fixes applied without an r3 (maintainer's choice).
+  Units U-1 (nightly-only Q-L7-TRIPWIRE row + must-fail control) and U-2 (csd "Not detected" docs line) wait for
+  the maintainer's word. Still a watch item, not a minor. LEDGER #238.
 - L8 ir-diff (folded into the 1.3.0 code-size-diff research, maintainer 2026-11-27): the final Turboshaft IR of a target
   fn (`--trace-turbo-graph --trace-turbo-filter=<fn>`, stdout, works on stock node 22 and 26) as a multiset of
-  Allocate, DeoptimizeIf[reason], Call[target] and write barriers, BEFORE vs AFTER. REPORTED (2026-11-27, untimed,
+  AllocCall (operand-resolved size key, Q-L8-ALLOCKEY (a)), DeoptimizeIf[reason], Call[target] and write barriers,
+  BEFORE vs AFTER. REPORTED (2026-11-27, untimed,
   v26.8.2, one run): in the final phase (`V8.TFTurboshaftSpecialRPOScheduling`) a non-escaping temporary has 0
   Allocate, an escaping one 2 (the whole trace has 20 / 69 hits: cut the final phase only); guards print as
   `DeoptimizeIf(#41, #29)[negated, WrongMap, ...]`. Reopens the deferred escape-analysis item (section 5). Open: the
@@ -493,6 +519,17 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   allocation is a `Call [Code:Allocate]`, so ir-diff counts that call form, never a bare Allocate op. First customer:
   LiteSignal (research/signal/README.md section 5): a per-function allocation count to back or replace its
   heap-bracket allocation gates (flake classes 13, 14, 17), e.g. the `watch` effect body before / after WATCH-F.
+  STATUS: research DONE 2026-12-10 (r-l8); PROPOSAL-l8-ir-diff.md RULED 8 / 8 (a) (Q-L8-BANNER / -ALLOCKEY /
+  -CALLKEY / -WBKEY / -V22 / -WARMUP / -FORGE / -X64); claims review APPROVED r3. Allocation key (Q-L8-ALLOCKEY (a)):
+  the operand-resolved `AllocCall <builtin> size=<N|dyn>`, "folded allocation groups and their bytes, never
+  objects" (the printed `Call [Code:Allocate]` is blind to folded additions); the L8 text above now
+  says AllocCall (it said "multiset of Allocate" before 2026-12-10). Banner (Q-L8-BANNER (a)): the structural
+  anchor plus a per-major allowlist (v22
+  `V8.TFTurboshaftRecreateSchedule`; v24 / v26 / v27 `V8.TFTurboshaftSpecialRPOScheduling`); an unknown banner or
+  a major with no row is NO-VERDICT naming the banner. Planner PENDING (maintainer's word); its TASK 0 =
+  Q-L8-WARMUP natives-free dispatch check (fold note: natives-free dispatch and --no-concurrent-recompilation, 6
+  nodes, K=10; reopens WARMUP if it drifts or reads 0 units); optional real-code rung first (r-l8 NEXT (1));
+  LEDGER #233.
 - L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) is a documented "Not
   detected" of deopt-diff. A deopt-diff minor / patch item after 1.2.1: probe its grammar on 22-27, attribute it to the
   target, A/A, must-fail.
@@ -521,6 +558,15 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   `--maglev-filter`, `--print-opt-code-filter`, `--turbo-filter`); `--print-maglev-code` printed `slot #` lines on v24 /
   v26 but none on v27a (UNVERIFIED why): probe per node. `[delaying optimization of <fn>, IC changed]` prints on v24+
   only, mostly for Node internals (name selection needed).
+  STATUS: research DONE 2026-12-10 (r-l10); PROPOSAL-l10-feedback-tier.md RULED (a): Q-L10-SHAPE / -ABSENT /
+  -TIERCLASS / -TIER / -ORDER / -REALCODE; claims review (in-session reviewer) r1 6 LITERAL + r2 1 LITERAL, fixed.
+  SUPERSEDED above (r-l10 FILLER (a), PROPOSAL sections 1-2): the "first creation" wording of the L10 VALIDATION
+  (`--log-feedback-vector` is a per-optimizing-compile snapshot; the code address joins it to --log-code) and the
+  `--print-maglev-code` route. tier-diff: no tool, a "Reading tier-up" docs recipe (Q-L10-TIER (a));
+  --no-concurrent-recompilation is the deterministic A/A setup (target --trace-opt / --trace-deopt / --trace-osr
+  sequence, addresses / times / opt ids normalized, identical 8 / 8 on every node, T-2; 3-6 distinct of 20 with
+  concurrent recompilation ON, the node default, T-1); T-1..T-7 in LEDGER #234 (e).
+  Next: one real-code rung before the planner pass (Q-L10-REALCODE (a)); LEDGER #234.
 - L11 pointer-compressed lane (lead, b125 from LiteSignal research/signal/README.md section 2): stock node runs
   without pointer compression (32-bit Smi payloads; a pointer-compressed build has 31-bit Smis), so a cost that exists
   only on Chrome / Electron (e.g. LiteSignal LEDGER #34: 12 B per int32 counter write outside the 31-bit Smi range) is
@@ -528,6 +574,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   jsvu-built d8 with pointer compression), its own A/A and must-fail rows. Maintainer 2026-11-28 (relayed by the
   LiteSignal session): "Add L11, research later" -- a lead after 1.3.0 code-size-diff; a research burst comes first;
   every jsvu download needs the maintainer's OK each time, none is pre-approved. No current verdict is wrong.
+  STATUS: researched 2026-12-10 (r-l11), RULED 5 / 5 (a) (PROPOSAL-l11-ptr-compr.md: Q-L11-D8RUN / -SCOPE /
+  -IDENTITY / -GUARD / -CI); allocation-diff --d8 planner next (maintainer's word); claims review r3
+  REJECTED 1 LITERAL, fix applied verbatim, closed by text (not re-reviewed); LEDGER #236 / #237.
 - L12 bytecode context report (lead, 2026-11-28, from LiteSignal LEDGER #70 / #81 / #34; maintainer "yes, record";
   triage .handoff/research/post-1.0/REVIEW-signal-inputs-2.md): a `bytecode-budget.sh` mode reporting, per function,
   the context size (`CreateFunctionContext`), the count of `*ContextSlotNoCell` stores (a context slot without a cell;
@@ -556,6 +605,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   Tiers: fixed seeds in `npm test` are DETERMINISTIC (a flake there is a bug); fresh seeds run only in research.
   After 1.3.1 ships; never folded into a 1.3.1 burst (memory last-round-no-scope-creep). A research burst first
   (intake + ladder + kill rules); never copy V8 / test262 / Fuzzilli code.
+  STATUS: research burst done 2026-12-09, PROPOSAL-l13-fuzzing.md ruled 7 / 7 (a); G2 (00bc0f8), PORTPIN (978f8c4)
+  and G1 (11fbdf1) landed (l13-tests). Lead (Q-L13-LSPS (a)): the LS / PS-in-string refusal is a known limit and a
+  class-window usefulness lead for a later minor. LEDGER #239-#241.
 
 ## 4. Known drift to fix
 

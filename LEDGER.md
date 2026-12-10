@@ -331,6 +331,148 @@ Rule: a scrub that rebuilds every root waits for a probe of every root. Ruled "A
 REPORTED, one run). Line numbers at 5ad23bd (src 44acb726). Evidence (local, untracked):
 `.handoff/RULINGS-audit-fix-150-144.md` items 2, 3, 6; `audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` section 4.
 
+**#232 heap-count-diff (L5 research, r-hcd): a whole-snapshot JSON.parse cannot count a heap past the string limit
+(measurement trap; design declined; PROPOSAL RULED 6 / 6 (a); tool not built).**
+(a) The research preload read the whole heap snapshot with readFileSync + JSON.parse, which throws past
+MAX_STRING_LENGTH (536,870,888 chars on node 26): a 655 MB snapshot gave NO-VERDICT (no `R ok`, string too long), so
+the tool could not serve the heaps where retention matters (R2-L5-2, reproduced r-hcd R2; the streaming counter read
+Foo 1000 x3 on the same snapshot). (b) Fix in research: a one-pass streaming counter, parity-tested against JSON.parse
+on 16 snapshots (4 drivers x 4 nodes: v22.23.5 / v24.22.3 / v26.8.2 / v26.13.1) with full-histogram parity at chunk
+sizes 64 B / 4 KiB / 1 MiB (1 B / 7 B on 2 snapshots, node 26.8.2); stride / no-type mutants break parity; a truncated
+file gives rc 1, never a partial count (r-hcd R1). R1 reached only the truncated-file path (3 cuts, all `truncated
+snapshot`): the other four fail-closed throw paths (an unexpected byte, a node count that differs from the header's
+node_count, a nodes array ending mid-tuple, a name index with no string) exist in probes/stream-count.js:40-43,84 but no
+run reached them, so each needs its own planner test row; the planner's parity oracle is the JSON.parse histogram on
+small snapshots. (c) Declined: `--trace-gc-object-stats` as the count (R4: it needs a forced GC and --expose-gc, which
+the driver can see; A/A-stable and +200 exact, but a Foo / Bar swap reads SAME because it has no constructor identity;
+Q-HCD-OSTATS (a), named in -h "Not detected" and kept as a lead for a later by-instance-type mode) and
+`v8.queryObjects` (R5: it needs the class object, counts subclasses and prototype objects (1011), experimental;
+Q-HCD-QO (a)). (d) Trap noted: the type filter is load-bearing (four non-object snapshot nodes share a class's name),
+and a driver must hold FLAT strings to grow the strings section (cons strings are named "(concatenated string)";
+reasoned from the snapshot format, not probed: r-hcd ran only the flattened driver). A Foo dropped before exit is not
+counted (R6: N Foo 1, 4 nodes x 2). Cost (nominal): ~60-70 ms per run fixed; ~1.1 us + ~0.35 us and ~1.4 KiB peak RSS
+per live heap node (R3). Rule: a count that parses the whole snapshot as one string is bounded by MAX_STRING_LENGTH
+and fails closed there; a counter must stream and fail closed on any parse surprise, with the JSON.parse histogram as
+its oracle. Ruled Q-HCD-COUNTER (a) "In-process stream" (maintainer, 2026-12-10, r-hcd): the preload writes the
+snapshot at exit and counts it in one 1 MiB-chunk forward pass, failing closed on any parse surprise. The (a)-over-(c)
+basis is REASONED, not measured: the claim that an out-of-process count "buys nothing measurable" was never measured
+(claims review cr-tools, REVIEW-hcd-r1 B10); the maintainer (cr-tools, 2026-12-10) answered "Keep (a), reasoned": (a)
+stands on one process and a smaller fixed cost on small heaps, and the in- vs out-of-process count A/B (REVIEW-hcd-r1
+U1) is a planner TASK 0 row with a reopen rule. The hint in the question that ruled this, "~150 ms faster at 1e6", is
+~115 ms with the spawn counted (REVIEW-hcd-r2 N1); the maintainer was told in the r2 question (cr-tools, 2026-12-10)
+and kept (a) ("Apply + one shared r3"). Also ruled (maintainer, 2026-12-10, r-hcd): Q-HCD-COST (a) "-h + per-run
+line" (-h and README state the nominal cost; each run's snapshot size is printed as a REPORTED line; no memory
+guard); Q-HCD-BUILD (a) "lib/ rebuild" (the r1 port, port/heap-count-diff.r1.sh sha8 889da121, is the behaviour
+reference and its self-test rows carry over). Q-HCD-SLOT (a) "Next minor after 1.5.1" (MINORS-PLAN slot 6) was AMENDED
+2026-12-10 by the maintainer (main session lu-main-2; answer verbatim "L12, then L9"): the order after 1.5.1 is L12
+bytecode-context, then L9 deopt-dependent, then heap-count-diff. Not built: the planner pass needs the maintainer's
+word (Q-140-CHAIN). Tier: the counts (R1 parity, R2, R4-R6) are DETERMINISTIC candidates, not yet gated; every timing
+and cost number is REPORTED on a PRELIMINARY host, bash 3.2.57, lock per batch; the in- vs out-of-process A/B is
+unmeasured. Evidence (local, untracked): `.handoff/PROPOSAL-heap-count-diff.md` (sections 5-7),
+`.handoff/research/post-1.0/hcd/` (INTAKE.md, PROGRESS.md, probes/, port/, evidence/r0 r1 r2 r3 r4a r4b r6 .log).
+
+**#233 ir-diff (L8 research, r-l8): printed `Call [Code:Allocate]` is blind to folded additions; the operand-resolved
+size key wins; `--redirect-code-traces-to` is no forge-free route (research; PROPOSAL RULED 8 / 8 (a); tool not
+built).**
+Nodes: v22.23.5, v24.22.3, v26.3.1, v26.8.2, v26.13.1, v27.0.0-alpha.0.1.0 arm64, plus Rosetta x64. Every number is a
+COUNT from untimed runs, REPORTED. (a) Allocation (F5): 0 bare Allocate ops in the final IR (G1 re-confirmed, 108
+units); the fast path is inline and `Call [Code:Allocate]` is the slow-path call, ONE per folded group (1, 2 or 3
+escaping objects in one block = 1 call; a non-inlined call between them = 2). As printed, the key is BLIND to a folded
+addition: fold-1 (one object) == fold-arr (array + elements) and nest-1 == nest-2 (a nested object added) on 6/6
+nodes. Resolving the operands (callee `<Code BUILTIN AllocateInYoungGeneration>`, size `Constant()[word64: N]`) bites:
+sizes 32 / 64 / 40 / 72, DIFF 6/6. Ruled Q-L8-ALLOCKEY (a): key `AllocCall <builtin> size=<N|dyn>`, documented as
+"folded allocation groups and their bytes, never objects". (b) Calls (F6): a JS call prints `[JS:js-call:r1s2i6f1]`
+with NO target (the callee is operand 1, `<JSFunction NAME (sfi = ...)>`); resolved `target=ha` vs `target=hb` is DIFF
+6/6 where the printed meta reads SAME. Ruled Q-L8-CALLKEY (a): `JSCall [JS:...] target=<name|dyn>`, name sanitized to
+`[A-Za-z0-9_$.]`. (c) Write barriers (F7): StoreWB base / offset is version and architecture lowering (arm64 v24+
+`[raw, <rep>, <kind>]`; v22 arm64 and Rosetta x64 v26 `[tagged base, <rep>, <kind>, offset: N]`); Q-L8-WBKEY (a) keys
+`StoreWB <rep>, <barrier kind>`. (d) Forgery (F10): a driver whose target never reaches TurboFan can print a fake unit
+on stdout and the stdout route takes it (1 unit, forged multiset, 6/6). `--redirect-code-traces-to` does not capture
+--trace-turbo-graph (no file on 6/6), so it was rejected as a forge-free route. Pairing the SAME run with `--log-code
+--logfile=<private> --no-logfile-per-isolate` and requiring (TurboFan code-creation records for the name) == (stdout
+units) catches the forge 6/6 and leaves the multiset unchanged 6/6; Q-L8-FORGE (a), residual (a driver writing into
+the log path it can read from execArgv) documented. Other findings that decided rulings: the kept banner is
+`V8.TFTurboshaftRecreateSchedule` on v22 (18/18) and `V8.TFTurboshaftSpecialRPOScheduling` on v24 / v26.x / v27a (90/90)
+and Rosetta x64 (36/36) (Q-L8-BANNER (a): per-major allowlist, unknown banner = NO-VERDICT naming it); 9/9 must-fail
+pairs DIFF on 6/6 nodes; A/A natives 132/132 cells 1 distinct multiset; v22 prints no deopt reasons (Q-L8-V22 (a): key
+`DeoptimizeIf [negated|plain]` plus a header note); no deferred / hot mark exists in the kept section (F9).
+OSR (F14, OPEN, a planner TASK decides refuse vs key): a 3e6-iteration loop gave 0 TurboFan units for the target on v24
+/ v26.x / v27a and Rosetta x64 (fail closed), and 1 unit on v22.23.5 (5 `OsrValue` ops; its Begin line is byte-identical
+to a non-OSR compile, so on v22 the stdout route would count an OSR unit). Every OSR run used natural mode
+(--concurrent-recompilation); OSR under the tool's --no-concurrent-recompilation is unmeasured on every node. x64
+(F13): no x64 host; the Rosetta evidence is PRELIMINARY and UNVERIFIED (Q-L8-X64 (a): README says "x64: UNVERIFIED (no
+x64 host)"; a hosted-CI ubuntu x64 capture is a planner TASK before 1.0 of the tool claims x64). Rule: a verdict key
+must be built from resolved operands, not from the printed meta, wherever the printed form folds or hides what changed;
+and a trace read from stdout needs a second channel (the --log-code pairing) before it can be trusted against a
+forging driver. Ruled Q-L8-BANNER, -ALLOCKEY, -CALLKEY, -WBKEY, -V22, -WARMUP, -FORGE, -X64 all (a) (maintainer,
+2026-12-10 ~04:50Z, r-l8, two sittings). Q-L8-WARMUP (a) ("the tool forces nothing; the driver is responsible"; 0 units
+-> NO-VERDICT with a hint; always `--no-concurrent-recompilation`): claims review (cr-tools, REVIEW-l8-r1 B4) found
+the "non-inlinable dispatch" evidence used `%NeverOptimizeFunction` (still --allow-natives-syntax) with concurrent
+recompilation ON; a natives-free dispatch and any driver under the tool's --no-concurrent-recompilation are unmeasured.
+The maintainer (cr-tools, 2026-12-10) answered "Keep (a), close by TASK 0": WARMUP (a) stands on the corrected basis,
+REVIEW-l8-r1 U1 (natives-free dispatch, --no-concurrent-recompilation, 6 nodes, K=10) is the planner's TASK 0, and if it
+drifts or reads 0 units WARMUP reopens before any coder batch. Probe defect recorded: the pre-registered R7 guard
+matcher read 0 TurboFan records on every run as run (ea-esc-prop NO-VERDICT 6/6, a false refusal); H10 holds only under
+the offline recount (R7b-offline.log), a matcher refit made after the result without the addendum INTAKE section 5
+requires; the claims reviewer re-derived the R7b counts with an independent parser: 18/18 equal. Tier: every verdict
+proposed is DETERMINISTIC (A/A 132/132 natives and 24/24 dispatch cells measured); every number here is a REPORTED
+count, no timing claim. Not built: the planner pass needs the maintainer's word (a real-code rung is recommended first).
+Evidence (local, untracked): `.handoff/PROPOSAL-l8-ir-diff.md` (sections 2, 5, 7),
+`.handoff/research/post-1.0/l8/` (INTAKE.md, PROGRESS.md, probes/, evidence/R0-R7.log, evidence/R7b-offline.log).
+
+**#234 feedback-diff / tier-diff (L10 research, r-l10): `--log-feedback-vector` is a per-optimizing-compile snapshot and
+a vector-only compare reads a FALSE SAME on node 27; tier-diff declined as a tool (research; all six Q-ids RULED; tool
+not built).**
+Nodes 22.23.5 / 24.22.3 / 26.8.2 / 26.13.1 / 27.0.0-alpha.0.1.0, untimed, one host; every number is REPORTED and no
+timing claim is made. (a) `--log-feedback-vector` is a per-optimizing-compile snapshot (Maglev and TurboFan each), not
+the "first creation" its help says (F-1). A function never optimized, or only inlined, has no record -> NO-VERDICT,
+never SAME. Identity does not trust printed names: record field 5 is the new code's start address, which joins to the
+`code-creation` record (`--log-code`) carrying `name file:line:col` (F-1, F-9), so two same-named functions in two
+files stay apart. (b) The content is version-dependent and can produce a FALSE SAME (F-3, F-5): V8 14.6 (node 26)
+moved CompareOp feedback into the bytecode (`TestLessThan a0, EmbeddedFeedback[0x0]`), V8 15.6 (node 27) moved BinaryOp
+too (`Add a0, EmbeddedFeedback[None]`); on node 27 the Smi-vs-double pair reads identical. Visible slot kinds: node 22
+and 24 BinaryOp + CompareOp + loads / stores / keyed / calls / literals; 26 BinaryOp + the rest; 27 the rest only. Ruled
+Q-L10-ABSENT (a): a per-V8 table of slot kinds kept in bytecode; one --print-bytecode read per side finds those ops;
+the verdict covers vector slots only, the report prints `not observable on V8 <x>: CompareOp[, BinaryOp]`; a 0-slot
+vector is NO-VERDICT. (c) A naive backslash-n split of the record is forged by a property key; slot text must be
+unescaped left to right (F-12, with its must-fail driver). Format: 9 fields on v22, 6 on v24+; the glued count equals
+the printed count on all 1912 records that print one (F-2). (d) A/A: 10 / 10 identical after address normalization on
+every node; unrelated driver changes, a file rename, --gc-interval and --single-threaded changed nothing (F-4, F-7).
+But --stress-compaction moved the compile point on v24.22.3 (invocation 502 -> 662 / 663) (F-8): the snapshot point
+follows tier-up timing, which follows GC. Natives (`%PrepareFunctionForOptimization` + `%OptimizeMaglevOnNextCall` /
+`%OptimizeFunctionOnNextCall`) pin the snapshot at invocation 2, identical in 3 / 3 (nat) and 2 / 2 (natd) runs (F-11):
+a CANDIDATE S-8 control pair, not yet shown over S-8's 20 runs (Smi / double DIFF on 24 / 26; on 22 only the Smi side
+ran, via %OptimizeFunctionOnNextCall; a Load / Store / Call slot class is needed for 27). (e) tier-diff: under the
+flag every trace tool here already owns, `--no-concurrent-recompilation`, the targets' --trace-opt / --trace-deopt /
+--trace-osr sequence (addresses, times, opt ids normalized) was identical 8 / 8 on every node (T-2), unchanged by an
+unrelated hot allocating function (T-3) and by --stress-compaction / --gc-interval (T-6); --single-threaded,
+--predictable and --no-concurrent-osr / --no-concurrent-sparkplug added nothing beyond it (T-2). The must-fail control
+has teeth: with concurrent recompilation ON (node default) the same A/A gave 3-6 distinct sequences of 20 per node
+(T-1); must-DIFF pairs (300 vs 30000 calls; a late deopt) differed on every node (T-3). Limits: the trace carries no
+invocation counts, so a compile point that moves is invisible to a sequence key (F-8 moved one under compaction on
+v24); tier labels are per node (v22 TURBOFAN only; v24+ MAGLEV + TURBOFAN_JS, T-4); `[delaying optimization ...]` was
+not exercised (T-5); OSR entry lines were untested for A/A (T-2); no real-code rung (T-7, #159 / #160). Overlap: tier
+reach per function is already read by code-size-diff (its --tiers keys, per its -h; which verdict a tier reached on one
+side only gets was NOT checked here) and deopts by deopt-diff; what only a tier-diff would add is the ORDER of events
+and OSR entries. Rule: a vector-only feedback compare must name what it cannot see (hidden slot kinds, per V8 major)
+and fail closed on an empty vector, and a snapshot taken at a compile point is only as stable as the tier-up timing
+that picks the point. Ruled (maintainer, 2026-12-10, r-l10, AskUserQuestion): Q-L10-SHAPE (a) a new root
+`feedback-diff.sh` on ic-diff's frame (driver mode, --fn, --runs null control, shared lib fragments), own -h / README
+section / self-test, its verdict = the feedback the optimizer compiled against; Q-L10-ABSENT (a) as above;
+Q-L10-TIERCLASS (a) STATISTICAL on user drivers, guarded by the run-1-vs-N null control, DETERMINISTIC only for
+--self-test and the natives control pairs (S-8), in npm test only where EXACT over 20 runs; Q-L10-TIER (a) no tier-diff
+tool now, a README / llms.txt "Reading tier-up" docs recipe (code-size-diff --tiers keys for reach + OSR, deopt-diff
+for deopts, threshold flags as --v8-flags tuning, never a verdict on raw counts), ROADMAP L10 records T-1..T-7 and that
+--no-concurrent-recompilation is the deterministic A/A setup; Q-L10-ORDER (a) a post-1.5.x minor after the current
+queue, the planner input being the PROPOSAL + its rulings; Q-L10-REALCODE (a) before feedback-diff's planner pass, ONE
+real-code research rung on two suite packages (e.g. LiteSignal, LiteLogLogN): A/A + an unrelated-change pair on real
+commits. Next (needs the maintainer's word): that rung, then a planner pass. Tier: all findings REPORTED counts from
+untimed runs; feedback-diff on user drivers is STATISTICAL (Q-L10-TIERCLASS (a)); tier-diff's A/A under
+--no-concurrent-recompilation holds on tiny drivers, the same standing deopt-diff and inlining-budget-diff have, and a
+user-driver before / after of tier-up stays STATISTICAL under S-5 with the null control as the guard. Evidence (local,
+untracked): `.handoff/PROPOSAL-l10-feedback-tier.md` (sections 1-6), `.handoff/research/post-1.0/l10/` (INTAKE.md,
+PROGRESS.md F-1..F-12 and T-1..T-7, REVIEW-claims-r1.md, out/).
+
 ---
 
 ## B. Defects found and fixed
@@ -1329,6 +1471,63 @@ different argv[0] works with BSD coreutils on macOS and exits on the uutils buil
 (CI). Related: law 7 (#32, #39, #54, #99, #105). Evidence (local, untracked):
 `.handoff/ia-140/g4/s7/REVIEW-B2b-r2-R1.md` :9-14.
 
+**#235 allocation-diff / deopt-diff ablation (L3 research, r-l3): an accepted flag is not proof it changes the measured
+window; an ablation verdict is the ZERO / NONZERO class, never a count delta (research; ruled; tool not built).** L3
+ablation research (r-l3, 2026-12-10): a flag listed by --v8-options and accepted is not proof it changes the measured
+window -- --no-maglev-escape-analysis changed nothing on 5 nodes, and --no-turbo-escape was a placebo on v24+ when the
+window ran Maglev OSR code; an ablation can move the result either way (--no-maglev-inlining 11 -> 0). Rule: an ablation
+verdict is the ZERO / NONZERO class (0 class flips in 945 raw runs), never a count delta (+-1 edge flips: a full
+count-multiset verdict would read DIFF by 1 on the v26 edge flips, RESEARCH R2); a no-op ablation (FLAG equal to the
+node's `default:`) is refused, not run. Ruled (maintainer, 2026-12-10, r-l3, AskUserQuestion): Q-L3-SHAPE (a) `--ablate
+FLAG` in allocation-diff and deopt-diff, ONE driver, legs base / ablated; Q-L3-VERDICT (a) allocation-diff ZERO /
+NONZERO class per leg decides SAME / DIFF, counts REPORTED; Q-L3-INLONLY (a) "no optimized compile in run 1" on ONE leg
+is a compared record state, on both NO-VERDICT; Q-L3-FLAGS (a) any v8fl_ok flag in its ablating form, a no-op vs this
+node's `default:` refused, refused when --v8-flags names it; Q-L3-LIVENESS (a) the SAME-is-not-proof limit as -h text
+only, no new spawn; Q-L3-SLOT (a) ruled and feasible, the planner pass after L8 ir-diff's PROPOSAL is ruled, on the
+maintainer's word. Q-L3-VERDICT amended by the claims review (cr-tools, 2026-12-10, REVIEW-l3-r1 B1): "null control" was
+ambiguous (allocation-diff has the diff-mode exact-multiset control and the --zero class control); the maintainer
+(AskUserQuestion, session cr-tools) answered "The --zero class control": each leg passes the --zero null control
+(Q-ADZ-NC: run k young 0 vs >= 1 against run 1), never the diff-mode multiset control, and the DETERMINISTIC tier of the
+MF / AA rows rests on this reading. Q-L3-SLOT note (2026-12-10, lu-main-2, cr-tools FILLER (f)): the precondition is met
+(L8's PROPOSAL is RULED and its claims review is APPROVED (r3), see #233); the planner pass still waits for the
+maintainer's word (release order L12 -> L9 -> hcd, see #232). Overlap with L8 ir-diff (recorded only): ir-diff is
+direct, per-function, TurboFan-only (final Turboshaft IR `Call [Code:Allocate]`); L3 is indirect, whole-window,
+tier-agnostic; R1 on v24+ shows a window allocation from MAGLEV OSR code that ir-diff cannot see, while ir-diff names
+the allocating function, which L3 never can. Losers: per-side `--before-v8-flags` / `--after-v8-flags` with two drivers
+(confounds a code change with a flag change in one verdict); a docs-only recipe (no single verdict, no contradiction /
+no-op guard, and deopt-diff's "inlined only" NO-VERDICT blocks the inlining case); a curated flag list (drifts per V8
+version). Tier: REPORTED: the 945 raw runs are untimed, darwin-arm64, quiet-lock, 3 runs per cell, nodes 22.23.5 /
+24.22.3 / 26.13.1 / 26.8.2 / 27.0.0-alpha.0.1.0, 2026-12-10 04:02-04:53Z, load1 1.31-2.60; the verdict class is
+DETERMINISTIC once rows MF-A1 / MF-A2 gate it. Evidence (local, untracked):
+`.handoff/PROPOSAL-l3-ablation.md` (LEDGER entry draft, Rulings), `.handoff/research/post-1.0/l3/`.
+
+**#236 allocation-diff --d8 (L11 research, r-l11): a width oracle built in ONE array literal reads 0 0 0 0 0 on a
+31-bit-Smi build, and %IsSmi on arithmetic is path-dependent (TRAP; research; identity ruled Q-L11-IDENTITY (a); tool
+not built).** On the on-disk pointer-compressed d8 (V8 15.7.37; run under Q-L11-D8RUN (a), maintainer, 2026-12-10) the
+literal Smi oracle (separate literals) reads `1 0 1 0 0` (31-bit), matching its v8_build_config.json
+(pointer_compression true); 7 of 7 node binaries (v22.23.5, v24.22.3, v26.13.1 arm64 + x64, v27.0.0-alpha.0.1.0,
+v26.8.2, v26.3.1) read `1 1 1 1 1` (32-bit) with process.config v8_enable_pointer_compression 0 (F1, F2). Two oracle
+traps (F8): (a) five values in one array literal read `0 0 0 0 0` on d8: 2^30 made the literal double-elements, so every
+read boxed; the separate-literal controls passed and did not catch it. (b) `%IsSmi` on arithmetic results read `0 0 0 0
+0` on d8: a HeapNumber intermediate (1 << 30) keeps later results HeapNumbers even where they fit; only literals measure
+width. Rule: a width oracle uses one literal per call, and the vector must match one of the two known vectors exactly
+(`1 1 1 1 1` or `1 0 1 0 0`, with controls `0 1`); the ARRAY-form vector `0 0 0 0 0` must be refused, never read as
+31-bit (planner row R-PC5). Ruled Q-L11-IDENTITY (a) "Config + literal vector" (2026-12-10, r-l11; the PROPOSAL's
+Rulings section names the maintainer only for Q-L11-D8RUN and Q-L11-SCOPE): the config token (0 spawns) AND the literal
+vector `1 0 1 0 0` from one identity spawn, either failing = exit 2 before any measured run; (b) identity-spawn only and
+(c) config-only (as LiteO1 does) were not taken, the config file being advisory text beside the binary that a renamed or
+swapped binary keeps. Also ruled in the same pass (2026-12-10, r-l11): Q-L11-SCOPE (a) "allocation-diff only"
+(maintainer, in chat; `--d8 PATH` only, alloc-per-op stays node-only and its docs name the 31-bit Smi blind spot),
+Q-L11-GUARD (a) "Counter + fence", Q-L11-CI (a) "Local live, CI fake". Why the lane matters (F3, K = 5 per cell, young
+GCs strictly inside a 1e6-store window, 1 MB semi-space): OFF 2^30 d8 12 x5 vs node 26.8.2 0 x5 (a box only on the
+31-bit build: the node blind spot); OFF 2^31 d8 12 x5, node 16 x5 (12 B vs 16 B box inferred from the counts, bytes not
+measured). Tier: every count is REPORTED (one darwin-arm64 host, 2026-12-10, quiet-lock `run` not strict; the box-window
+counts were identical in every run); the planner rows R-PC1..R-PC4 are DETERMINISTIC verdicts gated locally on a
+verified PC d8 (`D8 SKIP <reason>` elsewhere), R-PC5..R-PC7 on a fake d8 in CI. Limits stated by the PROPOSAL: the lane
+is not a browser measurement (it says "a pointer-compressed V8 <ver> allocates here") and it counts, never bytes (#17).
+Evidence (local, untracked): `.handoff/PROPOSAL-l11-ptr-compr.md` (sections 1, 3, 6, Rulings),
+`.handoff/research/post-1.0/l11/` (PROGRESS.md, probe-smi.js, probe-smi2.js, evidence/run2/, evidence/run3/).
+
 ---
 
 ## D. Test-gate lessons
@@ -1915,6 +2114,49 @@ names the one line the mutant edits and the row that goes red; a neighbour the m
 survive. Ruled: in-burst LITERAL fix (law 11). Tier: DETERMINISTIC (the comment is a doc claim about the gate). Evidence
 (local, untracked): `.handoff/sr-150-fix/REVIEW-b3b-r1.md` B2, mutant table (h-e).
 
+**#239 L13 grammar-fuzz research (2026-12-09): 0 WRONG / 0 LAW-FAIL / 0 VIOLATION, and the only defect found was the
+judge's own: code-source-info ends are EXCLUSIVE (harness defect fixed in-burst; the gates landed in l13-tests,
+2026-12-10).** The L13 research burst (base 278f34f) fuzzed three rungs with real V8 logs as the oracle. Rung 1
+(class-window grammar fuzz; the oracle is V8's own logged locations: truth is ONE iff every V8 `code-creation`
+location named C has its code-source-info span inside the planted class, else MUST-REFUSE): 0 WRONG on v26.8.2 (N
+400: OK_ONE 28, REFUSED 118, REFUSED-OK 247, VOID 7) and on v22.23.5 / v24.22.3 / v27.0.0-alpha.0.1.0 (N 100 each:
+OK_ONE 7, REFUSED 30, REFUSED-OK 63, VOID 0 on each); controls caught 693 / 693; shipped-root decision parity
+40 / 40. Rungs 2 + 3 (metamorphic laws
+L-ID / L-SWAP, corruption, row fuzz on real replayed logs: code-size-diff 300 cells, shape-diff 100 cells): 0
+LAW-FAIL, 0 VIOLATION (no DIFF or NO-VERDICT base turned SAME); all 33 SAME-on-a-corrupted-log cells had a SAME base,
+were triaged BENIGN and carry a source cite, and every probe's must-fail control was caught. No tool finding. Three
+HARNESS defects were found and fixed in-burst: the judge's csi off-by-one, zsh not word-splitting `$SEEDS` (the first
+parity run got ONE argument; re-run through bash; same fact as #242), and a format string. The judge defect
+(CONFIRMED): v22.23.5 first showed 7 "WRONG" cells with every cell judged MUST-REFUSE. The cause was the judge, not a
+tool: code-source-info ends are EXCLUSIVE, and on V8 12.4 the instance-members initializer spans the whole class body
+(`{` .. one past `}`; seed 1021: 118..196 for `}` at 195), so the check `e > ce` called it outside the class. The
+prototype printed exactly the planted span (`ONE 88:110-195`). Fix: `e > ce + 1` (judge v2; v1 kept). v1 could only
+turn a truth-ONE cell into MUST-REFUSE, never the reverse, so v1's 0 WRONG on 26.8.2 / 24 / 27a stands; all cells
+were re-run with v2. Other findings (none a wrong verdict): refusals of valid code (#241), a missing timeout class in
+two mutant runners (Q-L13-TAXONOMY (a) "When next touched (Recommended)": record the four classes caught / missed /
+timeout / unviable when a mutant runner is next touched, starting with `research/class-window/probes/run-mutants.sh`,
+which has no timeout class), and that npm test had no pin tying the shipped class-window engine to the prototype the
+C.2 matrix measures. Rule: a span oracle must read a V8 code-source-info end as exclusive (the 12.4 instance-members
+initializer reaches one past the class `}`). Rulings (maintainer, AskUserQuestion, 2026-12-09, PROPOSAL section 7):
+Q-L13-R1GATE (a) "Live gate + parity (Recommended)"; Q-L13-PORTPIN (a) "Add a parity pin (Recommended)";
+Q-L13-R23GATE (a) "code-size-diff only (Recommended)" (shape-diff rungs 2 / 3 stay research-only); Q-L13-NEXT (a)
+"Planner for G1+G2 (Recommended)"; Q-L13-PORTPIN-CORPUS (a) "Canned 46 now (Recommended)" (maintainer, 2026-12-10:
+the pin runs on the 46 committed canned logs, not the gitignored C.2 saved logs). Landed (test-only; no source, mocks
+or version change): 00bc0f8 (G2: code-size-diff replay gate, 9 tests, 1 an opt-in SHOW, over the 12 committed v26.8.2
+fixture logs), 978f8c4 (PORTPIN: shipped class-window pinned to the research prototype, 56 tests), 11fbdf1 (G1:
+class-window grammar fuzz on real node, 48 pinned seeds, 80 tests, with a prototype twin and the shipped-root parity
+subset). Tier: the rung 1 / 2 / 3 counts above are REPORTED (research runs on a shared host, load1 1.1-2.9 vs
+baseline 1.34, PRELIMINARY; every seed logged with the generator sha); the landed gates are DETERMINISTIC (fixed
+seeds, must-fail controls shipped with each; G1 revert checks R1-R7 each red on its named rows). The per-file test
+results from the l13-tests burst are REPORTED and PRELIMINARY (private copies, quiet-lock): G2 9 tests 8 pass 1 skip,
+28-31 s on node 26.3.1; PORTPIN 56 / 56, 20-27 s on 26.8.2; cw-fuzz 80 / 80 on 22.23.5 / 24.22.3 / 26.8.2 /
+27.0.0-alpha, 66-85 s; the full-suite gate total was not run by that burst. Linux CI awk and bash 5 were never
+measured for the prototype on fuzz seeds: the first CI run is the cross-userland proof. Evidence (local, untracked):
+`.handoff/PROPOSAL-l13-fuzzing.md` (sections 0, 6, 7), `.handoff/research/post-1.0/l13/INTAKE.md`,
+`.handoff/research/post-1.0/l13/PROGRESS.md`, `.handoff/research/post-1.0/l13/r1/judge.mjs`,
+`.handoff/research/post-1.0/l13/r1/evidence/judge-v1-offbyone.mjs`, `.handoff/l13-tests/evidence/g1/revert.tsv`,
+`.handoff/NEXT.md` (l13-research and l13-tests blocks); commits 00bc0f8, 978f8c4, 11fbdf1.
+
 ---
 
 ## E. Process lessons
@@ -2096,6 +2338,36 @@ sr-150-fix unit therefore started from the stack but took M3 through `lite_in` (
 (#220 M3, M4). Rule: before a fix unit starts from a cross-checker's stack, run every OTHER auditor's reproduction on
 it. Tier: DETERMINISTIC (fake tools). Evidence (local, untracked): `audit/2026-12-08-suite-run/orchestrator/TRIAGE.md`
 sections 2 and 7.
+
+**#237 test runner (L11 research, r-l11): a `( sleep N; kill ) &` watchdog inside `$( )` holds the substitution's pipe
+open for N s (process trap; the runner was fixed in research; run1 aborted).** In r-l11's own probe runner (not a
+shipped file), a watchdog written as `( sleep N; kill ) &` inside a `$( )` command substitution kept the substitution's
+pipe open for the whole N s, so each capped call took the full 120 s (the watchdog's `sleep 120`); the runner (pid
+55320) and an orphan `sleep` (pid 62745) were killed by PID, and run1 was ABORTED and moved to
+evidence/run1-aborted-watchdog/. Its R0 lines equal run2's (run2: 2026-12-10T06:11:04Z..06:11:06Z, load1 3.02 -> 2.86,
+no busy node process >= 10%). Fix: `perl -e 'alarm N; exec @ARGV'`, with no watchdog process. Rule: a watchdog for a
+command captured in `$( )` is `perl -e 'alarm N; exec @ARGV'` (no watchdog process), never a backgrounded `( sleep N;
+kill )` subshell. Tier: process lesson; the 120 s per capped call is REPORTED (one session, the research runner). No
+ruling. Evidence (local, untracked): `.handoff/research/post-1.0/l11/PROGRESS.md` (run1),
+`.handoff/research/post-1.0/l11/evidence/`, `.handoff/PROPOSAL-l11-ptr-compr.md` section 6.
+
+**#242 process: a quiet-lock wait loop written as `until $QL status` spun 3.5 h under zsh on a free lock (cause
+CONFIRMED: zsh does not word-split an unquoted variable; l13-tests G1-B1, 2026-12-10).** The G1-B1 coder's background
+wait loop, `QL="node .../quiet-lock.mjs"; until $QL status; do sleep 20; done`, ran 3.5 h (REPORTED, one incident)
+before the maintainer flagged it; the lock was free (the maintainer: "I occupied it myself a few times - so its
+doable"). The Bash tool runs zsh, and zsh does not word-split an unquoted `$QL`: the shell looked up the whole string
+"node /.../quiet-lock.mjs" as one command word and failed on every poll with rc 127, whatever the lock state. It was
+never lock contention. The first diagnosis blamed lock starvation and was wrong, and the orchestrator's replacement
+loop had the same bug. Same family as the L13 harness slip in #239 (zsh `$SEEDS` not split in a parity run, re-run
+through bash) and as the S5 census note. A variable holding a command line works inside a `bash script.sh`, not in a
+Bash-tool one-liner. Rule: in a Bash-tool loop write the command literally (`node ~/.claude/hooks/quiet-lock.mjs
+status`), or use a shell function, or put the loop in a .sh file run with `bash`; when a loop seems stuck, run its
+status command by hand and compare rc before blaming contention; an agent never ends its turn on a pending background
+run. Related rule (the lock itself): on BUSY, one background shell wait loop, then one run; no model polling. No
+ruling. Tier: process lesson, no gate; the 3.5 h and rc 127 are REPORTED (one incident, as the l13-tests block of
+NEXT.md and the memory note give them; not re-measured). Evidence (local, untracked): `.handoff/NEXT.md` (l13-tests
+block, LOCK INCIDENT), `.handoff/research/post-1.0/l13/PROGRESS.md` (the `$SEEDS` slip); memory note
+`lock-wait-loop-starvation.md` (maintainer memory, outside the repo; l13t G1-B1, 2026-12-10).
 
 ---
 
@@ -2625,6 +2897,23 @@ cancel a lost line, (d)); F-H1's premise goes back to the maintainer before any 
 (hosted CI, one run, 3 runs per leg). Evidence (local, untracked): `.handoff/evidence/b103-ci/` (per-job logs
 `<job>-<leg>.log`, job list `jobs-45430316847.txt`).
 
+(h) Addendum (r-fh1, 2026-12-10): research pass .handoff/PROPOSAL-fh1-h3d.md. CI census of 136 runs since 2026-11-24
+(133 logs read): 4332 D-F64 tuples. Count = g + 1 in 1 (macos 26.14.0); 'last fence GC after gcn, uncounted' is common
+on 26.x and the node 22 modal shape (ubuntu 26.13.1 26/516, ubuntu 26.8.2 34/528, macos 26.14.0 108/264, node 22
+1162/1176; node 24 0/1044). 3 new trace-lost dumps: 2 with a DISTINCT post-gcn line (ubuntu 26.8.2), 1 with a same-ms
+twin (macos 26.14.0); each reads H2 or H1 + an uncounted after-copy GC (not separated). Local (darwin, 7 nodes): 2700
+census + 3100 brink-sweep runs, every run count = g. 0 H1, 0 H2, 0 lost-line replays (45 R5 count = g runs carry a
+byte-identical after-gcn twin). V8 prints the trace line synchronously (source + 8000 forced-GC slots on 26.13.1 arm64 /
+x64 and 26.8.2). Same-ms GCs print byte-identical lines routinely, so byte identity alone is no replay. F-H1 CLOSED
+(Q-FH1-VERDICT (a); pure H1 0 of 4332). The sightings read H2 or H1 + an after-copy GC: research S1 sandwich with a P/Q
+overlap record (Q-FH1-H2 (b)). b100 replay open: ubuntu capture (Q-FH1-B100 (b)). Correction to (d): an H1 double count
+and a lost line both raise count - g and never cancel. A lost line is cancelled only by a replayed trace line or a
+missed count. The overlap is test acceptance (Q-B97-L2ROW (a)) (Q-FH1-LEDGERD (a)). Law: byte identity alone is no
+replay: distinct GCs printed in one ms are routinely byte-identical (R2: 19-565 identical consecutive pairs per 300
+runs; R5: 45 of 493 runs with a line after gcn copy the last pre-gcn line with count = g, 2 of them after a 3-4 ms gap);
+judge a replay by counts (count vs g and the window delta), never by the text or a ms gap alone. REPORTED, counts.
+Evidence (local, untracked): .handoff/PROPOSAL-fh1-h3d.md, .handoff/research/post-1.0/fh1/.
+
 **#146 shape-diff known limits (1.2.0, b103 - b120).** Each is stated in the README and llms.txt; the CHANGELOG states (1), (3), (5), (6), (8) - (10), (12), (14) and (15) and
 points here.
 (1) Blind spot: a single cold `Array.prototype.push(1.5)` call emits 0 trace lines (darwin arm64, node v22.23.5,
@@ -2915,3 +3204,92 @@ limit: a mutant that drops the token survives, by ruling. Rule: a defence token 
 defence in the ledger, not given a row that cannot fail. Ruled Q-B3A-OLDLEGS option 1 (maintainer, 2026-12-09, session
 sr-150-fix-3). Tier: design (no gate). Line numbers at 5ad23bd (src 44acb726). Evidence (local, untracked):
 `.handoff/RULINGS-audit-fix-150-144.md` section E A8; `.handoff/sr-150-fix/REVIEW-b3a-r1.md`.
+
+**#238 Turbolev default-on readiness (L7 watch item, r-l7): `--v8-options` prints the CURRENT flag value; with the
+listing hidden csd would label Turbolev code [turbo] (open / known limit; RULED 2026-12-10; no tool change yet).** L7 /
+r-l7 (2026-12-10): `--v8-options` prints the current flag value, so `default: --turbolev` appears whenever Turbolev is
+effective (command-line flag or wrapper; NODE_OPTIONS untested), on v24 / v26 / v27a; v22 rejects the flag (rc 9) (F-1).
+Turbolev code carries the TurboFan compile target, CodeKind (12 on v24, 13 on v26 / v27a) and log-code `*'` marker
+(F-2). With the listing hidden (#109(a) simulated) ibd stays NO-VERDICT (turbo: "no inlining decisions at all"; maglev:
+@TF guard on v26, F-V1 probe on v27a) and csd computes on Turbolev code labelled [turbo] (mocks try-catch-handler DIFF
+-> SAME on v26 and v27a; 21 of 22 cases same): by the INTAKE class a WRONG verdict for the [turbo] tier (the BLIND mode
+was added after the INTAKE) (F-7). Reach today: none found, since every Turbolev-capable V8 on disk reports Turbolev
+when it is set by flag or wrapper (NODE_OPTIONS untested). Other findings: under Turbolev ibd 17/17 and csd 22/22 read
+NO-VERDICT by design (v24 / v26 / v27a); deopt-diff, ic-diff, shape-diff, bytecode-budget, allocation-diff and
+import-audit read RIGHT on the 256-case corpus; alloc-per-op AP-L1 goes PASS -> FAIL on v24 / v26 (32.0016 B/op v26,
+32.0096 v24); on v27a only, deopt-diff detached-buffer DIFF -> SAME because Turbolev turns the detach's eager bailout
+into a `[marking dependent code ... for deoptimization]` invalidation (a documented "Not detected",
+deopt-diff.sh:202-203; reclassified post hoc as LIMIT), holey-nan DIFF -> SAME is engine truth by a direct trace (F-5),
+and alloc-per-op ab-closure-vs-zero reads NO-VERDICT 3/3 (lane B VOID every window; mechanism unprobed, fail-closed,
+F-6). First signal (F-8): nightly.yml:42 `node: ['latest', '22']` (latest = first nodejs.org index entry, prerelease
+included, Q-B78-LATEST); ci.yml pins 22 / 24 / 26 / 26.8.2 and would not see a flip until a pin moves. Rule: the ibd /
+csd default-on check is an EFFECTIVE-Turbolev check, not only a default-flip check, and a V8 that runs Turbolev without
+listing it stays UNVERIFIED (#109(a)); the one blind path (csd) is to be documented (Q-L7-CSDBLIND (a)), not
+guarded. Ruled (maintainer,
+in chat, 2026-12-10, one sitting, r-l7): Q-L7-STANCE (a) keep the ibd / csd refusal, a Turbolev-mode research pass opens
+only when a node on the nightly latest leg reports `default: --turbolev` without the flag; note (2026-12-10, cr-other
+claims review r1 B3; maintainer in chat): (a) stands on the narrower basis, no node on disk (v22.23.5 / v24.22.3 /
+v26.8.2 / v26.13.1 / v27.0.0-alpha.0.1.0) defaults Turbolev on; v23, v25 and newer 24.x / 26.x were not measured, and
+the nightly-latest tripwire still guards the outcome. Q-L7-CSDBLIND (a) document only (csd header + README "Not
+detected" line + this entry), no guard; notes (2026-12-10, cr-other claims review r1 B2 and r2 B3; maintainer in chat):
+(a) re-confirmed with F-7 worded as a WRONG verdict for the [turbo] tier by the INTAKE class, and (a) stands on the
+narrower basis, F-1 covers a Turbolev-capable V8 with Turbolev set by flag or wrapper, NODE_OPTIONS untested.
+Q-L7-TRIPWIRE (a) one nightly-only row on the latest leg that reads `--v8-options` and fails naming L7. Q-L7-CORPUS (a)
+no corpus change now, expect_by_major moves with the flip unit. Q-L7-L9LINK (a) F-5's detach fact goes into
+PROPOSAL-deopt-dependent.md as an input. Q-L7-APVOID (a) F-6 recorded as a lead in the L7 watch item, no probe now. Open
+work units (none done; both wait for the maintainer's word): U-1 the Q-L7-TRIPWIRE nightly row (test + nightly.yml
+wiring) with a must-fail control (a fake `--v8-options` listing `default: --turbolev`); U-2 the Q-L7-CSDBLIND "Not
+detected" text in the code-size-diff.sh header and README limits. Until U-2 lands, csd's blind path is undocumented in
+its -h. Tier: every number is REPORTED (untimed, host PRELIMINARY; nothing downloaded); the tripwire row, once built, is
+DETERMINISTIC (must-fail control). Evidence (local, untracked): `.handoff/PROPOSAL-l7-turbolev.md` (sections 2, 4, 6),
+`.handoff/research/post-1.0/l7/` (RESULTS.md, PROGRESS.md, INTAKE.md, probes/, evidence/).
+
+**#240 code-size-diff: a duplicated or inserted log row that the tool does not judge reads SAME (known limit,
+Q-L13-DUPROW (a) "Known limit (Recommended)"; widened by Q-L13T-G2-DUPX (a)).** The L13 rung 2 / 3 research (see
+#239) recorded this limit instead of making it a refusal. The CODESIZE_AWK of src/code-size-diff.sh reads only the
+target function's JS code-creation records. A row the tool does not judge may therefore be duplicated, or inserted,
+without changing the verdict (VERDICT SAME on an A/A pair). Accepted as-is, and not judged: a duplicate of a row the
+tool does not judge, and a non-JS (Builtin / BytecodeHandler / RegExp / Stub / Handler / Wasm) code-creation row,
+replaced or inserted, that passes the format checks (NF 7, $3 / $6 digits, $5 hex; src :221-226). This is NOT "an
+exact duplicate row is idempotent": exact duplicates of a judged row are not ignored. Exact duplicates of the medFn
+rows of the tiers selected in each run give NO-VERDICT (census cell 7: "run 3 differs from run 1 ... run 1 x1 | run 3
+x2"), and the census's dupx cells on a target row read NO-VERDICT; a duplicate v8-version row is refused (built
+:842). The wording "an exact duplicate row is idempotent; a conflicting one is refused", which the PROPOSAL carries
+in the option text, is superseded by the reviewer's correction (REVIEW-G2-r1 / r2, cell 7). Census (l13-tests G2, 62
+corruption cells, at 278f34f, root 8539ac0f): allowlist A1 was hit by cells 6, 8, 10; the widened A2 by cell 16 (an
+inserted `BytecodeHandler` row with a changed `$3`, VERDICT SAME). An inserted non-exact R2 (JS) row is NOT
+allowlisted: a SAME there fails the gate. A2 widening note: A2 was widened from "an R3 row replaced" to "an R3 row
+replaced OR inserted that passes src :221-226" by Q-L13T-G2-DUPX (a) "Widen A2 to inserts (Recommended)" (maintainer,
+2026-12-10), after census cell 16 (dupx on an R3 row, TF-BB) read SAME. A5 and A6 were dropped as never hit
+(Q-L13T-G2-HIT (a) "Census + C2 count (Recommended)", maintainer, 2026-12-10); A6 cannot occur on these logs, which
+hold only v8-version and code-creation rows. Rule: a row the tool does not judge may be duplicated or reformatted
+without changing the verdict; anything that changes a judged record must change it; the gate fails on any
+SAME-on-corrupt outside the allowlist, with no growth without a ruling. Ruled Q-L13-DUPROW (a) (maintainer,
+AskUserQuestion, 2026-12-09); the declined option (b) was to make an exact duplicate of a target row a refusal in
+both tools. Tier: DETERMINISTIC (the gate `test/code-size-diff-replay.test.mjs`, 00bc0f8: the BENIGN allowlist A1-A4
+with its teeth, matcher teeth and an always-SAME stand-in must-fail control); the census cell numbers are from one
+run. Line numbers at 278f34f (root 8539ac0f). Evidence (local, untracked): `.handoff/PROPOSAL-l13-fuzzing.md`
+(sections 5, 7), `.handoff/l13-tests/evidence/HANDBACK-G2-B2.md`, `.handoff/l13-tests/evidence/REVIEW-G2-r1.md`,
+`.handoff/l13-tests/evidence/REVIEW-G2-r2.md`, `.handoff/l13-tests/evidence/g2-census.tsv`,
+`.handoff/l13-tests/evidence/g2-census-a4.tsv`, `.handoff/l13-tests/evidence/g2-cell16.txt`,
+`.handoff/l13-tests/evidence/g2-revert.tsv`, `.handoff/l13-tests/plans/ADDENDA.md` (A4, A5).
+
+**#241 class-window: a raw U+2028 / U+2029 inside a string literal refuses valid code (known limit and usefulness
+lead, Q-L13-LSPS (a) "Known limit + lead (Recommended)").** Found by L13 rung 1 (see #239). A raw LS / PS inside a
+string literal is valid since ES2019, and the shipped class-window engine always refuses it (the fragments ls-str,
+ps-str and f-ls, refused as `unterminated string literal`; 0 OK on every legit cell they appear in). The refusal
+fails closed: it is no wrong verdict, and rung 1 found 0 WRONG. Relation to #170: #170 already records, as a
+fail-closed limit, that a raw U+2028 / U+2029 inside a string literal refuses (Q-CW-LSSTR (a)) and the earlier
+Q-CW-LSPS (a) (LS / PS in code are LineTerminators). The L13 sources name the same input class but do not cite that
+id; the L13 ruling adds only the lead, and this entry does not restate or revise #170. Usefulness context (REPORTED,
+v26.8.2, truth-ONE cells only): OK_ONE 28 / 146 = 19%, about 1 legit case in 5 reads ONE. The fragments with 0 OK on
+every legit cell they appear in include: keyword-before-regex, statement-head `)`, `++` (`x++ / 2`), `o.return / 2`,
+`1.5e1 /
+.5`, a `static` field holding a regex with `class C {` text, and the raw LS / PS in a string literal. Ruled
+Q-L13-LSPS (a) (maintainer, AskUserQuestion, 2026-12-09): "record the LS / PS-in-string refusal as a known limit and
+a class-window usefulness lead for a later minor"; the declined option was (b) "no record". No fix, no gate and no
+version is scheduled by this ruling. Rule: a refusal of valid code is a fail-closed usefulness limit, recorded and
+leading to a later minor, not a wrong verdict. Tier: REPORTED (one node, PRELIMINARY shared host, N = 400 generated
+cases with fixed seeds; not a timing claim); the refusal itself is the shipped behaviour recorded in #170. Evidence
+(local, untracked): `.handoff/PROPOSAL-l13-fuzzing.md` (sections 1, 7), `.handoff/research/post-1.0/l13/PROGRESS.md`
+(rung 1 usefulness), `.handoff/NEXT.md` (l13-research block, FILLERS L1 / L2).
