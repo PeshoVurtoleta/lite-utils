@@ -12,6 +12,8 @@
 // that row's finally, and [H7] (kept last) asserts every PLANTED pid is gone.
 // G3-LEDGER2 B2b (A16 watchdogRow + gate): rows [NBW-own], [NBW-foreign], [NBW-vacuous], [NBW-delay], [GATE-delay]
 // (D-A6 cases a + b) and [NBW-retention] (A10) -> 40 tests; [H7]'s PLANTED floor 5 -> 9 (6 on a refusal leg).
+// ia-flake F1: a plant's identity is pid + known-born-by second (stamp / livePlants: a recycled pid is no plant);
+// row [H7-identity] -> 41 tests; [H7]'s PLANTED floor 9 -> 10 (7 on a refusal leg).
 import test, { describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -396,18 +398,17 @@ function sweep(ledgers) {
         try { process.kill(pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     }
 }
-// the pids still listed by ps after a bounded 5 s wait
-function aliveAfterKill(pids) {
+// the stamped plants (stamp(): pid + known-born-by second) still alive as a cat / sleep after a bounded 5 s wait
+function aliveAfterKill(recs) {
     const end = Date.now() + 5000;
     for (;;) {
-        const left = H.psRows().filter((f) => pids.includes(f[0]) && (f[2] === 'cat' || f[2] === 'sleep'))
-            .map((f) => f.join(' '));
+        const left = plantRows(recs).filter((r) => r.argv0 === 'cat' || r.argv0 === 'sleep').map((r) => r.text);
         if (left.length === 0 || Date.now() > end) return left;
         pausePlant(100);
     }
 }
-// every pid a census row plants (stub hang nodes, the PC-foreign node, ...): each row SIGKILLs its own by PID in its
-// finally; [H7] asserts none is alive. Later rows append here.
+// every plant a census row makes (stub hang nodes, the PC-foreign node, ...), as stamp() records: each row SIGKILLs
+// its own by PID in its finally; [H7] asserts none is alive (livePlants). Later rows append here.
 const PLANTED = [];
 // [PC-own-stub]: the stub's plant (argv = node + the stub's premiseRun args) and its two fired-cap answers
 const STUB_PLANT = '( exec </dev/null >/dev/null 2>&1; exec "$0" -e "setTimeout(()=>{},30000)" "$@" ) & echo $!';
@@ -426,6 +427,8 @@ const killPids = (pids) => {
 };
 // G3-LEDGER2 B2b: [NBW-foreign]'s plant, PPID 1 at once, exec-ed as a bare `sleep 37` that no ledger logged
 const NBW_PLANT = '( exec </dev/null >/dev/null 2>&1; exec -a sleep /bin/sleep 37 ) & echo $!';
+// ia-flake F1: [H7-identity]'s plant, the same shape as a distinct `sleep 43`
+const IDN_PLANT = '( exec </dev/null >/dev/null 2>&1; exec -a sleep /bin/sleep 43 ) & echo $!';
 const IA_REFUSED = iaRefusal(IA_MAJOR) !== null;
 // a private root copy with exactly one anchor replaced (H.inject rc 0, else red)
 const rootCopy = (d, name, old, neu) => {
@@ -434,12 +437,51 @@ const rootCopy = (d, name, old, neu) => {
     assert.equal(inj.rc, 0, `${name}: ${inj.why}`);
     return dst;
 };
-// the ps rows (any argv) of these pids still listed after a bounded 5 s wait
-function livePids(pids) {
-    const end = Date.now() + 5000;
+// ia-flake F1: a plant's identity is its pid + a known-born-by second. stamp(pids) takes `by` right after the row
+// learns the pids, so every plant started at or before `by`; a process now holding that pid that STARTED after `by`
+// is a recycled slot (under npm test the pid space wraps in minutes: [H7] once read another file's M13.sh as a plant).
+const stamp = (pids) => {
+    const by = Math.floor(Date.now() / 1000);
+    return pids.map((pid) => ({ pid, by }));
+};
+// pure: is a process whose ps lstart reads `lstartText` (local time) the plant born by `by`? An unparsable start is
+// NaN and reads alive (fail closed); start <= by alive; start > by a recycled pid
+export function plantAlive(lstartText, by) {
+    return !(Date.parse(lstartText) / 1000 > by);
+}
+// ONE ps of the plants' pids -> the alive rows { pid, argv0, text: '<pid> <lstart> <args>' }. ps rc 1 with no output
+// = none of the pids exists; any other rc, a bad record or an unparsable line throws (fail closed)
+function plantRows(recs) {
+    if (recs.length === 0) return [];
+    for (const r of recs) {
+        if (!(/^[1-9][0-9]*$/.test(r.pid) && Number.isInteger(r.by))) {
+            throw new TypeError(`plantRows: bad plant record ${JSON.stringify(r)}`);
+        }
+    }
+    const list = recs.map((r) => r.pid).join(',');
+    const r = capSync('ps', ['-o', 'pid=,lstart=,args=', '-p', list], { env: { ...process.env, LC_ALL: 'C' },
+        stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }, 30000, `ps -o pid=,lstart=,args= -p ${list}`);
+    const out = String(r.stdout);
+    if (r.status === 1 && out === '' && String(r.stderr) === '') return [];
+    if (r.status !== 0) throw new Error(`ps -p ${list}: rc ${r.status} signal ${r.signal}: ${r.stderr}`);
+    const rows = [];
+    for (const line of out.split('\n').map((l) => l.trim()).filter((l) => l !== '')) {
+        const t = line.split(/\s+/);
+        const mine = recs.filter((x) => x.pid === t[0]);
+        if (t.length < 6 || mine.length === 0) throw new Error(`ps -p ${list}: unparsable row [${line}]`);
+        const lstart = t.slice(1, 6).join(' ');
+        if (mine.some((x) => plantAlive(lstart, x.by))) {
+            rows.push({ pid: t[0], argv0: t[6], text: [t[0], lstart, ...t.slice(6)].join(' ') });
+        }
+    }
+    return rows;
+}
+// the plants still alive (`<pid> <lstart> <args>`, any argv) after a bounded wait of `ms` (0 = one look)
+function livePlants(recs, ms = 5000) {
+    const end = Date.now() + ms;
     for (;;) {
-        const left = H.psRows().filter((f) => pids.includes(f[0])).map((f) => f.join(' '));
-        if (left.length === 0 || Date.now() > end) return left;
+        const left = plantRows(recs).map((r) => r.text);
+        if (left.length === 0 || Date.now() >= end) return left;
         pausePlant(100);
     }
 }
@@ -569,10 +611,11 @@ describe('helper self rows', () => {
                 ledgers.push(s.ledger);
                 assert.equal(H.ppid1Mine(s.ledger), 0, 'a missing ledger file counts as empty');
                 const pids = plant(s.bin, s.ledger);
+                const recs = stamp(pids);
                 assert.equal(H.ppid1Mine(s.ledger), 1, `ledger [${rawLedger(s.ledger)}]: want the cat only`);
                 assert.deepEqual(H.ledgerRows(s.ledger).map((x) => x.name).sort(), ['cat', 'sleep']);
                 sweep(ledgers);
-                assert.deepEqual(aliveAfterKill(pids), [], 'ledger pids alive after the kill by PID');
+                assert.deepEqual(aliveAfterKill(recs), [], 'ledger pids alive after the kill by PID');
             } finally {
                 sweep(ledgers);
                 rmSync(d, { recursive: true, force: true });
@@ -627,6 +670,7 @@ describe('helper self rows', () => {
         const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
         const pidFile = join(d, 'stub.pids');
         const pids = [];
+        const recs = [];
         try {
             const url = (f) => JSON.stringify(pathToFileURL(join(HERE, f)).href);
             const stub = join(d, 'stub.mjs');
@@ -645,7 +689,9 @@ describe('helper self rows', () => {
                 const r = await H.teethRow(id, pathToFileURL(stub).href, { root: ROOT });
                 const got = rawLedger(pidFile).filter((p) => !pids.includes(p));
                 pids.push(...got);
-                PLANTED.push(...got);
+                const st = stamp(got);
+                recs.push(...st);
+                PLANTED.push(...st);
                 assert.equal(got.length, 2, `[${id}] stub pids [${got}]: want one plant per case`);
                 assert.deepEqual(r, { pass: false, detail: `${id} left a PPID-1 hang node` }, `[${id}]`);
                 killPids(got);
@@ -654,7 +700,7 @@ describe('helper self rows', () => {
             killPids(rawLedger(pidFile));
             rmSync(d, { recursive: true, force: true });
         }
-        assert.deepEqual(livePids(pids), [], 'stub pids alive after the kill by PID');
+        assert.deepEqual(livePlants(recs), [], 'stub pids alive after the kill by PID');
     });
     // A6: a foreign PPID-1 node `<node> -e .. __hang_self <sibling dir>/x` exec-ed 1 s into PC-cap-outer is not the
     // row's leftover. The __hang_self token reaches argv only at that exec (an env var), so a pre-B1 `before` count
@@ -662,6 +708,7 @@ describe('helper self rows', () => {
     test('[PC-foreign] a foreign PPID-1 __hang_self node outside the workDir leaves PC-cap-outer green', async () => {
         const sib = mkdtempSync(join(tmpdir(), 'ia-census-'));
         let pid = '';
+        let recs = [];
         try {
             const r = capSync('/bin/bash', ['-c', PCF_PLANT, process.execPath, sib], { env: { ...process.env,
                 IA_PCF_ARG: '__hang_self' }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }, 30000,
@@ -669,7 +716,8 @@ describe('helper self rows', () => {
             assert.equal(r.status, 0, `plant rc ${r.status}: ${r.stderr}`);
             pid = String(r.stdout).trim();
             assert.match(pid, /^[1-9][0-9]*$/);
-            PLANTED.push(pid);
+            recs = stamp([pid]);
+            PLANTED.push(...recs);
             const t = await H.teethRow('PC-cap-outer');
             const row = H.psRows().find((f) => f[0] === pid);
             const a = row === undefined ? '' : row.slice(2).join(' ');
@@ -681,7 +729,7 @@ describe('helper self rows', () => {
             killPids([pid]);
             rmSync(sib, { recursive: true, force: true });
         }
-        assert.deepEqual(livePids([pid]), [], 'the foreign plant alive after the kill by PID');
+        assert.deepEqual(livePlants(recs), [], 'the foreign plant alive after the kill by PID');
     });
     // D-A1: the canary itself made to hold fd 1 (detached-inherit appended by the absolute /bin/cat, so no ledger
     // line): C1 must fail on the canary, never pass on its NO-VERDICT text (838848d passes it)
@@ -750,7 +798,8 @@ describe('helper self rows', () => {
                 `${rm}  ( exec </dev/null >/dev/null 2>&1; sleep "$TIMEOUT" & echo $! >> '${pf}' )\n`);
             const b = H.watchdogRow(dst);
             const pids = rawLedger(pf);
-            PLANTED.push(...pids);
+            const recs = stamp(pids);
+            PLANTED.push(...recs);
             if (IA_REFUSED) {
                 assert.equal(b.res, 'refused', b.reading);
                 return;
@@ -758,7 +807,7 @@ describe('helper self rows', () => {
             assert.ok(b.res === 'fail' && /sleep_left=[1-9]/.test(b.reading),
                 `want res fail with sleep_left>=1 (own orphans), got res=${b.res} reading=${b.reading}`);
             assert.equal(pids.length, 3, `nbw.pids [${pids}]: want one plant per run_one_audit (canary + 2 runs)`);
-            assert.deepEqual(livePids(pids), [], 'nbw.pids alive after watchdogRow returned (its PPID-1 kill)');
+            assert.deepEqual(livePlants(recs), [], 'nbw.pids alive after watchdogRow returned (its PPID-1 kill)');
         } finally {
             killPids(rawLedger(pf));
             rmSync(d, { recursive: true, force: true });
@@ -768,6 +817,7 @@ describe('helper self rows', () => {
     // counted it host-wide: sleep_left=1); non-vacuity: the plant is still a live PPID-1 `sleep 37` afterwards
     test('[NBW-foreign] a foreign PPID-1 `sleep 37` leaves watchdogRow(ROOT) green and stays alive', () => {
         let pid = '';
+        let recs = [];
         const isPlant = () => {
             const f = H.psRows().find((g) => g[0] === pid);
             return f !== undefined && f.length === 4 && f[1] === '1' && f[2] === 'sleep' && f[3] === '37';
@@ -778,7 +828,8 @@ describe('helper self rows', () => {
             assert.equal(r.status, 0, `plant rc ${r.status}: ${r.stderr}`);
             pid = String(r.stdout).trim();
             assert.match(pid, /^[1-9][0-9]*$/);
-            PLANTED.push(pid);
+            recs = stamp([pid]);
+            PLANTED.push(...recs);
             const end = Date.now() + 10000;
             while (!isPlant()) {
                 assert.ok(Date.now() < end, `the plant ${pid} is no PPID-1 \`sleep 37\` within 10 s`);
@@ -791,7 +842,7 @@ describe('helper self rows', () => {
         } finally {
             killPids([pid]);
         }
-        assert.deepEqual(livePids([pid]), [], 'the foreign plant alive after the kill by PID');
+        assert.deepEqual(livePlants(recs), [], 'the foreign plant alive after the kill by PID');
     });
     // A4: the [SCOPE-vacuous] PATH-reset copy bypasses the shims, so the own ledger logs no sleep: fail closed
     test('[NBW-vacuous] watchdogRow on the PATH-reset root copy: fail, ledger_sleeps=0', () => {
@@ -867,9 +918,10 @@ describe('helper self rows', () => {
                     continue;
                 }
                 const l = rawLedger(o.ledger);
+                const recs = stamp(l.map((x) => x.split(' ')[0]));
                 assert.ok(l.some((x) => / sleep$/.test(x)) && l.some((x) => / cat$/.test(x)),
                     `run ${k}: the outer ledger saw no sleep / cat line [${l}] (vacuous)`);
-                assert.deepEqual(livePids(l.map((x) => x.split(' ')[0])), [], `run ${k}: own ledger pids alive`);
+                assert.deepEqual(livePlants(recs), [], `run ${k}: own ledger pids alive`);
                 assert.ok(b.res === 'pass', `run ${k}: want res pass, got res=${b.res} reading=${b.reading}`);
             }
         } finally {
@@ -944,16 +996,56 @@ describe('helper self rows', () => {
         await assert.rejects(H.teethRow('pty-unavailable-fails', undefined, { root:
             '/nonexistent/ia/import-audit.sh' }), { message: 'teethRow: no root at /nonexistent/ia/import-audit.sh' });
     });
+    // ia-flake F1: a plant's identity is pid + known-born-by second. (a) a live plant reads alive (teeth); (b) the same
+    // pid read with a `by` 1 h before its start = a recycled pid held by another process (the gate-c [H7] false red:
+    // 96500 was another file's M13.sh); (c) plantAlive fails closed on an unparsable start; (d) killed -> gone;
+    // (e) a same-pid record with an older by beside the plant's own cannot hide the live plant
+    test('[H7-identity] livePlants keys a plant by pid + born-by second: a recycled pid is no plant', () => {
+        let pid = '';
+        let recs = [];
+        try {
+            const r = capSync('/bin/bash', ['-c', IDN_PLANT], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' },
+                30000, 'plant a PPID-1 sleep 43');
+            assert.equal(r.status, 0, `plant rc ${r.status}: ${r.stderr}`);
+            pid = String(r.stdout).trim();
+            assert.match(pid, /^[1-9][0-9]*$/);
+            recs = stamp([pid]);
+            const rec = recs[0];
+            PLANTED.push(rec);
+            const a = livePlants([rec], 0);
+            assert.deepEqual(a.map((x) => x.split(' ')[0]), [pid], `(a) a live plant must read alive: [${a}]`);
+            const b = livePlants([{ pid, by: rec.by - 3600 }], 0);
+            assert.deepEqual(b, [], '(b) a process that started after by (a recycled pid) read as the plant');
+            const e = livePlants([{ pid, by: rec.by - 3600 }, rec], 0);
+            assert.deepEqual(e.map((x) => x.split(' ')[0]), [pid],
+                `(e) an older same-pid record hid the live plant: [${e}]`);
+            const lst = a[0].split(' ').slice(1, 6).join(' ');
+            const s = Date.parse(lst) / 1000;
+            assert.ok(Number.isInteger(s) && s <= rec.by, `(c) lstart [${lst}] -> ${s}, by ${rec.by}`);
+            assert.equal(plantAlive('not a date', 0), true, '(c) an unparsable start must read alive (fail closed)');
+            assert.equal(plantAlive(lst, s - 3600), false, '(c) a start 1 h after by must read recycled');
+            assert.equal(plantAlive(lst, s), true, '(c) a start == by must read alive');
+            const ct = 'Thu Dec  3 03:05:06 2026';
+            const cs = Date.parse(ct) / 1000;
+            assert.ok(Number.isInteger(cs), `(c) ctime shape [${ct}] unparsable: ${cs}`);
+            assert.deepEqual([plantAlive(ct, cs - 3600), plantAlive(ct, cs)], [false, true], `(c) [${ct}]`);
+        } finally {
+            killPids([pid]);
+        }
+        assert.deepEqual(livePlants(recs), [], `(d) the plant ${pid} alive after the kill by PID`);
+    });
     test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR; every PLANTED pid is gone', () => {
         assert.equal(tmpdir(), CENSUS_TMP, 'the census TMPDIR redirect is live');
         const left = readdirSync(CENSUS_TMP).filter((n) => n.startsWith('ia-row-') || n.startsWith('ia-census-'));
         assert.deepEqual(left, []);
-        assert.ok(PLANTED.every((p) => /^[1-9][0-9]*$/.test(p)), `PLANTED [${PLANTED}]`);
-        // floor: 4 stub + 1 PC-foreign + 1 NBW-foreign pids, + 3 NBW-own pids on a measured leg (canary + 2 runs; a
-        // refusal leg runs no run_one_audit): 9 / 6
-        const floor = IA_REFUSED ? 6 : 9;
-        assert.ok(PLANTED.length >= floor, `PLANTED [${PLANTED}]: want >= ${floor} (4 stub + 1 PC-foreign + 1 `
-            + `NBW-foreign${IA_REFUSED ? '' : ' + 3 NBW-own'} pids)`);
-        assert.deepEqual(livePids(PLANTED), [], `PLANTED pids alive [${PLANTED}]`);
+        const pids = PLANTED.map((x) => x.pid);
+        assert.ok(PLANTED.every((x) => /^[1-9][0-9]*$/.test(x.pid) && Number.isInteger(x.by)),
+            `PLANTED ${JSON.stringify(PLANTED)}`);
+        // floor: 4 stub + 1 PC-foreign + 1 NBW-foreign + 1 H7-identity pids, + 3 NBW-own pids on a measured leg
+        // (canary + 2 runs; a refusal leg runs no run_one_audit): 10 / 7
+        const floor = IA_REFUSED ? 7 : 10;
+        assert.ok(PLANTED.length >= floor, `PLANTED [${pids}]: want >= ${floor} (4 stub + 1 PC-foreign + 1 `
+            + `NBW-foreign + 1 H7-identity${IA_REFUSED ? '' : ' + 3 NBW-own'} pids)`);
+        assert.deepEqual(livePlants(PLANTED), [], `PLANTED pids alive [${pids}]`);
     });
 });

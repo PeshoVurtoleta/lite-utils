@@ -58,6 +58,8 @@
 //      MODULE lines swapped). REACH: each mapped refuse row's msg matches its site's die template (`$VAR` / `${..}` =
 //      .+, `$( )` = .*, the rest literal, whole message); the 2 UNVERIFIED `cd` sites are exempt by name (control: the
 //      r1 map goes red naming each mismatch).
+//   ia-flake (CI run 48512601121): the T4 / T5 / VS collectors keep each failing row's full assertion text (rowWhy:
+//      rc, stdout, stderr, the diff; bounded), not its first line; [T5 why] pins that on M-ORD's V-22 / S-1 (+1 test).
 // Old code: HEAD before the port has no root import-audit.sh: every root row fails (bash exit 127), none skips.
 // Fake node (bash): appends one line per call (its arguments, NL / CR shown as `?`) to the case's spawn.log, answers
 // --version per row and --v8-options from the tracked fixture, else exits 0. Spawns only through capSync (C-S5). No
@@ -649,6 +651,29 @@ test('[HT-6] iaShim: one log line per call (NL / CR as ?), then exec of the real
     assert.throws(() => iaShim(d, '/a\nb'), TypeError);
 });
 
+// ia-flake: a failing row's detail in the T4 / T5 / VS collectors is its FULL assertion text (rc, stdout, stderr, the
+// call-list diff), bounded to WHY_LINES lines and WHY_CHARS characters, then a `[... N more lines cut]` line; a line
+// over WHY_LINE chars keeps its head and tail (one JSON stdout line can pass 6000 chars and would hide the stderr
+// after it: S-1); each row's block starts with `<id>: ` (CI run 48512601121 printed only `SQ-2: SQ-2: the stub node
+// calls, rc=2`)
+const WHY_LINES = 80;
+const WHY_CHARS = 6000;
+const WHY_LINE = 1000;
+function rowWhy(id, e) {
+    const lines = String(e instanceof Error ? e.message : e).split('\n');
+    const out = [];
+    let n = 0;
+    for (const l of lines) {
+        if (out.length === WHY_LINES || n >= WHY_CHARS) break;
+        const h = WHY_LINE / 2;
+        const t = l.length > WHY_LINE ? `${l.slice(0, h)} [... ${l.length - WHY_LINE} chars cut] ${l.slice(-h)}` : l;
+        out.push(t);
+        n += t.length + 1;
+    }
+    if (out.length < lines.length) out.push(`[... ${lines.length - out.length} more lines cut]`);
+    return `${id}: ${out.join('\n')}`;
+}
+
 // ---- T4: the prototype twin (law-6 control): fails EXACTLY these rows, passes every other byte for byte ----
 // L-1 on an unmeasured major but 22 (C-REFUSELEG): the prototype runs it (>= 24) or says `Node >= 24 required`
 // IA-B1 (measured on the prototype, N26 darwin, ia-151b): it predates every IA-B1 row but RU-10 and PF-1 (those pass);
@@ -674,7 +699,7 @@ test(`[T4] prototype twin (${PROTO_PIN} ${PROTO_SHA8}): the failing set is exact
         for (const row of ROWS) {
             if (cannotRun(row)) continue;
             const e = runRow(row, p);
-            if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
+            if (e) { failing.push(row.id); why.push(rowWhy(row.id, e)); }
         }
         assert.deepEqual(failing.sort(), [...TWIN_FAIL].sort(), why.join('\n'));
     });
@@ -725,7 +750,7 @@ function failingSet(root, keep) {
     for (const row of ROWS) {
         if (!keep(row) || cannotRun(row)) continue;
         const e = runRow(row, root);
-        if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
+        if (e) { failing.push(row.id); why.push(rowWhy(row.id, e)); }
     }
     return { failing: failing.sort(), why: why.join('\n') };
 }
@@ -744,6 +769,28 @@ test(`[T5 M-0] revert check: the unmutated private copy passes every killing row
     { skip: MUTSKIP }, () => {
         const { failing, why } = failingSet(mutRoot('M-0'), (row) => KILL_ALL.includes(row.id));
         assert.deepEqual(failing, [], why);
+    });
+// ia-flake: two M-ORD killing rows; V-22's text is `exact stderr` + the diff, S-1's carries msg(r) with a stdout line
+// over 6000 chars (the stderr after it must survive the bound); the old first-line collector is red here
+test('[T5 why] a failing row\'s detail keeps its full assertion text (rc, stdout, stderr, the diff)', { skip: MUTSKIP },
+    () => {
+        const { failing, why } = failingSet(mutRoot('M-ORD'), (row) => row.id === 'S-1' || row.id === 'V-22');
+        assert.deepEqual(failing, ['S-1', 'V-22'], why);
+        assert.ok(why.startsWith('V-22: V-22: exact stderr\n'), `V-22's block first, then its diff\n${why}`);
+        const i = why.indexOf('\nS-1: S-1 rc=1\n');
+        assert.ok(i > 0, `S-1's block starts a line with its id and rc\n${why}`);
+        const v22 = why.slice(0, i).split('\n');
+        const s1 = why.slice(i + 1).split('\n');
+        assert.ok(v22.length > 3, `V-22: the diff lines after the first line\n${why}`);
+        assert.ok(v22.some((l) => l.includes('not a measured major for import-audit (24, 26, 27)')),
+            `V-22: the actual stderr in the diff\n${why}`);
+        assert.ok(v22.some((l) => l.includes('trackPromises unsupported')), `V-22: the expected stderr\n${why}`);
+        assert.equal(s1[1], '--- stdout', why);
+        assert.ok(s1[2].startsWith('"') && s1[2].includes(' chars cut] '),
+            `S-1: the long stdout line, head + tail\n${why}`);
+        const k = s1.indexOf('--- stderr');
+        assert.ok(k === 3 && s1[4].startsWith('"'), `S-1: the stderr after the long stdout line\n${why}`);
+        assert.ok(s1.every((l) => l.length <= WHY_LINE + 40), `S-1: every line bounded\n${why}`);
     });
 test('[T5 M-22-A4] M-22 + a v22 fake node: iaLive(major 22) throws; the unmutated copy is refused', { skip: MUTSKIP },
     () => {
@@ -864,7 +911,7 @@ function vsFailing(root) {
     const failing = [], why = [];
     for (const row of VS_ROWS) {
         const e = runRow(row, root);
-        if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
+        if (e) { failing.push(row.id); why.push(rowWhy(row.id, e)); }
     }
     return { failing, why: why.join('\n') };
 }
