@@ -1,0 +1,152 @@
+# research-capture-fh2.yml -- DISPATCH-ONLY research capture for fh2 (ruling Q-FH2-CAPTURE (a), 2026-12-10; drafted by
+# research session r-fh2c, NOT landed by it: the maintainer approves, lands and dispatches it). NOT part of CI: no
+# push / pull_request / schedule trigger, nothing in `npm test` reads it, it gates no release.
+# It CAPTURES (tier REPORTED, hosted CI) on ubuntu what fh2 could not separate on darwin-arm64: whether a run with a GC
+# guard count != the trace-line count is H1 (P / Q double count -> F-H1 reopens, Q-FH2-H1 (a)), H2 (the brink GC
+# counted after the marker -> S1-DELTA), TIE (DISTINCT cannot classify it, Q-FH2B-TIE (a)) or a lost line (+ replay)
+# (H3d), and whether the reader (uutils tee vs GNU tee) is the layer that loses / replays it.
+# The rules that read its output are pre-registered in .handoff/research/post-1.0/fh2c/INTAKE.md (gitignored; sha in
+# fh2c/evidence/INTAKE-sha.txt). The verdict step below runs the same code (coarse.py intake).
+#
+# LANDING (maintainer): copy the probes into a tracked dir and this file into .github/workflows/, on the default branch:
+#   mkdir -p research/fh2-capture
+#   cp .handoff/research/post-1.0/fh2c/probes/{gcn-led.cjs,driver-f64.js,driver-f64x.js,driver-lit.js,coarse.py,
+#      capture.sh,cap.sh,prov.sh,faketee.sh,locate-tees.sh} research/fh2-capture/
+#   cp .handoff/research/post-1.0/fh2c/research-capture-fh2.yml .github/workflows/
+# (dry.sh / dry-hold.sh are local-only and stay out.) Check the shas against the INTAKE's freeze amendment first.
+# DISPATCH:
+#   gh workflow run research-capture-fh2.yml --ref main
+#   gh run list --workflow research-capture-fh2.yml --limit 1     # note the run id
+#   gh run download <run-id> --dir <dir> --pattern 'research-capture-fh2-*'
+#
+# Legs: ubuntu-latest x node 26.8.2 and 26.13.1 (exact: the two CI sighting versions; the node step fails the leg if
+# setup-node resolves anything else). Per leg, the arms (probes/capture.sh; INTAKE 2.2):
+#   controls  H0 / H1 / H2 / AC injected (20 runs each) + teefake (20 runs, a corrupting stand-in tee)
+#   f64       D-F64, shipped TRACE_FLAGS (pretenuring pin), 2100 runs
+#   lit       D-LIT teeth spawn, NO pretenuring pin, 2100 runs
+#   sweep     fh1 D-F64X, FH1_X = 0..30000 step 1000, 20 runs per X (620 runs)
+# Every node run is read by BOTH tees (labels U = uutils, G = GNU; paired on the same run.out), then cmp'd against
+# node's own file. locate-tees.sh names the tees by their --version text ("uutils coreutils" / "GNU coreutils"); one
+# apt install attempt per missing flavor; a flavor not found is ABSENT -> that label is NO-VERDICT.
+# Every runner step `exec`s cap.sh, so a step killed by its timeout leaves "started" in its .rc file, which the intake
+# reads as INCOMPLETE. Capture steps use !cancelled() (a cancelled run stops them) and need the node-version step to
+# have succeeded; intake read, pack, upload and verdict use always().
+# Verdict (last step; fails the leg): the leg is green iff `coarse.py intake` reads READABLE for both labels (self-test
+# 31/31, every control fired, every arm complete at the pinned plan, both tee identities). Findings (H1 / H2 / TIE /
+# LOSS / TEE-DIFF) NEVER fail the leg: they are data for the INTAKE read. A red leg is a NO-VERDICT finding: report it,
+# never re-dispatch it for a green.
+# Budget (NOMINAL; INTAKE amendment A1): 4920 node runs per leg (controls 100, f64 2100, lit 2100, sweep 620), each
+# read by both tees. The darwin-arm64 dry run took 0.045-0.054 s per run with both readers (about 4 min per leg
+# locally); at 2-4x that on a hosted ubuntu runner, about 11-20 min per leg with setup, so about 22-40 Linux runner
+# minutes for the 2 legs (worst case, every cap hit: 240 min per leg). Artifact per leg:
+# research-capture-fh2-ubuntu-latest-node-<node> = one tar.gz of the leg's output dir (retention 30 days), uploaded even
+# when a step failed; nominal ~2.6 MB per leg (dry run: 71 KB for 136 runs + logs), ~57 MB / ~37k files unpacked.
+# Pins: action SHAs reused verbatim from research-capture.yml (= alloc-probe.yml, resolved 2026-11-15); not re-resolved.
+
+name: research-capture-fh2
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  capture:
+    name: fh2 capture (ubuntu-latest, node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    # step caps: tees 10 + prov 5 + self-test 5 + controls 20 + f64 60 + lit 60 + sweep 30 + intake 15 + pack 10 = 215 < 240,
+    # so even if every capped step hangs, upload + verdict still run inside the job cap
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['26.8.2', '26.13.1']
+    env:
+      P: ${{ github.workspace }}/research/fh2-capture
+    steps:
+      - name: out dir
+        run: |
+          echo "OUT=$RUNNER_TEMP/fh2c-out" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/fh2c-out"
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (= tag v7)
+        with:
+          persist-credentials: false
+      - name: setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (= tag v7)
+        with:
+          node-version: ${{ matrix.node }}
+      - name: node path + exact version
+        id: nodechk
+        env:
+          WANT: v${{ matrix.node }}
+        run: |
+          n="$(command -v node)"; v="$("$n" --version)"
+          echo "CAP_NODE=$n" >> "$GITHUB_ENV"
+          echo "node $n $v (want $WANT)" | tee "$OUT/node.txt"
+          [ "$v" = "$WANT" ] || { echo "FAIL: setup-node resolved $v, want $WANT"; exit 1; }
+          [ -f "$P/capture.sh" ] || { echo "FAIL: no $P/capture.sh (probes not landed)"; exit 1; }
+      - name: locate tees (uutils + GNU)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bash "$P/locate-tees.sh" "$OUT/tees.txt" 2>&1 | tee "$OUT/locate-tees.log"
+      - name: record provenance
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash "$P/prov.sh" 2>&1 | tee "$OUT/provenance.txt"
+      - name: coarse.py self-test
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 5
+        run: exec bash "$P/cap.sh" selftest python3 -I "$P/coarse.py" self-test
+      - name: arm controls (H0 / H1 / H2 / AC injected, teefake)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 20
+        run: exec bash "$P/cap.sh" controls bash "$P/capture.sh" controls
+      - name: arm f64 (D-F64, 2100 runs)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 60
+        run: exec bash "$P/cap.sh" f64 bash "$P/capture.sh" f64
+      - name: arm lit (D-LIT teeth spawn, no pin, 2100 runs)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 60
+        run: exec bash "$P/cap.sh" lit bash "$P/capture.sh" lit
+      - name: arm sweep (D-F64X, X 0..30000 / 1000, 20 per X)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 30
+        run: exec bash "$P/cap.sh" sweep bash "$P/capture.sh" sweep
+      - name: intake read
+        if: always()
+        timeout-minutes: 15
+        run: |
+          rc=0
+          python3 -I "$P/coarse.py" intake "$OUT" > "$OUT/intake-read.txt" 2>&1 || rc=$?
+          echo "$rc" > "$OUT/intake-read.rc"
+          cat "$OUT/intake-read.txt"
+      - name: pack
+        if: always()
+        timeout-minutes: 10
+        env:
+          LEG_NODE: ${{ matrix.node }}
+        run: |
+          tar -czf "$RUNNER_TEMP/fh2c-node-$LEG_NODE.tar.gz" -C "$RUNNER_TEMP" fh2c-out
+          ls -l "$RUNNER_TEMP/fh2c-node-$LEG_NODE.tar.gz"
+      - name: upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (= tag v7)
+        with:
+          name: research-capture-fh2-ubuntu-latest-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/fh2c-node-${{ matrix.node }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: verdict (intake READABLE for both tee labels)
+        if: always()
+        run: |
+          grep -E '^(self-test|control|arm|LEG|INTAKE READ)' "$OUT/intake-read.txt" 2>/dev/null || echo "no intake read"
+          rc="$(head -n 1 "$OUT/intake-read.rc" 2>/dev/null || echo missing)"
+          [ "$rc" = 0 ] || { echo "NO-VERDICT leg (intake exit [$rc]): a finding, not a re-run"; exit 1; }
+          echo "READABLE leg: read intake-read.txt against fh2c/INTAKE.md"
