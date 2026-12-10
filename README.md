@@ -913,6 +913,18 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
+Test files of the L13 gates (repo-only; run in `npm test`; not in the total above, which predates them). Counts are
+from private-copy runs at d630dbe, node v26.8.2, 2026-12-10:
+
+- `test/code-size-diff-replay.test.mjs`: 9 tests, 8 pass / 1 skip (an opt-in SHOW row); the 12 TF / SP v26.8.2
+  fixture logs replayed through the built root with the replay node (0 real node spawns): 8 base pairs and 62 seeded
+  corruption cells. DETERMINISTIC. Helper (no tests): `test/csd-replay-lib.mjs`.
+- `test/cw-portpin.test.mjs`: 56 tests, 56 pass; the shipped shape-diff class-window engine against the research
+  prototype on 46 committed canned logs, through a fake node.
+- `test/cw-fuzz.test.mjs`: 80 tests, 80 pass, 48 pinned seeds; a seeded grammar fuzz of the class-window classifier on
+  real node (live rows on V8 12.4 / 13.6 / 14.6 / 15.6, skipped on any other V8). Helper (no tests):
+  `test/cw-fuzz-lib.mjs`.
+
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
 file is that file's own summary in one `node --test` run of the 18 files
@@ -920,9 +932,9 @@ file is that file's own summary in one `node --test` run of the 18 files
 18 files, 761 tests, 761 pass / 0 fail / 0 skip, 155 s; a measurement, not a guarantee). On node 22, a refusal leg,
 the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
-- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129) and
-  `test/import-audit-attacks.test.mjs` (19): the verdict and record assertions, the CLI refusals (flags, `--out`, node
-  majors), the stub-node call list and the forgery / attack rows.
+- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129 in the run above; 152 at d630dbe,
+  IA-B1 (node v26.8.2, 2026-12-10)) and `test/import-audit-attacks.test.mjs` (19): the verdict and record
+  assertions, the CLI refusals (flags, `--out`, node majors), the stub-node call list and the forgery / attack rows.
 - `test/import-audit-probes-core.test.mjs` (98), `test/import-audit-probes-merged.test.mjs` (43) and
   `test/import-audit-probes-premise.test.mjs` (74): the probe rows of the audited surfaces and their premise checks,
   with the shared rows in `test/import-audit-rows.mjs`.

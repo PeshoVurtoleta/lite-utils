@@ -5,9 +5,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- import-audit CLI (IA-B1, commit d630dbe; rulings A23, A24, A31). These CLI contract changes are not in `-h`: B1
+  changed no `-h` byte. Root `import-audit.sh` sha256-8 ae5b37e7 -> 6e36baa4.
+  - `--runs` and `--timeout` take decimal digits only, at most 2 (`--runs`) / 3 (`--timeout`) digits, and are read with
+    `10#`. Before, `--runs 024` ran 24 audits (octal in the test, decimal in `seq`) and a 20-digit `--timeout` wrapped
+    in 64 bits. A refused value is echoed as typed (`--runs must be 2..20, got '024'`); a value inside the digit cap
+    but out of range is echoed normalised (`'01'` -> `'1'`).
+  - `--v8-flags` refuses `--stress-concurrent-inlining` and `--predictable-gc-schedule` (they move tool-owned flags):
+    `--v8-flags must not set <flag>: conflicts with tool-owned trace flags`.
+  - A resolved node path that holds `=` is refused (`env` would read it as a NAME=value operand, not as the program):
+    `node binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the
+    program): <path>`.
+  - `GREP_OPTIONS` is unset (BSD grep obeys it; `-q` / `-v` could flip a verdict).
+  - The run loop counts its audits. When `seq` ran 0, too few or too many audits the tool dies with
+    `the run loop ran <N> of <R> audits (is seq missing or failing?)`; when `seq` printed R words whose last is not R
+    (e.g. `1 1 1` for `--runs 3`) the verdict reads NO-VERDICT with `NO-VERDICT -- the run loop ended at run <k> of
+    <R>`.
+
 ### Tests
 
-- Repo-only; no shipped script changed. 12 new real-V8 mocks (`mocks/`, not in `npm test`; the maintainer's release
+- IA-B1 and the L13 gates (repo-only, in `npm test`). `test/import-audit-cli.test.mjs`: 129 -> 152 tests (+23 net; 5
+  `[T4]` / `[T5]` rows renamed by widening their text), 152 pass (node v26.8.2, private copy with .git, quiet lock,
+  2026-12-10, tree d630dbe).
+- `test/code-size-diff-replay.test.mjs` (helper `test/csd-replay-lib.mjs`, no tests): 9 tests, 8 pass / 1 skip (the
+  opt-in SHOW row). Replays the 12 TF / SP v26.8.2 fixture logs through the built root with the replay node (0 real
+  node spawns): 8 base pairs and 62 seeded corruption cells (mulberry32 seed 23). DETERMINISTIC; the exit pin and the
+  cell-digest are regression pins.
+- `test/cw-portpin.test.mjs`: 56 tests, 56 pass. Pins the shipped shape-diff class-window engine to the research
+  prototype on the 46 committed canned logs of `research/class-window/cases` (fake node, no live node).
+- `test/cw-fuzz.test.mjs` (helper `test/cw-fuzz-lib.mjs`, no tests): 80 tests, 80 pass, 48 pinned seeds. A seeded
+  grammar fuzz of the class-window classifier on real node against the prototype; live rows run on V8 12.4 / 13.6 /
+  14.6 / 15.6 and skip on any other V8; 8 seeds also run the shipped `shape-diff.sh`.
+- One local full `npm test` at d630dbe (the maintainer's gate, 2026-12-10 08:29:59Z-09:06:31Z, load 2.26, QUIET): 6379
+  tests, 6358 pass / 0 fail / 21 skip. A measurement, not a guarantee.
+
+- Repo-only (no shipped script). 12 new real-V8 mocks (`mocks/`, not in `npm test`; the maintainer's release
   run): `ic-diff` `poly-to-mega-diff-offset` and `homomorphic-to-mega`, `inlining-budget-diff` `maglev-turbo-split`,
   `import-audit` `nv-t2-01` .. `nv-t2-07` (7), `bytecode-budget` `array-destructure-grew` and
   `using-vs-try-finally-grew` (Node 22 cannot parse `using`: its `expect_by_major` 22 is the documented driver-exit
