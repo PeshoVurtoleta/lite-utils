@@ -4,7 +4,7 @@
 // Oracle: .handoff/PLAN-b45-gfinal.md ASSERTIONS A1, A2, A3, A5 + addendum A1 (the stderr-closed row) -- never what a
 // script printed. Expected values are hand-derived: the trap text, the census (bb 3 / ibd 2 / dd 2 / alloc 2 / ic 2 /
 // sd 2 / csd 3 / ia 2 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts
-// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 13).
+// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 14).
 // 1.2.0 (PLAN-SD-X2 tasks 1-2, b107): shape-diff (sd) is the 6th root (census by hand at shape-diff.sh edecd742: sites
 // :1503 `if self_test; then FINAL=1; exit 0;` and :1670 the verdict case; raw 7 = comment :18, quoted :1278 / :1300,
 // FAKE_EOF heredoc :1199 / :1208, code :1503 / :1670). Its old twin for A0 is the prototype eb7c1b65 (Q-B103-SDTWIN (a)):
@@ -16,10 +16,11 @@
 // no G-SIG-1 trap line, no LC_ALL anchor (a bare `export LC_ALL=C`), as the sd one. Its last line is `fi` (A16-2) and its
 // self-test pass has no `then FINAL=1; exit 0;` (A16-3): its A3 last-line check and must-fails have their own forms.
 // 1.4.0 (ia-140 G2 B2, PLAN-G2-refusal T6): import-audit (ia) is the 8th root (census by hand at import-audit.sh
-// 6f63700b; ia-140 s14 C-FSVIEW re-derived by `grep -n 'exit 0'` at root 2152dacf: sites :1603 `    FINAL=1; exit 0`
-// the self-test pass (its own line, as csd: OWN_PASS) and :1894 the verdict case; raw 13 = comment :23, quoted
-// :941-:945 (FD3_CHECK_AWK), STUBEOF heredoc :1154 :1159 :1192 :1196 :1217, code :1603 / :1894; its FINAL guard:
-// the prologue trap :147 (P:38), the chained EXIT trap ia_exit_chain
+// 6f63700b; ia-152 IA-B2f re-derived by the A3 scanner at root bb3b528b: sites :1761 `    FINAL=1; exit 0`
+// the self-test pass (its own line, as csd: OWN_PASS) and :2064 the verdict case; raw 14 = comment :23, quoted
+// :1062-:1067 (FD3_CHECK_AWK; IA-B2 added the W line :1065), STUBEOF heredoc :1287 :1292 :1325 :1329 :1350, code
+// :1761 / :2064; its FINAL guard:
+// the prologue trap :168 (P:38), the chained EXIT trap ia_exit_chain
 // (P:47)). No A0 twin: its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every
 // root.
 // Teeth: every A1 / A2 / stderr-closed row has a must-fail twin = the same mutant of a copy of the live root with the
@@ -67,9 +68,9 @@ const TOOLS = {
     // csd-130f census (header): sites :1634 / :1954 / :1981; comment :5 :23 :39 :822 :1609; heredoc (STUBEOF) :1051
     // :1068 :1082 :1099 (root fc749431)
     'code-size-diff': [3, 12, { comment: 5, quoted: 0, heredoc: 4, code: 3 }],
-    // ia-140 G2 B2 census (header), re-derived in s14 (C-FSVIEW): sites :1603 / :1894; comment :23; quoted :941-:945;
-    // heredoc (STUBEOF) :1154 :1159 :1192 :1196 :1217 (root 2152dacf)
-    'import-audit': [2, 13, { comment: 1, quoted: 5, heredoc: 5, code: 2 }],
+    // ia-140 G2 B2 census (header), re-derived in ia-152 IA-B2f by the A3 scanner: sites :1761 / :2064; comment :23;
+    // quoted :1062-:1067; heredoc (STUBEOF) :1287 :1292 :1325 :1329 :1350 (root bb3b528b)
+    'import-audit': [2, 14, { comment: 1, quoted: 6, heredoc: 5, code: 2 }],
 };
 // the G-SIG-1 trap line (b70), the 465881b one (G-FINAL, silent on any rc 2) and the literal pre-G-FINAL one (each root
 // carries its own name for @SCRIPT@)

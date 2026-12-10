@@ -19,7 +19,7 @@ const ROOT = join(HERE, '..', 'import-audit.sh');
 // (a sibling dir: a file under fixtures/import-audit/ reddens the census [C4] "no extra file" row) in mode `null`,
 // --runs 2 --timeout 15, and names its majors (24 / 26 / 27; real node = the node running this file; off-major = skip
 // with a reason). The ids are not ROW_FILE ids: they run only when IA_ROW is unset, and have their own [lanes-b2].
-// Both-build controls (must PASS on ae5b37e7 too): lazy1 / lazy2 / static-lazy-read, print-8192, the fmtKey corpus
+// Both-build controls (must PASS on ae5b37e7 too): lazy1 / lazy2 / static-lazy-read, print-1024, the fmtKey corpus
 // parity row, the must-fail twin, lex-new-name, lex-control-1plus1.
 const B2 = join(HERE, 'fixtures', 'import-audit-b2');
 const MAJ = Object.freeze([24, 26, 27]);
@@ -89,7 +89,10 @@ row2('b2:A2:throwing-nexttick', MAJ, `a throwing nextTick: exit 2, one NO-VERDIC
         assert.ok(a.lines.includes('VERDICT NO-VERDICT'), dump(a));
     });
 
-// A3 (A28 + A29): a stdout write left unwritten at window end -> NO-VERDICT with the ruled line; print-8192 CLEAN.
+// A3 (A28 + A29): a stdout write left unwritten at window end -> NO-VERDICT with the ruled line; print-1024 CLEAN.
+// The print-8192 control was retired in ia-152 IA-B2f: an exact pipe-size write fits whole only when the fd-1 trace
+// pipe is empty; under load (12 x yes) print-8192 read NO-VERDICT in 29 of 40 audits (2 W, 27 A39), while 4096 / 1024
+// / 64 read CLEAN 20 of 20 each.
 const W_LINE = (n) => `  NO-VERDICT -- the module left ${n} bytes unwritten on stdout at window end `
     + '(a write larger than the pipe buffer (8192 bytes on macOS))';
 // X_LINE (A39): any EAGAIN at the end marker -> NO-VERDICT, never CLEAN (trace lines on the full pipe may be lost).
@@ -104,8 +107,8 @@ row2('b2:A3:print-8193', MAJ, 'print-8193 (darwin only): exit 2, exactly the rul
     assert.ok(got === JSON.stringify([W_LINE(8193)]) || got === JSON.stringify([X_LINE]), `NO-VERDICT lines: ${got}\n${dump(a)}`);
     assert.ok(a.lines.includes('VERDICT NO-VERDICT'), dump(a));
 }, process.platform === 'darwin' ? false : `platform ${process.platform}: the 8192-byte pipe is a macOS fact (A29)`);
-row2('b2:A3:print-8192', MAJ, 'control print-8192: CLEAN (both builds)', () => {
-    wantClean(run2(join(B2, 'print-8192.mjs'), '[b2:A3:print-8192]'), 'print-8192');
+row2('b2:A3:print-1024', MAJ, 'control print-1024: CLEAN (both builds)', () => {
+    wantClean(run2(join(B2, 'print-1024.mjs'), '[b2:A3:print-1024]'), 'print-1024');
 });
 row2('b2:A3:linux-report', MAJ, 'REPORTED (linux): print-8193 and print-70000 verdicts, asserts nothing', (t) => {
     for (const n of [8193, 70000]) {
