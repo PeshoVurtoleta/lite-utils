@@ -24,7 +24,8 @@
 #   -h, --help       this text (exit 2)
 #
 # Verdict (DETERMINISTIC):
-#   0 CLEAN          non-empty baseline snapshot; 0 globals added/changed/deleted (by descriptor),
+#   0 CLEAN          non-empty baseline snapshot; 0 globals added/changed/deleted
+#                    (by descriptor; Buffer / process also by identity; plain-identifier globals also by lexical shadow),
 #                    0 watched prototype own-key mutations (by descriptor, incl. symbols), 0 handles left,
 #                    0 V8 protector cells invalidated, 0 env / listener / Error ctor / builtin export records,
 #                    0 global static changes: no G / H / E / L / M / P record at all, identical across all runs
@@ -37,6 +38,13 @@
 #                    array element not a function), or "protector cell <cell> spent before the window in run <k>"
 #                    (or "... in the canary"): any V8 protector cell invalidated before the start marker is
 #                    blind for that run (e.g. PromiseHook on a node that ignores createHook trackPromises:false),
+#                    or "the module left <n> bytes unwritten on stdout at window end (a write larger than the
+#                    pipe buffer (8192 bytes on macOS))" (a write MODULE made at import was still queued at end),
+#                    or an EAGAIN at the end-marker write: "fd 1 pipe full at the end marker (EAGAIN): trace lines
+#                    may be lost" (V8 may have dropped trace lines on the full pipe),
+#                    or `--v8-flags --disallow-code-generation-from-strings` (the lexical probe cannot run, so the
+#                    protector liveness canary fails: "protector liveness canary failed (driver exited 1)"),
+#                    or a run loop that ran a different number of audits than --runs (e.g. a missing or failing seq),
 #                    or a node major other than 24, 26, 27, refused right after `node --version`, before the canary:
 #                    "Node 22: trackPromises unsupported, the PromiseHook guard cannot hold" or
 #                    "Node <N>: not a measured major for import-audit (24, 26, 27)"
@@ -47,8 +55,8 @@
 #   identity after the window; a pipe MODULE opens itself is always reported).
 #
 # Unref'd timers:
-#   an async_hooks init hook, enabled only around import(), keeps every Timeout MODULE makes; at window end
-#   a live (`_destroyed` false) one with hasRef() false is reported as `H Timeout(unref)`; a ref'd live one is
+#   an async_hooks init hook, enabled only around import() and its drain, keeps every Timeout MODULE makes; at window
+#   end a live (`_destroyed` false) one with hasRef() false is reported as `H Timeout(unref)`; a ref'd live one is
 #   already in the getActiveResourcesInfo multiset as `H Timeout`; a cleared one is not reported.
 #
 # Scope snapshots, taken by descriptor before and after import (no getter runs, nothing loaded):
@@ -74,7 +82,8 @@
 #   e.g. Math.random, JSON.parse, console.log), except globalThis itself, the watched
 #   prototypes and Error (`G ctor`): `G static <global>.<key> [added|changed|deleted]`; one object per identity,
 #   the first global key wins. Of the accessor globals only Buffer and process are read:
-#   each getter runs once before the baseline and its value is snapshotted like a data global
+#   each getter runs once before the baseline and once after import (an identity check); its value is
+#   snapshotted like a data global
 #   (`G static Buffer.prototype [changed]`, `G static process.emitWarning [changed]`); if either is not an own accessor
 #   with a getter, the driver exits 1 (NO-VERDICT). Three process members are excluded by name:
 #   _events, _eventsCount (listener changes are the L records) and
@@ -88,19 +97,30 @@
 #   accidental side effects only; a hostile in-process module can always forge its own audit.
 #
 # Not detected (known limits):
-#   a global added then restored during import; a handle closed before end; prototypes outside the
-#   watched set (an accessor global or one created during import, constructors inside namespace objects such
-#   as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden objects not
-#   in the 11, module-private classes); the inner constructors' prototypes of namespace objects (e.g.
-#   Intl.Collator.prototype) are not descended; statics of any accessor global other than Buffer and process (only
-#   their statics are read, through their getters; e.g. a member of navigator is not seen); a direct write by MODULE to
-#   process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); statics of a global created during
-#   import, members below the first level of a statics object (e.g. Intl.DateTimeFormat.supportedLocalesOf), and the extensible
-#   flag or [[Prototype]] of a statics object; a reorder of existing process listeners (they are compared as a
-#   multiset by identity); worker threads; post-window microtasks / timers scheduled after end; an unref'd Immediate or
-#   any other unref'd non-Timeout resource; a timer made before import() and unref'd during it; an unhandled
-#   rejection at import; process.exitCode set during import; a Worker left running; exports (CommonJS or ESM) of
-#   any builtin other than node:fs, node:url, node:async_hooks (node:module, node:path, node:events, ...).
+#   a global added then restored during import; global lexical bindings made by a classic script (vm.runInThisContext
+#   or vm.Script: const / let / class at its top level) are not globalThis keys and are not seen when the name is new
+#   (one that shadows an existing own global reads `G changed <key> [lexical]`); a handle closed before end;
+#   prototypes outside the watched set (an accessor global or one created during import, constructors inside
+#   namespace objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other
+#   hidden objects not in the 11, the global object's own [[Prototype]] included, module-private classes); the inner
+#   constructors' prototypes of namespace objects (e.g. Intl.Collator.prototype) are not descended; statics of any
+#   accessor global other than Buffer and process (only their statics are read, through their getters; e.g. a member
+#   of navigator is not seen); an assignment to performance (on node 26 / 27 also localStorage, sessionStorage) is not
+#   seen: node's setter for these accessor globals keeps the descriptor; a direct write
+#   by MODULE to process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name);
+#   statics of a global created during import, members below the first level of a statics object (e.g.
+#   Intl.DateTimeFormat.supportedLocalesOf), and the extensible flag or [[Prototype]] of a statics object; a reorder
+#   of existing process listeners (they are compared as a multiset by identity); worker threads; work that needs a
+#   later event-loop turn (timers, I/O callbacks); work a module starts at import whose callback needs a later
+#   event-loop turn (crypto, zlib; on node 26 / 27 also fs callbacks and fs/promises) is not seen: node lists no
+#   active resource for it; the same fs.readFile module reads DIRTY (`H FSReqCallback`) on node 24 and CLEAN on
+#   26 / 27; an unref'd Immediate or any other unref'd non-Timeout resource; a timer made before import() and unref'd
+#   during it; an unhandled rejection at import; process.exitCode set during import; a Worker left running; a module
+#   that makes a write larger than the pipe buffer (8192 bytes on macOS) to stdout at import reads NO-VERDICT;
+#   a protector invalidation or GC line V8 drops while a stdout write MODULE made at import keeps the fd-1 pipe full
+#   mid-window, when the pipe drains before the end marker (a pipe still full at the end marker reads NO-VERDICT);
+#   exports (CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks (node:module, node:path,
+#   node:events, ...).
 
 # import-audit.sh -- what importing MODULE does to everyone else:
 #   - globals added / changed / deleted on globalThis (by Reflect.ownKeys + full property descriptors;
@@ -188,7 +208,8 @@ import * as _fsNs from "node:fs";
 import * as _urlNs from "node:url";
 import * as _ahNs from "node:async_hooks";
 
-// Capture primordials BEFORE import() so prototype tampering cannot blind or crash the audit
+// Capture primordials BEFORE import() so prototype tampering cannot turn a record into CLEAN; a tampered path the
+// driver still reaches throws (NO-VERDICT)
 const _uncurry = Function.prototype.bind.bind(Function.prototype.call);
 const _ReflectOwnKeys = Reflect.ownKeys;
 const _getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -200,18 +221,25 @@ const _Map = Map;
 const _mapSet = _uncurry(Map.prototype.set);
 const _mapGet = _uncurry(Map.prototype.get);
 const _mapHas = _uncurry(Map.prototype.has);
-const _strReplace = _uncurry(String.prototype.replace);
+const _strCharCodeAt = _uncurry(String.prototype.charCodeAt);
+const _strCharAt = _uncurry(String.prototype.charAt);
+const _eval = eval;
+const _SyntaxErrorCtor = SyntaxError;
 const _symToString = _uncurry(Symbol.prototype.toString);
 const _String = String;
 const _getActiveResourcesInfo = process.getActiveResourcesInfo;
 const _writeSync = writeSync;
 const _reallyExit = process.reallyExit.bind(process);
+const _proc = process;
+const _nextTick = process.nextTick;
+const _Promise = Promise;
 // FD1-OWN (Q-IA-TRUST, named rule): identify the tool-owned stdout stream by identity, never by a pre-import getter
 const _rawHandles = process._getActiveHandles;
 const _handles = typeof _rawHandles === "function" ? _uncurry(_rawHandles) : null;
-const _stdoutDesc = _getOwnPropDesc(process, "stdout");
+const _stdoutDesc = _getOwnPropDesc(_proc, "stdout");
 const _stdoutGet = _stdoutDesc && typeof _stdoutDesc.get === "function" ? _uncurry(_stdoutDesc.get) : null;
-// Q-IA-HANDLES (a): an async_hooks init hook, enabled only around import(), keeps the Timeout resources MODULE makes.
+// Q-IA-HANDLES (a): an async_hooks init hook, enabled only around import() and its drain, keeps the Timeout resources
+// MODULE makes.
 // Everything it needs is captured here, before g0 and before import(): createHook (static import), the hook object
 // and its enable / disable, the Map it stores into, and Timeout.prototype.hasRef (from a probe timer made and cleared
 // right now, so it leaves no resource behind).
@@ -272,13 +300,37 @@ const BUILTINS = [
 ];
 
 function fmtKey(k) {
-  let s = typeof k === "symbol" ? _symToString(k) : _String(k);
-  s = _strReplace(s, /\\/g, "\\\\");
-  s = _strReplace(s, /\n/g, "\\n");
-  s = _strReplace(s, /\r/g, "\\r");
-  s = _strReplace(s, /\t/g, "\\t");
-  s = _strReplace(s, /\0/g, "\\0");
-  return s;
+  const s = typeof k === "symbol" ? _symToString(k) : _String(k);
+  let r = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = _strCharCodeAt(s, i);
+    if (c === 92) r += "\\\\";
+    else if (c === 10) r += "\\n";
+    else if (c === 13) r += "\\r";
+    else if (c === 9) r += "\\t";
+    else if (c === 0) r += "\\0";
+    else r += _strCharAt(s, i);
+  }
+  return r;
+}
+// IA-fable-1: a top-level let / const / class of a classic script (vm.runInThisContext, vm.Script) is a global LEXICAL
+// binding: no property of globalThis, yet every bare reference to that name resolves to it. An indirect eval of
+// `var <name>;` throws a SyntaxError exactly when a global lexical binding of that name exists, and is a no-op when the
+// name is an own property of globalThis (data or accessor: no getter runs, the descriptor is untouched). The names are
+// the g0 keys that are plain identifiers; each must probe unshadowed before import() (else throw -> driver exit 1 ->
+// NO-VERDICT); after import() a shadowed one that is still an own key is `G changed <key> [lexical]`.
+function _isIdent(s) {
+  if (typeof s !== "string" || s.length === 0) return false;
+  for (let i = 0; i < s.length; i++) {
+    const c = _strCharCodeAt(s, i);
+    const alpha = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36;
+    if (!alpha && !(i > 0 && c >= 48 && c <= 57)) return false;
+  }
+  return true;
+}
+function _lexShadowed(k) {
+  try { _eval("var " + k + ";"); } catch (e) { if (e instanceof _SyntaxErrorCtor) return true; throw e; }
+  return false;
 }
 
 function inList(list, x) {
@@ -339,7 +391,7 @@ function ctorLine(kind, k) { return "G ctor Error." + fmtKey(k) + " [" + kind + 
 // -> .drift -> one X line -> NO-VERDICT on the bash side, never CLEAN.
 function lsnSnap() {
   const m = new _Map();
-  const d = _getOwnPropDesc(process, "_events");
+  const d = _getOwnPropDesc(_proc, "_events");
   const ev = d !== undefined && _hasOwn(d, "value") ? d.value : undefined;
   if (ev === null || typeof ev !== "object") return { names: [], m, drift: "process._events is " + (ev === null ? "null" : typeof ev) };
   const names = _ReflectOwnKeys(ev);
@@ -397,6 +449,7 @@ const _reflectApply = Reflect.apply;
 const LAZY_GLOBALS = ["Buffer", "process"];
 const LAZY_NAMES = [];
 const LAZY_OBJS = [];
+const LAZY_GETS = [];
 for (let li = 0; li < LAZY_GLOBALS.length; li++) {
   const ln = LAZY_GLOBALS[li];
   const ld = _getOwnPropDesc(globalThis, ln);
@@ -405,6 +458,7 @@ for (let li = 0; li < LAZY_GLOBALS.length; li++) {
   if (lv === null || (typeof lv !== "object" && typeof lv !== "function")) throw new TypeError("lazy global " + ln + " getter returned no object");
   LAZY_NAMES[LAZY_NAMES.length] = ln;
   LAZY_OBJS[LAZY_OBJS.length] = lv;
+  LAZY_GETS[LAZY_GETS.length] = ld.get;
 }
 function _lazyAt(k) {
   for (let i = 0; i < LAZY_NAMES.length; i++) if (LAZY_NAMES[i] === k) return i;
@@ -498,13 +552,20 @@ for (let i = 0; i < STATIC_OBJS.length; i++) {
   st0[i] = snap;
   staticKeyTotal += snap.keys.length;
 }
+const LEX_NAMES = [];
+for (let i = 0; i < g0.keys.length; i++) {
+  const k = g0.keys[i];
+  if (!_isIdent(k)) continue;
+  if (_lexShadowed(k)) throw new TypeError("global " + k + " is lexically shadowed before import");
+  LEX_NAMES[LEX_NAMES.length] = k;
+}
 const r0Raw = _getActiveResourcesInfo();
 const r0Counts = new _Map();
 for (let i = 0; i < r0Raw.length; i++) {
   const t = r0Raw[i];
   _mapSet(r0Counts, t, (_mapGet(r0Counts, t) || 0) + 1);
 }
-const h0 = _handles !== null ? _handles(process) : null;
+const h0 = _handles !== null ? _handles(_proc) : null;
 const e0 = snapDesc(_env);
 const l0 = lsnSnap();
 const c0 = snapDesc(_ErrorCtor);
@@ -519,19 +580,61 @@ const modUrl = process.env.IA_MODULE_PATH
 
 let out = "B globals=" + g0.keys.length + " protos=" + protoKeyTotal + " statics=" + staticKeyTotal + " resources=" + r0Raw.length + "\n";
 
+// A36 / A37 / A38 / A39: the end-marker writer. The retry only lands the end marker: on a thrown EAGAIN it sets
+// _endEagain and retries, writing only the bytes not yet written (the payload is ASCII: bytes = chars; the slice is
+// dead on a pipe for this 17-byte payload, since writes <= PIPE_BUF (512 on macOS) are atomic: it is kept only for a
+// non-pipe fd 1, an equivalent mutant on a pipe), about 1 ms apart (Atomics.wait on a private cell), at most
+// _IA_END_TRIES tries (about 2 s); any other error, or the bound, throws: driver exit 1 = NO-VERDICT, as before. Any
+// EAGAIN here is NO-VERDICT (A38 / A39, r2): it proves fd 1 was a full non-blocking pipe, so V8 trace lines on that
+// pipe may be lost; the X record below says so. All it calls is captured here, before import().
+const _IA_END_TRIES = 2000;
+const _atomicsWait = Atomics.wait;
+const _endCell = new Int32Array(new SharedArrayBuffer(4));
+const _strSlice = _uncurry(String.prototype.slice);
+let _endEagain = false;
+function _iaEndWrite(fd, s) {
+  let done = 0;
+  for (let t = 1; ; t++) {
+    try {
+      done += _writeSync(fd, done === 0 ? s : _strSlice(s, done));
+    } catch (e) {
+      if (t >= _IA_END_TRIES || e === null || typeof e !== "object") throw e;
+      if (!_hasOwn(e, "code") || e.code !== "EAGAIN") throw e;
+      _endEagain = true;
+    }
+    if (done >= s.length) return;
+    if (t >= _IA_END_TRIES) throw new _ErrorCtor("end marker: " + done + " of " + s.length + " bytes written");
+    _atomicsWait(_endCell, 0, 0, 1);
+  }
+}
+
 // The hook toggles sit just outside the protector-trace markers: the tool-owned enable / disable never lands in the
-// window; only import() runs between them.
+// window; only import() and its drain run between them.
 _hookEnable(_hook);
 _writeSync(1, "@@LITE-MARK start\n");
 let ok = false;
 try {
   await import(modUrl);
+  // drain: the microtask chains and process.nextTick callbacks MODULE queued during import run inside the window
+  await new _Promise((res) => { _reflectApply(_nextTick, _proc, [res]); });
   ok = true;
 } catch (e) {
   _writeSync(2, "import threw: " + (e && e.stack ? e.stack : _String(e)) + "\n");
 }
+// A36 / A37 (burst ia-151c probe, N26 under 8 x yes: 6 `driver exited 1` in 100 runs, print-8193 4/50, print-70000
+// 2/50; the driver stderr read `Error: EAGAIN ... write` at this write): a MODULE stdout write larger than the free
+// pipe space leaves libuv the rest for a later loop turn and the fd-1 pipe in O_NONBLOCK, so this write can meet a full
+// pipe. _iaEndMark passes _iaEndWrite as its writer: the line below stays the one end-marker write the self-test
+// FILLER reads its payload from. Its body line is deliberately unindented: the self-test FILLER check greps that exact
+// line (an indented line makes FILLER count 0: fail closed, but confusing). A38 / A39: the retry only lands the
+// marker; any EAGAIN at it appends the X record below (before "R ok"), so the run reads NO-VERDICT: V8 trace lines on
+// that full pipe may be lost (r2).
+function _iaEndMark(_writeSync) {
 _writeSync(1, "\n@@LITE-MARK end\n");
+}
+_iaEndMark(_iaEndWrite);
 _hookDisable(_hook);
+if (_endEagain) out += "X fd 1 pipe full at the end marker (EAGAIN): trace lines may be lost\n";
 
 if (ok) {
   // Diff globalThis by Reflect.ownKeys + full property descriptors (A5)
@@ -548,6 +651,15 @@ if (ok) {
   for (let i = 0; i < g0.keys.length; i++) {
     const k = g0.keys[i];
     if (!_mapHas(g1.map, k)) out += "G deleted " + fmtKey(k) + "\n";
+  }
+  for (let li = 0; li < LAZY_NAMES.length; li++) {
+    const ln = LAZY_NAMES[li];
+    if (!_mapHas(g1.map, ln) || !descEq(_mapGet(g0.map, ln), _mapGet(g1.map, ln))) continue;
+    if (!_ObjectIs(_reflectApply(LAZY_GETS[li], globalThis, []), LAZY_OBJS[li])) out += "G changed " + ln + "\n";
+  }
+  for (let i = 0; i < LEX_NAMES.length; i++) {
+    const k = LEX_NAMES[i];
+    if (_mapHas(g1.map, k) && _lexShadowed(k)) out += "G changed " + fmtKey(k) + " [lexical]\n";
   }
   if (g1.ext !== g0.ext) out += "G extensible\n";
   if (!_ObjectIs(g1.proto, g0.proto)) out += "G prototype\n";
@@ -606,14 +718,21 @@ if (ok) {
 
   // Diff active handles / resources as a multiset
   const r1Raw = _getActiveResourcesInfo();
-  const h1 = _handles !== null ? _handles(process) : null;
+  const h1 = _handles !== null ? _handles(_proc) : null;
   // FD1-OWN: process.stdout is the tool-owned fd 1 pipe; if MODULE created it during the window and it is live at window
   // end (in h1, not in h0), exactly one PipeWrap is tool-owned. The getter runs only now, after every snapshot.
   let fd1Own = 0;
   if (h0 !== null && h1 !== null && _stdoutGet !== null) {
     let so;
-    try { so = _stdoutGet(process); } catch { so = undefined; }
+    try { so = _stdoutGet(_proc); } catch { so = undefined; }
     if (so !== undefined && so !== null && inList(h1, so) && !inList(h0, so)) fd1Own = 1;
+    // IA-opus-3 (Q-IA144-STDOUT (a)): bytes MODULE left queued on the fd-1 trace pipe at window end -> `W <n>` ->
+    // NO-VERDICT on the bash side (a write larger than the pipe buffer); a non-number or a negative / NaN count -> X.
+    if (so !== undefined && so !== null) {
+      const wl = so.writableLength;
+      if (typeof wl === "number" && wl > 0) out += "W " + wl + "\n";
+      else if (wl !== 0 && wl !== undefined) out += "X process.stdout.writableLength is " + typeof wl + "\n";
+    }
   }
   for (let i = 0; i < r1Raw.length; i++) {
     const t = r1Raw[i];
@@ -712,11 +831,13 @@ ok > 0 { after_ok++; next }
 /^(E (added|changed|deleted) |L |M |G ctor )/ { next }
 /^H / { next }
 /^$/ { next }
+/^W [1-9][0-9]*$/ { w++; if (wn == "") wn = substr($0, 3); next }
 { bad++ }
 END {
   if (ok != 1) { print "ERR missing or duplicate R ok (" ok ")"; exit 0 }
   if (after_ok > 0) { print "ERR trailing line after R ok (" after_ok " line(s))"; exit 0 }
   if (x > 0) { print "ERR internal field drift: " xm; exit 0 }
+  if (w > 0) { print "ERR the module left " wn " bytes unwritten on stdout at window end (a write larger than the pipe buffer (8192 bytes on macOS))"; exit 0 }
   if (b_ok != 1 || g < 60 || p < 450 || s < 300) { print "ERR empty or malformed baseline snapshot (b=" b_ok " g=" g " p=" p " s=" s ")"; exit 0 }
   if (bad > 0) { print "ERR unexpected fd-3 record (" bad " line(s))"; exit 0 }
   print "OK globals=" g " protos=" p " statics=" s " resources=" r
@@ -1664,6 +1785,7 @@ for k in $(seq 1 "$RUNS"); do
     fd3_st=$(awk "$FD3_CHECK_AWK" "$RAW/run.$k.fd3" 2>/dev/null || echo "ERR unreadable fd-3")
     case "$fd3_st" in
       OK\ *) [[ -n "$BASE_INFO" ]] || BASE_INFO=${fd3_st#OK } ;;
+      ERR\ the\ module\ left\ *) why="${fd3_st#ERR }" ;;
       *) why="fd-3 check failed in run $k: ${fd3_st#ERR }" ;;
     esac
   fi

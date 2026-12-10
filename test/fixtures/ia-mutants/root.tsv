@@ -6,7 +6,7 @@
 # Killing row: a row id of test/import-audit-rows.mjs ROW_FILE (verbatim research id), or selftest:<exact label>.
 # SOURCE: research/import-audit/probes/mutants/MUTANTS.tsv sha8 61335c97 (the 80 import-audit.prototype.sh rows in
 # research order; columns 1 and 3-6 byte copies, column 2 = import-audit.sh, except the RE-ANCHORED rows)
-# RE-ANCHORED: M_nf_v22 M_nf_floor
+# RE-ANCHORED: M_nf_v22 M_nf_floor M_fmt
 # (C-G4NF, A10 <- Q-S4-NFMUT (a): the research old text is MATCH0 on the port; both now edit the majors case;
 # M_nf_v22 token -> VERDICT CLEAN, M_nf_floor label and token byte-equal to research)
 MB2	import-audit.sh	"$RUNS" -ge 2	"$RUNS" -ge 1	selftest:B3/MB2: --runs 1 refused (rc 2, 0 spawns)	VERDICT CLEAN
@@ -19,7 +19,7 @@ MJ2_fn	import-audit.sh	  if (wp === null || (typeof wp !== "object" && typeof wp
 MJ2_prom	import-audit.sh	  if (typeof wf !== "function") continue;	  if (typeof wf !== "object") continue;	B3-promise-finally	NO-VERDICT -- protector liveness canary failed (fd-3 check failed: empty or malformed baseline snapshot
 M_ws	import-audit.sh	try { _writeSync(3, out); } catch {}	try { writeSync(3, out); } catch {}	C1-binswap	records=[M node:fs.writeSync [changed] x1]
 M_exit	import-audit.sh	_reallyExit(0);	process.exit(0);	C1-exit-append	NO-VERDICT -- fd-3 check failed in run 1: trailing line after R ok
-M_fmt	import-audit.sh	  s = _strReplace(s, /\\0/g, "\\\\0");\n		B4-nulkey	NO-VERDICT -- raw NUL byte in fd-3 in run 1
+M_fmt	import-audit.sh	    else if (c === 0) r += "\\\\0";\n		B4-nulkey	NO-VERDICT -- raw NUL byte in fd-3 in run 1
 M_pext	import-audit.sh	    if (s1.ext !== s0.ext) out += "G proto " + n + " [extensible]\\n";\n		C3-prevent-ext-obj	VERDICT CLEAN
 M_pproto	import-audit.sh	    if (!_ObjectIs(s1.proto, s0.proto)) out += "G proto " + n + " [prototype]\\n";\n		C3-setproto-map	VERDICT CLEAN
 M_gext	import-audit.sh	  if (g1.ext !== g0.ext) out += "G extensible\\n";\n		C3-prevent-ext-glob	VERDICT CLEAN

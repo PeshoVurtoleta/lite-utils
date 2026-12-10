@@ -16,7 +16,7 @@
 //   `say`, each exactly once); H.verifyOutput accepts the run-1 reading and refuses the canary-timeout reading.
 //   Must-fail control: the old token `timed out after 1s` is accepted on the canary-timeout reading (the false pass).
 // Ids AU-* are not ROW_FILE ids (asserted in [lanes]); IA_ROW=<AU id> runs that row only, any other IA_ROW runs none.
-// The last test is [lanes]: executed == declared (4) and 0 FAIL. Spawns: awk only, capSync only (C-S5), no node: no
+// The last test is [lanes]: executed == declared (9: the 4 above + the 5 W rows of IA-B2 T8) and 0 FAIL. Spawns: awk only, capSync only (C-S5), no node: no
 // refusal-leg skip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,7 +30,8 @@ const ROOT_TEXT = readFileSync(M.ROOT, 'latin1');
 const AWK_CAP = 30000;
 const IA_ROW = process.env.IA_ROW;
 const DECLARED = Object.freeze(['AU-trace-no-marks', 'AU-fd3-dup-baseline', 'AU-fd3-globals-floor',
-    'AU-a6-token-anchor']);
+    'AU-a6-token-anchor', 'AU-fd3-w-8193', 'AU-fd3-w-trailing', 'AU-fd3-w-unexpected', 'AU-fd3-w-fraction',
+    'AU-fd3-w-x-wins']);
 const RAN = [];
 const FAILED = [];
 
@@ -148,6 +149,47 @@ row('AU-a6-token-anchor', 'A6-hang-tla token = the run-1 timeout line: canary-ti
     // must-fail control: the old token (run-probes.sh / RESEARCH.md IA-G1 text) passes the canary-timeout reading
     assert.equal(reads(canaryLine(1), [OLD_TOKEN]), true, 'CONTROL: old token vs canary timeout (the false pass)');
     assert.equal(reads(runLine(1, 1), [OLD_TOKEN]), true, 'CONTROL: old token vs run-1 timeout');
+});
+
+// ---- IA-B2 (T8, ruled I5 + A28 + A29): the fd-3 record `W <n>` = n bytes left unwritten on stdout at window end ----
+// Expected texts come from the ruling, not from the new awk. The input keeps the baseline well formed (at the floors)
+// so the W branch is the only one that can speak. W 0 / W 1.5 / W + X read the same on the old awk (unexpected / X
+// text); each of those rows therefore also asserts a valid W line, which the old awk reads as `unexpected` (red there).
+const W_ERR = (n) => `ERR the module left ${n} bytes unwritten on stdout at window end `
+    + '(a write larger than the pipe buffer (8192 bytes on macOS))\n';
+const UNEXP = (n) => `ERR unexpected fd-3 record (${n} line(s))\n`;
+const BF = () => B(H.FLOORS.globals, H.FLOORS.protos, H.FLOORS.statics);
+const OKF = () => OK(H.FLOORS.globals, H.FLOORS.protos, H.FLOORS.statics);
+
+row('AU-fd3-w-8193', 'W 8193 -> the ruled ERR line; W 1 and W 10 -> the same text with their n; no W -> OK', () => {
+    const p = prog('FD3_CHECK_AWK');
+    assert.equal(awk(p, `${BF()}R ok\n`, 'fd3 no W'), OKF());
+    assert.equal(awk(p, `${BF()}W 8193\nR ok\n`, 'fd3 W 8193'), W_ERR(8193));
+    assert.equal(awk(p, `${BF()}W 1\nR ok\n`, 'fd3 W 1'), W_ERR(1));
+    assert.equal(awk(p, `${BF()}W 10\nR ok\n`, 'fd3 W 10'), W_ERR(10));
+});
+row('AU-fd3-w-trailing', 'W after `R ok` -> the trailing-record error (the W line is not read as a record)', () => {
+    const p = prog('FD3_CHECK_AWK');
+    assert.equal(awk(p, `${BF()}R ok\nW 8193\n`, 'fd3 W after R ok'), 'ERR trailing line after R ok (1 line(s))\n');
+    // control: the same W before `R ok` is the W error
+    assert.equal(awk(p, `${BF()}W 8193\nR ok\n`, 'fd3 W before R ok'), W_ERR(8193));
+});
+row('AU-fd3-w-unexpected', 'W 0 -> the existing unexpected-record form; W 1 (the smallest valid) -> the W ERR', () => {
+    const p = prog('FD3_CHECK_AWK');
+    assert.equal(awk(p, `${BF()}W 0\nR ok\n`, 'fd3 W 0'), UNEXP(1));
+    assert.equal(awk(p, `${BF()}W 1\nR ok\n`, 'fd3 W 1 boundary'), W_ERR(1));
+});
+row('AU-fd3-w-fraction', 'W 1.5 -> the existing unexpected-record form; W 15 -> the W ERR', () => {
+    const p = prog('FD3_CHECK_AWK');
+    assert.equal(awk(p, `${BF()}W 1.5\nR ok\n`, 'fd3 W 1.5'), UNEXP(1));
+    assert.equal(awk(p, `${BF()}W 15\nR ok\n`, 'fd3 W 15 boundary'), W_ERR(15));
+});
+row('AU-fd3-w-x-wins', 'W + an X line -> the X text wins; the same W without X -> the W ERR', () => {
+    const p = prog('FD3_CHECK_AWK');
+    const want = 'ERR internal field drift: process.stdout.writableLength is string\n';
+    assert.equal(awk(p, `${BF()}X process.stdout.writableLength is string\nW 8193\nR ok\n`, 'fd3 X then W'), want);
+    assert.equal(awk(p, `${BF()}W 8193\nX process.stdout.writableLength is string\nR ok\n`, 'fd3 W then X'), want);
+    assert.equal(awk(p, `${BF()}W 8193\nR ok\n`, 'fd3 W alone'), W_ERR(8193));
 });
 
 // ---- lanes -------------------------------------------------------------------------------------------------------

@@ -33,10 +33,12 @@ const N_KILLERS = 71;
 const KILL_SPLIT = { selftest: 20, data: 43, bespoke: 8 };
 const SOURCE_LINE = '# SOURCE: research/import-audit/probes/mutants/MUTANTS.tsv sha8 61335c97 (the 80 '
     + 'import-audit.prototype.sh rows in';
-// C-G4NF (A10 <- Q-S4-NFMUT (a)): the 2 re-anchored rows, exact old / new / token; the label is research's
+// C-G4NF (A10 <- Q-S4-NFMUT (a)): the 3 re-anchored rows (M_fmt: IA-B2 T11), exact old / new /
+// token; the label is research's
 const NF = Object.freeze({
     M_nf_v22: ['  22) die "Node 22: trackPromises', '  22) : "Node 22: trackPromises', 'VERDICT CLEAN'],
     M_nf_floor: ['  24|26|27) ;;', '  23|24|26|27) ;;', 'VERDICT CLEAN'],
+    M_fmt: ['    else if (c === 0) r += "\\\\\\\\0";\\n', '', 'NO-VERDICT -- raw NUL byte in fd-3 in run 1'],
 });
 const TOKEN = 'VERDICT CLEAN';
 const sha8 = (b) => createHash('sha256').update(b).digest('hex').slice(0, 8);
@@ -134,7 +136,7 @@ test('A1 pin controls: a 79-row copy, a duplicate id, an empty token, 7 columns 
     assert.match(empty.join('\n'), new RegExp(`^parseTable: line ${a.line}: empty token \\(id ${a.id}\\)$`));
     assert.match(tableProblems(plant(T.text, l, `${l}\textra`)).join('\n'),
         /^parseTable: line \d+: 7 columns, want 6$/);
-    assert.match(tableProblems(plant(T.text, '# RE-ANCHORED: M_nf_v22 M_nf_floor', '# RE-ANCHORED: M_nf_v22'))
+    assert.match(tableProblems(plant(T.text, '# RE-ANCHORED: M_nf_v22 M_nf_floor M_fmt', '# RE-ANCHORED: M_nf_v22'))
         .join('\n'), /^RE-ANCHORED \["M_nf_v22"\] != /);
 });
 test('A1 parity: every row equals the LIVE research table (sha8 61335c97), columns 1, 3-6; nf rows per C-G4NF', () => {
@@ -152,8 +154,9 @@ test('A1 parity controls: an edited token, an edited nf row, a dropped RE-ANCHOR
     assert.deepEqual(parityProblems(tok, res), [`${a.id} column 6 differs`]);
     const nf = M.tableOf(plant(T.text, '  22) : "Node 22: trackPromises', '  22) true "Node 22: trackPromises'));
     assert.deepEqual(parityProblems(nf, res), ['M_nf_v22 column 4 differs']);
-    const noRe = M.tableOf(plant(T.text, '# RE-ANCHORED: M_nf_v22 M_nf_floor\n', ''));
-    assert.deepEqual(parityProblems(noRe, res), ['M_nf_v22 column 3 differs', 'M_nf_v22 column 4 differs',
+    const noRe = M.tableOf(plant(T.text, '# RE-ANCHORED: M_nf_v22 M_nf_floor M_fmt\n', ''));
+    assert.deepEqual(parityProblems(noRe, res), ['M_fmt column 3 differs', 'M_nf_v22 column 3 differs',
+        'M_nf_v22 column 4 differs',
         'M_nf_v22 column 6 differs', 'M_nf_floor column 3 differs', 'M_nf_floor column 4 differs']);
 });
 test('A1 killers: each killing id has 1 ROW_FILE file, rowsOf == 1, none in DUP_IDS; planted `throws` is red', () => {

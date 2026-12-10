@@ -397,13 +397,14 @@ test('Testing controls: a stale name, an extra disk name, a duplicate, the ancho
     for (const text of outside) assert.deepEqual(testingListProblems(text, names), [], 'a bullet outside the section');
 });
 test(`Testing RED (history): the ${README_SHA} README (1.4.0) gives exactly ["README lacks `
-    + 'test/import-audit-b7stall.test.mjs", "README lacks test/import-audit-namekill.test.mjs"]',
+    + 'test/import-audit-b2.test.mjs", "README lacks test/import-audit-b7stall.test.mjs", '
+    + '"README lacks test/import-audit-namekill.test.mjs"]',
     { skip: histSkip(haveReadme) }, () => {
     histGate(haveReadme);
     const g = capSync('git', ['show', `${README_SHA}:README.md`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000,
         'git show README');
     assert.equal(g.status, 0, `git show ${README_SHA}:README.md failed (CI_STRICT: an unreachable pin is a failure): `
         + g.stderr);
-    assert.deepEqual(testingListProblems(g.stdout, iaDiskNames()), ['README lacks test/import-audit-b7stall.test.mjs',
-        'README lacks test/import-audit-namekill.test.mjs']);
+    assert.deepEqual(testingListProblems(g.stdout, iaDiskNames()), ['README lacks test/import-audit-b2.test.mjs',
+        'README lacks test/import-audit-b7stall.test.mjs', 'README lacks test/import-audit-namekill.test.mjs']);
 });
