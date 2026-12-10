@@ -2157,6 +2157,33 @@ measured for the prototype on fuzz seeds: the first CI run is the cross-userland
 `.handoff/research/post-1.0/l13/r1/evidence/judge-v1-offbyone.mjs`, `.handoff/l13-tests/evidence/g1/revert.tsv`,
 `.handoff/NEXT.md` (l13-research and l13-tests blocks); commits 00bc0f8, 978f8c4, 11fbdf1.
 
+**#243 l9-rung (ROADMAP L9, 2026-12-02): a dependent-code marking line that a full GC removes; the superseded-tier drop
+rule is proven on v24+, and Node 22 has no tier to fall back on (TRAP).** Research rung after the 13 Q-L9-* rulings
+(PROPOSAL-deopt-dependent.md section 9), one darwin-arm64 host, nodes v22.23.5 / v24.22.3 / v26.8.2 / v26.13.1 /
+v27-alpha, deopt-diff's own trace flags, K = 3, untimed, 255 runs (REPORTED). (a) TRAP: a full GC between tier-up and
+the invalidation removes the `[marking dependent code ...]` line of the superseded `<Code MAGLEV>` and keeps the `<Code
+TURBOFAN_JS>` line, on every run (V8 13.6 / 14.6 / 15.6); deterministic per driver, so the null control passes it, and a
+BEFORE / AFTER pair where only one side collects reads DIFF. Q-L9-ONESIDE-GC (a) drops every MAGLEV I record with the
+same fn and reason as a TURBOFAN_JS / TURBOFAN I record of the same run: gc0 vs gc1 SAME and g03-field-rep-hot DIFF on
+all 4 v24+ nodes; without the rule gc0 vs gc1 reads DIFF (must-fail); dropping every MAGLEV (mutant Mr) makes g03 SAME
+(rule teeth). (b) On Node 22 (V8 12.4) the same GC removes the only (TURBOFAN) marking line: the rule cannot apply, and
+a one-side-GC pair reads DIFF there (Q-L9-V22GC (a): I stays on for Node 22, and the header documents that false DIFF).
+(c) The r5 corpus was presence-only (M1 / M2 / M7 survived, VERIFY-neon-l9.md section 4); the rung's must-DIFF controls
+(reason, KIND, count 1 vs 2) are each red under exactly their own mutant on 4 v24+ nodes; on Node 22 the reason and KIND
+controls cannot be built (`code dependencies`, no Maglev). Rule: a trace record that GC placement can remove gets a
+GC-placement A/A on EVERY node line before it joins a verdict multiset, and a field the verdict keys on gets a must-DIFF
+control per field before the planner (law 6). (d) TRAP (method): an A/A stdout normalizer for `--trace-deopt-verbose
+--trace-opt` must also blank the one-number `[bailout end. ... took <n> ms]` timing, not only trace-opt's `took a, b, c
+ms`; missing it read 16 / 65 Part 1-2 cells NO (and 11 / 20 Part 3 cells) with 0 other differing lines (Q-L9RUNG-AANORM
+(a)). Ruled Q-L9-ONESIDE-GC (a) (maintainer, 2026-12-02T04:46Z-04:50Z, PROPOSAL section 9) and Q-L9-V22GC (a) /
+Q-L9RUNG-AANORM (a) (maintainer, 2026-12-02T23:12Z, l9-rung STATE "Rulings"). Tier: the GC-removal mechanism, the 4-node
+SAME / DIFF cells and the normalizer miss are REPORTED (255 untimed runs, one host); the drop rule's gate in the L9
+minor is DETERMINISTIC (canned rows with mutant Mr). Evidence (local, untracked): `.handoff/research/post-1.0/l9-rung/`
+(INTAKE.md, PROGRESS.md, STATE.md, evidence/part1..3-judge.tsv, evidence/aa-identity.tsv, evidence/oracle.txt,
+evidence/SHA256-drivers.txt, evidence/SHA256-probe.txt),
+`.handoff/research/post-1.0/neon-l9-verify/evidence/R3-gc-probe.tsv`,
+`.handoff/research/post-1.0/neon-l9-verify/VERIFY-neon-l9.md`, `.handoff/PROPOSAL-deopt-dependent.md`. Unit l9-rung.
+
 ---
 
 ## E. Process lessons
@@ -2913,6 +2940,31 @@ replay: distinct GCs printed in one ms are routinely byte-identical (R2: 19-565 
 runs; R5: 45 of 493 runs with a line after gcn copy the last pre-gcn line with count = g, 2 of them after a 3-4 ms gap);
 judge a replay by counts (count vs g and the window delta), never by the text or a ms gap alone. REPORTED, counts.
 Evidence (local, untracked): .handoff/PROPOSAL-fh1-h3d.md, .handoff/research/post-1.0/fh1/.
+
+(i) Addendum (r-fh2 + r-fh2b, 2026-12-10): research passes .handoff/PROPOSAL-fh2-sandwich.md (sections 1-9, 10). A
+probe-only preload (gcn-led: P, Q and a third profiler R from right before the gcn write) classifies each run by
+matching GCProfiler record keys (gcType + before / after used + before / after total heap) across profilers: ovPQ (H1),
+wQR (the S1 window) and rOnly (AC). Controls 160/160 on node 26.8.2 / 26.13.1 darwin: H1-inj ovPQ 1, H2-inj wQR 1,
+AC-inj rOnly >= 1, H0-inj no false overlap. Natural local census: 920 gcn-led runs, ovPQ 0, wQR 0. Matching records to
+trace lines by heap size is VOID: the first GC after a profiler start sits 0.44-0.74 MB above its line in 12 of 900
+runs. Of the S1 shapes, only the key-matched window (S1-DELTA) accepts the injected H2 and refuses every simulated lost
+/ replayed / phantom line on the 900 natural runs; its cheaper variants each mask a fault in 183 of 900. Both ubuntu
+L1-area dumps are the teeth spawn (D-LIT, no pretenuring pin; AC 102/300 locally). The key is not an identity: Q's last
+two records are byte-equal in every non-H2 fh2 run (1040/1080), so the longest suffix / prefix match (today's overlap())
+can over-count (claims review r1 B4). r-fh2b: an R-only record that repeats Q's last key and a window GC with that key
+give the same key lists, so no key-only rule tells them apart. The tie rule is DISTINCT (Q-FH2B-TIE (a)): wQR = k only
+when exactly one k matches and no matched key occurs elsewhere in Q or R; no match -> 0; otherwise NO-VERDICT. On six
+synthetic tie cases the naive longest match goes fail-open on 3 and DISTINCT on 0. In the 1080 fh2 runs |C| >= 2 never
+occurred and every rule agreed. A real-node tie control (240 runs, 210 with perf_hooks truth, 50 of them in the 4
+variants past the pre-registered 10% VOID kill line; 160 without them) did not fire: no record after R.start repeated a
+key from before it (0/210; the window GC sits +32.8 KB above the fence key in after-used (one run +48 B), and R-only
+records settle +488 / +7336 B above it; not attributed per call). Rulings Q-FH2B-TIE / -CTL / -RESID / -OVPQ (a)
+(maintainer, 2026-12-10, PROPOSAL 10.7): DISTINCT for the S1 window, synthetic tie rows as the must-fire control, the
+unique-key cross-boundary coincidence a documented S1 residual, ovPQ keeps the longest match (it never under-counts an
+H1). Law: match GCs across profilers by record key with an explicit tie rule that fails closed when a matched key
+repeats elsewhere in either list (a unique-key coincidence across the boundary is not detectable by keys: a documented
+S1 residual); never pair a record to a trace line by its printed size. REPORTED, counts. Evidence (local, untracked):
+.handoff/PROPOSAL-fh2-sandwich.md, .handoff/research/post-1.0/fh2/, .handoff/research/post-1.0/fh2b/.
 
 **#146 shape-diff known limits (1.2.0, b103 - b120).** Each is stated in the README and llms.txt; the CHANGELOG states (1), (3), (5), (6), (8) - (10), (12), (14) and (15) and
 points here.
