@@ -23,6 +23,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     `the run loop ran <N> of <R> audits (is seq missing or failing?)`; when `seq` printed R words whose last is not R
     (e.g. `1 1 1` for `--runs 3`) the verdict reads NO-VERDICT with `NO-VERDICT -- the run loop ended at run <k> of
     <R>`.
+- import-audit driver (IA-B2; rulings A27-A30, A33, A34, A38-A43). Root `import-audit.sh` sha256-8 6e36baa4 ->
+  bb3b528b. `-h` now carries the new text.
+  - I1: an assignment to `Buffer` or `process` during import is seen, by identity (each getter runs once before the
+    baseline and once after import).
+  - I2: microtasks and `process.nextTick` callbacks queued at import are drained inside the window.
+  - I4: a global lexical binding made by a classic script (vm.runInThisContext or vm.Script) that shadows an existing
+    own global with a plain-identifier name reads `G changed <key> [lexical]`;
+    `--v8-flags --disallow-code-generation-from-strings` now reads NO-VERDICT through the protector liveness canary
+    (`protector liveness canary failed (driver exited 1)`).
+  - I5: a stdout write the module left unwritten at window end reads NO-VERDICT (`the module left <n> bytes unwritten
+    on stdout at window end (a write larger than the pipe buffer (8192 bytes on macOS))`).
+  - I9: the key formatter (fmtKey) no longer uses RegExp.
+  - End-marker EAGAIN (A38 / A39): the driver retries the end-marker write (bounded) only to land the marker; any
+    EAGAIN there now reads `fd 1 pipe full at the end marker (EAGAIN): trace lines may be lost` instead of `driver
+    exited 1`. Both are NO-VERDICT; never CLEAN, because V8 trace lines on the full pipe may be lost.
+  - Tier: DETERMINISTIC (the `test/import-audit-b2.test.mjs` rows; the I5 and end-marker EAGAIN rows run on darwin
+    only and skip elsewhere with a stated reason).
+
+### Documented limits
+
+- import-audit (IA-B2; stated in `-h`, README and llms.txt; LEDGER #182). Not detected (the `-h` texts):
+  - I3: work a module starts at import whose callback needs a later event-loop turn (crypto, zlib; on node 26 / 27
+    also fs callbacks and fs/promises) is not seen: node lists no active resource for it; the same fs.readFile
+    module reads DIRTY (`H FSReqCallback`) on node 24 and CLEAN on 26 / 27.
+  - I12: a module that makes a write larger than the pipe buffer (8192 bytes on macOS) to stdout at import reads
+    NO-VERDICT.
+  - I1 residual (A34): an assignment to performance (on node 26 / 27 also localStorage, sessionStorage) is not seen:
+    node's setter for these accessor globals keeps the descriptor.
+  - I4 residual (A27): global lexical bindings made by a classic script (vm.runInThisContext or vm.Script: const /
+    let / class at its top level) are not globalThis keys and are not seen when the name is new.
+  - A40 (1): a protector invalidation or GC line V8 drops while a stdout write MODULE made at import keeps the fd-1
+    pipe full mid-window, when the pipe drains before the end marker (a pipe still full at the end marker reads
+    NO-VERDICT).
+  - Tier: design (no gate; the docs test checks the README / llms.txt copies), except I12, DETERMINISTIC on darwin
+    (row `b2:A3:print-8193`) and REPORTED only on Linux (`b2:A3:linux-report` asserts nothing), and the I4 residual,
+    DETERMINISTIC (limit row `b2:A5:ctl-new-name`). The I3 per-major fs.readFile reading is REPORTED (not gated).
 
 ### Tests
 
@@ -38,9 +74,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `test/cw-fuzz.test.mjs` (helper `test/cw-fuzz-lib.mjs`, no tests): 80 tests, 80 pass, 48 pinned seeds. A seeded
   grammar fuzz of the class-window classifier on real node against the prototype; live rows run on V8 12.4 / 13.6 /
   14.6 / 15.6 and skip on any other V8; 8 seeds also run the shipped `shape-diff.sh`.
+- `test/import-audit-b2.test.mjs` (NEW, IA-B2): 27 tests, 26 pass / 0 fail / 1 skip (the linux-only REPORTED probe
+  row); rows marked "darwin only" in their titles skip elsewhere with a stated reason. Measured on darwin node
+  v26.8.2 in private copies (root bb3b528b).
+- `test/import-audit-awk-units.test.mjs`: 5 -> 10 tests. `test/ia-mutants-meta.test.mjs`: re-anchored to the new
+  root (no new test), 37 tests, 37 pass (root bb3b528b).
+- census [H7] keys each planted pid by pid + start time, so a recycled pid is no plant (new row
+  [H7-identity]; the PLANTED floor is 10, 7 on a refusal leg). The cli T4 / T5 / VS failing sets keep each
+  failing row's full assertion text (new row [T5 why]).
 - One local full `npm test` at d630dbe (the maintainer's gate, 2026-12-10 08:29:59Z-09:06:31Z, load 2.26, QUIET): 6379
   tests, 6358 pass / 0 fail / 21 skip. A measurement, not a guarantee.
-
 - Repo-only (no shipped script). 12 new real-V8 mocks (`mocks/`, not in `npm test`; the maintainer's release
   run): `ic-diff` `poly-to-mega-diff-offset` and `homomorphic-to-mega`, `inlining-budget-diff` `maglev-turbo-split`,
   `import-audit` `nv-t2-01` .. `nv-t2-07` (7), `bytecode-budget` `array-destructure-grew` and

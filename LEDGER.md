@@ -3044,18 +3044,28 @@ end at test/audit-g2.test.mjs:308, before its TMPDIR check at :314; FILLER 398 i
 **#182 import-audit known limits (ia-140; the -h "Not detected (known limits)" list, copied into README and
 llms.txt).**
 Each is stated in the README and llms.txt (the one Known limits bullet carries the whole -h list); none is probed
-here. Not detected: (1) a global
-added then restored during import; a handle closed before end; (2) prototypes outside the watched set (an accessor
-global or one created during import, constructors inside namespace objects such as Intl.* or WebAssembly.*,
-%GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden objects not in the 11, module-private classes), and
-the inner constructors' prototypes of namespace objects (not descended); (3) statics of any accessor global other than
-Buffer and process, and statics of a global created during import, members below the first level of a statics object,
-and the extensible flag or [[Prototype]] of a statics object; (4) a direct write by MODULE to process._events,
-process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); (5) a reorder of existing process
-listeners (compared as a multiset by identity); (6) worker threads, a Worker left running, post-window microtasks /
-timers scheduled after end; (7) an unref'd Immediate or any other unref'd non-Timeout resource, and a timer made before
-import() and unref'd during it; (8) an unhandled rejection at import; process.exitCode set during import; (9) exports
-(CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks (#177 covers these three).
+here. Not detected: (1) a global added then restored during import; global lexical bindings made by a classic script
+(vm.runInThisContext or vm.Script: const / let / class at its top level), which are not globalThis keys and are not seen
+when the name is new (one that shadows an existing own global reads `G changed <key> [lexical]`); a handle closed before
+end; (2) prototypes outside the watched set (an accessor global or one created during import, constructors inside
+namespace objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden
+objects not in the 11, the global object's own [[Prototype]] included, module-private classes), and the inner
+constructors' prototypes of namespace objects (not descended); (3) statics of any accessor global other than Buffer and
+process (only their statics are read, through their getters; e.g. a member of navigator is not seen); an assignment to
+performance (on node 26 / 27 also localStorage, sessionStorage), which is not seen because node's setter for these
+accessor globals keeps the descriptor; statics of a global created during import, members below the first level of a
+statics object, and the extensible flag or [[Prototype]] of a statics object; (4) a direct write by MODULE to
+process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); (5) a reorder of
+existing process listeners (compared as a multiset by identity); (6) worker threads, a Worker left running; work that
+needs a later event-loop turn (timers, I/O callbacks); work a module starts at import whose callback needs a later
+event-loop turn (crypto, zlib; on node 26 / 27 also fs callbacks and fs/promises), not seen because node lists no
+active resource for it (the same fs.readFile module reads DIRTY (`H FSReqCallback`) on node 24 and CLEAN on 26 / 27);
+(7) an unref'd Immediate or any other unref'd non-Timeout resource, and a timer made before import() and unref'd during
+it; (8) an unhandled rejection at import; process.exitCode set during import; (9) a module that makes a write larger
+than the pipe buffer (8192 bytes on macOS) to stdout at import reads NO-VERDICT; a protector invalidation or GC line V8
+drops while a stdout write MODULE made at import keeps the fd-1 pipe full mid-window, when the pipe drains before the
+end marker (a pipe still full at the end marker reads NO-VERDICT); (10) exports (CommonJS or ESM) of any builtin other
+than node:fs, node:url, node:async_hooks (#177 covers these three).
 Related: #175 (an outside SIGKILL of the watchdog shell is not detected, Q-RS-WDKILL (a)); #179 (only majors 24, 26, 27
 give a verdict); #174 (a failing watchdog sleep is NO-VERDICT). Threat model (stated beside the list, not inside it):
 accidental side effects only; a hostile in-process module can always forge its own audit. Tier: design (no gate; the

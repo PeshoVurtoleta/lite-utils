@@ -297,8 +297,8 @@ env, listeners or builtin exports, leave handles open, or invalidate a V8 protec
     import-audit.sh -h | --help
 
 - MODULE is ONE module. The audit imports it in a fresh node, between a start and an end marker, and compares
-  descriptor snapshots taken before and after (no getter runs except the Buffer and process getters, once before the
-  baseline; nothing loaded).
+  descriptor snapshots taken before and after (no getter runs except the Buffer and process getters: each runs once
+  before the baseline and once after import (an identity check); nothing loaded).
 - `--node BIN` (default `$NODE`, else `node`; resolved once to an absolute path): node majors 24, 26, 27 only.
   `--runs N`: runs per audit, 2..20 (default 2); run 1 vs runs 2..N is the null control. `--timeout SEC`: per-run
   timeout in seconds, 1..300 (default 15); a timeout kills the process group and ends NO-VERDICT. `--v8-flags STR`:
@@ -308,9 +308,11 @@ env, listeners or builtin exports, leave handles open, or invalidate a V8 protec
   `-h` / `--help` prints to STDOUT and exits 2; `-h` and `--self-test` run before the node-version read.
 - Exit: 0 CLEAN / 1 DIRTY / 2 NO-VERDICT. Every verdict ends in a `VERDICT <v>` line.
 - Record kinds (a finding prints as `  <record> x<n>`): G (a global, watched prototype, constructor static or Error
-  constructor key added / changed / deleted), H (an open handle left, e.g. `H Timeout(unref)`), E (a process.env key
-  added / changed / deleted; never a value), L (a process listener added / removed), M (an export of node:fs,
-  node:url or node:async_hooks added / changed / deleted), P (a V8 protector cell invalidated inside the window).
+  constructor key added / changed / deleted; by descriptor; Buffer / process also by identity; plain-identifier
+  globals also by lexical shadow, read as `G changed <key> [lexical]`), H (an open handle left, e.g.
+  `H Timeout(unref)`), E (a process.env key added / changed / deleted; never a value), L (a process listener added /
+  removed), M (an export of node:fs, node:url or node:async_hooks added / changed / deleted), P (a V8 protector cell
+  invalidated inside the window).
 - ESM view of the builtins (C-FSVIEW, LEDGER #177): the audit snapshots both the CommonJS export objects and the ESM
   namespaces of node:fs, node:url and node:async_hooks. One merged `M <builtin>.<key> [kind]` record per key, the
   CommonJS kind first; an ESM-only change (a patch published by `syncBuiltinESMExports()` and the CommonJS property
@@ -322,7 +324,12 @@ env, listeners or builtin exports, leave handles open, or invalidate a V8 protec
   or fd-3 baseline; a raw NUL in fd-3; null-control drift; fd 1 / 3 held open by a descendant past `--timeout`
   (the reason names a watchdog kill at the bound or an outside kill);
   Timeout internal field drift; `process._events` drift; a protector cell spent before the window; a baseline below
-  the floors (globals 60, protos 450, statics 300).
+  the floors (globals 60, protos 450, statics 300);
+  `the module left <n> bytes unwritten on stdout at window end (a write larger than the pipe buffer (8192 bytes on
+  macOS))`; an EAGAIN at the end-marker write (`fd 1 pipe full at the end
+  marker (EAGAIN): trace lines may be lost`); `--v8-flags --disallow-code-generation-from-strings` (the lexical probe
+  cannot run, so the protector liveness canary fails); a run loop that ran a different number of audits than `--runs`
+  (e.g. a missing or failing seq).
 - Node majors: 24, 26 and 27 only. Right after the one `node --version` read (no other spawn, no write), exit 2:
   `Node 22: trackPromises unsupported, the PromiseHook guard cannot hold` for node 22, and
   `Node <N>: not a measured major for import-audit (24, 26, 27)` for any other major (each printed as
@@ -601,20 +608,29 @@ above) and only the ic-diff one has an id.
   repeated). #159: a DIFF means the machine code changed, not that the source did.
 - #161: code-size-diff: a driver that calls `%NeverOptimizeFunction` reads NO-VERDICT. A node with Turbolev on by
   default reads NO-VERDICT (stated in `-h` and README).
-- #182: import-audit does not detect: a global added then restored during import; a handle closed before end;
-  prototypes outside the watched set (an accessor global or one created during import, constructors inside namespace
-  objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden objects
-  not in the 11, module-private classes); the inner constructors' prototypes of namespace objects (e.g.
-  Intl.Collator.prototype) are not descended; statics of any accessor global other than Buffer and process (only their
-  statics are read, through their getters; e.g. a member of navigator is not seen); a direct write by MODULE to
-  process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); statics of a global
-  created during import, members below the first level of a statics object (e.g.
+- #182: import-audit does not detect: a global added then restored during import; global lexical bindings made by a
+  classic script (vm.runInThisContext or vm.Script: const / let / class at its top level) are not globalThis keys and
+  are not seen when the name is new (one that shadows an existing own global reads `G changed <key> [lexical]`); a
+  handle closed before end; prototypes outside the watched set (an accessor global or one created during import,
+  constructors inside namespace objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% /
+  %AsyncGeneratorPrototype% and other hidden objects not in the 11, the global object's own [[Prototype]] included,
+  module-private classes); the inner constructors' prototypes of namespace objects (e.g. Intl.Collator.prototype) are
+  not descended; statics of any accessor global other than Buffer and process (only their statics are read, through
+  their getters; e.g. a member of navigator is not seen); an assignment to performance (on node 26 / 27 also
+  localStorage, sessionStorage) is not seen: node's setter for these accessor globals keeps the descriptor; a direct
+  write by MODULE to process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name);
+  statics of a global created during import, members below the first level of a statics object (e.g.
   Intl.DateTimeFormat.supportedLocalesOf), and the extensible flag or [[Prototype]] of a statics object; a reorder of
-  existing process listeners (they are compared as a multiset by identity); worker threads; post-window microtasks /
-  timers scheduled after end; an unref'd Immediate or any other unref'd non-Timeout resource; a timer made before
-  import() and unref'd during it; an unhandled rejection at import; process.exitCode set during import; a Worker left
-  running; exports (CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks (node:module,
-  node:path, node:events, ...).
+  existing process listeners (they are compared as a multiset by identity); worker threads; work that needs a later
+  event-loop turn (timers, I/O callbacks); work a module starts at import whose callback needs a later event-loop turn
+  (crypto, zlib; on node 26 / 27 also fs callbacks and fs/promises) is not seen: node lists no active resource for it;
+  the same fs.readFile module reads DIRTY (`H FSReqCallback`) on node 24 and CLEAN on 26 / 27; an unref'd Immediate or
+  any other unref'd non-Timeout resource; a timer made before import() and unref'd during it; an unhandled rejection at
+  import; process.exitCode set during import; a Worker left running; a module that makes a write larger than the pipe
+  buffer (8192 bytes on macOS) to stdout at import reads NO-VERDICT; a protector invalidation or GC line V8 drops while
+  a stdout write MODULE made at import keeps the fd-1 pipe full mid-window, when the pipe drains before the end marker
+  (a pipe still full at the end marker reads NO-VERDICT); exports (CommonJS or ESM) of any builtin other than node:fs,
+  node:url, node:async_hooks (node:module, node:path, node:events, ...).
 - #147: the no-op filter for a generalization line with identical representations is closed by M2a (a `(+N maps)` line
   is not a no-op; a target `[reconfiguring]` line is a RECONF verdict record). A back-pointer-less attribute
   reconfigure normalizes (MAP_NORMALIZE, NO-VERDICT, fail-closed); that path is UNVERIFIED.

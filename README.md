@@ -465,7 +465,8 @@ import-audit.sh -h | --help
 
 Installed, the same call is `./node_modules/.bin/import-audit ./node_modules/some-lib/index.mjs`.
 
-- **What it catches.** An import that touches the process: a global added, changed or deleted (by descriptor), a
+- **What it catches.** An import that touches the process: a global added, changed or deleted (by descriptor; Buffer /
+  process also by identity; plain-identifier globals also by lexical shadow), a
   mutated watched prototype (the 11 hidden intrinsics, and the `.prototype` of every data-property global function
   that has one; not an accessor global such as `Buffer`), a
   changed static member of a global (e.g. `Array.from`, `Math.random`, `console.log`), a handle left open (a timer, a
@@ -475,7 +476,13 @@ Installed, the same call is `./node_modules/.bin/import-audit ./node_modules/som
 - **Verdict words.** `CLEAN` (exit 0): a non-empty baseline snapshot and no finding at all, identical across all runs.
   `DIRTY` (exit 1): at least one finding, identical across runs, printed as `  <record> x<n>`. `NO-VERDICT` (exit 2):
   a refusal, a driver throw or exit, a timeout, a watchdog failure, a failed protector liveness canary, null-control
-  drift, or a baseline the tool cannot trust. Every run that reaches a verdict ends in a `VERDICT <v>` line.
+  drift, or a baseline the tool cannot trust; also:
+  `the module left <n> bytes unwritten on stdout at window end (a write larger than the pipe buffer (8192 bytes on
+  macOS))`, an EAGAIN at the end-marker write (`fd 1 pipe full at the end
+  marker (EAGAIN): trace lines may be lost`), `--v8-flags --disallow-code-generation-from-strings` (the lexical probe
+  cannot run, so the protector liveness canary fails), and a run loop that ran a different number of audits than
+  `--runs` (e.g. a missing or failing seq). The Buffer and process getters each run once before the baseline and once
+  after import (an identity check). Every run that reaches a verdict ends in a `VERDICT <v>` line.
 - **Record kinds.** `G` (globals, watched prototypes, `Error` constructor keys, global statics), `H` (handles, e.g. `H
   Timeout(unref)`), `E` (`process.env` keys; never a value), `L` (process listeners), `M` (exports of `node:fs`,
   `node:url`, `node:async_hooks`), `P` (V8 protector cells). `CLEAN` means no `G` / `H` / `E` / `L` / `M` / `P` record
@@ -941,9 +948,14 @@ the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 
 - `test/import-audit-fsview.test.mjs` (18), `test/import-audit-rootsleep.test.mjs` (11) and
   `test/import-audit-census.test.mjs` (40): the ESM view of `node:fs` / `node:url` / `node:async_hooks`, the watchdog,
   and the census of the row tables.
-- `test/import-audit-awk-units.test.mjs` (5): the END blocks of the root's TRACE_AWK and FD3_CHECK_AWK on fixed input
+- `test/import-audit-awk-units.test.mjs` (5 in the run above; 10 at IA-B2, root bb3b528b): the END blocks of the root's
+  TRACE_AWK and FD3_CHECK_AWK on fixed input
   (3 rows, each with an in-file must-fail twin), the `A6-hang-tla` probe-row token, and a lanes row; ci.yml's ubuntu
   "import-audit rows (mawk first)" step also runs it under mawk.
+- `test/import-audit-b2.test.mjs` (27 at IA-B2: 26 pass, 1 skip, the linux-only REPORTED probe row; node v26.8.2,
+  darwin, root bb3b528b): the IA-B2 driver rows (Buffer / process identity, the drained microtasks, the `[lexical]`
+  shadow and the disallow-codegen canary NO-VERDICT, the unwritten-stdout line, the end-marker EAGAIN line). Rows
+  marked "darwin only" in their titles skip elsewhere with a stated reason.
 - `test/import-audit-docs.test.mjs` (36): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
   detected block, both node-major refusal strings, the young-GC tier phrase, no stale tool-count phrase, and this list
   against the test files on disk.
@@ -1067,20 +1079,29 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   that. The live lanes' native list is illustrative: the MG lane forces Maglev with `%OptimizeMaglevOnNextCall`. In
   report mode the `NO-VERDICT` for a listed tier that was not reached says `not reached in run 1`; diff mode says `not
   reached on either side in run 1`.
-- `import-audit` does not detect (LEDGER #182): a global added then restored during import; a handle closed before
-  end; prototypes outside the watched set (an accessor global or one created during import, constructors inside
-  namespace objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% / %AsyncGeneratorPrototype% and other hidden
-  objects not in the 11, module-private classes); the inner constructors' prototypes of namespace objects (e.g.
-  Intl.Collator.prototype) are not descended; statics of any accessor global other than Buffer and process (only their
-  statics are read, through their getters; e.g. a member of navigator is not seen); a direct write by MODULE to
-  process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name); statics of a global
-  created during import, members below the first level of a statics object (e.g.
+- `import-audit` does not detect (LEDGER #182): a global added then restored during import; global lexical bindings made
+  by a classic script (vm.runInThisContext or vm.Script: const / let / class at its top level) are not globalThis keys
+  and are not seen when the name is new (one that shadows an existing own global reads `G changed <key> [lexical]`); a
+  handle closed before end; prototypes outside the watched set (an accessor global or one created during import,
+  constructors inside namespace objects such as Intl.* or WebAssembly.*, %GeneratorPrototype% /
+  %AsyncGeneratorPrototype% and other hidden objects not in the 11, the global object's own [[Prototype]] included,
+  module-private classes); the inner constructors' prototypes of namespace objects (e.g. Intl.Collator.prototype) are
+  not descended; statics of any accessor global other than Buffer and process (only their statics are read, through
+  their getters; e.g. a member of navigator is not seen); an assignment to performance (on node 26 / 27 also
+  localStorage, sessionStorage) is not seen: node's setter for these accessor globals keeps the descriptor; a direct
+  write by MODULE to process._events, process._eventsCount or process.allowedNodeEnvironmentFlags (excluded by name);
+  statics of a global created during import, members below the first level of a statics object (e.g.
   Intl.DateTimeFormat.supportedLocalesOf), and the extensible flag or [[Prototype]] of a statics object; a reorder of
-  existing process listeners (they are compared as a multiset by identity); worker threads; post-window microtasks /
-  timers scheduled after end; an unref'd Immediate or any other unref'd non-Timeout resource; a timer made before
-  import() and unref'd during it; an unhandled rejection at import; process.exitCode set during import; a Worker left
-  running; exports (CommonJS or ESM) of any builtin other than node:fs, node:url, node:async_hooks (node:module,
-  node:path, node:events, ...).
+  existing process listeners (they are compared as a multiset by identity); worker threads; work that needs a later
+  event-loop turn (timers, I/O callbacks); work a module starts at import whose callback needs a later event-loop turn
+  (crypto, zlib; on node 26 / 27 also fs callbacks and fs/promises) is not seen: node lists no active resource for it;
+  the same fs.readFile module reads DIRTY (`H FSReqCallback`) on node 24 and CLEAN on 26 / 27; an unref'd Immediate or
+  any other unref'd non-Timeout resource; a timer made before import() and unref'd during it; an unhandled rejection at
+  import; process.exitCode set during import; a Worker left running; a module that makes a write larger than the pipe
+  buffer (8192 bytes on macOS) to stdout at import reads NO-VERDICT; a protector invalidation or GC line V8 drops while
+  a stdout write MODULE made at import keeps the fd-1 pipe full mid-window, when the pipe drains before the end marker
+  (a pipe still full at the end marker reads NO-VERDICT); exports (CommonJS or ESM) of any builtin other than node:fs,
+  node:url, node:async_hooks (node:module, node:path, node:events, ...).
 - `shape-diff` LEAD (LEDGER #147): the filter that dropped a `(+N maps)` generalization with identical representations
   is closed by M2a (such a line is no longer a no-op) and a target `[reconfiguring]` line is a `RECONF` verdict record.
   A back-pointer-less attribute reconfigure normalizes (`MAP_NORMALIZE`, `NO-VERDICT`, fail-closed); that path stays
