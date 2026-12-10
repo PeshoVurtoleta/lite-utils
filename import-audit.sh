@@ -134,6 +134,7 @@
 
 unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS
 unset CDPATH
+unset GREP_OPTIONS
 set -euo pipefail
 shopt -u nocasematch   # an inherited BASHOPTS=nocasematch (bash >= 4.1) makes every [[ == ]] / case compare ignore letter case: ic-diff read a key that differs only in case as SAME (ic-fable-1); before any [[ == ]] or case
 [[ ! -o posix ]] || set +o posix   # inherited posix mode (POSIXLY_CORRECT, SHELLOPTS=posix, sh): no <( ) on bash 3.2, other -e rules; drops the var for children; only when set: an unconditional call turns bash 3.2's expand_aliases off
@@ -1696,9 +1697,11 @@ nl_refuse "MODULE" ${POS[@]+"${POS[@]}"}
 MOD="${POS[0]}"
 [[ -f "$MOD" && -r "$MOD" ]] || die "MODULE not found (or not a readable file): $MOD"
 
-RE_INT='^[0-9]+$'
-[[ "$RUNS" =~ $RE_INT && "$RUNS" -ge 2 && "$RUNS" -le 20 ]] || die "--runs must be 2..20, got '$RUNS'"
-[[ "$TIMEOUT" =~ $RE_INT && "$TIMEOUT" -ge 1 && "$TIMEOUT" -le 300 ]] || die "--timeout must be 1..300, got '$TIMEOUT'"
+# IA-fable-5 / IA-neon-3: decimal only, bounded digits (the code-size-diff / shape-diff form). `[[ 024 -le 20 ]]` read a
+# leading-zero value as octal while seq and sleep read it as decimal, and a 20-digit value wrapped in 64 bits.
+RE_RUNS='^[0-9]{1,2}$'; RE_TO='^[0-9]{1,3}$'
+[[ "$RUNS" =~ $RE_RUNS ]] && RUNS=$((10#$RUNS)) && [[ "$RUNS" -ge 2 && "$RUNS" -le 20 ]] || die "--runs must be 2..20, got '$RUNS'"
+[[ "$TIMEOUT" =~ $RE_TO ]] && TIMEOUT=$((10#$TIMEOUT)) && [[ "$TIMEOUT" -ge 1 && "$TIMEOUT" -le 300 ]] || die "--timeout must be 1..300, got '$TIMEOUT'"
 
 # Pre-spawn --v8-flags syntax, tool-owned, preload, AND MD-53 log/prof family checks (0 spawns!)
 V8_EXTRA=()
@@ -1712,7 +1715,7 @@ if [[ $SEEN_V8 -eq 1 ]]; then
     [[ "$f" == --[A-Za-z]* ]] || die "--v8-flags takes flags only (each starts with -- and a letter), got '$f'"
     g=${f//_/-}
     case "$g" in
-      *trace-gc*|*semi-space*|*protector*|*concurrent-recompilation*|*log-function-events*)
+      *trace-gc*|*semi-space*|*protector*|*concurrent-recompilation*|*stress-concurrent-inlining*|*predictable-gc-schedule*|*log-function-events*)
         die "--v8-flags must not set $f: conflicts with tool-owned trace flags" ;;
       --require*|--import*|--loader*|--experimental-loader*|--env-file*|--experimental-config-file*|--experimental-default-config-file*|--eval*|--print*)
         die "--v8-flags must not set $f: node preload/eval/print flag is refused" ;;
@@ -1759,6 +1762,7 @@ NODE_C="${NODE_DIR%/}/$(basename -- "$NODE_RES")"
 [[ "$NODE_C" -ef "$NODE_RES" ]] || die "node binary is not an executable file: $NODE_RES"
 NODE_RES=$NODE_C
 nl_refuse "--node (resolved)" "$NODE_RES"
+[[ "$NODE_RES" != *=* ]] || die "node binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the program): $NODE_RES"
 
 MOD_DIR=$(dirname -- "$MOD"); [[ "$MOD_DIR" != - ]] || MOD_DIR=./-
 MOD_DIR=$(cd -- "$MOD_DIR" 2>/dev/null && pwd) || die "MODULE: cannot resolve directory of $MOD"
@@ -1859,8 +1863,10 @@ if [[ -n "$cwhy" ]]; then
   VERDICT=NO-VERDICT
 fi
 
+RUNS_DONE=0
 if [[ "$VERDICT" != "NO-VERDICT" ]]; then
 for k in $(seq 1 "$RUNS"); do
+  RUNS_DONE=$((RUNS_DONE + 1))
   run_one_audit "$k" "$RAW" "$TMP_DIR/audit.mjs" "$MOD_ABS"
   why=""
   if [[ -n "$RUN_WDOG" ]]; then
@@ -1911,6 +1917,12 @@ for k in $(seq 1 "$RUNS"); do
     break
   fi
 done
+fi
+# IA-fable-4: bash ignores the status of $(seq ..) in a for list: a failing or missing seq ran 0 audits and printed CLEAN
+[[ "$VERDICT" == NO-VERDICT || $RUNS_DONE -eq $RUNS ]] || die "the run loop ran $RUNS_DONE of $RUNS audits (is seq missing or failing?)"
+if [[ "$VERDICT" != "NO-VERDICT" && "${k:-0}" != "$RUNS" ]]; then
+  say "  NO-VERDICT -- the run loop ended at run ${k:-0} of $RUNS"
+  VERDICT=NO-VERDICT
 fi
 
 if [[ "$VERDICT" != "NO-VERDICT" ]]; then

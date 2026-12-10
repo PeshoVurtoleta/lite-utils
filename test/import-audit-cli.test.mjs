@@ -20,17 +20,28 @@
 //      exit 2, the header on stdout (line 1 exact, all 6 options), 0 stderr bytes, 0 calls (C-HELP). S-1: --self-test
 //      alone rc 0, 0 calls of the fake node given as $NODE. L-1: the root on THIS node through iaShim, MODULE
 //      `export {};`: a measured major gives rc 0 and `VERDICT CLEAN`, any other its exact refusal (iaLive).
+//   IA-B1 (ia-151b; RULINGS A23, A24, A31): RU-9..11 / TO-8..10 the decimal, digit-capped --runs / --timeout (a value
+//      over the cap echoes as typed, one under it normalised); V8-14..16 two flags that move tool-owned values; N-14 an
+//      `=` in the resolved node path. Stub rows (every leg): AC-1 / AC-2 leading-zero values read as decimal; SQ-1..3 a
+//      seq shim first on PATH (exit 127 / `1` / `1 2 3 4`, --runs 3, the dirty stub) -> rc 2, `the run loop ran N of 3
+//      audits` on stderr; SQ-4 a shim printing `1 1 1` -> rc 2, `NO-VERDICT -- the run loop ended at run 1 of 3` on
+//      STDOUT (the root's `say`); G-1 / G-2 GREP_OPTIONS=-q / -v cannot hide or forge a record (darwin only: GNU grep
+//      ignores GREP_OPTIONS; each row first proves its env carries GREP_OPTIONS and this grep obeys it). Real-node rows
+//      (24 / 26 / 27 only, C-REFUSELEG): PF-1 <TF> --print-flag-values (trace flags on, semi-space 1 / 1, no concurrent
+//      recompilation; controls K1 / K2: the flags V8-16 / V8-14 refuse move those values); GL-1 / GL-2 = G-1 / G-2 on
+//      the real node.
 //   HT helper teeth: iaLive refused on a v22 fake with major 22, throws with major 22 on a v26 fake and with major 26
 //      on a v22 fake; a synthetic timed-out r throws "timed out after" before any other check; r.error throws by its
 //      code; iaRefusal against the literal texts; iaShim's log form.
 //   T4 twin: the prototype (git show PROTO_PIN, sha256/8 797aa224) through the same T2 / T3 rows must fail EXACTLY
-//      {V-23, V-25, V-28, H-1, H-2}; every other row passes the same byte-exact oracle (parity). An unreachable pin
+//      {V-23, V-25, V-28, H-1, H-2} + the IA-B1 rows it predates (TWIN_IAB1, by id); every other row passes the same
+//      byte-exact oracle (parity). An unreachable pin
 //      skips locally and FAILS under CI=true.
 //   T5 (G2 B2) mutants of a private copy of the root, each one exact-once split / join edit (an anchor that does not
 //      match exactly once FAILS the row by name): M-MAJ (the measured-majors arm -> accept every major >= 24),
 //      M-22 (the Node 22 arm dropped), M-ORD (the Node 22 arm after the catch-all), M-EF (both `-ef` resolve checks
-//      -> `-e` of the logical name: the decoy rows N-13 / M-11 spawn). Each runs every row but L-1 (the
-//      real-node row:
+//      -> `-e` of the logical name: the decoy rows N-13 / M-11 spawn). Each runs every row but L-1, PF-1, GL-1, GL-2
+//      (the real-node rows:
 //      a version-gate mutant crosses it unchanged on a measured major) and must fail EXACTLY its kill set; M-0 (the
 //      unmutated copy) passes every killing row (revert check). M-22 + a v22 fake: iaLive(major 22) throws (A4). On a
 //      refusal-leg major (any but 24 / 26 / 27) the mutant rows SKIP with the reason (C-REFUSELEG).
@@ -84,6 +95,13 @@ const TN = 'not a measured major for import-audit (24, 26, 27)';
 const FAM = 'log/trace/print/prof/dump/snapshot/file flags are refused before spawn';
 const OPT6 = ['--node', '--runs', '--timeout', '--v8-flags', '--out', '--self-test'];
 const CALLS = { 0: [], 1: ['--version'], 2: ['--version', '--v8-options'] };
+const TOWN = 'conflicts with tool-owned trace flags';
+const DARWIN = process.platform === 'darwin';
+// IA-B1 (ia-151b): G-* / GL-* have teeth only where grep honours GREP_OPTIONS (BSD grep; GNU grep ignores it)
+const GSKIP = DARWIN ? false : 'GREP_OPTIONS rows: darwin only (GNU grep ignores GREP_OPTIONS, the row has no teeth)';
+// real-node rows (PF-1, GL-*): measured majors only (C-REFUSELEG)
+const LIVESKIP = iaRefusal(IA_MAJOR) === null ? false
+    : `C-REFUSELEG: major ${IA_MAJOR} is a refusal leg (real-node rows run on 24 / 26 / 27 only)`;
 
 function cleanEnv(extra = {}) {
     const e = { ...process.env };
@@ -166,6 +184,40 @@ const nsFile = (name, text) => (c) => { mkdirSync(j(c, 'ns')); writeFileSync(j(c
 const notFound = (p) => `MODULE not found (or not a readable file): ${p}`;
 const notExec = (p) => `node binary is not executable: ${p}`;
 const repIn = (c, x) => `--out: ${c.o}/report.txt is an input file of this run (${x}): the run would overwrite it`;
+// IA-B1 stub rows (ORACLE.stubv): rc, the exact call list (--version, the canary, n runs), then check(r, why)
+const S = (id, title, args, n, rc, check, more = {}) => ({ id, title, kind: 'stubv', fake: stubText, ver: 'v26.8.2',
+    args, n, rc, check, env: () => ({ IA_MODULE_PATH: undefined, ...(more.gopt ? { GREP_OPTIONS: more.gopt } : {}) }),
+    ...more });
+const mod2 = (c) => ['--runs', '2', c.mod];
+// a seq shim first on PATH: logs its arguments to <case>/seq.log, then runs body
+const seqShim = (body) => (c) => {
+    mkdirSync(j(c, 'sq'));
+    writeFileSync(j(c, 'sq', 'seq'), `#!/bin/bash\nprintf '%s\\n' "$*" >> ${shq(j(c, 'seq.log'))}\n${body}\n`);
+    chmodSync(j(c, 'sq', 'seq'), 0o755);
+};
+const SQ = (id, title, body, n, check) => S(id, title, (c) => ['--runs', '3', c.mod], n, 2, check,
+    { fake: stubDirty, setup: seqShim(body), seq: true,
+        env: (c) => ({ IA_MODULE_PATH: undefined, PATH: `${j(c, 'sq')}:${process.env.PATH}` }) });
+// stderr ENDS with the die (a bash 3.2 job-control fork may first write `child setpgid ...: Operation not permitted`
+// to the root's stderr: measured 1 in 25 on SQ-1, ia-151b), and holds the die line exactly once
+const sqDie = (n) => (r, why) => {
+    const d = `import-audit: the run loop ran ${n} of 3 audits (is seq missing or failing?)\n`;
+    assert.ok(r.stderr.endsWith(`${d}VERDICT NO-VERDICT\n`), `ran ${n} of 3: the stderr tail, ${why}`);
+    assert.equal(r.stderr.split(d).length - 1, 1, `ran ${n} of 3: the die line once, ${why}`);
+    assert.doesNotMatch(r.stdout, /^VERDICT /m, `ran ${n} of 3: a VERDICT line on stdout, ${why}`);
+};
+const gDirty = (r, why) => {
+    assert.ok(r.stdout.includes('\n  G added ia_dirty x1\n'), `the G added ia_dirty line, ${why}`);
+    assert.match(r.stdout, /\nVERDICT DIRTY\n$/, `the last line, ${why}`);
+};
+const gClean = (r, why) => assert.match(r.stdout, /\nVERDICT CLEAN\n$/, `the last line, ${why}`);
+// a real-node GREP_OPTIONS row (ORACLE.glive): the root through iaShim, --runs 2, MODULE <m>/G.mjs = text
+const GL = (id, title, text, gopt, rc, check) => ({ id, title, kind: 'glive', gopt, rc, check, cap: 300000,
+    skipWhy: GSKIP || LIVESKIP, args: (c) => ['--node', c.shim.bin, '--runs', '2', join(c.m, 'G.mjs')],
+    env: () => ({ GREP_OPTIONS: gopt }),
+    setup: (c) => {
+        mkdirSync(j(c, 'shim')); c.shim = iaShim(j(c, 'shim')); writeFileSync(join(c.m, 'G.mjs'), text);
+    } });
 const ROWS = [
     // U: option / parse
     R('U-1', 'unknown option, no hint', (c) => ['--bogus', c.mod], () => 'unknown option: --bogus (see --help)'),
@@ -247,6 +299,11 @@ const ROWS = [
             mkdirSync(join(c.bin, 'sub')); symlinkSync(join(c.bin, 'sub'), join(c.cwd, 'l'));
             putFake(join(c.cwd, 'node'), c.log);
         } }),
+    R('N-14', '--node <c>/a=b/node: env would read the path as a NAME=value operand',
+        (c) => ['--node', j(c, 'a=b', 'node'), c.mod],
+        (c) => 'node binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, '
+            + `not as the program): ${j(c, 'a=b', 'node')}`,
+        { setup: (c) => { mkdirSync(j(c, 'a=b')); putFake(j(c, 'a=b', 'node'), c.log); } }),
     // RU: --runs
     R('RU-1', '--runs 1', (c) => ['--runs', '1', c.mod], () => "--runs must be 2..20, got '1'"),
     R('RU-2', '--runs 21', (c) => ['--runs', '21', c.mod], () => "--runs must be 2..20, got '21'"),
@@ -256,6 +313,12 @@ const ROWS = [
     R('RU-6', '--runs twice', (c) => ['--runs', '2', '--runs', '3', c.mod], () => '--runs given more than once'),
     R('RU-7', '--runs as the last argument', (c) => [c.mod, '--runs'], () => '--runs needs a value'),
     R('RU-8', '--runs \'\'', (c) => ['--runs', '', c.mod], () => '--runs must not be empty'),
+    // IA-B1 (A23): decimal only, bounded digits; a value over the digit cap echoes as typed, one under it normalised
+    R('RU-9', '--runs 024 (octal 20 before IA-B1)', (c) => ['--runs', '024', c.mod],
+        () => "--runs must be 2..20, got '024'"),
+    R('RU-10', '--runs 000 (regression: refused before and after)', (c) => ['--runs', '000', c.mod],
+        () => "--runs must be 2..20, got '000'"),
+    R('RU-11', '--runs 01 (normalised echo)', (c) => ['--runs', '01', c.mod], () => "--runs must be 2..20, got '1'"),
     // TO: --timeout
     R('TO-1', '--timeout 0', (c) => ['--timeout', '0', c.mod], () => "--timeout must be 1..300, got '0'"),
     R('TO-2', '--timeout 301', (c) => ['--timeout', '301', c.mod], () => "--timeout must be 1..300, got '301'"),
@@ -265,6 +328,12 @@ const ROWS = [
         () => '--timeout given more than once'),
     R('TO-6', '--timeout as the last argument', (c) => [c.mod, '--timeout'], () => '--timeout needs a value'),
     R('TO-7', '--timeout \'\'', (c) => ['--timeout', '', c.mod], () => '--timeout must not be empty'),
+    R('TO-8', '--timeout 0454 (over the digit cap, echoed as typed)', (c) => ['--timeout', '0454', c.mod],
+        () => "--timeout must be 1..300, got '0454'"),
+    R('TO-9', '--timeout 000 (normalised echo)', (c) => ['--timeout', '000', c.mod],
+        () => "--timeout must be 1..300, got '0'"),
+    R('TO-10', '--timeout 2^64 + 1 (wrapped to 1 before IA-B1)', (c) => ['--timeout', '18446744073709551617', c.mod],
+        () => "--timeout must be 1..300, got '18446744073709551617'"),
     // V8: --v8-flags
     R('V8-1', '--v8-flags only blanks', (c) => ['--v8-flags', ' ', c.mod],
         () => '--v8-flags needs at least one flag, got only blanks'),
@@ -292,6 +361,14 @@ const ROWS = [
         (c) => ['--v8-flags', '--no-such-flag-ia140', c.mod], () => T22, { calls: 1, ver: 'v22.22.0' }),
     R('V8-12', '--v8-flags as the last argument', (c) => [c.mod, '--v8-flags'], () => '--v8-flags needs a value'),
     R('V8-13', '--v8-flags \'\'', (c) => ['--v8-flags', '', c.mod], () => '--v8-flags must not be empty'),
+    // IA-B1: two flags that move tool-owned ones (PF-1 controls): refused as tool-owned, before any spawn
+    R('V8-14', '--v8-flags --stress-concurrent-inlining', (c) => ['--v8-flags', '--stress-concurrent-inlining', c.mod],
+        () => `--v8-flags must not set --stress-concurrent-inlining: ${TOWN}`),
+    R('V8-15', '--v8-flags --stress_concurrent_inlining_attach_code (underscore form)',
+        (c) => ['--v8-flags', '--stress_concurrent_inlining_attach_code', c.mod],
+        () => `--v8-flags must not set --stress_concurrent_inlining_attach_code: ${TOWN}`),
+    R('V8-16', '--v8-flags --predictable-gc-schedule', (c) => ['--v8-flags', '--predictable-gc-schedule', c.mod],
+        () => `--v8-flags must not set --predictable-gc-schedule: ${TOWN}`),
     // O: --out
     R('O-1', '--out a symlink', out, (c) => `--out: ${c.o} is a symlink (refused)`, { setup: oLink }),
     R('O-2', '--out a symlink with a trailing /', (c) => ['--out', `${c.o}/`, c.mod],
@@ -373,7 +450,41 @@ const ROWS = [
         setup: (c) => {
             mkdirSync(j(c, 'shim')); c.shim = iaShim(j(c, 'shim')); writeFileSync(join(c.m, 'E.mjs'), 'export {};\n');
         } },
+    // IA-B1 stub rows (every leg, no real node): AC accepted values, SQ the run-loop count (a seq shim first on
+    // PATH, the dirty stub), G GREP_OPTIONS (darwin)
+    S('AC-1', '--runs 08 is decimal 8: rc 0 CLEAN, exactly 10 calls, mode line `runs 8`',
+        (c) => ['--runs', '08', c.mod], 8, 0, (r, why) => {
+            assert.match(r.stdout, /^mode {4}runs 8 {2}timeout \d+s {2}/m, `AC-1: the mode line, ${why}`);
+            assert.match(r.stdout, /\nVERDICT CLEAN\n$/, `AC-1: the last line, ${why}`);
+        }),
+    S('AC-2', '--runs 2 --timeout 010 is decimal 10 (octal 8): mode line `timeout 10s`',
+        (c) => ['--runs', '2', '--timeout', '010', c.mod], 2, 0, (r, why) => {
+            assert.match(r.stdout, /^mode {4}runs 2 {2}timeout 10s {2}v8 flags /m, `AC-2: the mode line, ${why}`);
+            assert.match(r.stdout, /\nVERDICT CLEAN\n$/, `AC-2: the last line, ${why}`);
+        }),
+    SQ('SQ-1', 'seq shim silent, exit 127: the loop ran 0 of 3 -> rc 2 (was CLEAN)', 'exit 127', 0, sqDie(0)),
+    SQ('SQ-2', 'seq shim prints 1: the loop ran 1 of 3 -> rc 2', 'echo 1', 1, sqDie(1)),
+    SQ('SQ-3', 'seq shim prints 1 2 3 4: the loop ran 4 of 3 -> rc 2', 'echo 1 2 3 4', 4, sqDie(4)),
+    SQ('SQ-4', 'seq shim prints 1 1 1 (A24 / A31): 3 runs, never compared -> `ended at run 1 of 3`, rc 2',
+        'echo 1 1 1', 3, (r, why) => {
+            assert.ok(r.stdout.endsWith('  NO-VERDICT -- the run loop ended at run 1 of 3\n\nVERDICT NO-VERDICT\n'),
+                `SQ-4: the stdout tail, ${why}`);
+            assert.doesNotMatch(r.stderr, /^(import-audit: |VERDICT )/m, `SQ-4: a die on stderr, ${why}`);
+        }),
+    S('G-1', 'GREP_OPTIONS=-q, the dirty stub: rc 1 DIRTY with the `G added ia_dirty` line', mod2, 2, 1, gDirty,
+        { fake: stubDirty, gopt: '-q', skipWhy: GSKIP }),
+    S('G-2', 'GREP_OPTIONS=-v, the clean stub: rc 0 CLEAN', mod2, 2, 0, gClean, { gopt: '-v', skipWhy: GSKIP }),
+    // IA-B1 real-node rows (measured majors only): PF-1 the tool-owned flags as this node reads them; GL-* = G-* live
+    { id: 'PF-1', title: 'node <TF> --print-flag-values: trace flags on, semi-space 1 / 1, no concurrent recompilation',
+        kind: 'pf', args: () => [], skipWhy: LIVESKIP, run: (c) => pfRun(c, []),
+        want: { trace_protector_invalidation: 'true', trace_gc: 'true', min_semi_space_size: '1',
+            max_semi_space_size: '1', concurrent_recompilation: 'false' } },
+    GL('GL-1', 'real node, GREP_OPTIONS=-q, MODULE `globalThis.ia_dirty = 1;`: rc 1 DIRTY with the G line',
+        'globalThis.ia_dirty = 1;\n', '-q', 1, gDirty),
+    GL('GL-2', 'real node, GREP_OPTIONS=-v, MODULE `export {};`: rc 0 CLEAN', 'export {};\n', '-v', 0, gClean),
 ];
+// rows a loop (T4 / T5) cannot run on this host: a chmod row under uid 0, or a row with a skip reason here
+const cannotRun = (row) => (row.perm && UID0) || !!row.skipWhy;
 
 // ---- one row: setup, tree, chmod, run, restore; the oracle's error is returned (never a swallowed spawn) ----
 function runRow(row, root) {
@@ -383,11 +494,13 @@ function runRow(row, root) {
     const perm = (row.perm ? row.perm(c) : []).map(([p, m]) => [p, m, statSync(p).mode & 0o7777]);
     const cwd = row.cwd ? row.cwd(c) : c.cwd;
     const env = cleanEnv({ TMPDIR: c.tmp, NODE: c.node, PWD: cwd, ...(row.env ? row.env(c) : {}) });
+    c.env = env;
     for (const [p, m] of perm) chmodSync(p, m);
     let r;
     try {
-        r = capSync(BASH, [root, ...row.args(c)], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 },
-            row.cap ?? 60000, `import-audit ${row.id}`);
+        r = row.run ? row.run(c)
+            : capSync(BASH, [root, ...row.args(c)], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 },
+                row.cap ?? 60000, `import-audit ${row.id}`);
     } finally {
         for (const [p, , m0] of perm) chmodSync(p, m0);
     }
@@ -447,10 +560,23 @@ const ORACLE = {
 };
 
 for (const row of ROWS) {
-    test(`[${row.id}] ${row.title}`, { skip: skip || (row.perm ? PERMSKIP : false) }, () => {
+    test(`[${row.id}] ${row.title}`, { skip: skip || (row.perm ? PERMSKIP : false) || row.skipWhy || false }, () => {
         if (row.perm && UID0) assert.fail(`${row.id}: uid 0 (CI=true): a chmod row cannot hold`);
         const e = runRow(row, ROOT);
         if (e) throw e;
+    });
+}
+// PF-1 controls: each flag V8-14 / V8-16 refuses moves a tool-owned value PF-1 pins (and PF-1's parse sees the move)
+const PF_K = [
+    ['K1', '--predictable-gc-schedule', 'semi-space 4 / 4', { min_semi_space_size: '4', max_semi_space_size: '4' }],
+    ['K2', '--stress-concurrent-inlining', 'concurrent recompilation on', { concurrent_recompilation: 'true' }],
+];
+for (const [k, flag, what, want] of PF_K) {
+    test(`[PF-1 ${k}] control: <TF> ${flag} -> ${what}`, { skip: skip || LIVESKIP }, () => {
+        const r = pfRun({ cwd: mk('pf') }, [flag]);
+        assert.equal(r.status, 0, msg(r));
+        const v = pfValues(r.stdout);
+        for (const [f, x] of Object.entries(want)) assert.equal(v.get(f), x, `PF-1 ${k}: ${f}`);
     });
 }
 
@@ -525,7 +651,12 @@ test('[HT-6] iaShim: one log line per call (NL / CR as ?), then exec of the real
 
 // ---- T4: the prototype twin (law-6 control): fails EXACTLY these rows, passes every other byte for byte ----
 // L-1 on an unmeasured major but 22 (C-REFUSELEG): the prototype runs it (>= 24) or says `Node >= 24 required`
-const TWIN_FAIL = ['H-1', 'H-2', 'V-23', 'V-25', 'V-28', ...(IA_MAJOR !== 22 && iaRefusal(IA_MAJOR) ? ['L-1'] : [])];
+// IA-B1 (measured on the prototype, N26 darwin, ia-151b): it predates every IA-B1 row but RU-10 and PF-1 (those pass);
+// G-* run on darwin only, GL-* on darwin and a measured major (the rows a host cannot run are not run)
+const TWIN_IAB1 = ['RU-9', 'RU-11', 'TO-8', 'TO-9', 'TO-10', 'V8-14', 'V8-15', 'V8-16', 'N-14', 'AC-1', 'AC-2',
+    'SQ-1', 'SQ-2', 'SQ-3', 'SQ-4', ...(GSKIP ? [] : ['G-1', 'G-2']), ...(GSKIP || LIVESKIP ? [] : ['GL-1', 'GL-2'])];
+const TWIN_FAIL = ['H-1', 'H-2', 'V-23', 'V-25', 'V-28', ...(IA_MAJOR !== 22 && iaRefusal(IA_MAJOR) ? ['L-1'] : []),
+    ...TWIN_IAB1];
 const haveProto = spawn('git', ['cat-file', '-e', `${PROTO_PIN}:${PROTO_PATH}`], { cwd: PKG }, 'git cat-file proto')
     .status === 0 ? true : `${PROTO_PIN}:${PROTO_PATH} not available (shallow clone?)`;
 const PROTOSKIP = skip || (haveProto === true || CI_STRICT ? false : haveProto);
@@ -541,7 +672,7 @@ test(`[T4] prototype twin (${PROTO_PIN} ${PROTO_SHA8}): the failing set is exact
         const failing = [];
         const why = [];
         for (const row of ROWS) {
-            if (row.perm && UID0) continue;
+            if (cannotRun(row)) continue;
             const e = runRow(row, p);
             if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
         }
@@ -549,6 +680,8 @@ test(`[T4] prototype twin (${PROTO_PIN} ${PROTO_SHA8}): the failing set is exact
     });
 
 // ---- T5 (G2 B2): exact-once mutants of a private copy of the root (A3, A4) ----
+// the real-node rows: a version-gate mutant crosses them unchanged on a measured major (not run per mutant)
+const LIVE_IDS = ['L-1', 'PF-1', 'GL-1', 'GL-2'];
 const MUTSKIP = skip || (iaRefusal(IA_MAJOR) === null ? false
     : `C-REFUSELEG: major ${IA_MAJOR} is a refusal leg (mutant rows run on 24 / 26 / 27 only)`);
 const ARM22 = `  22) die "${T22}" ;;\n`;
@@ -590,20 +723,21 @@ function mutRoot(id, map = MUTS) {   // exactly one match or the row fails by na
 function failingSet(root, keep) {
     const failing = [], why = [];
     for (const row of ROWS) {
-        if (!keep(row) || (row.perm && UID0)) continue;
+        if (!keep(row) || cannotRun(row)) continue;
         const e = runRow(row, root);
         if (e) { failing.push(row.id); why.push(`${row.id}: ${String(e.message).split('\n')[0]}`); }
     }
     return { failing: failing.sort(), why: why.join('\n') };
 }
 for (const [id, m] of Object.entries(MUTS)) {
-    test(`[T5 ${id}] ${m.what}: every row but L-1 fails EXACTLY ${m.kill.join(' ')}`, { skip: MUTSKIP }, () => {
-        const { failing, why } = failingSet(mutRoot(id), (row) => row.id !== 'L-1');
-        for (const k of PLAN_KILL[id]) {
-            assert.ok(failing.includes(k), `${id}: the plan's killing row ${k} passed\n${why}`);
-        }
-        assert.deepEqual(failing, [...m.kill].sort(), why);
-    });
+    test(`[T5 ${id}] ${m.what}: every row but ${LIVE_IDS.join(' ')} fails EXACTLY ${m.kill.join(' ')}`,
+        { skip: MUTSKIP }, () => {
+            const { failing, why } = failingSet(mutRoot(id), (row) => !LIVE_IDS.includes(row.id));
+            for (const k of PLAN_KILL[id]) {
+                assert.ok(failing.includes(k), `${id}: the plan's killing row ${k} passed\n${why}`);
+            }
+            assert.deepEqual(failing, [...m.kill].sort(), why);
+        });
 }
 const KILL_ALL = [...new Set(Object.values(MUTS).flatMap((m) => m.kill))].sort();
 test(`[T5 M-0] revert check: the unmutated private copy passes every killing row (${KILL_ALL.join(' ')})`,
@@ -633,7 +767,7 @@ test('[T5 M-22-A4] M-22 + a v22 fake node: iaLive(major 22) throws; the unmutate
 // untouched); each must fail all 3 VS rows, M-0 passes them.
 const TF = '--trace-protector-invalidation --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 '
     + '--no-concurrent-recompilation';
-function stubText(log, ver) {
+function stubText(log, ver, dirty = false) {
     const v = VER[ver] ?? `printf '%s\\n' ${shq(ver)}; exit 0`;
     return ['#!/bin/bash', 'p="${TMPDIR:-/nonexistent-ia-s26}/import-audit."; l=; s=',
         'for a in "$@"; do',
@@ -645,8 +779,64 @@ function stubText(log, ver) {
         "  printf '%s\\n' '@@LITE-MARK start' 'Invalidating protector cell ArraySpeciesLookupChain' '@@LITE-MARK end'",
         "  printf '%s\\n' 'B globals=144 protos=1046 statics=2000 resources=0' 'R ok' >&3", '  exit 0', 'fi',
         "printf '%s\\n' '@@LITE-MARK start' '@@LITE-MARK end'",
-        "printf '%s\\n' 'B globals=144 protos=1046 statics=2000 resources=2' 'R ok' >&3", 'exit 0', ''].join('\n');
+        `printf '%s\\n' 'B globals=144 protos=1046 statics=2000 resources=2'${dirty ? " 'G added ia_dirty'" : ''} `
+            + "'R ok' >&3", 'exit 0', ''].join('\n');
 }
+// IA-B1: the dirty stub, one `G added ia_dirty` fd-3 record per audit run (never in the canary)
+function stubDirty(log, ver) { return stubText(log, ver, true); }
+// a GREP_OPTIONS row's premise: the row's own env carries GREP_OPTIONS to a bash child, and this host's grep obeys it
+// (-v inverts, -q silences): else the row passes vacuously
+function gPremise(row, c) {
+    assert.equal(c.env.GREP_OPTIONS, row.gopt, `${row.id} premise: the row env lost GREP_OPTIONS`);
+    const p = spawn(BASH, ['-c', "printf '%s\\n' a b | grep a"], { env: c.env, cwd: c.cwd }, `${row.id} premise`);
+    assert.equal(p.stdout, row.gopt === '-v' ? 'b\n' : '', `${row.id} premise: grep ignores GREP_OPTIONS ${row.gopt}`);
+}
+ORACLE.stubv = (row, c, r) => {
+    const why = msg(r);
+    if (row.gopt) gPremise(row, c);
+    assert.equal(r.status, row.rc, `${row.id} ${why}`);
+    const drv = (m) => `${TF} $T/audit.mjs @${m}`;
+    assert.deepEqual(c.spawns(), ['--version', drv('canary.mjs'), ...Array(row.n).fill(drv('Mod.mjs'))],
+        `${row.id}: the stub node calls, ${why}`);
+    if (row.seq) assert.equal(rd(j(c, 'seq.log')), '1 3\n', `${row.id}: the seq shim ran once as seq 1 3`);
+    row.check(r, `${row.id} ${why}`);
+    if (row.rc !== 0) assert.ok(!`${r.stdout}${r.stderr}`.includes('VERDICT CLEAN'), `${row.id}: VERDICT CLEAN`);
+    tmpEmpty(row, c);
+};
+ORACLE.glive = (row, c, r) => {
+    gPremise(row, c);
+    iaLive(r, c.shim, (v) => {
+        const why = `${row.id} ${msg(v)}`;
+        assert.equal(v.status, row.rc, why);
+        assert.equal(c.shim.spawns().length, 4, `${row.id}: --version, the canary, 2 runs; ${why}`);
+        row.check(v, why);
+    });
+    tmpEmpty(row, c);
+};
+// PF-1: the tool-owned flags (TF, pinned to the root by the VS call lists) as this node reads them
+function pfRun(c, extra) {
+    return capSync(process.execPath, [...TF.split(' '), ...extra, '--print-flag-values', '-e', '0'],
+        { cwd: c.cwd, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 }, 60000, `PF ${extra.join(' ')}`);
+}
+// --print-flag-values prints one flag per line (measured on N24 / N26 / N27): `--name` (true), `--no-name` (false),
+// `--name=value`; a key printed twice reads 'DUP' (fail closed)
+function pfValues(out) {
+    const m = new Map();
+    for (const l of out.split('\n')) {
+        const x = /^--(no-)?([a-z0-9][a-z0-9-]*)(?:=(.*))?$/.exec(l);
+        if (!x) continue;
+        const k = x[2].split('-').join('_');
+        m.set(k, m.has(k) ? 'DUP' : x[3] !== undefined ? x[3] : x[1] ? 'false' : 'true');
+    }
+    return m;
+}
+ORACLE.pf = (row, c, r) => {
+    assert.equal(r.status, 0, `${row.id} ${msg(r)}`);
+    const v = pfValues(r.stdout);
+    for (const [k, want] of Object.entries(row.want)) {
+        assert.equal(v.get(k), want, `${row.id}: ${k} as --print-flag-values prints it`);
+    }
+};
 ORACLE.stub = (row, c, r) => {
     const why = msg(r);
     assert.equal(r.status, 0, `${row.id} ${why}`);
@@ -730,11 +920,11 @@ const DIE_MAP = {
     'nl_refuse --out': ['O-16'],
     'expected exactly 1 MODULE file, got ${#POS[@]} (see --help)': ['M-1', 'M-2'],
     'MODULE not found (or not a readable file): $MOD': ['M-3', 'M-4', 'M-5', 'M-10'],
-    '--runs must be 2..20, got \'$RUNS\'': ['RU-1', 'RU-2', 'RU-3', 'RU-4'],
-    '--timeout must be 1..300, got \'$TIMEOUT\'': ['TO-1', 'TO-2', 'TO-3'],
+    '--runs must be 2..20, got \'$RUNS\'': ['RU-1', 'RU-2', 'RU-3', 'RU-4', 'RU-9', 'RU-10', 'RU-11'],
+    '--timeout must be 1..300, got \'$TIMEOUT\'': ['TO-1', 'TO-2', 'TO-3', 'TO-8', 'TO-9', 'TO-10'],
     '--v8-flags needs at least one flag, got only blanks': ['V8-1'],
     '--v8-flags takes flags only (each starts with -- and a letter), got \'$f\'': ['V8-2'],
-    '--v8-flags must not set $f: conflicts with tool-owned trace flags': ['V8-3', 'V8-4'],
+    '--v8-flags must not set $f: conflicts with tool-owned trace flags': ['V8-3', 'V8-4', 'V8-14', 'V8-15', 'V8-16'],
     '--v8-flags must not set $f: node preload/eval/print flag is refused': ['V8-5'],
     [`--v8-flags must not set $f: ${FAM}`]: ['V8-6', 'V8-7'],
     '--out: $OUT is a symlink (refused)': ['O-1', 'O-2', 'O-3'],
@@ -755,6 +945,8 @@ const DIE_MAP = {
     'node binary: cannot resolve directory of $NODE_RES': ['N-12'],
     'node binary is not an executable file: $NODE_RES': ['N-13'],
     'nl_refuse --node (resolved)': ['N-7'],
+    ['node binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the '
+        + 'program): $NODE_RES']: ['N-14'],
     'MODULE: cannot resolve directory of $MOD': ['M-10'],   // UNVERIFIED: the cd site, as the node binary one
     'MODULE: cannot resolve directory of $MOD #2': ['M-11'],
     'nl_refuse MODULE (resolved)': ['M-12'],
