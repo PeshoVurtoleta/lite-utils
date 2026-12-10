@@ -25,8 +25,10 @@
 // recognizer 60s bound -> 10s bound, exact once each. R-census (st_run env x26, 0 msg=$( lines with the 60 s
 // bound, the recognizer once, no st_run outside self_test); R-ctl (no stall: rc 0, 0 notes); R-once (1 stall:
 // A1 ok, 81 ok, the stderr note once, 0 on stdout); R-twice (2 stalls: A1 FAILs with the 10s drain reason, 1
-// note); R-revert (`git show 6830830:import-audit.sh`, before the retry, A1 anchor only: 1 stall FAILs A1). About
-// 20-30 s per run; the history row skips locally when the pin is unreachable, CI=true fails it (CI_STRICT).
+// note); R-revert (`git show 6830830:import-audit.sh`, before the retry, A1 anchor only: 1 stall FAILs A1;
+// A25: an extra FAIL passes only with the 60s texts, on 60s rows only (26 rows at 60, 2 RS rows at 9, A6 at 1
+// in 6830830); no-spawn controls c0-c5). About 20-30 s per run; the history row
+// skips locally when the pin is unreachable, CI=true fails it (CI_STRICT).
 // R-reset (fix round 1, review r1): a second shim stalls ONCE the NF-selftest-v26 run.1.fd3 drain, the C1 --out
 // run.2.fd3 drain and the nullctl canary fd-1 drain (CI 47614119213), each site at 10 s: 81 ok, 3 notes. The C1
 // check itself proves the st_rm reset: a re-run that kept --out is refused ("raw is not empty") before any drain
@@ -370,21 +372,157 @@ const F1_OLD = g.status === 0 ? String(g.stdout) : null;
 const HAVE_F1_OLD = F1_OLD !== null && F1_OLD.length > 0 ? true
     : `git show ${F1_OLD_SHA}:import-audit.sh unavailable (rc ${g.status}): history pin not reachable here`;
 
+// R-revert oracle (A25, pure: stdout + the root text that ran). The no-retry root can fail a SECOND stub check under
+// load when its own drain or run hits the bound (05:17Z gate: zero-evidence, got [2:0]). A1_FAILS[0] is the teeth
+// (exactly once, the 10s drain reason); an extra FAIL is tolerated only when its reading holds the 60s texts, on
+// 60s rows only (26 rows at 60, 2 RS rows at 9, A6 at 1 in 6830830). A row naming no --timeout counts as 60
+// (texts printed at 6830830 import-audit.sh :1030 `killed at the ${TIMEOUT}s bound`, :1802 / :1845 `timed out
+// after ${TIMEOUT}s`).
+const F1_OLD_BOUND_S = 60;
+function rowTimeout(root, label) {
+    const ls = root.split('\n');
+    const at = ls.findIndex((l) => l.trimStart().startsWith(`check "${label}"`));
+    if (at < 0) return null;
+    for (let i = at - 1; i >= 0 && !ls[i].trimStart().startsWith('check '); i--) {
+        const m = / --timeout ([0-9]+) /.exec(ls[i]);
+        if (m !== null) return Number(m[1]);
+    }
+    return null;
+}
+function revertExtras(out) {
+    return failLines(out).filter((l) => l !== A1_FAILS[0]).map((l) => {
+        const at = l.indexOf(': got [');
+        const label = at < 0 ? null : l.slice('FAIL '.length, at);
+        const s = label === null ? { res: null, reading: '', why: 'no `: got [`' } : M.selftestReading(out, label);
+        return { line: l, label, res: s.res, reading: s.reading, why: s.why };
+    });
+}
+const dumpExtras = (xs) => (xs.length === 0 ? 'extra FAILs: none' : `extra FAILs (${xs.length}): `
+    + xs.map((x) => `[${x.line}] reading [${x.reading || x.why}]`).join(' ; '));
+function revertOracle(out, root) {
+    const fl = failLines(out);
+    const xs = revertExtras(out);
+    const d = dumpExtras(xs);
+    assert.equal(fl.filter((l) => l === A1_FAILS[0]).length, 1, `A1 FAIL line exactly once; ${d}`);
+    const s = M.selftestReading(out, L_A1);
+    assert.equal(s.res, 'fail', `A1 label: res ${s.res} (${s.why}); ${d}`);
+    assert.ok(s.reading.includes(DRAIN10), `A1 reading: ${s.reading}; ${d}`);
+    for (const x of xs) {
+        assert.equal(x.res, 'fail', `extra FAIL unreadable: ${x.line} (${x.why}); ${d}`);
+        const n = rowTimeout(root, x.label) ?? F1_OLD_BOUND_S;
+        assert.equal(n, F1_OLD_BOUND_S, `extra FAIL on a row whose --timeout is ${n}, not ${F1_OLD_BOUND_S} (A25: 60s bound texts only): ${x.line}; ${d}`);
+        const b = [`killed at the ${n}s bound`, `timed out after ${n}s`];
+        assert.ok(b.some((t) => x.reading.includes(t)),
+            `extra FAIL with no bound reason (${b.join(' / ')}): ${x.line}; ${d}`);
+    }
+    const want = `self-test: ${fl.length} check(s) FAILED (${81 - fl.length} ok)`;
+    assert.equal(lastLine(out), want, `summary line, want "${want}"; ${d}`);
+    return xs;
+}
+
 test(`F1 R-revert: the ${F1_OLD_SHA} root (no re-run), A1 at 10 s, one stall -> A1 FAILs with the drain reason`,
     { skip: histSkip(HAVE_F1_OLD) }, () => {
         assert.equal(HAVE_F1_OLD, true, `${HAVE_F1_OLD} (CI_STRICT: an unreachable pin is a failure)`);
         assert.ok(F1_OLD !== LIVE, 'the pinned old root equals the live root: nothing to revert-check');
         assert.deepEqual([count(F1_OLD, 'st_run'), count(F1_OLD, RECOG)], [0, 0], 'the pinned root already re-runs');
-        const c = f1Selftest('f1-revert', f1Twin(F1_OLD, false), 1);
-        assert.equal(c.status, 1, `self-test rc ${c.status}`);
-        assert.deepEqual(failLines(c.stdout), A1_FAILS);
-        const s = M.selftestReading(c.stdout, L_A1);
-        assert.equal(s.res, 'fail', `A1 label: res ${s.res} (${s.why})`);
-        assert.ok(s.reading.includes(DRAIN10), `A1 reading: ${s.reading}`);
-        assert.equal(lastLine(c.stdout), 'self-test: 1 check(s) FAILED (80 ok)');
-        assert.equal(count(c.stderr, NOTE), 0, `stderr: ${c.stderr}`);
+        const text = f1Twin(F1_OLD, false);
+        const c = f1Selftest('f1-revert', text, 1);
+        const d = dumpExtras(revertExtras(c.stdout));
+        assert.equal(c.status, 1, `self-test rc ${c.status}; ${d}`);
+        revertOracle(c.stdout, text);
+        assert.equal(count(c.stderr, NOTE), 0, `stderr: ${c.stderr}; ${d}`);
         f1Ledger(c, 1);
     });
+
+// ---- R-revert oracle controls (A25): no spawn, synthetic stdout in the live --self-test format --------------------
+// ZE_ROOT: the zero-evidence row of 6830830 import-audit.sh :1275-1279, verbatim (its --timeout 60 sets the bound).
+const L_ZE = 'zero-evidence: empty baseline snapshot refused end-to-end (rc 2)';
+const ZE_ROOT = [
+    '  # Zero-evidence baseline refusal end-to-end',
+    '  : >"$scnt"; rm -f "$srun"; rc=0',
+    '  msg=$(IA_STUB_LOG="$scnt" IA_STUB_RUN="$srun" IA_STUB_BAD_BASE=1 /bin/bash "$SELF" --node "$stub" --timeout 60 '
+        + '--runs 2 "$dummy" 2>&1) || rc=$?',
+    '  h=0; case "$msg" in *"empty or malformed baseline snapshot"*"VERDICT NO-VERDICT"*) h=1 ;; esac',
+    `  check "${L_ZE}" "$rc:$h" "2:1"`,
+    '',
+].join('\n');
+const drainMsg = (bound) => '  msg [  NO-VERDICT -- protector liveness canary failed (fd 1/3 held open by a descendant '
+    + `(drain cat exit 0/137, ${bound}))|VERDICT NO-VERDICT]`;
+// fails: [label, got, want, msg line or null]; the rest of the 81 checks are elided (the oracle reads FAIL lines)
+function synthOut(fails, last) {
+    const ls = ['ok trace: protector and young GC inside window only'];
+    for (const [label, got, want, msg] of fails) {
+        ls.push(`FAIL ${label}: got [${got}] want [${want}]`);
+        if (msg !== null) ls.push(msg);
+    }
+    ls.push('ok A4: NODE_REDIRECT_WARNINGS stripped', last);
+    return `${ls.join('\n')}\n`;
+}
+const A1_ROW = [L_A1, '2:0', '1:1', `  msg [  NO-VERDICT -- ${DRAIN10}|VERDICT NO-VERDICT]`];
+const ZE_ROW = (msg) => [L_ZE, '2:0', '2:1', msg];
+// the 05:17Z gate's two FAIL lines (NPMTEST.log :6778 / :6790), the extra reading a drain killed at the 60s bound
+const OUT_0517 = synthOut([A1_ROW, ZE_ROW(drainMsg('killed at the 60s bound'))],
+    'self-test: 2 check(s) FAILED (79 ok)');
+
+test('F1 R-revert oracle c0: the 05:17Z shape (A1 + zero-evidence killed at the 60s bound, 2 FAILED (79 ok)) passes; '
+    + 'the bound comes from the row\'s own --timeout 60', () => {
+    assert.equal(rowTimeout(ZE_ROOT, L_ZE), 60);
+    assert.deepEqual(failLines(OUT_0517), [A1_FAILS[0],
+        'FAIL zero-evidence: empty baseline snapshot refused end-to-end (rc 2): got [2:0] want [2:1]']);
+    const xs = revertOracle(OUT_0517, ZE_ROOT);
+    assert.deepEqual(xs.map((x) => x.label), [L_ZE]);
+    const t = synthOut([A1_ROW, ZE_ROW('  msg [import-audit: run 1 timed out after 60s|VERDICT NO-VERDICT]')],
+        'self-test: 2 check(s) FAILED (79 ok)');
+    revertOracle(t, ZE_ROOT);
+});
+
+test('F1 R-revert oracle c1: A1 passes + one tolerated extra FAIL (killed at the 60s bound) -> throws', () => {
+    const out = synthOut([ZE_ROW(drainMsg('killed at the 60s bound'))], 'self-test: 1 check(s) FAILED (80 ok)')
+        .replace('ok trace:', `ok ${L_A1}\nok trace:`);
+    assert.throws(() => revertOracle(out, ZE_ROOT), /A1 FAIL line exactly once/);
+});
+
+test('F1 R-revert oracle c2: A1 FAIL + an extra FAIL with no bound text -> throws', () => {
+    for (const msg of [drainMsg('killed outside the watchdog'), drainMsg('killed at the 15s bound'),
+        '  msg [import-audit: run 1 timed out after 600s|VERDICT NO-VERDICT]', '  msg [VERDICT CLEAN]', null]) {
+        const out = synthOut([A1_ROW, ZE_ROW(msg)], 'self-test: 2 check(s) FAILED (79 ok)');
+        assert.throws(() => revertOracle(out, ZE_ROOT), /extra FAIL with no bound reason/, `msg ${msg}`);
+    }
+});
+
+test('F1 R-revert oracle c3: the 05:17Z FAIL lines with an N / total mismatch in the summary -> throws', () => {
+    for (const last of ['self-test: 1 check(s) FAILED (80 ok)', 'self-test: 2 check(s) FAILED (80 ok)',
+        'self-test: 2 check(s) FAILED (78 ok)']) {
+        const out = synthOut([A1_ROW, ZE_ROW(drainMsg('killed at the 60s bound'))], last);
+        assert.throws(() => revertOracle(out, ZE_ROOT), /summary line, want/, last);
+    }
+});
+
+// A6_ROOT: the A6 row of 6830830 import-audit.sh :1287-1291, verbatim (--timeout 1: its PASSING msg holds
+// `timed out after 1s`, so a bound text taken from the row's own --timeout would tolerate any A6 FAIL)
+const L_A6 = 'A6: hanging run killed by process-group timeout -> NO-VERDICT (rc 2)';
+const A6_ROOT = [
+    '  # A6: per-run timeout kills process group -> NO-VERDICT \'timed out after 1s\' (rc 2)',
+    '  : >"$scnt"; rc=0',
+    '  msg=$(IA_STUB_LOG="$scnt" IA_STUB_SLEEP=10 /bin/bash "$SELF" --node "$stub" --timeout 1 --runs 2 "$dummy" '
+        + '2>&1) || rc=$?',
+    '  h=0; case "$msg" in *"timed out after 1s"*"VERDICT NO-VERDICT"*) h=1 ;; esac',
+    `  check "${L_A6}" "$rc:$h" "2:1"`,
+    '',
+].join('\n');
+
+test('F1 R-revert oracle c4: A1 FAIL + an A6 FAIL (a --timeout 1 row) reading `timed out after 1s` -> throws', () => {
+    assert.equal(rowTimeout(A6_ROOT, L_A6), 1);
+    const out = synthOut([A1_ROW, [L_A6, '1:1', '2:1', '  msg [  NO-VERDICT -- timed out after 1s in run 1|VERDICT '
+        + 'NO-VERDICT]']], 'self-test: 2 check(s) FAILED (79 ok)');
+    assert.throws(() => revertOracle(out, A6_ROOT), /--timeout is 1, not 60/);
+});
+
+test('F1 R-revert oracle c5: A1 FAILs got [2:0] with a non-DRAIN10 reading, no other FAIL -> throws', () => {
+    const a1x = synthOut([[L_A1, '2:0', '1:1', drainMsg('killed outside the watchdog')]],
+        'self-test: 1 check(s) FAILED (80 ok)');
+    assert.throws(() => revertOracle(a1x, ZE_ROOT), /A1 reading/);
+});
 
 // ---- R-reset (fix round 1): st_run's reset and per-attempt rc, at sites that read spawns(), --out and the rc ----
 // v: NF-selftest-v26 (IA_STUB_VER=v26.0.0) run.1.fd3, stalled once (wants rc 0 and spawns() 4);
