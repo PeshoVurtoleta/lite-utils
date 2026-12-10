@@ -15,7 +15,8 @@
 // Signal rows use async spawn only (law 8); every async child gets armCap + noTimeout first (law 1).
 //   ROW A1   (G-SIG-1) per tool x SIGTERM / SIGINT / SIGHUP, the driver run held 30 s: status 2, signal null; `<tool>: interrupted
 //            (SIG<X>)` exactly once over stdout + stderr; 0 `unexpected error`; exactly 1 `^VERDICT \S+$` line over both streams; the
-//            driver pid is dead (ESRCH) at tool exit; the tool exits within 10 s of the signal (overrun = named failure). ONE oracle
+//            driver pid is dead (ESRCH) at tool exit; the tool exits within 10 s of the signal (ia: within its --timeout + 5 s,
+//            IA-CI20) (overrun = named failure). ONE oracle
 //            function (a1Problems): empty live, non-empty on the old twin.
 //   ROW A1o  OLD twin 465881b per tool (dd ic bb ibd) x signal fails the A1 oracle (no signal trap). ad is not here: its wait is A1o2.
 //   ROW A1 G-SIG-2   the same oracle, per scenario x signal: ad (diff mode, run held 30 s), bb first probe (diff mode AND file mode),
@@ -78,6 +79,13 @@
 // root: ROW A1o-ia (its _sig's final `die "interrupted (SIG$1)"` -> `:`: interrupted 0 times), ROW A2o-ia
 // (ia_exit_chain's rm dropped: exactly 1 import-audit.* left in TMPDIR) and the in-memory ROW TR tooth ia. TR live
 // 12 -> 13 (its one `trap "` line with rm, ia_exit_chain).
+// IA-CI20 (ruling Q-IA144-CI20 (a) + A26 Q-CI20-TWIN): ia's A1 limit is its own --timeout + 5 s (20000 ms at the default 15,
+// read from the live root's `TIMEOUT=<n>` line, exactly once, 1..300, else this file throws at load); the other 7 tools keep
+// 10000. An unserved signal ends at ia's --timeout watchdog, so a 10 s literal sat below the tool's own worst case (two macOS
+// CI reds at 15017 / 15140 ms, rc 2, interrupted once). ROW CI20 limit pins the read (no spawn); ROW CI20 oracle: synthetic
+// runs on a1Problems (ia 20001 ms -> OVERRUN limit 20000 ms, ia 20000 -> none, ic 10001 -> limit 10000 ms); ROW CI20 twin
+// (must fail): a live-root mutant with `sleep 25` in ia's _sig after its FINAL guard -> the only problem is the OVERRUN,
+// limit 20000 ms. A2-ia-20 prints how many of its 60 signals exited after 10 s (REPORTED, gates nothing).
 // Per-child caps are explicit (capSync / armCap, 60 s, 45 s for the G-SIG-2 signal rows; no raw timeout key: spawn-cap.test.mjs S5).
 // Private dirs under one mkdtemp top.
 import { test, before, after, beforeEach } from 'node:test';
@@ -288,17 +296,40 @@ async function runTool({ root, t, c, args, sig, what, cap = 60000 }) {
         const r = { status: ex.status, signal: ex.signal, stdout: rd(c.so), stderr: rd(c.se), timedOut: h.timedOut, cap: h.cap, error: ex.error };
         noTimeout(r, what);
         assert.ok(driverPid !== null && tSig !== null, `${what}: the held driver run never started (tool ended first or 30 s passed)\n${msg(r)}`);
-        return { ...r, driverPid, driverDead: dead, ms: ex.t - tSig, c, pgid: child.pid, psExit };
+        return { ...r, driverPid, driverDead: dead, ms: ex.t - tSig, c, pgid: child.pid, psExit, args };
     } finally {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group gone */ }
         if (driverPid !== null && !isDead(driverPid)) { try { process.kill(driverPid, 'SIGKILL'); } catch { /* gone */ } }   // a pid this run started
     }
 }
 
+// ---- the A1 bound (IA-CI20): ia = its own --timeout + 5 s; the default is read from the live root text, fail closed ----
+const IA_TO_RE = /^TIMEOUT=([0-9]+)$/gm;
+function iaDefaultTimeout(src) {
+    const m = [...src.matchAll(IA_TO_RE)];
+    if (m.length !== 1) throw new Error(`IA-CI20: import-audit.sh must hold exactly 1 \`TIMEOUT=<n>\` line, found ${m.length}`);
+    const v = Number(m[0][1]);
+    if (!(v >= 1 && v <= 300)) throw new Error(`IA-CI20: import-audit.sh TIMEOUT=${m[0][1]} is outside 1..300`);
+    return v;
+}
+const IA_TO_DEFAULT = iaDefaultTimeout(rd(LIVE('import-audit')));   // throws at load: no ia row runs on an unread bound
+function a1Limit(t, args) {
+    if (t !== 'import-audit') return 10000;   // G-SIG-2 A1: every other tool, ad included, exits within 10 s of the signal
+    if (!Array.isArray(args)) throw new Error('a1Limit: an import-audit run without its args (fail closed)');
+    if (args.some((a) => typeof a === 'string' && a.startsWith('--timeout='))) throw new Error('a1Limit: --timeout=N is not read here, pass --timeout N');
+    const at = args.flatMap((a, i) => (a === '--timeout' ? [i] : []));
+    if (at.length === 0) return 1000 * (IA_TO_DEFAULT + 5);
+    const v = args[at[0] + 1];
+    if (at.length !== 1 || typeof v !== 'string' || !/^[0-9]+$/.test(v) || !(Number(v) >= 1 && Number(v) <= 300)) {
+        throw new Error(`a1Limit: unreadable --timeout in ${JSON.stringify(args)} (fail closed)`);
+    }
+    return 1000 * (Number(v) + 5);
+}
+
 // ---- the A1 oracle (one function) ----
 function a1Problems(t, sig, r) {
     const p = [];
-    const limit = 10000;   // G-SIG-2 A1: every tool, ad included, exits within 10 s of the signal
+    const limit = a1Limit(t, r.args);   // 10000 ms; ia: its --timeout + 5 s (IA-CI20, 20000 ms at the default)
     const both = r.stdout + r.stderr;
     const line = `${t}: interrupted (SIG${sig})`;
     const n = both.split(line).length - 1;
@@ -719,16 +750,18 @@ async function a2iaRun(root, sig, what) {
 }
 test('A2-ia-20 detached fd holder: 20 cycles x 3 signals, A1 oracle, TMPDIR [], groups empty, holder real, 20/20 clean',
     { skip }, async (t) => {
-        let clean = 0;
+        let clean = 0, late = 0;
         const bad = [];
         for (let cycle = 1; cycle <= 20; cycle++) {
             const runs = await Promise.all(SIGS.map((sig) => a2iaRun(LIVE(IAT), sig,
                 `ia SIG${sig} detach cycle ${cycle}`)));
+            late += runs.filter(({ r }) => r.ms > 10000).length;
             const pc = runs.flatMap(({ r, p }, i) => p.map((x) => `cycle ${cycle} SIG${SIGS[i]}: ${x}\n${msg(r)}`));
             if (pc.length === 0) clean++;
             else bad.push(...pc);
         }
         t.diagnostic(`A2-ia-20: ${clean}/20 clean cycles`);
+        t.diagnostic(`A2-ia-20: ${late}/60 signals exited after 10 s (REPORTED)`);   // IA-CI20: gates nothing
         assert.deepEqual(bad, []);
         assert.equal(clean, 20);
     });
@@ -738,6 +771,44 @@ test('A2-ia-20 control: one SIGTERM cycle of the same oracle on the A1o-ia mutan
         const { r, p } = await a2iaRun(m, 'TERM', 'ia _sig mutant SIGTERM detach');
         t.diagnostic(`A2-ia-20 control: ${p.join('; ')}`);
         assert.ok(p.includes(`"${IAT}: interrupted (SIGTERM)" appears 0 times, want 1`), `${p.join('; ')}\n${msg(r)}`);
+    });
+// ---- IA-CI20 (ruling Q-IA144-CI20 (a), A26 Q-CI20-TWIN "Both a + b"): the ia limit, its pin, its oracle rows, its twin ----
+test('CI20 ia limit: the live root\'s TIMEOUT line matched once, default 15 -> ia limit 20000 ms; --timeout 7 -> 12000; other tools 10000', () => {
+    assert.equal([...rd(LIVE(IAT)).matchAll(IA_TO_RE)].length, 1);
+    assert.equal(IA_TO_DEFAULT, 15);
+    assert.equal(a1Limit(IAT, []), 20000);
+    assert.equal(a1Limit(IAT, ['--node', 'n', '--timeout', '7', 'm.mjs']), 12000);
+    for (const t of SIG_NAMES) if (t !== IAT) assert.equal(a1Limit(t, undefined), 10000, t);
+    assert.throws(() => a1Limit(IAT, undefined), /fail closed/);
+    assert.throws(() => iaDefaultTimeout('TIMEOUT=15\nTIMEOUT=16\n'), /exactly 1/);
+    assert.throws(() => iaDefaultTimeout('TIMEOUT=0\n'), /outside 1\.\.300/);
+    assert.throws(() => iaDefaultTimeout('TIMEOUT=301\n'), /outside 1\.\.300/);
+    for (const a of [['--timeout=7'], ['--timeout'], ['--timeout', 'x'], ['--timeout', '0'], ['--timeout', '301'],
+        ['--timeout', '7', '--timeout', '7']]) assert.throws(() => a1Limit(IAT, a), /a1Limit: /, JSON.stringify(a));
+});
+// a synthetic run that passes every A1 leg but the clock
+const ci20Run = (t, ms) => ({ status: 2, signal: null, stdout: '', stderr: `${t}: interrupted (SIGTERM)\nVERDICT NO-VERDICT\n`, driverDead: true, ms, args: [] });
+test('CI20 oracle ia 20001 ms: exactly one problem, the OVERRUN with limit 20000 ms', () => {
+    assert.deepEqual(a1Problems(IAT, 'TERM', ci20Run(IAT, 20001)), ['OVERRUN: the tool exited 20001 ms after the signal, limit 20000 ms']);
+});
+test('CI20 oracle ia 20000 ms: no problem (the bound is inclusive)', () => {
+    assert.deepEqual(a1Problems(IAT, 'TERM', ci20Run(IAT, 20000)), []);
+});
+test('CI20 oracle ic-diff 10001 ms: the other tools keep limit 10000 ms', () => {
+    assert.deepEqual(a1Problems('ic-diff', 'TERM', ci20Run('ic-diff', 10001)), ['OVERRUN: the tool exited 10001 ms after the signal, limit 10000 ms']);
+});
+// must fail: the signal is served (driver group killed, interrupted once, rc 2), but 25 s late, past the 20 s ia limit and
+// past the 15 s watchdog; the anchor is ia's own _sig (the prologue's has an unquoted $FINAL), exact-once
+const IA_SIG_GUARD = '_sig() {\n  [[ -z "$FINAL" ]] || return 0\n';
+test('CI20 twin: ia with `sleep 25` in its _sig after the FINAL guard serves SIGTERM late -> the only problem is the OVERRUN, limit 20000 ms',
+    { skip }, async (t) => {
+        const m = mutant(IAT, 'live', 'ia _sig sleep 25', [[IA_SIG_GUARD, `${IA_SIG_GUARD}  sleep 25\n`]]);
+        const c = holdCase(IAT);
+        const r = await runTool({ root: m, t: IAT, c, args: c.args(), sig: 'TERM', what: 'ia _sig sleep 25 SIGTERM' });
+        const p = a1Problems(IAT, 'TERM', r);
+        t.diagnostic(`CI20 twin: ${p.join('; ')}`);
+        assert.equal(p.length, 1, `${p.join('; ')}\n${msg(r)}`);
+        assert.match(p[0], /^OVERRUN: the tool exited [0-9]+ ms after the signal, limit 20000 ms$/, `${p.join('; ')}\n${msg(r)}`);
     });
 // no sig_arm-dropped mutant for A2: a killed bash still runs its EXIT trap (bash 3.2 measured: the trap cleans TMPDIR), so such a mutant
 // does not leak; the bb old twin above is the only retention tooth the spec names (the other four are regression pins here).
