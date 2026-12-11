@@ -162,6 +162,33 @@ jobs:
           node --test --test-timeout=7200000 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/death-reporter.mjs --test-reporter-destination=stderr "${fs[@]}"
           PATH="$d:$PATH" bash import-audit.sh --self-test
+      # C-MAWK (A3 Q-L12R-MAWK (a), LEDGER #185): bytecode-budget's awk programs (CTX_AWK among them) under mawk:
+      # `bash bytecode-budget.sh --self-test` with the same fail-closed mawk shim first on PATH as the step above
+      # (ubuntu, node != 22, no install). The count is derived, not pinned: the mawk run's last line must equal the
+      # PATH-awk run's `self-test: <n> check(s) ok` (a row mawk drops is red; a new row needs no ci.yml edit), and
+      # <n> may not fall below 119, the L12 G1 count (a row both awks drop is red too).
+      - name: bytecode-budget --self-test (mawk first)
+        if: ${{ runner.os == 'Linux' && matrix.node != '22' }}
+        run: |
+          m=$(command -v mawk) || { echo "::error::bytecode-budget (mawk first): no mawk on PATH (C-MAWK)"; exit 1; }
+          d=$(mktemp -d)
+          ln -s "$m" "$d/awk"
+          v=$("$d/awk" -W version 2>&1 | sed -n 1p) || true
+          echo "mawk: $m -> $v"
+          case $v in
+            'mawk '*) ;;
+            *) echo "::error::bytecode-budget (mawk first): $m -W version does not say mawk (C-MAWK)"; exit 1 ;;
+          esac
+          want=$(bash bytecode-budget.sh --self-test | tail -n 1) || want="rc $?"
+          n=${want#"self-test: "}; n=${n%" check(s) ok"}
+          case $n in
+            ''|*[!0-9]*) echo "::error::bytecode-budget (mawk first): PATH-awk self-test ended '$want' (C-MAWK)"; exit 1 ;;
+          esac
+          [ "$n" -ge 119 ] || { echo "::error::bytecode-budget (mawk first): $n checks, the floor is 119 (C-MAWK)"; exit 1; }
+          out=$(PATH="$d:$PATH" bash bytecode-budget.sh --self-test) && rc=0 || rc=$?
+          printf '%s\n' "$out"
+          got=$(printf '%s\n' "$out" | tail -n 1)
+          [ "$rc" -eq 0 ] && [ "$got" = "$want" ] || { echo "::error::bytecode-budget (mawk first): rc $rc, last line '$got', want '$want' (C-MAWK)"; exit 1; }
       - name: allocation-diff --self-test
         run: bash allocation-diff.sh --self-test
       - name: bytecode-budget --self-test
