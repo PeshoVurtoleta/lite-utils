@@ -348,7 +348,7 @@ function pkgProblems(text) {
     if (o.license !== 'MIT') p.push('license: ' + JSON.stringify(o.license));
     if (!(typeof o.author === 'string' && o.author.startsWith('Zahary Shinikchiev'))) p.push('author: ' + JSON.stringify(o.author));
     if (!(Array.isArray(o.keywords) && o.keywords.length > 0)) p.push('keywords: ' + JSON.stringify(o.keywords));
-    if (o.version !== '1.5.1') p.push('version: ' + JSON.stringify(o.version) + ' (the 1.5.1 release; 1.0.0 was Q-B78-VERSION)');
+    if (o.version !== '1.5.2') p.push('version: ' + JSON.stringify(o.version) + ' (the 1.5.2 release; 1.0.0 was Q-B78-VERSION)');
     return p;
 }
 // bytes > 0x7F other than U+00D7 (C3 97) / U+00B5 (C2 B5), one finding per UTF-8 sequence; and tool-call tag substrings
@@ -540,7 +540,7 @@ test(`A2 RED (history): the ${A7_CSD_SHA} package.json (1.2.1) has no code-size-
         'bin: {"alloc-per-op":"alloc-per-op.mjs","allocation-diff":"allocation-diff.sh","bytecode-budget":"bytecode-budget.sh","deopt-diff":"deopt-diff.sh","ic-diff":"ic-diff.sh","inlining-budget-diff":"inlining-budget-diff.sh","shape-diff":"shape-diff.sh"}',
         'files: ["alloc-per-op.mjs","allocation-diff.sh","bytecode-budget.sh","deopt-diff.sh","ic-diff.sh","inlining-budget-diff.sh","shape-diff.sh","README.md","LICENSE","CHANGELOG.md","llms.txt"]',
         'description: "Standalone V8-diagnostic CLIs (six bash scripts, one node tool) with fail-closed verdicts"',
-        'version: "1.2.1" (the 1.5.1 release; 1.0.0 was Q-B78-VERSION)',
+        'version: "1.2.1" (the 1.5.2 release; 1.0.0 was Q-B78-VERSION)',
     ]);
 });
 // version: findings filtered out, so no release edit ever moves this row

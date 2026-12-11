@@ -31,7 +31,7 @@ A tenth command, `suite-run`, is a runner and not a tool (its own section): it d
 driver-pair tools over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.5.1), three ways:
+Install (version 1.5.2), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -264,19 +264,36 @@ allocation-diff.sh --self-test
 ```
 
 - **Exit.** 0 `SAME` / `ZERO`, 1 `DIFF` / `NONZERO`, 2 `NO-VERDICT` (with `--zero`, a young GC in every run is `NONZERO`
-  even when the counts or kinds differ from run to run; a young GC in some runs only is `NO-VERDICT`). A GC that the V8 stack guard runs at the guard's
-  hand-over can read `trace lost 1 GC line in run k (guard count c, trace c-1)`: that is `NO-VERDICT` (exit 2, fail
-  closed), rare (0 natural hits locally; CI sightings: LEDGER #138), window unaffected.
+  even when the counts or kinds differ from run to run; a young GC in some runs only is `NO-VERDICT`).
+  A GC that lands between the guard's last profiler stop and the exit fence `@@LITE-MARK gcn` (count = trace + d,
+  d within the guard's window match and within the GC lines after the fence) is accepted and REPORTED with the line
+  `  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)`
+  (it can stand above a `NO-VERDICT` from a later run or check). Any other excess stays `NO-VERDICT` (exit 2, fail
+  closed), now with
+  `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window <delta>, after the fence <a>)` or
+  `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)`; the plain
+  `(guard count <c>, trace <g>)` form stays for delta 0 (LEDGER #138).
+- **fd 3.** The guard owns fd 3 and writes one `<count> <delta>` line there; a driver that writes to it or closes it
+  reads `no guard count` (so does an old one-field line). A `fork()`ed child's fd 3 is the IPC channel, so its guard
+  writes none while that channel is open, and a driver that forks reads `@@LITE-MARK gcn given twice`.
 - **ZERO** means less than one semi-space (1 MB) of young allocation in the window, not zero bytes. The tool pins a
   1 MB semi-space for every run. `--zero` prints `NONZERO -- young GC(s) in the window in every run (young per run
   <y1>,<y2>,..)` when every run has a young GC but the runs' young multisets differ (exit 1).
 - **Driver contract.** The driver marks the window with `fs.writeSync(1, '@@LITE-MARK start\n')` and the matching `end`
   marker, written after warm-up; never use `console.log` or `process.stdout` in the driver, and never make stdout
   non-blocking. A cold window over-reports.
-- **Tier.** The script logic is DETERMINISTIC (`--self-test`); a verdict on a user driver is STATISTICAL, and REPORTED
-  only (this repository has no statistical host).
+- **Tier.** The script logic is DETERMINISTIC (`--self-test`, 106 checks); a verdict on a user driver is STATISTICAL,
+  and REPORTED only (this repository has no statistical host).
 - **Not detected.** Young allocation under one semi-space in the window, large-object and old-space allocation, and an
   allocation TurboFan scalar-replaces (that is correctly not an allocation).
+  The window match (Q = the guard's 2nd GCProfiler, R = a 3rd started right before the exit fence) has residuals
+  (LEDGER #138 (j)): R1 a GC between R's start and the gcn write (its line before gcn) plus a lost line or a GC the
+  guard counts twice (its 1st and 2nd profiler), plus any line after gcn, reads as an accepted window GC; R2 an R-only
+  record whose key equals Q's last pre-window keys, unique in both lists, reads as a window GC (an accept also needs a
+  count fault); R3 a window GC whose key differs between Q and R reads delta 0 and is refused; R4 a window GC whose
+  fence printed no other GC line before gcn still reads the p = 0 `NO-VERDICT`; R5 a window GC whose key equals a
+  fence GC's reads NV and is refused; R6 after `process.exit()` before `beforeExit` delta reads 0 and a window GC is
+  refused.
 
 ---
 
@@ -894,10 +911,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 6432 tests (node:test), 6410 pass / 0 fail / 22 skip in one local run (2026-12-11, node v26.8.2, macOS
-arm64, /bin/bash 3.2.57, 2179 s, load1 2.25 at start vs baseline 1.34; the 1.5.1 release gate, tree 2adad68 + the
-1.5.1 release-step files as they stood before this count paragraph, the L13 note below, one CHANGELOG wording fix and
-the ROADMAP 1.5.1 lines; a measurement, not a guarantee).
+`npm test` runs 6607 tests (node:test), 6585 pass / 0 fail / 22 skip in one local run (2026-12-11, node v26.8.2, macOS
+arm64, /bin/bash 3.2.57, 2270 s, load1 1.43 at start vs baseline 1.34; the 1.5.2 release gate, tree 5942994 + the
+1.5.2 release-step files as they stood before this count paragraph, the CHANGELOG CI and release-gate bullets and the
+ROADMAP 1.5.2 lines; a measurement, not a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -929,6 +946,12 @@ from private-copy runs at d630dbe, node v26.8.2, 2026-12-10:
 - `test/cw-fuzz.test.mjs`: 80 tests, 80 pass, 48 pinned seeds; a seeded grammar fuzz of the class-window classifier on
   real node (live rows on V8 12.4 / 13.6 / 14.6 / 15.6, skipped on any other V8). Helper (no tests):
   `test/cw-fuzz-lib.mjs`.
+
+Test files of allocation-diff S1-DELTA (new in 1.5.2; counted in the total above):
+
+- `test/allocation-diff-s1.test.mjs` (13): a node:vm harness over the shipped `gcn.cjs` bytes: the event order, the tie
+  controls S-a..S-f, a 44,044-pair brute force against a reference DISTINCT, zero young GCs over 2,000,000 matches
+  with a must-fail control, retention and the IPC (fork) guard. DETERMINISTIC.
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each

@@ -47,15 +47,18 @@ audit fixes ship as 1.5.1.
 this line and publishes npm 1.5.1): the import-audit audit fixes (QM-2 (a)): the CLI refusals and run-loop count
 (IA-B1, d630dbe), the driver holes and the end-marker EAGAIN cause (IA-B2, 8d1d20c) with their documented limits
 (IA-B3, 88fcde6), and a narrower `--timeout` race in the suite-run `--self-test` (sr-j04, 950fcda).
-Next: 1.5.2, the allocation-diff fh2 S1-DELTA patch (it fixes a false NO-VERDICT; no new flag; Q-S1-VER (a), maintainer
-2026-12-11: "1.5.2 patch after 1.5.1, before the L12 minor"), then the L12 bytecode-context and L9 deopt-dependent
-minors, then heap-count-diff. Release order after 1.5.1 = 1.5.2 S1-DELTA -> L12 bytecode-context -> L9 deopt-dependent
--> heap-count-diff (maintainer 2026-12-10, verbatim "L12, then L9"; amends Q-HCD-SLOT (a)). Planned, with no release
-slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 + G1 plans APPROVED 2026-12-11,
-.handoff/plan-l8-l3-l11/; L3 lands before L11 on allocation-diff.sh). The guard fix F-H1 is CLOSED per Q-FH1-VERDICT (a)
-(2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332 CI tuples; the 4 count = g + 1
-sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich research, Q-FH1-H2 (b), is DONE;
-its S1-DELTA fix is the 1.5.2 patch above); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
+1.5.2 RELEASED 2026-12-11 (release step prepared by rel-152; the maintainer tags v1.5.2 on the commit that carries this
+line and publishes npm 1.5.2): the allocation-diff fh2 S1-DELTA patch (51185b6; Q-S1-VER (a): it fixes a false
+NO-VERDICT, no new flag): a GC that lands between the guard's last profiler stop and the exit fence can be accepted with
+one REPORTED line (LEDGER #138 H2, (j)); a fork()ed child's guard writes no fd-3 count while its IPC channel is open
+(Q-S1-FORK (a)).
+Next: the L12 bytecode-context and L9 deopt-dependent minors, then heap-count-diff. Release order after 1.5.2 = L12
+bytecode-context -> L9 deopt-dependent -> heap-count-diff (maintainer 2026-12-10, verbatim "L12, then L9"; amends
+Q-HCD-SLOT (a)). Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 +
+G1 plans APPROVED 2026-12-11, .handoff/plan-l8-l3-l11/; L3 lands before L11 on allocation-diff.sh). The guard fix F-H1
+is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
+CI tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich
+research, Q-FH1-H2 (b), is DONE; its S1-DELTA fix shipped in 1.5.2); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
 ## 0. Scope

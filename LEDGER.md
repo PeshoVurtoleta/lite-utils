@@ -3008,6 +3008,16 @@ repeats elsewhere in either list (a unique-key coincidence across the boundary i
 S1 residual); never pair a record to a trace line by its printed size. REPORTED, counts. Evidence (local, untracked):
 .handoff/PROPOSAL-fh2-sandwich.md, .handoff/research/post-1.0/fh2/, .handoff/research/post-1.0/fh2b/.
 
+(j) Addendum (s1-delta, 2026-12-11): S1-DELTA shipped in 1.5.2 (commit 51185b6; root `allocation-diff.sh` sha256-8
+65bb1549; self-test 106 checks): the key-matched window (DISTINCT tie rule) accepts an H2 guard-window GC with one
+REPORTED line; NV and any other excess refuse. Law: the fd-3 body format is also read by a fork() child's IPC parent,
+so a guard output change must be probed with a fork driver. That was the defect both rung reviews missed, caught by the
+test-only batch's live D-FORK row: "N 0\n" is not JSON, the parent threw SyntaxError, and D-FORK read "driver exited 1"
+instead of "gcn given twice". Q-S1-FORK RULED (a) (maintainer, 2026-12-11, s1-delta): the preload skips the fd-3 write
+when process.channel is set. Residuals R1-R6 are documented (src/allocation-diff.sh header, README, llms.txt,
+CHANGELOG). Tier: DETERMINISTIC (`--self-test` S1-1..S1-16, the test/allocation-diff-s1.test.mjs rows, the live D-FORK
+row); R1-R6 design (not gated). Evidence (local, untracked): .handoff/s1-delta/ (RULED-in-burst.md, evidence/B4/).
+
 **#146 shape-diff known limits (1.2.0, b103 - b120).** Each is stated in the README and llms.txt; the CHANGELOG states (1), (3), (5), (6), (8) - (10), (12), (14) and (15) and
 points here.
 (1) Blind spot: a single cold `Array.prototype.push(1.5)` call emits 0 trace lines (darwin arm64, node v22.23.5,

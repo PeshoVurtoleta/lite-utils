@@ -5,6 +5,71 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-11
+
+Patch: allocation-diff no longer reads a GC that lands between the guard's last profiler stop and the exit fence as a
+lost trace line (S1-DELTA, LEDGER #138 H2). allocation-diff gains one REPORTED line and two NO-VERDICT texts, its
+guard's fd-3 line is now `<count> <delta>`, and its `-h` text changed. No flag and no exit-code meaning changed, and no
+other tool's flag, exit-code meaning, verdict or reason string changed.
+
+### Fixed
+
+- allocation-diff (S1-DELTA, commit 51185b6; LEDGER #138 H2): a GC that lands between the guard's last profiler stop
+  and the exit fence no longer reads as a lost trace line (the false NO-VERDICT "trace lost 1 GC line"). The guard
+  preload writes "<count> <delta>" to fd 3 (delta = a DISTINCT window match against a third GCProfiler started right
+  before the exit fence; NV on a tie or a malformed record; 0 when process.exit() skips the 2nd profiler); count =
+  trace + d is accepted when d <= delta and d <= the GC lines after the fence, with one REPORTED line per such run. NV
+  and any other excess still refuse; the refusal now names the window and the lines after the fence. An old one-field
+  fd-3 line reads "no guard count". A fork()ed (IPC) child's preload writes no count while its channel is open (its fd
+  3 is the IPC channel; Q-S1-FORK (a)), so a driver that forks still reads "gcn given twice". Self-test 90 -> 106
+  checks. Root `allocation-diff.sh` sha256-8 1f143332 -> 65bb1549. Tier: the judge and the preload are DETERMINISTIC
+  (`--self-test` and the `test/allocation-diff-s1.test.mjs` rows); a verdict on a user driver stays STATISTICAL.
+  - New NO-VERDICT texts (a refusal of a count above the trace):
+    `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window <delta>, after the fence <a>)` (delta
+    >= 1 and d > delta or d > a) and
+    `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)` (delta NV). The plain
+    `(guard count <c>, trace <g>)` form stays for delta 0.
+  - New REPORTED line, one per accepted run:
+    `  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)`. It can
+    stand above a NO-VERDICT that a later run or a later check gives.
+
+### Documented limits
+
+- allocation-diff window match (S1-DELTA; stated in the `src/allocation-diff.sh` header, README and llms.txt; LEDGER
+  #138 (j)). Residuals of the count = g + d accept:
+  - R1: a GC between the 3rd profiler's start and the gcn write (its line before gcn) plus a lost line plus any line
+    after gcn reads as an accepted window GC; so does such a GC plus one the guard counts twice (its 1st and 2nd
+    profiler) plus any line after gcn.
+  - R2: an R-only record whose key equals Q's last pre-window records exactly, those keys unique in both lists, reads
+    as a window GC (an accept also needs a count fault).
+  - R3: a real window GC whose key differs between Q and R reads delta 0 and is refused.
+  - R4: a window GC whose fence printed no other GC line before gcn still reads the p = 0 NO-VERDICT.
+  - R5: a window GC whose key equals a fence GC's reads NV and is refused.
+  - R6: after process.exit() before 'beforeExit' delta reads 0, so a window GC is refused as before the match.
+  - Tier: design (R1-R6 are limits, not gated; no test compares the README / llms.txt copies with the header).
+
+### Tests
+
+- allocation-diff S1-DELTA (repo-only, in `npm test`; DETERMINISTIC). `test/allocation-diff.test.mjs`: 278 -> 309
+  tests (309 pass; linux lu-ci-arm64: 309 tests, 307 pass / 2 skip). `test/allocation-diff-fixtures.test.mjs`: 13 ->
+  15 (15 pass). NEW `test/allocation-diff-s1.test.mjs`: 13 tests, 13 pass (a node:vm harness over the shipped gcn.cjs
+  bytes: event order, tie controls S-a..S-f, a 44,044-pair brute force against a reference DISTINCT, zero young GCs
+  over 2,000,000 matches with a must-fail control, retention, the IPC guard). S1-DELTA adds 46 tests in total.
+  Re-pinned, counts unchanged: audit-g3 (20), audit-g0 (88), env-strip (27), ext-audit-alloc (55), nonpath-cr-refuse
+  (466; its [AD] self-test count 90 -> 106).
+- NEW `test/bytecode-budget-parity.test.mjs` (L12 G4, commit f304ee4; test-only, repo-only, ships nothing): 129 tests
+  (2 harness, 113 refusal rows, 2 self-test, 8 live, M8a-c, 1 teardown). Parity of bytecode-budget's mode-off output
+  (the refusals, both self-tests, the 8 live cases) against the frozen v1.5.1 root (commit 81cc8f6,
+  `bytecode-budget.sh` sha256-8 deeee04c). DETERMINISTIC.
+- CI (ci.yml, repo-only): the ubuntu `shellcheck` step is now a gate (8e33977, Q-E2-GATE):
+  `.github/shellcheck-baseline.txt` holds one line per shipped bash root and code (shellcheck 0.11.0); the step is red
+  when a count rises above its line, a pair is new or shellcheck is missing on an ubuntu leg, and a fall prints a
+  notice. 5942994 raises the `allocation-diff.sh` SC2004 line 5 -> 6 for the S1-DELTA root (Q-SC2004). macOS legs stay
+  skipped.
+- One local full `npm test` at 5942994 + the 1.5.2 release-step files (the release gate, 2026-12-11
+  17:10:19Z-17:48:09Z, node v26.8.2, darwin arm64, load1 1.43 at start, QUIET): 6607 tests, 6585 pass / 0 fail / 22
+  skip. A measurement, not a guarantee.
+
 ## [1.5.1] - 2026-12-11
 
 Patch: the import-audit CLI refusals and run-loop count (IA-B1), the import-audit driver holes and the end-marker

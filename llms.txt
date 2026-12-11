@@ -15,7 +15,7 @@ This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports ser
 
 ## Status
 
-Version 1.5.1 (2026-12-11), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
+Version 1.5.2 (2026-12-11), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
 
 Install (instructions; pick one):
 
@@ -162,10 +162,16 @@ change? Counts of GC events, never bytes.
 - Exit 0 SAME or ZERO, 1 DIFF or NONZERO, 2 NO-VERDICT. With --zero a young GC in every run is NONZERO even when
   the counts differ from run to run (`NONZERO -- young GC(s) in the window in every run (young per run <y1>,<y2>,..)`);
   a young GC in some runs only is NO-VERDICT (`null control: run k differs from run 1 (--zero: run 1 young a | run k young b)`).
-- A GC that the V8 stack guard runs at the guard's hand-over can read
-  `trace lost 1 GC line in run k (guard count c, trace c-1)`: NO-VERDICT
-  (exit 2, fail closed), rare (0 natural hits locally; CI sightings: LEDGER #138),
-  window unaffected.
+- A GC that lands between the guard's last profiler stop and the exit fence (count = trace + d, d within the window
+  match and the GC lines after the fence) is accepted and REPORTED:
+  `  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)` (it can stand
+  above a NO-VERDICT from a later run or check). Any other excess stays NO-VERDICT (exit 2, fail closed):
+  `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window <delta>, after the fence <a>)` or
+  `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)`; delta 0 keeps the plain
+  `(guard count <c>, trace <g>)` form (LEDGER #138).
+- fd 3: the guard owns it and writes one `<count> <delta>` line; writing to it or closing it reads `no guard count`
+  (an old one-field line too). A fork()ed child's fd 3 is the IPC channel: its guard writes none while it is
+  open, so a driver that forks reads `@@LITE-MARK gcn given twice`.
 - ZERO means less than one semi-space of young allocation in the
   window, not zero bytes. An allocation TurboFan scalar-replaces is not an
   allocation: ZERO is then the correct reading.
@@ -173,8 +179,16 @@ change? Counts of GC events, never bytes.
   `fs.writeSync(1, '@@LITE-MARK start\n')` and the same for `end`, written
   synchronously, before exit. Never use console.log or process.stdout in the
   driver. Warm up before `start`; a cold window over-reports.
-- Tier: the script logic is DETERMINISTIC (`--self-test`); a verdict on a user
+- Tier: the script logic is DETERMINISTIC (`--self-test`, 106 checks); a verdict on a user
   driver is STATISTICAL and REPORTED only.
+- Window-match residuals (Q = the guard's 2nd GCProfiler, R = a 3rd started right before the exit fence
+  `@@LITE-MARK gcn`; LEDGER #138 (j)): R1 a GC between R's start and the gcn write (its line before gcn) plus a lost
+  line or a GC the guard counts twice (its 1st and 2nd profiler), plus any line after gcn, reads as an accepted
+  window GC; R2 an R-only record whose key equals Q's last pre-window keys, unique in both lists, reads as a window
+  GC (an accept also needs a count fault); R3 a window GC whose key differs between Q and R reads delta 0 and is
+  refused; R4 a window GC whose fence printed no other GC line before gcn still reads the p = 0 NO-VERDICT; R5 a
+  window GC whose key equals a fence GC's reads NV and is refused; R6 after process.exit() before beforeExit delta
+  reads 0 and a window GC is refused.
 
 ### shape-diff (shape-diff.sh)
 
