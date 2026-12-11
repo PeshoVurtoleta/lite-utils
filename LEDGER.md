@@ -1196,6 +1196,25 @@ root read from history, or is a named control). Line numbers at 5ad23bd (src 44a
 `-b3a.txt`, `-b3b.txt`, `.handoff/sr-150-fix/REVIEW-b2-r1.md`, `REVIEW-b3a-r1.md`, `REVIEW-b3b-r1.md`; commits 02f5d92,
 aa213aa, 5ad23bd.
 
+**#244 suite-run --self-test J04: a SIGKILLed runner's orphans were reaped one by one, so the watchdog ran on into a
+`sleep 3` of its own (fixed in 1.5.0, Q-SR150CI-J04 option 1).** CI 48209155884 (aa213aa) macOS node 22, the step
+`suite-run --self-test`: `FAIL J04 ... orphans ended by ledger pid: some, left 1` (want `left 0`); macOS 24 / 26.8.2
+failed one unnamed check on the same run. The runner part of J04 held (exit 137, EOF within 2 s, 0 stderr bytes);
+only the self-test's own reap of what the killed runner left counted a survivor. Race 1 (CONFIRMED by the SR-CI1 teeth
+leg on fd5e719): st_reap SIGKILLed the ledger pids in ledger order, the watchdog's `sleep 8` before the watchdog
+subshell W, so W (alive, orphaned) ran on: TERM to the tool group, then a `sleep 3` that no ledger line named and that
+outlived st_dead's ~3 s wait. Race 2 (UNVERIFIED, no deterministic gate): `kill -0` answers for a zombie, so a killed
+orphan that a loaded host reaps late counted as alive. Fix (src/suite-run.sh st_live / st_reap at c5222eb): pass 1
+STOPs every verified ledger pid, pass 2 KILLs them; alive = kill -0 and ps stat not Z, an empty ps answer is live
+while kill -0 answers (fail closed, REVIEW-b-r1 DESIGN reject, Q-SR150CI-BREJ option 1); a FAIL names the survivors'
+commands. Not reproduced locally before the fix (2 slowed runs green). Rule: a reap of sibling processes stops them
+all before it kills any, so no process can act on a sibling's death. Ruled Q-SR150CI-J04 option 1 "Close both races"
+and Q-SR150CI-BREJ option 1 (maintainer, 2026-12-09, sr-150-ci). Tier: race 1 DETERMINISTIC (SR-CI1, a PATH ps shim
+that holds st_reap's ps calls on W until an event: red on fd5e719, green on NEW); race 2 REPORTED (CI only). Open: a
+SIGKILL of the self-test between st_reap's two passes leaves STOPped orphans (not gated). Line numbers at c5222eb.
+Evidence (local, untracked): `.handoff/sr-150-ci/` (SPEC-j04.md, REVIEW-b-r1.md, REVIEW-b-r2.md, RULED-in-burst.md),
+`.handoff/rel-150/ci/aa213aa-48209155884.txt`.
+
 ---
 
 ## C. CI / platform lessons
@@ -2183,6 +2202,29 @@ minor is DETERMINISTIC (canned rows with mutant Mr). Evidence (local, untracked)
 evidence/SHA256-drivers.txt, evidence/SHA256-probe.txt),
 `.handoff/research/post-1.0/neon-l9-verify/evidence/R3-gc-probe.tsv`,
 `.handoff/research/post-1.0/neon-l9-verify/VERIFY-neon-l9.md`, `.handoff/PROPOSAL-deopt-dependent.md`. Unit l9-rung.
+
+**#245 suite-run --self-test: the `--timeout 1` rows (P01-P03, S12) die when the host stalls the fake ~1 s, and a
+gate lost the failing line (narrowed in 1.5.1, Q-SRJ04-FIX option 1).** Gate ia152f (88fcde6 content, darwin, node
+26.8.2, bash 3.2.57, 2026-12-10 22:20:52Z-22:58:31Z, load rose to ~35): test/suite-run-selftest.test.mjs SR-CI1 red,
+`self-test: 1 check(s) FAILED (137 ok)`, SRCI_LOG reap-wait / child-stopped x3 (= every green run). The failing row is
+NOT recorded: the assertion message kept the last 4000 chars of stdout, and the FAIL line sat earlier. It was filed as
+J04 (#244) by its test's name. sr-j04 repro on 7219bde (root 1f36d5d0), SR-CI1's shim: 148 / 148 green under `yes`
+load up to ~40 and under a concurrent suite-run test storm (36 s each, load did not slow the self-test); 4 / 4 red at
+`nice -n 20` against 36 `yes` (~1680 s per self-test, ~47x): every run FAIL P01, P02, P03, one also S12, in two shapes
+-- `ledger pids 0` (+ exit 143 where P02 / P03 want 137 / 0: the watchdog's TERM after 1 s landed before the fake,
+which first calls `ps -o pgid=` through the shim, had logged its pids and set its trap) and `over 6 s` / `over 10 s`
+(st_to's $SECONDS bound). J04 failed 0 / 4 there. Host sleep ruled out for the gate window (pmset log, on AC). The
+gate's row is therefore MOST LIKELY one of P01-P03 / S12 (UNCONFIRMED: line lost). Fix: the fake sets its trap and
+logs its pids first; the four rows use `--timeout 3`, bounds 8 / 12 / 8 s; the self-test gate rows print every FAIL +
+want line at the top of their message; SR-CI2 holds the fake's pgid `ps` 1.5 s (red on 7219bde, green on NEW). This
+narrows the race (3x budget, fewer forks before readiness); it does not close it. Rule: a self-test row whose
+verdict needs a fake to be ready before a fixed timer fires is a timing race; and a gate message keeps every FAIL
+line, never only a tail. Ruled Q-SRJ04-FIX option 1 "Report + widen" (maintainer, 2026-12-11, sr-j04); declined
+"Readiness-gated retry" (close by design: an unready attempt is UNMEASURED and re-runs with the timeout doubled).
+Tier: SR-CI2 DETERMINISTIC (an event-free hold of 1.5 s against a 3 s budget: a margin, REPORTED as such); the
+starvation ranking REPORTED (4 runs, PRELIMINARY host, batch stopped early). Line numbers at 7219bde. Evidence
+(local, untracked): `.handoff/sr-j04/evidence/` (b1-b3 summaries, b4-PARTIAL.md), `.handoff/ia-144-fix/
+gate-evidence-ia152f/NPMTEST.log`.
 
 ---
 

@@ -47,12 +47,15 @@ audit fixes ship as 1.5.1.
 this line and publishes npm 1.5.1): the import-audit audit fixes (QM-2 (a)): the CLI refusals and run-loop count
 (IA-B1, d630dbe), the driver holes and the end-marker EAGAIN cause (IA-B2, 8d1d20c) with their documented limits
 (IA-B3, 88fcde6), and a narrower `--timeout` race in the suite-run `--self-test` (sr-j04, 950fcda).
-Next: the L12 bytecode-context and L9 deopt-dependent minors, then heap-count-diff. Release order after 1.5.1 =
-L12 bytecode-context -> L9 deopt-dependent -> heap-count-diff
-(maintainer 2026-12-10, verbatim "L12, then L9"; amends Q-HCD-SLOT (a)). The guard fix F-H1 is CLOSED per
-Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332 CI
-tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (research
-fh2-sandwich next, Q-FH1-H2 (b)); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
+Next: 1.5.2, the allocation-diff fh2 S1-DELTA patch (it fixes a false NO-VERDICT; no new flag; Q-S1-VER (a), maintainer
+2026-12-11: "1.5.2 patch after 1.5.1, before the L12 minor"), then the L12 bytecode-context and L9 deopt-dependent
+minors, then heap-count-diff. Release order after 1.5.1 = 1.5.2 S1-DELTA -> L12 bytecode-context -> L9 deopt-dependent
+-> heap-count-diff (maintainer 2026-12-10, verbatim "L12, then L9"; amends Q-HCD-SLOT (a)). Planned, with no release
+slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 + G1 plans APPROVED 2026-12-11,
+.handoff/plan-l8-l3-l11/; L3 lands before L11 on allocation-diff.sh). The guard fix F-H1 is CLOSED per Q-FH1-VERDICT (a)
+(2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332 CI tuples; the 4 count = g + 1
+sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich research, Q-FH1-H2 (b), is DONE;
+its S1-DELTA fix is the 1.5.2 patch above); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
 Baseline: `7f0ba7b initial commit` (one file, `inlining-budget-diff.sh`).
 
 ## 0. Scope
@@ -382,12 +385,14 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   7. heap-count-diff (L5 below): KEPT (Q-HCD (a), maintainer 2026-11-22), after 1.5.0 suite-run.
      STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
      -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
-     planner pass PENDING (maintainer's word); TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+     plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
+     (2026-12-11); coding waits for L12 and L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
      LEDGER #232.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
   ablation-run (L3 below) is not a minor: if ever wanted, a mode of deopt-diff / allocation-diff.
-  (L3 status: research DONE, RULED 6 / 6 (a), planner PENDING; see the L3 entry below, LEDGER #235.)
+  (L3 status: research DONE, RULED 6 / 6 (a), G0 + G1 plans APPROVED 2026-12-11; see the L3 entry
+  below, LEDGER #235.)
   Known-answer corpus (maintainer 2026-11-26, after 1.2.0: "different mock tests - different shape changes, detection,
   same for all scripts. Easily can detect bugs and anyone can run to see"): a set of small runnable programs, each
   with a known answer, covering every tool (bytecode-budget, inlining-budget-diff, deopt-diff, allocation-diff, ic-diff,
@@ -445,7 +450,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   escape-analysis item. Probe that the `--no-` forms are accepted.
   STATUS: research DONE 2026-12-10 (r-l3); PROPOSAL-l3-ablation.md RULED 6 / 6 (a) (Q-L3-SHAPE / -VERDICT /
   -INLONLY / -FLAGS / -LIVENESS / -SLOT); claims review APPROVED r3; Q-L3-SLOT's condition (L8 ruled) is met (L8 RULED
-  2026-12-10); planner pass PENDING (maintainer's word); LEDGER #235.
+  2026-12-10); G0 + G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l3-v3.md); no release slot ruled;
+  LEDGER #235.
 - L4 optimized-code size diff: machine-code size per function per tier from `--log-code` records;
   reuses ic-diff's code-creation parser.
   C6 real-code rung input (LiteSignal, research/signal/README.md, UNVERIFIED claim of a 2026-11-26 audit):
@@ -470,7 +476,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   allocation from survival / promotion. GC-timing dependent: REPORTED only, never a verdict (S-5).
   STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
   -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
-  planner pass PENDING (maintainer's word); TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+  plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
+  (2026-12-11); coding waits for L12 and L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
   LEDGER #232.
 - L6 suite-wide runner: run the shipped bash tools over every package's drivers; store the
   REPORTED tables as a per-package baseline.
@@ -530,10 +537,10 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   says AllocCall (it said "multiset of Allocate" before 2026-12-10). Banner (Q-L8-BANNER (a)): the structural
   anchor plus a per-major allowlist (v22
   `V8.TFTurboshaftRecreateSchedule`; v24 / v26 / v27 `V8.TFTurboshaftSpecialRPOScheduling`); an unknown banner or
-  a major with no row is NO-VERDICT naming the banner. Planner PENDING (maintainer's word); its TASK 0 =
-  Q-L8-WARMUP natives-free dispatch check (fold note: natives-free dispatch and --no-concurrent-recompilation, 6
-  nodes, K=10; reopens WARMUP if it drifts or reads 0 units); optional real-code rung first (r-l8 NEXT (1));
-  LEDGER #233.
+  a major with no row is NO-VERDICT naming the banner. G0 + G1 plans APPROVED 2026-12-11
+  (.handoff/plan-l8-l3-l11/plans/PLAN-l8-v3.md); its TASK 0 = Q-L8-WARMUP natives-free dispatch check (fold note:
+  natives-free dispatch and --no-concurrent-recompilation, 6 nodes, K=10; reopens WARMUP if it drifts or reads 0
+  units); optional real-code rung first (r-l8 NEXT (1)); LEDGER #233.
 - L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) is a documented "Not
   detected" of deopt-diff. A deopt-diff minor / patch item after 1.2.1: probe its grammar on 22-27, attribute it to the
   target, A/A, must-fail.
@@ -579,8 +586,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   LiteSignal session): "Add L11, research later" -- a lead after 1.3.0 code-size-diff; a research burst comes first;
   every jsvu download needs the maintainer's OK each time, none is pre-approved. No current verdict is wrong.
   STATUS: researched 2026-12-10 (r-l11), RULED 5 / 5 (a) (PROPOSAL-l11-ptr-compr.md: Q-L11-D8RUN / -SCOPE /
-  -IDENTITY / -GUARD / -CI); allocation-diff --d8 planner next (maintainer's word); claims review r3
-  REJECTED 1 LITERAL, fix applied verbatim, closed by text (not re-reviewed); LEDGER #236 / #237.
+  -IDENTITY / -GUARD / -CI); allocation-diff --d8 G0 + G1 plans APPROVED 2026-12-11
+  (.handoff/plan-l8-l3-l11/plans/PLAN-l11-v2.md); claims review r3 REJECTED 1 LITERAL, fix applied verbatim, closed by
+  text (not re-reviewed); LEDGER #236 / #237.
 - L12 bytecode context report (lead, 2026-11-28, from LiteSignal LEDGER #70 / #81 / #34; maintainer "yes, record";
   triage .handoff/research/post-1.0/REVIEW-signal-inputs-2.md): a `bytecode-budget.sh` mode reporting, per function,
   the context size (`CreateFunctionContext`), the count of `*ContextSlotNoCell` stores (a context slot without a cell;

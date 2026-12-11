@@ -933,19 +933,19 @@ from private-copy runs at d630dbe, node v26.8.2, 2026-12-10:
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
 file is that file's own summary in one `node --test` run of the 18 files
-(2026-12-06, node v26.8.2, macOS arm64, tree 46e60c9 + the 1.4.3 release-step files, right after the release gate:
-18 files, 761 tests, 761 pass / 0 fail / 0 skip, 155 s; a measurement, not a guarantee). On node 22, a refusal leg,
-the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
+(2026-12-06, node v26.8.2, macOS arm64, tree 46e60c9 + the 1.4.3 release-step files, right after the 1.4.3 release
+gate: 18 files, 761 tests, 761 pass / 0 fail / 0 skip, 155 s; a measurement, not a guarantee). On node 22, a refusal
+leg, the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 47 tests, 2 pass / 45 skip).
 
-- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129 in the run above; 152 at d630dbe,
-  IA-B1 (node v26.8.2, 2026-12-10)) and `test/import-audit-attacks.test.mjs` (19): the verdict and record
-  assertions, the CLI refusals (flags, `--out`, node majors), the stub-node call list and the forgery / attack rows.
+- `test/import-audit-assert.test.mjs` (16), `test/import-audit-cli.test.mjs` (129 in the run above; 154 at 16e7f32
+  (node v26.8.2, 2026-12-11)) and `test/import-audit-attacks.test.mjs` (19): the verdict and record assertions, the
+  CLI refusals (flags, `--out`, node majors), the stub-node call list and the forgery / attack rows.
 - `test/import-audit-probes-core.test.mjs` (98), `test/import-audit-probes-merged.test.mjs` (43) and
   `test/import-audit-probes-premise.test.mjs` (74): the probe rows of the audited surfaces and their premise checks,
   with the shared rows in `test/import-audit-rows.mjs`.
 - `test/import-audit-fsview.test.mjs` (18), `test/import-audit-rootsleep.test.mjs` (11) and
-  `test/import-audit-census.test.mjs` (40): the ESM view of `node:fs` / `node:url` / `node:async_hooks`, the watchdog,
-  and the census of the row tables.
+  `test/import-audit-census.test.mjs` (40 in the run above; 42 at 16e7f32 (node v26.8.2, 2026-12-11)): the ESM view of
+  `node:fs` / `node:url` / `node:async_hooks`, the watchdog, and the census of the row tables.
 - `test/import-audit-awk-units.test.mjs` (5 in the run above; 10 at IA-B2, root bb3b528b): the END blocks of the root's
   TRACE_AWK and FD3_CHECK_AWK on fixed input
   (3 rows, each with an in-file must-fail twin), the `A6-hang-tla` probe-row token, and a lanes row; ci.yml's ubuntu
