@@ -23,7 +23,8 @@ import { probeAwk, buildNulCutAwk, nulTmpDir } from './nul-awk.mjs';
 import { capSync, armCap, noTimeout } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'allocation-diff.sh');
-const C = 90;   // 90 since b123 added checks 86-90 IL1-IL5 (Q-B123-GCSET). Self-test ok lines at b100 GA-B1a (src 54d474c1 / root 4831c3ac, sha256; 76 at B2a 00ab0dac / 8e795263,
+const C = 106;  // 106 since s1-delta rung 2 added checks 91-106 S1-1..S1-16 (PLAN-s1-delta TASK 4; src 77ce6ca1 / root
+                // 1ed70f8d). 90 since b123 added checks 86-90 IL1-IL5 (Q-B123-GCSET). Self-test ok lines at b100 GA-B1a (src 54d474c1 / root 4831c3ac, sha256; 76 at B2a 00ab0dac / 8e795263,
                 // 78 since G5 B1 added checks 77 / 78, 79 since b43 G-ENV added check 79 Q-ENV, 83 since b63 g3 B1 added
                 // checks 80-83 R6 / PRETEN / R26 / R8, 85 since b100 GA-B1a added checks 84 / 85 Q-ADZ-NC); a new check
                 // moves this literal
@@ -77,7 +78,7 @@ const M_PRETEN_PIN = [[PRETEN_PIN, PRETEN_PIN.replace(' --no-allocation-site-pre
 const M_R8 = [[R8_Y, "ycount() { printf '%s\\n' \"$1\" | grep -c '^Y ' || true; }\n"]];
 const M_WORKER = [[WORKER_LINE, '']];
 
-// The 85 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
+// The C self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
 const ROW = [null,
     /*  1 */ "A1' records: 2",
     /*  2 */ 'A1 records: every',
@@ -125,7 +126,7 @@ const ROW = [null,
     /* 44 */ 'A6 e2e: count 7',
     /* 45 */ 'A6 e2e: count 5',
     /* 46 */ 'A6 e2e: fd',
-    /* 47 */ 'A14(b) e2e: 16',
+    /* 47 */ 'A14(b) e2e: 26',   // s1-delta rung 1: 16 HEAD bodies in the 2-field form + 10 new (was 'A14(b) e2e: 16')
     /* 48 */ 'e2e: a count',
     /* 49 */ 'A13 e2e: a torn',
     /* 50 */ 'A13 e2e: a driver-written',
@@ -169,6 +170,23 @@ const ROW = [null,
     /* 88 */ 'IL3 records:',
     /* 89 */ 'IL4 records:',
     /* 90 */ 'IL5 records:',
+    // s1-delta rung 2 (PLAN-s1-delta TASK 4, ASSERTIONS A1-A3): S1-1..S1-16 ('S1-1 ' alone would also prefix S1-10..16)
+    /* 91 */ 'S1-1 records',
+    /* 92 */ 'S1-2 records',
+    /* 93 */ 'S1-3 A1',
+    /* 94 */ 'S1-4 A1',
+    /* 95 */ 'S1-5 A2',
+    /* 96 */ 'S1-6 A2',
+    /* 97 */ 'S1-7 A2',
+    /* 98 */ 'S1-8 A2',
+    /* 99 */ 'S1-9 A2',
+    /* 100 */ 'S1-10 A3',
+    /* 101 */ 'S1-11 A3',
+    /* 102 */ 'S1-12 A3',
+    /* 103 */ 'S1-13 D4',
+    /* 104 */ 'S1-14 e2e',
+    /* 105 */ 'S1-15 e2e',
+    /* 106 */ 'S1-16 e2e',
 ];
 // b123 Q-B123-GCSET (a): the GC_AWK ` (interleaved)` drop line (the M-il-* / IL_TEETH anchor)
 const IL_LINE = '  if (k == k0) { kb = k; if (sub(/ \\(interleaved\\)$/, "", kb) && (kb == "Scavenge" || kb == "Minor Mark-Sweep")) k = kb }\n';
@@ -304,7 +322,23 @@ test('allocation-diff --self-test: the ROW table names each printed row in order
 // are built from the three judge loops exactly as mutants.py builds them (P0 = the p loop, C0 = the count loop, O0 = the
 // O loop).
 const P0 = "  for ((i = 0; i < n; i++)); do\n    if [[ ${jp[$i]} == 0 ]]; then JWHY=\"no GC line between @@LITE-MARK end and the tool's exit fence in run $((i + 1))\"; return 0; fi\n  done\n";
-const C0 = "  for ((i = 0; i < n; i++)); do\n    c=${JCNT[$i]:-}\n    if [[ -z \"$c\" ]]; then JWHY=\"no guard count in run $((i + 1))\"; return 0; fi\n    g=$((10#${jg[$i]})); c=$((10#$c))\n    if ((g < c)); then\n      d=$((c - g)); w=lines; [[ $d != 1 ]] || w=line\n      JWHY=\"trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g)\"; return 0\n    fi\n    if ((g > c)); then\n      d=$((g - c)); w=lines; [[ $d != 1 ]] || w=line\n      JWHY=\"$d GC $w in run $((i + 1)) the guard did not count (guard count $c, trace $g)\"; return 0\n    fi\n  done\n";
+// C0 re-anchored by s1-delta B3: the count loop with rung 2's D4 arm (delta / a / NV, the JNOTE accept) inside g < c
+const C0 = "  for ((i = 0; i < n; i++)); do\n    c=${JCNT[$i]:-}\n    if [[ -z \"$c\" ]]; then JWHY=\"no guard count in run $((i + 1))\"; return 0; fi\n    g=$((10#${jg[$i]})); c=$((10#$c))\n    if ((g < c)); then\n      d=$((c - g)); w=lines; [[ $d != 1 ]] || w=line\n" +
+    "      # D4: delta NV -> a tie, refused; d <= delta and d <= a -> the first d lines after gcn count toward this match only\n" +
+    "      # (never Y / O, p or the null control); else delta 0 -> the text as before, delta >= 1 -> it names delta and a\n" +
+    "      t=${JDLT[$i]:-}\n" +
+    "      if [[ $t == NV ]]; then JWHY=\"trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g, window match a tie)\"; return 0; fi\n" +
+    "      t=$((10#$t)); f=$((10#${ja[$i]}))\n" +
+    "      if ((d <= t && d <= f)); then\n" +
+    "        JNOTE=\"${JNOTE}run $((i + 1)) guard count $c = trace $g + $d GC $w after the exit fence (window $t)\"$'\\n'; continue\n" +
+    "      fi\n" +
+    "      if ((t == 0)); then JWHY=\"trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g)\"; return 0; fi\n" +
+    "      JWHY=\"trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g, window $t, after the fence $f)\"; return 0\n" +
+    "    fi\n    if ((g > c)); then\n      d=$((g - c)); w=lines; [[ $d != 1 ]] || w=line\n      JWHY=\"$d GC $w in run $((i + 1)) the guard did not count (guard count $c, trace $g)\"; return 0\n    fi\n  done\n";
+// s1-delta rung 2 (D3): the GC_AWK after-gcn rule now skips GC-prefixed lines (they reach the grammar and `a`); the BEGIN
+// line inits a. M17 / W2 / W4 re-anchored on them (same defect, new text)
+const ST3_LINE = "st == 3 && !/^\\[[0-9]+:0x/ { if ($0 == \"@@LITE-MARK gcn\") x(\"@@LITE-MARK gcn given twice\"); next }";
+const BEGIN_LINE = "BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0; a = 0 }";
 const O0 = "  for ((i = 0; i < n; i++)); do\n    o=$(printf '%s\\n' \"${JREC[$i]}\" | awk '!f && /^O /{ print substr($0, 3); f = 1 }')\n    if [[ -n \"$o\" ]]; then JWHY=\"old-generation GC in the window in run $((i + 1)) ($o)\"; return 0; fi\n  done\n";
 // b100 Q-ADZ-NC (PLAN-GA TASK 4): judge()'s --zero class loop (young 0 vs young >= 1 of run k vs run 1, right after the
 // O loop), the multiset loop's --zero bypass (JEQ = 0, no NO-VERDICT) and the two NONZERO lines: the M-znc-* / M-zline-* /
@@ -367,8 +401,8 @@ const B2 = [
         [["; (GC in old space requested)?$/) {",
           "; (GC in old space requested)?/) {"]]],
     ["M17", [1, 28], "lines after gcn counted",
-        [["st == 3 { if ($0 == \"@@LITE-MARK gcn\") x(\"@@LITE-MARK gcn given twice\"); next }",
-          "st == 3 && /^\\[[0-9]+:0x/ { g++; p++; next }\nst == 3 { if ($0 == \"@@LITE-MARK gcn\") x(\"@@LITE-MARK gcn given twice\"); next }"]]],
+        [[ST3_LINE,
+          "st == 3 && /^\\[[0-9]+:0x/ { g++; p++; next }\n" + ST3_LINE]]],
     ["M18", [9], "collector group widened",
         [["; (GC in old space requested)?$/) {",
           "; ([A-Za-z][A-Za-z ]*)?$/) {"]]],
@@ -382,14 +416,14 @@ const B2 = [
         [["st == 1 && /\\[[0-9]+:0x/ {",
           "0 && /\\[[0-9]+:0x/ {"]]],
     ["W2", [11, 50], "gcn twice not flagged",
-        [["st == 3 { if ($0 == \"@@LITE-MARK gcn\") x(\"@@LITE-MARK gcn given twice\"); next }",
-          "st == 3 { next }"]]],
+        [[ST3_LINE,
+          "st == 3 && !/^\\[[0-9]+:0x/ { next }"]]],
     ["W3", [12], "no-start X dropped",
         [["if (!ss) x(\"no @@LITE-MARK start\"); else",
           "if (0) x(\"no @@LITE-MARK start\"); else"]]],
     ["W4", [13, 41], "CR stripped before matching",
-        [["BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0 }",
-          "BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0 }\n{ sub(/\\r$/, \"\") }"]]],
+        [[BEGIN_LINE,
+          BEGIN_LINE + "\n{ sub(/\\r$/, \"\") }"]]],
     ["W5", [27], "gcn-missing X only before end",
         [["  if (st < 3) {\n",
           "  if (st < 2) {\n"]]],
@@ -459,12 +493,14 @@ const B2 = [
     ["G6", [52], "count after O",
         [[P0 + C0 + O0,
           P0 + O0 + C0]]],
-    ["G7", [51], "count before p",
+    // row 103 (S1-13: p = 0 with an acceptable '4 1') added by s1-delta B3: the count loop first records the D5 note
+    ["G7", [51, 103], "count before p",
         [[P0 + C0,
           C0 + P0]]],
     ["G8", [47], "count regex unanchored",
-        [["CNT_RE=$'^(0|[1-9][0-9]{0,8})\\n$'",
-          "CNT_RE='([0-9]+)'"]]],
+        // re-anchored by s1-delta B3 on rung 1's 2-field CNT_RE (D1); the same defect: no ^ / \n$ anchors, any digit run
+        [["CNT_RE=$'^(0|[1-9][0-9]{0,8}) (0|[1-9][0-9]{0,8}|NV)\\n$'",
+          "CNT_RE='([0-9]+) ([0-9]+|NV)'"]]],
     ["G9", [47], "NUL length check dropped",
         [["[[ \"${#c}\" == \"$sz\" && \"$c\" =~ $CNT_RE ]]",
           "[[ \"$c\" =~ $CNT_RE ]]"]]],
@@ -625,7 +661,7 @@ const NEW = [
     ['M-zline-old', [84], 'JEQ = 0 prints the old NONZERO line', [[ZN_NEW, ZN_OLD]]],
     ['M-zline-new', [19, 83], 'every NONZERO prints the new line', [['      if [[ $JEQ == 1 ]]; then\n', '      if [[ $JEQ == 2 ]]; then\n']]],
     ['M-order', [52], '--zero class loop above the guard-count loop', [[C0 + O0 + ZL, ZL + C0 + O0]]],
-    ['M-jeq-noreset', [19, 72, 83], 'judge() does not reset JEQ = 1', [['  JV=NO-VERDICT; JWHY=""; JEQ=1\n', '  JV=NO-VERDICT; JWHY=""\n']]],
+    ['M-jeq-noreset', [19, 72, 83, 93, 94, 99, 104], 'judge() does not reset JEQ = 1', [['  JV=NO-VERDICT; JWHY=""; JEQ=1; JNOTE=""\n', '  JV=NO-VERDICT; JWHY=""; JNOTE=""\n']]],   // re-anchored s1-delta B3 (rung 2 added JNOTE=""; kills S1-3 / S1-4 / S1-9 / S1-14 too: each reaches the --zero NONZERO line, which reads JEQ)
     // b123 Q-B123-GCSET (a): one mutant per new behaviour (IL_LINE = the GC_AWK drop line, once in the root)
     ['M-il-drop', [86, 87], 'the ` (interleaved)` drop removed (the HEAD 388d7c0 behaviour)', [[IL_LINE, '']]],
     ['M-il-young', [88], 'the young-base check removed (an old kind drops ` (interleaved)` too)',
@@ -638,7 +674,34 @@ const NEW = [
 ];
 // the b100 Q-ADZ-NC mutants: red on their designed rows AND on no other row (PLAN-GA TASK 4)
 const EXACT = new Set(['M-znc-ms', 'M-znc-off', 'M-znc-run2', 'M-znc-last', 'M-zline-old', 'M-zline-new', 'M-order', 'M-jeq-noreset']);
-const MUTANTS = [...B2, ...NEW];
+// s1-delta (PLAN-s1-delta TASK 5): rung 2's mutants (.handoff/s1-delta/evidence/B2/mutants/*.patch, run-mutants.sh's
+// mutants.tsv), each bound to the S1 rows its SUMMARY.txt line shows red on bash 3.2 (and on bash 5 for S1-M12 / DLA /
+// DLB, where only the rows red on both bashes are designed). Rung 2's M4 / M7 / M12 are S1-M4 / S1-M7 / S1-M12 here
+// (the B2 table already holds M4 / M7 / M12). AFT is the one mutant that designs row 91 (S1-1: `a` counted at all).
+const S1_ACCEPT = 'if ((d <= t && d <= f)); then';
+const S1_TIE = 'if [[ $t == NV ]]; then JWHY="trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g, window match a tie)"; return 0; fi';
+const S1_GRAM = 'if (st != 3) x("GC line does not match the --trace-gc grammar"); next';
+const S1_DLT = 'RUN_DLT=${BASH_REMATCH[2]}; fi';
+const S1M = [
+    ['SM1', [96, 102, 104, 105, 106], 'accept d <= delta (a dropped)', [[S1_ACCEPT, 'if ((d <= t)); then']]],
+    ['SM2', [95, 97], 'accept d <= a (delta dropped)', [[S1_ACCEPT, 'if ((d <= f)); then']]],
+    ['SM3', [100], 'NV read as delta 0', [[S1_TIE, 'if [[ $t == NV ]]; then t=0; fi']]],
+    ['SM3b', [100], 'NV accepted (read as delta d)', [[S1_TIE, 'if [[ $t == NV ]]; then t=$d; fi']]],
+    ['SM4', [92, 102], 'a counted on the prefix only (a non-grammar line after gcn counts)', [[S1_GRAM, 'if (st != 3) x("GC line does not match the --trace-gc grammar"); else a++; next']]],
+    ['SM5', [101], 'old one-field count accepted as delta 0',
+        [["(0|[1-9][0-9]{0,8}) (0|[1-9][0-9]{0,8}|NV)\\n$'", "(0|[1-9][0-9]{0,8})( (0|[1-9][0-9]{0,8}|NV))?\\n$'"],
+         [S1_DLT, 'RUN_DLT=${BASH_REMATCH[3]:-0}; fi']]],
+    ['S1-M4', [98, 99, 100], 'CNT_RE without NV (an NV count file reads no guard count)', [["(0|[1-9][0-9]{0,8}|NV)\\n$'", "(0|[1-9][0-9]{0,8})\\n$'"]]],
+    ['S1-M7', [93, 94, 95, 96, 97, 100, 102, 104, 105, 106], 'delta read from the count field', [[S1_DLT, 'RUN_DLT=${BASH_REMATCH[1]}; fi']]],
+    ['S1-M12', [105], 'the after side keeps no delta (DL1 never appended)', [['CN1+=("$RUN_CNT"); DL1+=("$RUN_DLT");', 'CN1+=("$RUN_CNT");']]],
+    ['DLA', [105], 'the after side judged with the before deltas', [['JCNT=("${CN1[@]}"); JDLT=("${DL1[@]}")', 'JCNT=("${CN1[@]}"); JDLT=("${DL0[@]}")']]],
+    ['DLB', [106], 'the before side judged with the after deltas', [['JCNT=("${CN0[@]}"); JDLT=("${DL0[@]}"); judge; VB', 'JCNT=("${CN0[@]}"); JDLT=("${DL1[@]}"); judge; VB']]],
+    ['JD0', [104], 'delta of run 1 read for every run', [['t=${JDLT[$i]:-}', 't=${JDLT[0]:-}']]],
+    ['JA0', [104], 'a of run 1 read for every run', [['f=$((10#${ja[$i]}))', 'f=$((10#${ja[0]}))']]],
+    ['JAP', [94, 96, 97, 102, 104, 105, 106], 'a read from the p field of the G record', [['ja[$i]=${BASH_REMATCH[3]}', 'ja[$i]=${BASH_REMATCH[2]}']]],
+    ['AFT', [91, 92, 93, 94, 96, 97, 104, 105, 106], 'a never counted (grammar lines after gcn skipped)', [['if (st == 3) { a++; next }', 'if (st == 3) { next }']]],
+];
+const MUTANTS = [...B2, ...NEW, ...S1M];
 const NONROOT = new Set(['B2h']);
 
 // R8 drops the script's own trap rm: the self-test row 55 run with TMPDIR unset then leaves /tmp/allocation-diff.XXXXXX
@@ -1181,7 +1244,13 @@ function a1Rig() {
     const node = join(d, 'node');
     writeFileSync(node, [`#!${bash}`, 'case "$1" in --version) echo v22.23.4; exit 0 ;;',
         "  --v8-options) printf '%s\\n' '  --expose-gc (expose gc extension)' '        type: bool  default: --no-expose-gc'; exit 0 ;; esac",
-        'cat ./trace.txt', 'cat ./count >&3', 'exit 0', ''].join('\n'));
+        'cat ./trace.txt',
+        // s1-delta D1: the fd-3 line in the contract of the guard preload this run was handed: `<count> 0` when the
+        // --require file is the S1 preload (it holds `function gcnMatch(`), else HEAD's one-field `<count>` (the history
+        // roots of the parity rows read that one; a 2-field line there would be "no guard count")
+        'req=""; pv=""; for a in "$@"; do if [ "$pv" = --require ]; then req=$a; fi; pv=$a; done',
+        'if [[ -n $req && $(<"$req") == *"function gcnMatch("* ]]; then two=" 0"; else two=""; fi',
+        'printf "%s%s\\n" "$(cat ./count)" "$two" >&3', 'exit 0', ''].join('\n'));
     chmodSync(node, 0o755);
     mkdirSync(join(d, 'tmp'));
     let k = 0;
@@ -1295,10 +1364,12 @@ const A1_LIVE_DRIVER = ["const fs = require('fs');", 'const keep = new Array(102
     'for (let i = 0; i < 300000; i++) keep[i & 1023] = hot(i);', "fs.writeSync(1, '@@LITE-MARK end\\n');", ''].join('\n');
 // b98 U8c (Q-B97-L2FIX (a), FINDING-b97-L2TRACE): every live row runs with --out <its mkdtemp>/out; on a guard
 // NO-VERDICT the run's raw stdout (the GC lines around end / gcn) becomes r.diag, so a CI sighting names H1 / H2 / H3.
-// guardNv: the FIRST `  NO-VERDICT -- <side>: ` line whose reason is one of judge()'s 3 guard strings
+// guardNv: the FIRST `  NO-VERDICT -- <side>: ` line whose reason is one of judge()'s 3 guard strings (trace lost with or without a D4 suffix)
 // (src/allocation-diff.sh judge(); singular "line" exactly when d = 1), anchored; else null. c, g null for "no guard count".
 const GNV_LINE = /^ {2}NO-VERDICT -- (before|after|driver): (.*)$/;
-const GNV_LOST = /^trace lost (\d+) GC (lines?) in run (\d+) \(guard count (\d+), trace (\d+)\)$/;
+// s1-delta D4 (B3): "trace lost" also carries one of the two window-match suffixes judge() prints for count > g -- ",
+// window <delta>, after the fence <a>" (delta >= 1, a canonical decimal each) or ", window match a tie" (delta NV)
+const GNV_LOST = /^trace lost (\d+) GC (lines?) in run (\d+) \(guard count (\d+), trace (\d+)(?:, window [1-9]\d*, after the fence (?:0|[1-9]\d*)|, window match a tie)?\)$/;
 const GNV_UNCOUNTED = /^(\d+) GC (lines?) in run (\d+) the guard did not count \(guard count (\d+), trace (\d+)\)$/;
 const GNV_NONE = /^no guard count in run (\d+)$/;
 function guardNv(stdout) {
@@ -1354,11 +1425,16 @@ function guardDump(outDir, nv) {
 // "no guard count"); g = a+b+c for the runs judge() passed (the runs before that one, or every run of a ZERO / NONZERO
 // verdict: judge checked count == g there); `?` after it and on any other outcome (fail closed: no count judge did not
 // check). A raw file that cannot be read -> `run k raw missing`; a missing mark -> `run k no <mark>`, no number. Never throws.
+// s1-delta D5 (B3, REVIEW-B2-r1 carry): a run judge() accepted as count = g + d prints its REPORTED note line; for such a
+// run C is the note's guard count (the count judge checked), never g.
+const F64_NOTE = /^ {2}driver: run (\d+) guard count (\d+) = trace \d+ \+ \d+ GC lines? after the exit fence \(window \d+\)$/;
 function f64Base(outDir, stdout, runs) {
     const head = `D-F64 baseline (${process.version} ${process.platform}/${process.arch}): `;
     try {
         const nv = guardNv(stdout);
         const judged = !nv && /^VERDICT (ZERO|NONZERO)$/m.test(String(stdout));
+        const acc = {};
+        for (const l of String(stdout).split('\n')) { const m = F64_NOTE.exec(l); if (m) acc[m[1]] = m[2]; }
         const parts = [];
         for (let k = 1; k <= runs; k++) {
             let txt;
@@ -1369,9 +1445,10 @@ function f64Base(outDir, stdout, runs) {
             const miss = at.indexOf(0);
             if (miss >= 0) { parts.push(`run ${k} no ${GNV_MARKS[miss]}`); continue; }
             const g = String(n[0] + n[1] + n[2]);
+            const gc = acc[k] !== undefined ? acc[k] : g;   // the count judge checked: g, or the accepted c = g + d
             let c = '?';
-            if (nv && nv.side === 'driver') c = k < nv.k ? g : k === nv.k ? (nv.c === null ? 'none' : String(nv.c)) : '?';
-            else if (judged) c = g;
+            if (nv && nv.side === 'driver') c = k < nv.k ? gc : k === nv.k ? (nv.c === null ? 'none' : String(nv.c)) : '?';
+            else if (judged) c = gc;
             parts.push(`run ${k} ${n.join('/')} count ${c}`);
         }
         return head + parts.join('; ');
@@ -1490,7 +1567,11 @@ test('allocation-diff Q-RL-PRETEN live L1 teeth (A5 mutant twin): the root minus
 // count c, trace c-1)' with the counts line still young 0,0,0 / old 0 (the A2 control stays proven). Returns 'zero' or
 // 'guard1'; anything else throws AssertionError. Both branches: the head pin line, one counts line, A3.
 const L2_COUNTS = /^ {2}driver: run 1 young 0, old 0 in the window; .*; young per run 0,0,0$/;
-const L2_GUARD1 = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-3]) \(guard count (\d+), trace (\d+)\)$/;
+// s1-delta D4 (B3): the same "trace lost 1" class with judge()'s window-match suffixes; for d = 1 a refused delta >= 1 has
+// a = 0, so the window suffix is ", window <delta>, after the fence 0" (delta canonical, >= 1) or ", window match a tie"
+const L2_GUARD1 = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-3]) \(guard count (\d+), trace (\d+)(?:, window [1-9]\d*, after the fence 0|, window match a tie)?\)$/;
+// the HEAD (81cc8f6) L2_GUARD1, inlined: the parity half of the D4 fixtures below
+const L2_GUARD1_HEAD = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-3]) \(guard count (\d+), trace (\d+)\)$/;
 function l2Ok(r) {
     const m = r.msg === undefined ? r.out : r.msg;
     assert.ok(r.L.some((l) => l.startsWith(G3_PIN_HEAD) && l.endsWith(G3_PIN_TAIL)), 'the head pin line\n' + m);
@@ -1551,7 +1632,11 @@ const L2_PASS = [
     ['the CI sighting verbatim', l2Fx(2), 'guard1'],
     ['run 3 (guard count 14, trace 13)', l2Fx(2, l2Reason('trace lost 1 GC line in run 3 (guard count 14, trace 13)')), 'guard1'],
     ['a ZERO run', l2Fx(0, L2_ZERO), 'zero'],
+    // s1-delta D4 (L2_D4: the HEAD L2_GUARD1 refuses both)
+    ['D4 window text (window 1, after the fence 0)', l2Fx(2, l2Reason('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1, after the fence 0)')), 'guard1'],
+    ['D4 tie text, run 2', l2Fx(2, l2Reason('trace lost 1 GC line in run 2 (guard count 13, trace 12, window match a tie)')), 'guard1'],
 ];
+const L2_D4 = L2_PASS.slice(-2);
 const L2_FAIL = [
     ['(i) old-generation reason', l2Fx(2, l2Reason('old-generation GC in the window in run 1 (Mark-Compact)'))],
     ['(i) no guard count', l2Fx(2, l2Reason('no guard count in run 1'))],
@@ -1571,6 +1656,13 @@ const L2_FAIL = [
     ['status 0 with VERDICT NO-VERDICT (no NO-VERDICT line)', l2Fx(0, [L2_ZERO[0]])],
     ['status 0, VERDICT ZERO, a NO-VERDICT line', l2Fx(0, [L2_ZERO[1]])],
     ['two NO-VERDICT lines', l2Fx(2, [[L2_CI_NV, L2_CI_NV + '\n' + L2_CI_NV.replace('run 1 (guard count 13, trace 12)', 'run 2 (guard count 13, trace 12)')]])],
+    // s1-delta D4 mis-shapes: an accepted shape (a 1 >= d), window 0, a leading zero, 2 lines with a tie, a tail, trace != count - 1
+    ['D4 window 1, after the fence 1 (judge accepts that run)', l2Fx(2, l2Reason('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1, after the fence 1)'))],
+    ['D4 window 0, after the fence 0', l2Fx(2, l2Reason('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 0, after the fence 0)'))],
+    ['D4 window 01', l2Fx(2, l2Reason('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 01, after the fence 0)'))],
+    ['D4 tie, 2 GC lines', l2Fx(2, l2Reason('trace lost 2 GC lines in run 1 (guard count 14, trace 12, window match a tie)'))],
+    ['D4 tie with a tail', l2Fx(2, l2Reason('trace lost 1 GC line in run 1 (guard count 13, trace 12, window match a tie) x'))],
+    ['D4 window, trace != count - 1 (13, 11)', l2Fx(2, l2Reason('trace lost 1 GC line in run 1 (guard count 13, trace 11, window 1, after the fence 0)'))],
 ];
 test(`allocation-diff Q-B97-L2ROW canned pin (no spawn): l2Ok -> ${L2_PASS.length} fixtures pass ('guard1' / 'zero'), ${L2_FAIL.length} throw AssertionError (another reason, 2 lines lost, young > 0, uncounted, trace != count - 1, status, verdict, head pin, A3, two NO-VERDICT)`, (t) => {
     for (const [n, fx, want] of L2_PASS) assert.equal(l2Ok(fx), want, n);
@@ -1590,6 +1682,17 @@ test('allocation-diff Q-B97-L2ROW parity (no spawn): the HEAD strict L2 body thr
     l2Strict(l2Fx(0, L2_ZERO));
     assert.deepEqual([l2Ok(l2Fx(2)), l2Ok(l2Fx(0, L2_ZERO))], ['guard1', 'zero']);
 });
+test('allocation-diff s1-delta D4 L2 parity (no spawn): the HEAD L2_GUARD1 refuses both D4 fixtures l2Ok accepts; the CI sighting text matches both regexes', () => {
+    assert.equal(L2_D4.length, 2);
+    for (const [n, fx] of L2_D4) {
+        const nv = fx.L.filter((l) => l.startsWith('  NO-VERDICT -- '));
+        assert.equal(nv.length, 1, n);
+        assert.equal(L2_GUARD1_HEAD.test(nv[0]), false, n);
+        assert.equal(L2_GUARD1.test(nv[0]), true, n);
+        assert.equal(l2Ok(fx), 'guard1', n);
+    }
+    assert.deepEqual([L2_GUARD1_HEAD.test(L2_CI_NV), L2_GUARD1.test(L2_CI_NV)], [true, true]);
+});
 // guardNv pins (no spawn): judge()'s 3 guard grammars, singular and plural; the first guard line wins; others -> null
 const GNV_PARSE = [
     ['  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 13, trace 12)', { side: 'driver', k: 1, c: 13, g: 12 }],
@@ -1597,7 +1700,14 @@ const GNV_PARSE = [
     ['  NO-VERDICT -- before: 1 GC line in run 2 the guard did not count (guard count 12, trace 13)', { side: 'before', k: 2, c: 12, g: 13 }],
     ['  NO-VERDICT -- driver: 3 GC lines in run 1 the guard did not count (guard count 0, trace 3)', { side: 'driver', k: 1, c: 0, g: 3 }],
     ['  NO-VERDICT -- driver: no guard count in run 2', { side: 'driver', k: 2, c: null, g: null }],
+    // s1-delta D4: the two suffixed "trace lost" texts (GNV_D4: the HEAD GNV_LOST reads each as null)
+    ['  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 0)', { side: 'driver', k: 1, c: 7, g: 6 }],
+    ['  NO-VERDICT -- after: trace lost 2 GC lines in run 2 (guard count 8, trace 6, window 1, after the fence 12)', { side: 'after', k: 2, c: 8, g: 6 }],
+    ['  NO-VERDICT -- before: trace lost 3 GC lines in run 1 (guard count 9, trace 6, window match a tie)', { side: 'before', k: 1, c: 9, g: 6 }],
 ];
+const GNV_D4 = GNV_PARSE.slice(-3).map((x) => x[0]);
+// the HEAD (81cc8f6) GNV_LOST, inlined: the parity half of the D4 rows above
+const GNV_LOST_HEAD = /^trace lost (\d+) GC (lines?) in run (\d+) \(guard count (\d+), trace (\d+)\)$/;
 const GNV_NULL = [
     '  NO-VERDICT -- driver: old-generation GC in the window in run 1 (Mark-Compact)',
     '  NO-VERDICT -- driver: unparseable --trace-gc output in run 1: @@LITE-MARK gcn given twice',
@@ -1609,11 +1719,29 @@ const GNV_NULL = [
     '  NO-VERDICT -- driver: no guard count in run 2 ',
     '   NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 13, trace 12)',
     '  driver: trace lost 1 GC line in run 1 (guard count 13, trace 12)',
+    // s1-delta D4 near-misses: window 0 (judge prints the plain text then), a leading zero, a missing part, a tail, both
+    // suffixes, no comma, a suffix on the uncounted / no-count grammars (judge never prints those)
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 0, after the fence 0)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 01, after the fence 0)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 00)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window NV, after the fence 0)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window match a tie) x',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window match a tie, window 1, after the fence 0)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6 window match a tie)',
+    '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window match a tie',
+    '  NO-VERDICT -- driver: trace lost 1 GC lines in run 1 (guard count 7, trace 6, window match a tie)',
+    '  NO-VERDICT -- driver: 1 GC line in run 1 the guard did not count (guard count 5, trace 6, window match a tie)',
+    '  NO-VERDICT -- driver: no guard count in run 1 (window match a tie)',
 ];
-test(`allocation-diff guardNv pins (no spawn): ${GNV_PARSE.length} guard reasons parse (singular / plural, all 3 grammars), the first guard line wins, ${GNV_NULL.length} non-guard / near-miss lines -> null`, () => {
+test(`allocation-diff guardNv pins (no spawn): ${GNV_PARSE.length} guard reasons parse (singular / plural, all 3 grammars, the 2 D4 suffixes), the first guard line wins, ${GNV_NULL.length} non-guard / near-miss lines -> null`, () => {
     for (const [l, want] of GNV_PARSE) {
         assert.deepEqual(guardNv(`head\n${l}\n\nVERDICT NO-VERDICT\n`), { ...want, reason: l.slice(l.indexOf(': ') + 2) }, l);
     }
+    // parity: the HEAD regex reads none of the D4 texts (HEAD's guardNv read them as null, so the T6 control's guard skip did not fire)
+    assert.equal(GNV_D4.length, 3);
+    for (const l of GNV_D4) assert.equal(GNV_LOST_HEAD.test(l.slice(l.indexOf(': ') + 2)), false, l);
     for (const l of GNV_NULL) assert.equal(guardNv(`head\n${l}\n\nVERDICT NO-VERDICT\n`), null, l);
     const two = `${GNV_NULL[0]}\n${GNV_PARSE[1][0]}\n${GNV_PARSE[0][0]}\n`;
     assert.equal(guardNv(two).side, 'after', 'the first GUARD line, after a non-guard one');
@@ -1695,6 +1823,9 @@ test('allocation-diff D-F64 baseline line (Q-B100-BASEDIAG (a), no spawn): the C
         ['a ZERO run: every run -> g', [F64_RAW, F64_RAW, F64_RAW], l2Edit(L2_CI, L2_ZERO), 'run 1 6/0/6/1 count 12; run 2 6/0/6/1 count 12; run 3 6/0/6/1 count 12'],
         ['no guard count in run 1 -> none', [F64_RAW, F64_RAW, null], l2Edit(L2_CI, l2Reason('no guard count in run 1')), 'run 1 6/0/6/1 count none; run 2 6/0/6/1 count ?; run 3 raw missing'],
         ['a non-guard NO-VERDICT -> ? everywhere', [F64_RAW, F64_RAW, F64_RAW], l2Edit(L2_CI, l2Reason('old-generation GC in the window in run 2 (Mark-Compact)')), 'run 1 6/0/6/1 count ?; run 2 6/0/6/1 count ?; run 3 6/0/6/1 count ?'],
+        // s1-delta D5 (B3): a run accepted as count = g + d -> its note's count, never g (HEAD printed 12 there)
+        ['an accepted run 2 (note: guard count 13 = trace 12 + 1), ZERO -> run 2 count 13', [F64_RAW, F64_RAW, F64_RAW], l2Edit(L2_CI, [...L2_ZERO, [L2_CI_COUNTS, L2_CI_COUNTS + '\n  driver: run 2 guard count 13 = trace 12 + 1 GC line after the exit fence (window 1)']]), 'run 1 6/0/6/1 count 12; run 2 6/0/6/1 count 13; run 3 6/0/6/1 count 12'],
+        ['an accepted run 1, the NO-VERDICT in run 2 -> run 1 count 13', [F64_RAW, F64_RAW, F64_RAW], l2Edit(C2, [[L2_CI_COUNTS, L2_CI_COUNTS + '\n  driver: run 1 guard count 13 = trace 12 + 1 GC line after the exit fence (window 2)']]), 'run 1 6/0/6/1 count 13; run 2 6/0/6/1 count 13; run 3 6/0/6/1 count ?'],
         ['fail-closed control: no gcn mark / no end mark -> the mark named, no number', [F64_RAW_NOGCN, F64_RAW_NOEND, F64_RAW], l2Edit(L2_CI, L2_ZERO), 'run 1 no @@LITE-MARK gcn; run 2 no @@LITE-MARK end; run 3 6/0/6/1 count 12'],
     ];
     for (const [what, texts, stdout, want] of cases) withRaw(texts, (out) => assert.equal(f64Base(out, stdout, 3), H + want, what));
@@ -1844,7 +1975,11 @@ function znRig() {
         'req=""; pv=""', 'for a in "$@"; do if [ "$pv" = --require ]; then req=$a; fi; pv=$a; done',
         'if [ -f "./trace.$n.txt" ]; then tf="./trace.$n.txt"; else tf=./trace.txt; fi', 'cat "$tf"',
         'if [ -n "$req" ]; then',
-        "  if [ -f ./count ]; then cat ./count >&3; else awk '$0 == \"@@LITE-MARK gcn\" { exit } /\\[[0-9]+:0x/ { c++ } END { printf \"%d\\n\", c }' \"$tf\" >&3; fi",
+        // s1-delta D1: `<count> 0` for the S1 preload (`function gcnMatch(` in the --require file), else the one-field
+        // `<count>` the 6643647 root reads (as in a1Rig)
+        '  if [[ $(<"$req") == *"function gcnMatch("* ]]; then two=" 0"; else two=""; fi',
+        "  if [ -f ./count ]; then c=$(cat ./count); else c=$(awk '$0 == \"@@LITE-MARK gcn\" { exit } /\\[[0-9]+:0x/ { c++ } END { printf \"%d\", c }' \"$tf\"); fi",
+        '  printf "%s%s\\n" "$c" "$two" >&3',
         'fi', 'exit 0', ''].join('\n'));
     chmodSync(join(fk, 'node'), 0o755);
     const drv = {};
@@ -1918,6 +2053,61 @@ const ZN_HELP = [
         "#   does a line of one class with the other class's text. Any other kind inside the window reads X; outside it, it is",
         "#   only counted. Known-refused (printable per the gc-tracer.cc source, shown by no node log): the kind",
         "#   `Incremental Minor Mark-Sweep` (V8 14.x+) and the ` (reduce)` suffix (every V8) read X."])],
+    // s1-delta B3 (PLAN-s1-delta TASK 5): the src header hunks of the S1 window match (Guard, Markers, the G record,
+    // the guard-count reasons, the D5 Report line, the R1-R6 residuals); an append hunk carries its preceding line
+    [znH(["#   exit fence), writes `@@LITE-MARK gcn` to fd 1, then the count to fd 3. The count must equal g",
+        "#   (below), else the side reads NO-VERDICT: it catches a GC line lost from the trace (or glued after other text",
+        "#   outside the window). GCs in your own 'exit' listeners land after gcn and are not counted; an allocating one",
+        "#   can read \"the guard did not count\". The guard is proven for drivers that write markers with fs.writeSync(1);",
+        "#   a console.log driver's counts may shift under the preload. Its preload is part of the measured process: a GC",
+        "#   at either edge of the window (`start` or `end`) can land before or after that marker from run to run. A flip",
+        "#   within one side reads NO-VERDICT; a flip in every run of one side and in no run of the other reads DIFF by 1",
+        "#   on identical drivers."]),
+     znH(["#   exit fence), writes `@@LITE-MARK gcn` to fd 1, then one line `<count> <delta>` to fd 3. delta is the window",
+        "#   match: a 3rd profiler R starts right before the gcn write and stops after the guard's 2nd profiler Q; Q's last",
+        "#   records are matched against R's first by the key [gcType, used / total heap before / after] (DISTINCT: exactly",
+        "#   one overlap length k and no key of Q's last k repeated earlier in Q or later in R -> delta = the counted records",
+        "#   among those k; no overlap -> 0). A tie, a repeated key or a malformed record reads NV; process.exit() before",
+        "#   'beforeExit' (Q never started) reads 0. The count must equal g (below), or exceed it by d <= min(delta, a): a",
+        "#   GC the guard counted after the gcn write, whose line lands after gcn, is accepted and REPORTED (one line per",
+        "#   run, Report below). Else the side reads NO-VERDICT: it catches a GC line lost from the trace (or glued after",
+        "#   other text outside the window). GCs in your own 'exit' listeners land after gcn and are not counted (a line",
+        "#   of theirs can raise a); an allocating one can read \"the guard did not count\". The guard is proven for",
+        "#   drivers that write markers with fs.writeSync(1); a console.log driver's counts may shift under the preload.",
+        "#   Its preload is part of the measured process: a GC at either edge of the window (`start` or `end`) can land",
+        "#   before or after that marker from run to run. A flip within one side reads NO-VERDICT; a flip in every run of",
+        "#   one side and in no run of the other reads DIFF by 1 on identical drivers."])],
+    [znH(["#   ignored. The output after gcn is read to EOF, never parsed (a second gcn line excepted)."]),
+     znH(["#   ignored. The output after gcn is read to EOF: a line that matches the GC line grammar is counted (a, below), a",
+        "#   second gcn line is X, any other line is ignored (no X)."])],
+    [znH(["#   G <g> <p>             last: g = GC lines before gcn, p = those between end and gcn"]),
+     znH(["#   G <g> <p> <a>         last: g = GC lines before gcn, p = those between end and gcn, a = the lines after gcn that",
+        "#                         match the GC line grammar (counted only, never a record); a G of 2 fields is no G record"])],
+    [znH(["#   no guard count in run <k>        (the fd-3 count is missing, empty or not one canonical decimal line (no sign,",
+        "#                                    no leading zero, <= 9 digits); never read as 0)",
+        "#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>)               (g < count)"]),
+     znH(["#   no guard count in run <k>        (the fd-3 file is missing, empty or not one line `<count> <delta>` (count a",
+        "#                                    canonical decimal: no sign, no leading zero, <= 9 digits; delta the same or",
+        "#                                    NV), the old one-field `<count>` line included; never read as 0)",
+        "#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>)               (g < count, delta 0)",
+        "#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window <delta>, after the fence <a>)",
+        "#                                    (g < count, delta >= 1, and d > delta or d > a: not accepted)",
+        "#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)   (g < count, delta NV)"])],
+    [znH(["#   end; young per run <y1>,<y2>,..\" (REPORTED), the verdict line(s), a blank line and \"VERDICT <v>\". Diff mode:"]),
+     znH(["#   end; young per run <y1>,<y2>,..\" (REPORTED), right after it one line per run of that side accepted with count",
+        "#   > g, \"  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)\"",
+        "#   (REPORTED; such a line can stand above a NO-VERDICT that a later run or a later check gives), the verdict",
+        "#   line(s), a blank line and \"VERDICT <v>\". Diff mode:"])],
+    [znH(["#   straight into old space (no young GC), which would read a young-allocating window as ZERO."]),
+     znH(["#   straight into old space (no young GC), which would read a young-allocating window as ZERO.",
+        "#   The window match (count = g + d) has its own residuals: a GC between R's start and the gcn write (its line",
+        "#   before gcn) plus a lost line plus any line after gcn reads as an accepted window GC, and so does such a GC",
+        "#   plus one the guard counts twice (its 1st and 2nd profiler) plus any line after gcn (R1); an R-only record",
+        "#   whose key equals Q's last pre-window records exactly, those keys unique in both lists, reads as a window GC",
+        "#   (an accept also needs a count fault) (R2); a real window GC whose key differs between Q and R reads delta 0",
+        "#   and is refused (R3); a window GC whose fence printed no other GC line before gcn still reads the p = 0",
+        "#   NO-VERDICT (R4); a window GC whose key equals a fence GC's reads NV and is refused (R5); after process.exit()",
+        "#   before 'beforeExit' delta reads 0, so a window GC is refused as before the match (R6)."])],
 ];
 const znVerdict = (r) => r.L.filter((l) => l.startsWith('VERDICT ')).join('|');
 function znParity(oldP, newP) {
@@ -2041,6 +2231,17 @@ test(`allocation-diff Q-B123-GCSET: revert checks (${IL_TEETH.map((x) => x[0]).j
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 const B123_OLD = '388d7c0';
+// [row, the 388d7c0 (= 81cc8f6) ok line, the s1-delta ok line]
+const S1_RELABEL = [
+    [1, "ok A1' records: 2 Scavenge, start, 3 Scavenge, op 7, end, 1 Scavenge, gcn, 2 Scavenge -> 3x 'Y Scavenge' + 'G 6 1'",
+        "ok A1' records: 2 Scavenge, start, 3 Scavenge, op 7, end, 1 Scavenge, gcn, 2 Scavenge -> 3x 'Y Scavenge' + 'G 6 1 2'"],
+    [14, "ok A5' records: 5,000 GC lines before start + 5,000 between end and gcn -> exactly 1 record line 'G 10000 5000'",
+        "ok A5' records: 5,000 GC lines before start + 5,000 between end and gcn -> exactly 1 record line 'G 10000 5000 0'"],
+    [15, "ok A14 gcn_cjs() is p4-guard/0d/gcn.cjs + the R20 main-thread line: sha256 2089e91f.., 2042 bytes",
+        "ok A14 gcn_cjs() is p4-guard/0d/gcn.cjs + the R20 main-thread line + S1 D2 + the IPC guard: sha256 92dd437b.., 4623 bytes"],
+    [47, "ok A14(b) e2e: 16 count files that are not one canonical decimal line (empty, no newline, sign, leading zero, 10 digits, NUL, CR, 2 lines, ...) -> each 'no guard count'",
+        "ok A14(b) e2e: 26 count files that are not one '<count> <delta>' line (empty, no newline, sign, leading zero, 10 digits, NUL, CR, 2 lines, the old one-field 'N', a missing / doubled / signed / padded / lower-case / glued / tab-separated delta, ...) -> each 'no guard count'"],
+];
 const B123_OLD8 = '4831c3ac';
 const b123Have = skip ? 'POSIX hosts only' : (capSync('git', ['cat-file', '-e', `${B123_OLD}^{commit}`], { cwd: PKG, env: GITENV }, 30000, 'git cat-file b123').status === 0 ? true : `commit ${B123_OLD} not available (shallow clone?)`);
 const B123_SKIP = skip || (b123Have === true || CI_STRICT ? false : b123Have);
@@ -2084,7 +2285,7 @@ test(`allocation-diff Q-B123-GCSET parity: traces without (interleaved) -> byte-
         });
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels = the live rows 1-85; rows 86-90 = IL1-IL5`, { skip: B123_SKIP }, async () => {
+test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels = the live rows 1-85 (rows 1, 14, 15, 47 relabelled by s1-delta); rows 86-90 = IL1-IL5, 91-106 = S1-1..S1-16`, { skip: B123_SKIP }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ad-b123s-'));
     try {
         const tmp = join(dir, 'tmp'); mkdirSync(tmp);
@@ -2093,7 +2294,11 @@ test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels =
         assert.equal(ro.status, 0, ro.stdout + ro.stderr);
         const lo = okLines(ro.stdout), ln = okLines((await base()).stdout);
         assert.equal(lo.length, 85);
-        assert.deepEqual(ln.slice(0, 85), lo);
-        for (let i = 86; i <= 90; i++) assert.ok(ln[i - 1].startsWith('ok ' + ROW[i]), ln[i - 1]);
+        // s1-delta rungs 1 / 2 relabelled rows 1 / 14 (the G records gain a), 15 (the A14 re-pin) and 47 (the A14(b) list):
+        // each old label sits at its row on 388d7c0 and becomes the new one; every other row is byte-identical
+        const want = lo.slice();
+        for (const [row, from, to] of S1_RELABEL) { assert.equal(lo[row - 1], from, `388d7c0 row ${row}`); want[row - 1] = to; }
+        assert.deepEqual(ln.slice(0, 85), want);
+        for (let i = 86; i <= C; i++) assert.ok(ln[i - 1].startsWith('ok ' + ROW[i]), ln[i - 1]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });

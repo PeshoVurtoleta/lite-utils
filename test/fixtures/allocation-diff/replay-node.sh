@@ -13,8 +13,15 @@
 #       open (the guard count file) and <abs>/gcn.cjs an existing file (the root's own preload; never run here).
 #       cwd = the side dir the root cd's into. A per-dir counter ./.n gives n = 1, 2, 3 ...; the staged run is
 #       played back as captured: ./run.<n>.out -> stdout, ./run.<n>.err -> stderr, ./run.<n>.fd3 -> fd 3 (the
-#       guard's count, as the real guard wrote it), exit ./run.<n>.rc. Nothing is computed: a replay never makes
-#       up a trace line or a count.
+#       guard's count, as the real guard wrote it; see S1-DELTA below), exit ./run.<n>.rc. Nothing else is computed: a
+#       replay never makes up a trace line or a count.
+# S1-DELTA (1.5.2, PLAN-s1-delta D1): the fixtures were captured by the 81cc8f6 preload, which wrote ONE field
+#   `<count>\n` to fd 3; the root now reads only `<count> <delta>\n`. The staged .fd3 files stay byte-identical (their
+#   PROVENANCE sha256 pins hold), so this replay converts on the way out: a body that is exactly one canonical count line
+#   (`^(0|[1-9][0-9]{0,8})\n$`, the whole file: its byte size equals the bytes read) reaches fd 3 as `<count> 0\n` --
+#   delta 0 = "no window match", what the S1 guard writes when no GC lands in its exit window; the judge reads delta
+#   only when the count exceeds g. Any other body (empty, two fields, a NUL, CR, a 2nd line ...) is passed through
+#   byte for byte by cat, so the root refuses it as before (fail closed: the replay never repairs a malformed count).
 # Env leak (exit 7, prints "env leaked"): NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE or
 #   NODE_REDIRECT_WARNINGS reached this call (the root unsets all four before any spawn).
 # ADF_CALLS=<file>: append one line per call ("$*") before anything else: spawn count = its line count.
@@ -67,5 +74,7 @@ for x in out fd3 rc; do
 done
 cat "./run.$n.out"
 [ ! -f "./run.$n.err" ] || cat "./run.$n.err" >&2
-cat "./run.$n.fd3" >&3
+fb=; IFS= read -r -d '' fb <"./run.$n.fd3"; fz=$(wc -c <"./run.$n.fd3") || exit 8; fz=${fz//[!0-9]/}
+fre=$'^(0|[1-9][0-9]{0,8})\n$'
+if [[ $fb =~ $fre ]] && [ "$fz" = "${#fb}" ]; then printf '%s 0\n' "${BASH_REMATCH[1]}" >&3; else cat "./run.$n.fd3" >&3; fi
 exit "$(cat "./run.$n.rc")"

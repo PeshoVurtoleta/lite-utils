@@ -15,7 +15,9 @@
 //   A7  darwin only: the same with GREP_OPTIONS=-P and the real grep
 //   A8  D-WORKER --zero --runs 2: exit 2, NO-VERDICT "the guard did not count", never "@@LITE-MARK gcn"
 //   A9  D-FORK --zero --runs 2: exit 2, "@@LITE-MARK gcn given twice" (control)
-//   A10 the gcn heredoc = the old 1989-byte heredoc + one line before `const v8`; -h phrases; --self-test 85 ok
+//   A10 the gcn heredoc (up to 1.5.1: the old 1989-byte heredoc + one line before `const v8`); -h phrases
+//       (S1-DELTA, PLAN-s1-delta TASK 6: the 2042-byte HEAD heredoc's lines in order inside the new one, minus exactly the
+//       9 lines D2 rewrote, + sha256 92dd437b.. / 4623 bytes; --self-test 106 ok; A2 accepts the D4 suffixed texts)
 // Drivers are inlined (.handoff/ and audit/ are gitignored and absent on CI). Fixtures: private dirs under one mkdtemp top
 // (removed in after()). Every child is capSync'd. No timing assertions. Counts (GC events) only: DETERMINISTIC tier.
 import { test, before, after, beforeEach } from 'node:test';
@@ -227,7 +229,11 @@ test('A1 D-LIT --zero --runs 3: young GCs in run 1, never ZERO, head names the p
 // ONLY NO-VERDICT reason is "trace lost 1 GC line in run k (guard count c, trace c-1)"); the counts line must read
 // young 0 in run 1, old 0, young per run 0,0,0 in both. Anything else throws AssertionError.
 const A2_COUNTS = /^ {2}driver: run 1 young 0, old 0 in the window; .*; young per run 0,0,0$/m;
-const A2_REASON = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-3]) \(guard count (\d+), trace (\d+)\)$/;
+// S1-DELTA (PLAN-s1-delta D4): the same refusal may carry ", window <delta>, after the fence <a>" (delta >= 1, refused only
+// when NOT d <= min(delta, a), d = 1 here) or ", window match a tie" (delta NV) inside the parentheses. A2_REASON_HEAD is the
+// 81cc8f6 pattern, kept for the parity rows (it refuses both suffixed texts).
+const A2_REASON_HEAD = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-3]) \(guard count (\d+), trace (\d+)\)$/;
+const A2_REASON = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-3]) \(guard count (\d+), trace (\d+)(?:, window ([1-9]\d*), after the fence (\d+)|, window match a tie)?\)$/;
 function a2Ok(r) {
     const ls = r.stdout.split('\n');
     assert.equal(youngOf(r.stdout, 1), 0, msg(r));
@@ -244,6 +250,7 @@ function a2Ok(r) {
     const m = A2_REASON.exec(nv[0]);
     assert.ok(m !== null, `not the ruled guard reason\n${msg(r)}`);
     assert.equal(Number(m[3]), Number(m[2]) - 1, msg(r));
+    if (m[4] !== undefined) assert.ok(!(1 <= Number(m[4]) && 1 <= Number(m[5])), `a window the judge accepts (d 1 <= min(window, after the fence)) is never a refusal\n${msg(r)}`);
     return 'guard1';
 }
 const a2Lines = (r) => { const ls = r.stdout.split('\n'); return `${ls.find((l) => l.startsWith('  NO-VERDICT -- '))} | ${ls.find((l) => /^ {2}driver: run 1 young/.test(l))}`; };
@@ -258,7 +265,7 @@ const a2Lines = (r) => { const ls = r.stdout.split('\n'); return `${ls.find((l) 
 const BD_GC = /^\[\d+:0x[0-9a-f]+\]/;
 const BD_MARKS = ['@@LITE-MARK start', '@@LITE-MARK end', '@@LITE-MARK gcn'];
 const BD_NV = /^ {2}NO-VERDICT -- driver: (.*)$/;
-const BD_GUARD = [/^trace lost \d+ GC lines? in run (\d+) \(guard count (\d+), trace \d+\)$/, /^\d+ GC lines? in run (\d+) the guard did not count \(guard count (\d+), trace \d+\)$/, /^no guard count in run (\d+)()$/];
+const BD_GUARD = [/^trace lost \d+ GC lines? in run (\d+) \(guard count (\d+), trace \d+(?:, window [1-9]\d*, after the fence \d+|, window match a tie)?\)$/, /^\d+ GC lines? in run (\d+) the guard did not count \(guard count (\d+), trace \d+\)$/, /^no guard count in run (\d+)()$/];
 function bdStretch(txt) {
     const L = String(txt).split('\n');
     if (L.length && L[L.length - 1] === '') L.pop();
@@ -329,7 +336,26 @@ test('A2 canned pin: guard1 sightings pass, everything else fails (no spawn)', (
     assert.equal(a2Ok(a2Fix()), 'guard1');
     assert.equal(a2Ok(a2Fix({ reason: 'trace lost 1 GC line in run 3 (guard count 14, trace 13)' })), 'guard1');
     assert.equal(a2Ok(zero), 'zero');
+    // S1-DELTA D4 shapes: accepted by a2Ok, refused by the 81cc8f6 pattern (parity)
+    const S1_OK = ['trace lost 1 GC line in run 2 (guard count 13, trace 12, window 1, after the fence 0)',
+        'trace lost 1 GC line in run 3 (guard count 14, trace 13, window 12, after the fence 0)',
+        'trace lost 1 GC line in run 1 (guard count 13, trace 12, window match a tie)'];
+    for (const reason of S1_OK) {
+        assert.equal(a2Ok(a2Fix({ reason })), 'guard1', reason);
+        assert.equal(A2_REASON_HEAD.test(`  NO-VERDICT -- driver: ${reason}`), false, `HEAD pattern: ${reason}`);
+    }
     const bad = {
+        'S1 window 1, after the fence 1 (the judge accepts it)': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1, after the fence 1)' }),
+        'S1 window 0 (delta 0 prints the plain text)': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, window 0, after the fence 0)' }),
+        'S1 window 01 (not canonical)': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, window 01, after the fence 0)' }),
+        'S1 window with no after the fence': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1)' }),
+        'S1 after the fence before window': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, after the fence 0, window 1)' }),
+        'S1 both suffixes': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1, after the fence 0, window match a tie)' }),
+        'S1 tie + after the fence': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12, window match a tie, after the fence 0)' }),
+        'S1 suffix outside the parentheses': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 12), window match a tie' }),
+        'S1 tie, trace 11': a2Fix({ reason: 'trace lost 1 GC line in run 1 (guard count 13, trace 11, window match a tie)' }),
+        'S1 tie, lost 2 lines': a2Fix({ reason: 'trace lost 2 GC lines in run 1 (guard count 14, trace 12, window match a tie)' }),
+        'S1 window, run 4': a2Fix({ reason: 'trace lost 1 GC line in run 4 (guard count 13, trace 12, window 1, after the fence 0)' }),
         'old-gen reason': a2Fix({ reason: 'old-generation GC in the window in run 1 (1 old GC line)' }),
         'no guard count': a2Fix({ reason: 'no guard count in run 1' }),
         'lost 2 lines': a2Fix({ reason: 'trace lost 2 GC lines in run 1 (guard count 14, trace 12)' }),
@@ -383,6 +409,16 @@ test('A2 BASEDIAG canned pin (no spawn): the 45133611956 dump reads "run 1 6/0/6
     assert.equal(baseDiag(zero, bdFrom({ 1: BD_CLEAN, 3: BD_CLEAN }), 3), BD_HEAD + 'run 1 6/0/6/0 count 12; run 2 raw missing; run 3 6/0/6/0 count 12');
     // "no guard count": its run reads `none`; a NO-VERDICT that precedes the guard loop leaves every count `?`
     assert.equal(baseDiag(a2Fix({ reason: 'no guard count in run 1' }).stdout, bdFrom({ 1: BD_CLEAN }), 1), BD_HEAD + 'run 1 6/0/6/0 count none');
+    // S1-DELTA D4: both suffixed guard texts read as the guard NO-VERDICT of their run; a mis-shaped suffix reads as a
+    // non-guard NO-VERDICT (every count `?`)
+    for (const sfx of [', window 1, after the fence 0', ', window match a tie']) {
+        const s1 = a2Fix({ reason: `trace lost 1 GC line in run 2 (guard count 13, trace 12${sfx})` }).stdout;
+        assert.equal(baseDiag(s1, bdFrom({ 1: BD_CLEAN, 2: BD_CI, 3: BD_CLEAN }), 3), BD_HEAD + 'run 1 6/0/6/0 count 12; run 2 6/0/6/1 count 13; run 3 6/0/6/0 count ?', sfx);
+    }
+    for (const sfx of [', window 0, after the fence 0', ', window 1', ', window match a tie, after the fence 0', ', window tie']) {
+        const s1 = a2Fix({ reason: `trace lost 1 GC line in run 2 (guard count 13, trace 12${sfx})` }).stdout;
+        assert.equal(baseDiag(s1, bdFrom({ 1: BD_CLEAN, 2: BD_CI, 3: BD_CLEAN }), 3), BD_HEAD + 'run 1 6/0/6/0 count ?; run 2 6/0/6/1 count ?; run 3 6/0/6/0 count ?', sfx);
+    }
     assert.equal(baseDiag(a2Fix({ reason: 'driver exited 1 in run 2' }).stdout, bdFrom({ 1: BD_CLEAN, 2: BD_CLEAN }), 2), BD_HEAD + 'run 1 6/0/6/0 count ?; run 2 6/0/6/0 count ?');
     assert.equal(baseDiag(a2Fix({ reason: 'old-generation GC in the window in run 2 (Mark-Compact)' }).stdout, bdFrom({ 1: BD_CLEAN, 2: BD_CLEAN, 3: BD_CLEAN }), 3), BD_HEAD + 'run 1 6/0/6/0 count ?; run 2 6/0/6/0 count ?; run 3 6/0/6/0 count ?');
     assert.equal(baseDiag('', bdFrom({ 1: BD_CLEAN }), 1), BD_HEAD + 'run 1 6/0/6/0 count ?');
@@ -493,14 +529,52 @@ function heredocOf(path) {
     assert.ok(a >= 0 && b > a, 'GCN_CJS heredoc not found');
     return ls.slice(a + 1, b).join('\n') + '\n';
 }
-test('A10 gcn heredoc = the old 1989-byte heredoc + exactly one isMainThread line before `const v8` (2042 bytes)', { skip }, () => {
+// S1-DELTA (PLAN-s1-delta TASK 6, REVIEW-B1-r1 NOTES, binding): the 46 lines of the HEAD (81cc8f6) heredoc = OLD_GCN + the
+// isMainThread line (2042 bytes) appear IN ORDER inside the new heredoc, except EXACTLY these 9, which D2 rewrote and which
+// must be absent from it: HEAD lines 2-9 (the comment header) and line 41 (Q's statistics are now kept for the match).
+const GCN_HEAD = OLD_GCN.replace("const v8 = require('v8');\n", `${WORKER_LINE}\nconst v8 = require('v8');\n`);
+const GCN_S1_DROPPED = [2, 3, 4, 5, 6, 7, 8, 9, 41];   // 1-based HEAD heredoc line numbers
+const GCN_S1_SHA = '92dd437b10b0b9a6f999a07ca13aa0bad9711f8bc9f0b898bd63de3d91c7b5ce';   // + Q-S1-FORK (a): the process.channel guard line
+const GCN_S1_BYTES = 4623;
+// null | why: every kept HEAD line found in order in `got`, every dropped line absent from it
+function gcnS1Order(head, got) {
+    const H = head.split('\n'); H.pop();
+    const G = got.split('\n'); G.pop();
+    let j = 0;
+    for (let i = 0; i < H.length; i++) {
+        if (GCN_S1_DROPPED.includes(i + 1)) {
+            if (G.includes(H[i])) return `dropped HEAD line ${i + 1} is still in the new heredoc: ${H[i]}`;
+            continue;
+        }
+        while (j < G.length && G[j] !== H[i]) j++;
+        if (j === G.length) return `HEAD line ${i + 1} missing or out of order: ${H[i]}`;
+        j++;
+    }
+    return null;
+}
+test('A10 gcn heredoc (S1-DELTA): the 2042-byte HEAD heredoc (old 1989 bytes + the isMainThread line) in order minus exactly 9 D2 lines (+ the Q-S1-FORK guard); sha256 92dd437b.., 4623 bytes', { skip }, () => {
     assert.equal(Buffer.byteLength(OLD_GCN), 1989, 'inlined old heredoc size');
     assert.equal(sha(OLD_GCN), '279a5f8742cfd3e8504c2221b0908359e20f566592c996845d7eafb6bd9f0a1e', 'inlined old heredoc sha256');
-    const want = OLD_GCN.replace("const v8 = require('v8');\n", `${WORKER_LINE}\nconst v8 = require('v8');\n`);
-    assert.equal(count(want, WORKER_LINE), 1);
-    assert.equal(Buffer.byteLength(want), 2042);
+    assert.equal(count(GCN_HEAD, WORKER_LINE), 1);
+    assert.equal(Buffer.byteLength(GCN_HEAD), 2042);
+    const H = GCN_HEAD.split('\n');
+    assert.equal(H.length - 1, 46, 'the HEAD heredoc holds 46 lines (37 kept + 9 dropped)');
+    for (const n of GCN_S1_DROPPED.slice(0, 8)) assert.ok(H[n - 1].startsWith('// '), `HEAD line ${n} is a header comment line`);
+    assert.equal(H[40], '  if (gcnQ !== null) n += gcnCount(gcnQ.stop().statistics);', 'HEAD line 41');
     const got = heredocOf(TOOL);
-    assert.equal(got, want);
+    assert.equal(gcnS1Order(GCN_HEAD, got), null);
+    assert.equal(sha(got), GCN_S1_SHA, 'new heredoc sha256');
+    assert.equal(Buffer.byteLength(got), GCN_S1_BYTES, 'new heredoc bytes');
+    // teeth of gcnS1Order (no spawn): a kept line removed, two kept lines swapped, a dropped line restored -> each a why
+    const G = got.split('\n');
+    const del = G.filter((l) => l !== "const gcnBuf = Buffer.alloc(24);").join('\n');
+    assert.match(String(gcnS1Order(GCN_HEAD, del)), /^HEAD line 13 missing or out of order/);
+    const iv = G.indexOf("const v8 = require('v8');");
+    const sw = G.slice(); [sw[iv], sw[iv + 1]] = [sw[iv + 1], sw[iv]];
+    assert.match(String(gcnS1Order(GCN_HEAD, sw.join('\n'))), /^HEAD line 1[12] missing or out of order/);
+    const back = got.replace("  let qs = null;\n", "  let qs = null;\n" + H[40] + '\n');
+    assert.match(String(gcnS1Order(GCN_HEAD, back)), /^dropped HEAD line 41 is still in the new heredoc/);
+    assert.equal(gcnS1Order(GCN_HEAD, GCN_HEAD), 'dropped HEAD line 2 is still in the new heredoc: ' + H[1], 'the HEAD heredoc itself is refused');
 });
 
 test('A10 -h: exit 2; each new phrase exactly once, the old workers phrase never', { skip }, () => {
@@ -513,10 +587,10 @@ test('A10 -h: exit 2; each new phrase exactly once, the old workers phrase never
     assert.equal(count(o, 'allocation in workers or other isolates'), 0);
 });
 
-test('A10 --self-test: exit 0, last line "self-test: 90 check(s) ok", no FAIL line (85 + b123 IL1-IL5)', { skip }, () => {
+test('A10 --self-test: exit 0, last line "self-test: 106 check(s) ok", no FAIL line (85 + b123 IL1-IL5 + S1-DELTA S1-1..S1-16)', { skip }, () => {
     const r = spawn(BASH, [TOOL, '--self-test'], { cwd: mk('st'), env: cleanEnv({ TMPDIR: mk('sttmp') }) }, 'allocation-diff --self-test', 600000);
     const ls = r.stdout.split('\n').filter((l) => l !== '');
     assert.equal(r.status, 0, msg(r).slice(-1500));
-    assert.equal(ls[ls.length - 1], 'self-test: 90 check(s) ok');
+    assert.equal(ls[ls.length - 1], 'self-test: 106 check(s) ok');
     assert.ok(!ls.some((l) => l.startsWith('FAIL ')), 'a FAIL line');
 });

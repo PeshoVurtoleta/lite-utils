@@ -130,7 +130,8 @@ function fakeNode(d) {
         'if [ -n "$lf" ] && [ -f ./ic.log ]; then cp ./ic.log "$(dirname "$lf")/isolate-0x1000-$$-$(basename "$lf")"; fi',
         // the alloc FAKE_NODE count (HEAD:src/allocation-diff.sh :425-428) without its REF cmp: GC lines before gcn -> fd 3
         'if [ -n "$req" ] && [ -e /dev/fd/3 ] && [ -f ./trace.txt ]; then',
-        '  awk \'$0 == "@@LITE-MARK " "gcn" { exit } /\\[[0-9]+:0x/ { c++ } END { printf "%d\\n", c }\' ./trace.txt >&3',
+        // S1-DELTA: an S1 preload (gcnMatch) is read as `<count> <delta>`, so the fake writes `<count> 0`; the 0560272 control preload gets `<count>`
+        '  awk -v f="$(grep -c \'gcnMatch(\' "$req")" \'$0 == "@@LITE-MARK " "gcn" { exit } /\\[[0-9]+:0x/ { c++ } END { if (f + 0 > 0) printf "%d 0\\n", c; else printf "%d\\n", c }\' ./trace.txt >&3',
         'fi 2>/dev/null',
         'exit 0', ''].join('\n'));
     chmodSync(p, 0o755);

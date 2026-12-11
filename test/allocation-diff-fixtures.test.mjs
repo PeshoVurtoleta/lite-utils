@@ -8,6 +8,10 @@
 // <kind> <number>...`) between the markers give the window's young kinds, g (GC lines before `@@LITE-MARK gcn`) and p
 // (those between end and gcn); the fd-3 file gives the guard count. The texts the rows match are copied from
 // src/allocation-diff.sh, each with its src line, never from output.
+// S1-DELTA (1.5.2, PLAN-s1-delta D1): the staged .fd3 files are the 81cc8f6 preload's one-field `<count>\n` and stay
+// byte-identical (PROVENANCE sha256 pins; the oracle row asserts `== g\n`). The 1.5.2 root reads only `<count> <delta>\n`,
+// so replay-node.sh converts a whole-file canonical `N\n` to `N 0\n` on fd 3 (delta 0 = no window match) and passes any
+// other body through byte for byte (the root refuses it); rows "replay node S1-DELTA" pin both directions.
 // TEETH: every verdict row has a twin -- an edited run (a marker moved by one line, or one GC line dropped) flips the
 // verdict; the replay node's fail-closed arms are rows of their own, and one reaches the root.
 // ADF_ROOT=<path> points the rows at another root (revert checks).
@@ -94,7 +98,7 @@ function parseRun(text) {
   return { window, g, p, idx, lines };
 }
 const RUN = (drv, k) => parseRun(buf(`${drv}.run${k}.out`).toString('latin1'));
-const COUNT = (drv, k) => buf(`${drv}.run${k}.fd3`).toString('latin1');
+const COUNT = (drv, k) => buf(`${drv}.run${k}.fd3`).toString('latin1');   // the CAPTURED one-field body; fd 3 gets `N 0\n` (replay-node.sh)
 const YOUNG = new Set(['Scavenge', 'Minor Mark-Sweep']);
 
 // edits of one run's stdout (line moves / drops only; no line text is changed)
@@ -298,7 +302,8 @@ test('replay node: exit 9 with a named stderr line on every argv it must not ans
   const ok = replay(side, good, undefined, true); // counter -> 1: the staged run 1 played back
   assert.equal(ok.status, 0, ok.err);
   assert.equal(ok.out, buf('zero.run1.out').toString('utf8'));
-  assert.equal(String(ok.fd3), buf('zero.run1.fd3').toString('utf8'));
+  assert.equal(COUNT('zero', 1), `${Z[0].g}\n`, 'the staged fixture is the one-field form');
+  assert.equal(String(ok.fd3), `${Z[0].g} 0\n`, 'S1-DELTA: the replay hands it to the root as `N 0\\n`');
   const r2 = replay(side, good, undefined, true);
   assert.equal(r2.status, 9);
   assert.match(r2.err, /^replay-node: no staged \.\/run\.2\.out/);
@@ -309,6 +314,35 @@ test('replay node: exit 9 with a named stderr line on every argv it must not ans
   }
   const v = replay(side, ['--version']);
   assert.deepEqual([v.status, v.out], [0, `${PROV.node}\n`]);
+}));
+
+// S1-DELTA (replay-node.sh header): only a whole-file canonical one-field count is converted; every other body is passed
+// through unchanged, so the replay never repairs a malformed count
+const S1_REPLAY = [['0\n', '0 0\n'], ['7\n', '7 0\n'], ['123456789\n', '123456789 0\n'],
+  ['', ''], ['7', '7'], ['7 0\n', '7 0\n'], ['7 NV\n', '7 NV\n'], ['07\n', '07\n'], ['-7\n', '-7\n'], [' 7\n', ' 7\n'],
+  ['1234567890\n', '1234567890\n'], ['7\n\n', '7\n\n'], ['7\r\n', '7\r\n'], ['7\n\0', '7\n\0'], ['\x007\n', '\x007\n'], ['7\x00\n', '7\x00\n']];
+test(`replay node S1-DELTA: a staged one-field N\\n reaches fd 3 as N 0\\n (3 bodies); ${S1_REPLAY.length - 3} other bodies pass through byte for byte`, () => withTmp((d) => {
+  const gcn = join(d, 'gcn.cjs');
+  writeFileSync(gcn, '\n');
+  const good = [...PROV.flags.split(' '), '--require', gcn, './driver.js'];
+  S1_REPLAY.forEach(([body, want], i) => {
+    const side = join(d, `s${i}`);
+    stage(d, `s${i}`, 'zero', runs('zero', [1]));
+    writeFileSync(join(side, 'run.1.fd3'), Buffer.from(body, 'latin1'));
+    const r = replay(side, good, undefined, true);
+    assert.equal(r.status, 0, `${JSON.stringify(body)}: ${r.status} ${r.err}`);
+    assert.equal(r.err, '', JSON.stringify(body));
+    assert.equal(String(r.fd3), want, JSON.stringify(body));
+  });
+}));
+
+test('replay node S1-DELTA through the root: --zero zero with run 2 staged as `g\\r\\n` (passed through) -> exit 2, NO-VERDICT no guard count in run 2 (src/allocation-diff.sh header "no guard count")', () => withTmp((d) => {
+  const drv = stage(d, 'a', 'zero', runs('zero', [1, 2, 3]));
+  writeFileSync(join(d, 'a', 'run.2.fd3'), `${Z[1].g}\r\n`);
+  const r = runRoot(d, ['--zero', drv], 'adfx-s1-cr');
+  assert.equal(r.status, 2, r.out + r.err);
+  assert.ok(has(r.out, '  NO-VERDICT -- driver: no guard count in run 2'), r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 
 test('replay fail-closed through the root: AFTER staged with run 1 only -> the replay exits 9 on run 2, the root reads NO-VERDICT (driver exited 9 in run 2), never a verdict', () => withTmp((d) => {

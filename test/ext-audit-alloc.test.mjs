@@ -79,7 +79,7 @@ function mkFakeNode(path) {
         // "no guard count in run 2"). A rig failure now exits 4 / 5, which no row reads as a guard count.
         '[ -r ./trace.txt ] || exit 5',
         '{ while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done; true; } <./trace.txt || exit 4',
-        String.raw`if [ -e /dev/fd/3 ]; then c=0; re='^\[[0-9]+:0x'; while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "@@LITE-MARK gcn" ] && break; [[ $l =~ $re ]] && c=$((c + 1)); done <./trace.txt || exit 4; printf "%d\n" "$c" >&3 || exit 4; fi`,
+        String.raw`if [ -e /dev/fd/3 ]; then c=0; re='^\[[0-9]+:0x'; while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "@@LITE-MARK gcn" ] && break; [[ $l =~ $re ]] && c=$((c + 1)); done <./trace.txt || exit 4; printf "%d 0\n" "$c" >&3 || exit 4; fi`,
         'exit 0', ''].join('\n'));
     chmodSync(path, 0o755);
 }

@@ -91,17 +91,24 @@
 # Guard: gcn.cjs (the tool's own preload, an absolute path) counts the run's GCs with v8.GCProfiler, on the main
 #   thread only (in a Worker it returns at once: no profiler, no listener, no fence). Its 'exit' listener,
 #   registered before any driver listener, allocates past two semi-spaces (>= 1 young GC after your `end`: the
-#   exit fence), writes `@@LITE-MARK gcn` to fd 1, then the count to fd 3. The count must equal g
-#   (below), else the side reads NO-VERDICT: it catches a GC line lost from the trace (or glued after other text
-#   outside the window). GCs in your own 'exit' listeners land after gcn and are not counted; an allocating one
-#   can read "the guard did not count". The guard is proven for drivers that write markers with fs.writeSync(1);
-#   a console.log driver's counts may shift under the preload. Its preload is part of the measured process: a GC
-#   at either edge of the window (`start` or `end`) can land before or after that marker from run to run. A flip
-#   within one side reads NO-VERDICT; a flip in every run of one side and in no run of the other reads DIFF by 1
-#   on identical drivers.
+#   exit fence), writes `@@LITE-MARK gcn` to fd 1, then one line `<count> <delta>` to fd 3. delta is the window
+#   match: a 3rd profiler R starts right before the gcn write and stops after the guard's 2nd profiler Q; Q's last
+#   records are matched against R's first by the key [gcType, used / total heap before / after] (DISTINCT: exactly
+#   one overlap length k and no key of Q's last k repeated earlier in Q or later in R -> delta = the counted records
+#   among those k; no overlap -> 0). A tie, a repeated key or a malformed record reads NV; process.exit() before
+#   'beforeExit' (Q never started) reads 0. The count must equal g (below), or exceed it by d <= min(delta, a): a
+#   GC the guard counted after the gcn write, whose line lands after gcn, is accepted and REPORTED (one line per
+#   run, Report below). Else the side reads NO-VERDICT: it catches a GC line lost from the trace (or glued after
+#   other text outside the window). GCs in your own 'exit' listeners land after gcn and are not counted (a line
+#   of theirs can raise a); an allocating one can read "the guard did not count". The guard is proven for
+#   drivers that write markers with fs.writeSync(1); a console.log driver's counts may shift under the preload.
+#   Its preload is part of the measured process: a GC at either edge of the window (`start` or `end`) can land
+#   before or after that marker from run to run. A flip within one side reads NO-VERDICT; a flip in every run of
+#   one side and in no run of the other reads DIFF by 1 on identical drivers.
 # Markers: whole lines on stdout, each exactly once, in this order: `@@LITE-MARK start`, `@@LITE-MARK end`, then
 #   `@@LITE-MARK gcn` (reserved: the guard's exit fence). Any other `@@LITE-MARK` line (e.g. `@@LITE-MARK op 7`) is
-#   ignored. The output after gcn is read to EOF, never parsed (a second gcn line excepted).
+#   ignored. The output after gcn is read to EOF: a line that matches the GC line grammar is counted (a, below), a
+#   second gcn line is X, any other line is ignored (no X).
 # GC line: a line starting `[<digits>:0x` must match the whole --trace-gc line grammar (tail-anchored). Its kind =
 #   the text between ` ms: ` and the first numeric token, at most ONE suffix dropped: one trailing ` (during sweeping)`
 #   (V8 14.6 / 15.6), else one trailing ` (interleaved)` only when the rest is exactly Scavenge or Minor Mark-Sweep
@@ -121,16 +128,21 @@
 #                         a line in the window (a NUL byte counts as text); a marker missing, given twice or out of
 #                         order; a line holding `@@LITE-MARK start`, `@@LITE-MARK end` or `@@LITE-MARK gcn` that is
 #                         not exactly that line (a trailing CR included)
-#   G <g> <p>             last: g = GC lines before gcn, p = those between end and gcn
+#   G <g> <p> <a>         last: g = GC lines before gcn, p = those between end and gcn, a = the lines after gcn that
+#                         match the GC line grammar (counted only, never a record); a G of 2 fields is no G record
 # NO-VERDICT reasons (per side, first that applies; each checked over runs k = 1..N before the next):
 #   cannot read driver output in run <k> (<tee|tr|awk|append> exited <rc>)   (in one run the first failure in the
 #                                    order awk > tr > tee > append > driver exit is named)
 #   driver exited <rc> in run <k>
 #   unparseable --trace-gc output in run <k>: <why>          (<why> = the run's first X record, or "no G record")
 #   no GC line between @@LITE-MARK end and the tool's exit fence in run <k>   (tracing not shown to be on)
-#   no guard count in run <k>        (the fd-3 count is missing, empty or not one canonical decimal line (no sign,
-#                                    no leading zero, <= 9 digits); never read as 0)
-#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>)               (g < count)
+#   no guard count in run <k>        (the fd-3 file is missing, empty or not one line `<count> <delta>` (count a
+#                                    canonical decimal: no sign, no leading zero, <= 9 digits; delta the same or
+#                                    NV), the old one-field `<count>` line included; never read as 0)
+#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>)               (g < count, delta 0)
+#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window <delta>, after the fence <a>)
+#                                    (g < count, delta >= 1, and d > delta or d > a: not accepted)
+#   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)   (g < count, delta NV)
 #   <d> GC line(s) in run <k> the guard did not count (guard count <c>, trace <g>)   (g > count)
 #   old-generation GC in the window in run <k> (<kind>)     (a full GC empties the young generation)
 #   null control: run <k> differs from run 1 (<n> kind(s) differ, first: run 1 x<a> | run <k> x<b>  <kind>)
@@ -139,7 +151,10 @@
 #                                    diff mode only)
 # Report: a head (node, drivers with sha256/8, mode, flags), per side whose run 1 exited 0 its counts line
 #   "  <side>: run 1 young <y> [<kind> x<n>, ..], old <o> in the window; <g> GC line(s) before the fence, <p> after
-#   end; young per run <y1>,<y2>,.." (REPORTED), the verdict line(s), a blank line and "VERDICT <v>". Diff mode:
+#   end; young per run <y1>,<y2>,.." (REPORTED), right after it one line per run of that side accepted with count
+#   > g, "  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)"
+#   (REPORTED; such a line can stand above a NO-VERDICT that a later run or a later check gives), the verdict
+#   line(s), a blank line and "VERDICT <v>". Diff mode:
 #   "  SAME -- identical young-GC multiset in the window (before <y> | after <y>)" or "  DIFF -- ..." then per kind
 #   whose count differs "    before=<n> after=<m>  <kind>"; --zero: "  ZERO -- ..." or "  NONZERO -- ..." ("  NONZERO
 #   -- young GC(s) in the window in every run (young per run <y1>,<y2>,..)" when the runs' young multisets differ);
@@ -157,6 +172,14 @@
 #   the guard preload on its own main thread and writes its own fence to the shared stdout: NO-VERDICT "@@LITE-MARK
 #   gcn given twice". The script pins --no-allocation-site-pretenuring: a pretenured literal site allocates
 #   straight into old space (no young GC), which would read a young-allocating window as ZERO.
+#   The window match (count = g + d) has its own residuals: a GC between R's start and the gcn write (its line
+#   before gcn) plus a lost line plus any line after gcn reads as an accepted window GC, and so does such a GC
+#   plus one the guard counts twice (its 1st and 2nd profiler) plus any line after gcn (R1); an R-only record
+#   whose key equals Q's last pre-window records exactly, those keys unique in both lists, reads as a window GC
+#   (an accept also needs a count fault) (R2); a real window GC whose key differs between Q and R reads delta 0
+#   and is refused (R3); a window GC whose fence printed no other GC line before gcn still reads the p = 0
+#   NO-VERDICT (R4); a window GC whose key equals a fence GC's reads NV and is refused (R5); after process.exit()
+#   before 'beforeExit' delta reads 0, so a window GC is refused as before the match (R6).
 # Tier: the script logic is DETERMINISTIC (--self-test); a verdict on a user driver is STATISTICAL, and REPORTED
 #   only (this repo has no statistical host).
 # Any unexpected failure (a command that fails outside the checks above) exits 2 NO-VERDICT, never 1.
@@ -218,19 +241,22 @@ END { for (k in all) if (b[k] + 0 != a[k] + 0) printf "  before=%d after=%d  %s\
 '
 
 # --trace-gc stdout (NUL already `?`) -> Y / O / X records, then one G line. Records only: no trace text is printed.
-# st: 0 before start, 1 in the window, 2 after end, 3 after gcn (read to EOF, never parsed; never exit early: tee
-# would take a SIGPIPE). The GC line grammar is one whole-line tail-anchored ERE (PLAN-phase4-g1 A9 ERE', K
-# expanded); the kind lists below are the only place young / old are defined.
+# st: 0 before start, 1 in the window, 2 after end, 3 after gcn (read to EOF, never exit early: tee would take a
+# SIGPIPE; after gcn only a second gcn line (X) and the lines that match the GC line grammar (a, PLAN-s1-delta D3)
+# are read, any other line is ignored with no X). The GC line grammar is one whole-line tail-anchored ERE
+# (PLAN-phase4-g1 A9 ERE', K expanded; the one copy, for every st); the kind lists below are the only place young /
+# old are defined.
 # shellcheck disable=SC2016
 GC_AWK='
 function x(why) { print "X " why }
-BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0 }
-st == 3 { if ($0 == "@@LITE-MARK gcn") x("@@LITE-MARK gcn given twice"); next }
+BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0; a = 0 }
+st == 3 && !/^\[[0-9]+:0x/ { if ($0 == "@@LITE-MARK gcn") x("@@LITE-MARK gcn given twice"); next }
 $0 == "@@LITE-MARK gcn" { if (st != 2) x("@@LITE-MARK gcn before @@LITE-MARK end"); st = 3; next }
 /^\[[0-9]+:0x/ {
   if ($0 !~ /^\[[0-9]+:0x[0-9a-f]+\] +[0-9]+ ms: [A-Z][A-Za-z() -]* [0-9.]+ \([0-9.]+\) -> [0-9.]+ \([0-9.]+\) MB, pooled: [0-9.]+ MB, [0-9.]+ \/ [0-9.]+ ms +(\(\+ [^()]*\) +)?\(average mu = [0-9.]+, current mu = [0-9.]+\) [A-Za-z][A-Za-z ]*; (GC in old space requested)?$/) {
-    x("GC line does not match the --trace-gc grammar"); next
+    if (st != 3) x("GC line does not match the --trace-gc grammar"); next
   }
+  if (st == 3) { a++; next }   # a = grammar lines after gcn (D3): counted only, never a record, never in g or p
   k = $0; sub(/^\[[0-9]+:0x[0-9a-f]+\] +[0-9]+ ms: /, "", k); sub(/ [0-9].*$/, "", k); k0 = k; sub(/ \(during sweeping\)$/, "", k)
   if (k == k0) { kb = k; if (sub(/ \(interleaved\)$/, "", kb) && (kb == "Scavenge" || kb == "Minor Mark-Sweep")) k = kb }
   yg = (k == "Scavenge" || k == "Minor Mark-Sweep"); od = (k == "Mark-Compact" || k == "Incremental Mark-Compact")
@@ -255,7 +281,7 @@ END {
     if (!ss) x("no @@LITE-MARK start"); else if (!se) x("no @@LITE-MARK end")
     x("no @@LITE-MARK gcn (the tool\047s exit fence)")
   }
-  print "G " g " " p
+  print "G " g " " p " " a
 }
 '
 
@@ -479,22 +505,30 @@ v8fl_check() { # NODE: one read (MD-56: also with no --v8-flags), then die on th
 
 TRACE_FLAGS=(--trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation --no-allocation-site-pretenuring)
 ST_RE='^@ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)$'
-G_RE='^G ([0-9]+) ([0-9]+)$'
-CNT_RE=$'^(0|[1-9][0-9]{0,8})\n$'   # the guard's fd-3 file: exactly one canonical decimal line
+G_RE='^G ([0-9]+) ([0-9]+) ([0-9]+)$'   # G g p a (a 2-field G is no G record)
+CNT_RE=$'^(0|[1-9][0-9]{0,8}) (0|[1-9][0-9]{0,8}|NV)\n$'   # the guard's fd-3 file: exactly one line "<count> <delta>"
 
 # gcn.cjs, the guard preload: written once per invocation into the private temp dir (text = PLAN-phase4-g1 TASK 0d's
-# evidence/p4-guard/0d/gcn.cjs + the R20 main-thread line). A heredoc, never $( ): no trailing-newline loss.
+# evidence/p4-guard/0d/gcn.cjs + the R20 main-thread line + PLAN-s1-delta D2: the 3rd profiler R, gcnMatch and the
+# "<count> <delta>" fd-3 line). A heredoc, never $( ): no trailing-newline loss.
 gcn_cjs() {
 cat <<'GCN_CJS'
 'use strict';
-// allocation-diff.sh guard preload (TASK 0d = 0c's gcn-id.cjs + the A6 exit fence). Counts the run's GCs
-// with v8.GCProfiler; its 'exit' listener is registered here, before any driver listener, and on exit:
-// (1) fence: 2^17 {a,b} into a 1024-slot ring (> 2 semi-spaces of 1 MB -> >= 1 young GC after `end`);
-// (2) writes `@@LITE-MARK gcn` to fd 1; (3) reads the count; (4) writes it to fd 3. GCs caused by the read
-// or by later 'exit' listeners land after gcn. The first 'beforeExit' starts a 2nd profiler and stops the
-// 1st (its statistics array is the big allocation) with one more loop turn, so the GCs that causes are
-// counted. Counted gcTypes: Scavenge, MinorMarkSweep, MarkSweepCompact (IncrementalMarking prints no
-// --trace-gc line; an unknown type is not counted, so the count reads low and the judge fails closed).
+// allocation-diff.sh guard preload (TASK 0d = 0c's gcn-id.cjs + the A6 exit fence + the S1 window match).
+// Counts the run's GCs with v8.GCProfiler; its 'exit' listener is registered here, before any driver
+// listener, and on exit: (1) fence: 2^17 {a,b} into a 1024-slot ring (> 2 semi-spaces of 1 MB -> >= 1
+// young GC after `end`); (2) starts a 3rd profiler R; (3) writes `@@LITE-MARK gcn` to fd 1; (4) reads the
+// count; (5) stops R and matches the 2nd profiler Q's last records against R's first by the 5-field key
+// [gcType, used heap before, used heap after, total heap before, total heap after] (DISTINCT: exactly one
+// overlap length k, and no key of Q's last k occurs elsewhere in Q or later in R -> delta = the counted
+// records among Q's last k; no overlap -> 0; else, a malformed record or a throw -> NV; Q never started,
+// i.e. process.exit() before 'beforeExit' -> 0); (6) writes "<count> <delta>\n" to fd 3, except in an IPC
+// child (process.channel set: a fork()ed child, whose fd 3 is its channel), which writes no count. GCs caused by
+// the read, the match or later 'exit' listeners land after gcn. The first 'beforeExit' starts Q and stops
+// the 1st profiler P (its statistics array is the big allocation) with one more loop turn, so the GCs that
+// causes are counted. Counted gcTypes: Scavenge, MinorMarkSweep, MarkSweepCompact (IncrementalMarking
+// prints no --trace-gc line; an unknown type is not counted, so the count reads low and the judge fails
+// closed).
 if (!require('worker_threads').isMainThread) return;
 const v8 = require('v8');
 const fs = require('fs');
@@ -502,11 +536,51 @@ const gcnBuf = Buffer.alloc(24);
 let gcnP = new v8.GCProfiler();
 let gcnQ = null;
 let gcnN = 0;
+const gcnR = new v8.GCProfiler();
 gcnP.start();
 function gcnCount(st) {
   let n = 0;
   for (let i = 0; i < st.length; i++) {
     const t = st[i].gcType;
+    if (t === 'Scavenge' || t === 'MinorMarkSweep' || t === 'MarkSweepCompact') n++;
+  }
+  return n;
+}
+function gcnSame(x, y) {
+  if (x.gcType !== y.gcType) return false;
+  let a = x.beforeGC.heapStatistics;
+  let b = y.beforeGC.heapStatistics;
+  if (a.usedHeapSize !== b.usedHeapSize || a.totalHeapSize !== b.totalHeapSize) return false;
+  a = x.afterGC.heapStatistics;
+  b = y.afterGC.heapStatistics;
+  return a.usedHeapSize === b.usedHeapSize && a.totalHeapSize === b.totalHeapSize;
+}
+function gcnMatch(q, r) {
+  if (!Array.isArray(q) || !Array.isArray(r)) return -1;
+  const nq = q.length;
+  const nr = r.length;
+  for (let i = 0; i < nq + nr; i++) {
+    const x = i < nq ? q[i] : r[i - nq];
+    const b = x.beforeGC.heapStatistics;
+    const a = x.afterGC.heapStatistics;
+    if (typeof x.gcType !== 'string' || typeof b.usedHeapSize !== 'number' || typeof b.totalHeapSize !== 'number' ||
+      typeof a.usedHeapSize !== 'number' || typeof a.totalHeapSize !== 'number') return -1;
+  }
+  let k = 0;
+  for (let c = 1; c <= nq && c <= nr; c++) {
+    let j = 0;
+    while (j < c && gcnSame(q[nq - c + j], r[j])) j++;
+    if (j === c) {
+      if (k !== 0) return -1;
+      k = c;
+    }
+  }
+  if (k === 0) return 0;
+  let n = 0;
+  for (let i = nq - k; i < nq; i++) {
+    for (let j = 0; j < nq - k; j++) if (gcnSame(q[i], q[j])) return -1;
+    for (let j = k; j < nr; j++) if (gcnSame(q[i], r[j])) return -1;
+    const t = q[i].gcType;
     if (t === 'Scavenge' || t === 'MinorMarkSweep' || t === 'MarkSweepCompact') n++;
   }
   return n;
@@ -523,13 +597,25 @@ process.on('beforeExit', () => {
 process.on('exit', () => {
   const ring = new Array(1024).fill(null);
   for (let i = 0; i < 131072; i++) ring[i & 1023] = { a: i, b: i };
+  gcnR.start();
   fs.writeSync(1, '@@LITE-MARK gcn\n');
   let n = gcnN;
+  let qs = null;
   if (gcnP !== null) n += gcnCount(gcnP.stop().statistics);
-  if (gcnQ !== null) n += gcnCount(gcnQ.stop().statistics);
+  if (gcnQ !== null) { qs = gcnQ.stop().statistics; n += gcnCount(qs); }
+  let dl = 0;
+  try {
+    const rs = gcnR.stop().statistics;
+    if (qs !== null) dl = gcnMatch(qs, rs);
+  } catch (x) { dl = -1; }
   let e = gcnBuf.length - 1;
   gcnBuf[e] = 10;
+  if (dl < 0) { gcnBuf[--e] = 86; gcnBuf[--e] = 78; } else {
+    do { gcnBuf[--e] = 48 + (dl % 10); dl = (dl / 10) | 0; } while (dl > 0);
+  }
+  gcnBuf[--e] = 32;
   do { gcnBuf[--e] = 48 + (n % 10); n = (n / 10) | 0; } while (n > 0);
+  if (process.channel !== undefined && process.channel !== null) return;   // an IPC child: fd 3 is its channel
   try { fs.writeSync(3, gcnBuf, e, gcnBuf.length - e); } catch (x) { /* fd 3 absent: no count (fails closed) */ }
 });
 GCN_CJS
@@ -550,14 +636,18 @@ counts() {
 }
 
 # judge: one side. JRC[k-1] = the driver exit of run k (or "<tee|tr|awk|append> <rc>" when that step failed), JREC[k-1] = the
-# GC_AWK records of run k, JCNT[k-1] = the guard count of run k ("" = none). Sets JV (OK NO-VERDICT) and JWHY. Order,
+# GC_AWK records of run k, JCNT[k-1] = the guard count of run k ("" = none), JDLT[k-1] = its window match
+# delta (a canonical decimal or NV, read only when count c > trace g: d = c - g is accepted when d <= delta and d <= a,
+# a = the grammar lines after gcn of the G record; NV refuses, "window match a tie"; PLAN-s1-delta D4). Sets JV (OK
+# NO-VERDICT), JWHY and JNOTE (one "run <k> guard count <c> = trace <g> + ..." line per accepted c > g run, each ending
+# in a newline; D5). Order,
 # each over k = 1..N: driver output / exit, X record (and a readable G line), p = 0, the guard count vs g, an O record,
 # the null control (Y+O multiset of run k vs run 1; with --zero: young 0 vs young >= 1 of run k vs run 1, checked
 # first, and a multiset difference is no NO-VERDICT, it only sets JEQ = 0; JEQ = 1: every multiset equals run 1's).
 judge() {
-  local n i x o last first nk dl g c d w
-  local -a jp=() jg=()
-  JV=NO-VERDICT; JWHY=""; JEQ=1
+  local n i x o last first nk dl g c d w t f
+  local -a jp=() jg=() ja=()
+  JV=NO-VERDICT; JWHY=""; JEQ=1; JNOTE=""
   n=${#JRC[@]}
   for ((i = 0; i < n; i++)); do
     case "${JRC[$i]}" in
@@ -571,7 +661,7 @@ judge() {
     if [[ -n "$x" ]]; then JWHY="unparseable --trace-gc output in run $((i + 1)): $x"; return 0; fi
     last=${JREC[$i]##*$'\n'}
     if [[ ! "$last" =~ $G_RE ]]; then JWHY="unparseable --trace-gc output in run $((i + 1)): no G record"; return 0; fi
-    jg[$i]=${BASH_REMATCH[1]}; jp[$i]=${BASH_REMATCH[2]}
+    jg[$i]=${BASH_REMATCH[1]}; jp[$i]=${BASH_REMATCH[2]}; ja[$i]=${BASH_REMATCH[3]}
   done
   for ((i = 0; i < n; i++)); do
     if [[ ${jp[$i]} == 0 ]]; then JWHY="no GC line between @@LITE-MARK end and the tool's exit fence in run $((i + 1))"; return 0; fi
@@ -582,7 +672,16 @@ judge() {
     g=$((10#${jg[$i]})); c=$((10#$c))
     if ((g < c)); then
       d=$((c - g)); w=lines; [[ $d != 1 ]] || w=line
-      JWHY="trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g)"; return 0
+      # D4: delta NV -> a tie, refused; d <= delta and d <= a -> the first d lines after gcn count toward this match only
+      # (never Y / O, p or the null control); else delta 0 -> the text as before, delta >= 1 -> it names delta and a
+      t=${JDLT[$i]:-}
+      if [[ $t == NV ]]; then JWHY="trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g, window match a tie)"; return 0; fi
+      t=$((10#$t)); f=$((10#${ja[$i]}))
+      if ((d <= t && d <= f)); then
+        JNOTE="${JNOTE}run $((i + 1)) guard count $c = trace $g + $d GC $w after the exit fence (window $t)"$'\n'; continue
+      fi
+      if ((t == 0)); then JWHY="trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g)"; return 0; fi
+      JWHY="trace lost $d GC $w in run $((i + 1)) (guard count $c, trace $g, window $t, after the fence $f)"; return 0
     fi
     if ((g > c)); then
       d=$((g - c)); w=lines; [[ $d != 1 ]] || w=line
@@ -618,6 +717,8 @@ judge() {
 
 # side_line SIDE RC1 REC1 YLIST: the REPORTED counts line of one side (only when its run 1 exited 0)
 side_line() { if [[ "$2" == 0 ]]; then say "  $1: run 1 $(counts "$3"); young per run $4"; fi; }
+# note_lines SIDE NOTES: one REPORTED line "  <side>: <note>" per newline-ended note of judge's JNOTE (D5), after side_line
+note_lines() { local r=$2; while [[ -n "$r" ]]; do say "  $1: ${r%%$'\n'*}"; r=${r#*$'\n'}; done; }
 
 self_test() {
   local d old got x fails=0 oks=0 REPORT=/dev/null TB0 AWKB c i o l
@@ -656,51 +757,52 @@ self_test() {
 
   # --- GC_AWK: records (PLAN-phase4-g1 A1', A1'', A3, A5', A13) ---
   A1T="$LS"$'\n'"$LS"$'\n'"$S start"$'\n'"$(rep "$LS" 3)"$'\n'"$S op 7"$'\n'"$S end"$'\n'"$LS"$'\n'"$S gcn"$'\n'"$LS"$'\n'"$LS"
-  check "A1' records: 2 Scavenge, start, 3 Scavenge, op 7, end, 1 Scavenge, gcn, 2 Scavenge -> 3x 'Y Scavenge' + 'G 6 1'" \
-    "$(rec "$A1T")" "Y Scavenge;Y Scavenge;Y Scavenge;G 6 1;"
+  check "A1' records: 2 Scavenge, start, 3 Scavenge, op 7, end, 1 Scavenge, gcn, 2 Scavenge -> 3x 'Y Scavenge' + 'G 6 1 2'" \
+    "$(rec "$A1T")" "Y Scavenge;Y Scavenge;Y Scavenge;G 6 1 2;"
   check "A1 records: every pid, 0x, ms, MB, pause and reason changed -> byte-identical records" \
     "$(rec "${A1T//"$LS"/$LSX}")|$(printf '%s\n' "${A1T//"$LS"/$LSX}" | grep -c -F -e "$LS" || true)" "$(rec "$A1T")|0"
   check "A1 / A3 records: Mark-Compact / Incremental Mark-Compact in the window -> O <kind>" \
-    "$(rec "$(win "$LMC")")#$(rec "$(win "$L2")")" "O Mark-Compact;G 2 1;#O Incremental Mark-Compact;G 2 1;"
+    "$(rec "$(win "$LMC")")#$(rec "$(win "$L2")")" "O Mark-Compact;G 2 1 0;#O Incremental Mark-Compact;G 2 1 0;"
   check "A3 records: Scavenge (during sweeping), Minor Mark-Sweep, Minor Mark-Sweep (during sweeping) in the window -> Y <kind>" \
     "$(rec "$(win "$LDS")")#$(rec "$(win "$LMM")")#$(rec "$(win "$LMMDS")")" \
-    "Y Scavenge;G 2 1;#Y Minor Mark-Sweep;G 2 1;#Y Minor Mark-Sweep;G 2 1;"
+    "Y Scavenge;G 2 1 0;#Y Minor Mark-Sweep;G 2 1 0;#Y Minor Mark-Sweep;G 2 1 0;"
   check "A3 / A1' records: Foo, Incremental Minor Mark-Sweep, Mark-Compact (reduce) in the window -> X unknown GC kind" \
     "$(rec "$(win "$LFOO")")#$(rec "$(win "$LIMM")")#$(rec "$(win "$LMCR")")" \
-    "X unknown GC kind 'Foo' in the window;G 2 1;#X unknown GC kind 'Incremental Minor Mark-Sweep' in the window;G 2 1;#X unknown GC kind 'Mark-Compact (reduce)' in the window;G 2 1;"
+    "X unknown GC kind 'Foo' in the window;G 2 1 0;#X unknown GC kind 'Incremental Minor Mark-Sweep' in the window;G 2 1 0;#X unknown GC kind 'Mark-Compact (reduce)' in the window;G 2 1 0;"
   check "A1 M2 records: '@@LITE-MARK started' -> X (not the start marker); a Mark-Compact outside the window -> counted in g only" \
     "$(rec "$S started"$'\n'"$(win "$LS")")#$(rec "$LMC"$'\n'"$(win "$LS")")" \
-    "X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;Y Scavenge;G 2 1;#Y Scavenge;G 3 1;"
+    "X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;Y Scavenge;G 2 1 0;#Y Scavenge;G 3 1 0;"
   GRAM="X GC line does not match the --trace-gc grammar"; TK="X gc-tail-kind"
   check "A1'' records: N1 L1+x, N2 L1+space, N3 L2+x, N4 L2+' x' in the window -> X grammar" \
     "$(rec "$(win "${LS}x")")#$(rec "$(win "${LS} ")")#$(rec "$(win "${L2}x")")#$(rec "$(win "${L2} x")")" \
-    "$GRAM;G 1 1;#$GRAM;G 1 1;#$GRAM;G 1 1;#$GRAM;G 1 1;"
+    "$GRAM;G 1 1 0;#$GRAM;G 1 1 0;#$GRAM;G 1 1 0;#$GRAM;G 1 1 0;"
   check "A1'' records: N5 H1+T2, N6 H2+T1, N7 L1+'GC in old space requested' in the window -> X gc-tail-kind" \
     "$(rec "$(win "${H1} MB, pooled${T2}")" | cut -d: -f1)#$(rec "$(win "${H2} MB, pooled${T1}")" | cut -d: -f1)#$(rec "$(win "${LS}GC in old space requested")" | cut -d: -f1)" \
     "$TK#$TK#$TK"
   check "A1'' records: U1 (Mark-Compact (reduce) + x) before start -> X grammar, the window still read" \
-    "$(rec "$U1"$'\n'"$(win "$LS")")" "$GRAM;Y Scavenge;G 2 1;"
+    "$(rec "$U1"$'\n'"$(win "$LS")")" "$GRAM;Y Scavenge;G 2 1 0;"
   check "A3 records: x + GC line, and a NUL (tr: ?) + GC line, in the window -> X not at line start; GC line + end glued -> X grammar" \
     "$(rec "$(win "x$LS")")#$(rec "$(win "abc?$LS")")#$(rec "$(win "${LS}$S end")" | cut -d';' -f1)" \
-    "X GC line text not at line start in the window;G 1 1;#X GC line text not at line start in the window;G 1 1;#$GRAM"
+    "X GC line text not at line start in the window;G 1 1 0;#X GC line text not at line start in the window;G 1 1 0;#$GRAM"
   check "A3' records: gcn missing / given twice / before end -> X" \
     "$(rec "$S start"$'\n'"$S end"$'\n'"$LS")#$(rec "$(win "$LS")"$'\n'"$S gcn")#$(rec "$S start"$'\n'"$LS"$'\n'"$S gcn"$'\n'"$S end")" \
-    "X no @@LITE-MARK gcn (the tool's exit fence);G 1 1;#Y Scavenge;X @@LITE-MARK gcn given twice;G 2 1;#Y Scavenge;X @@LITE-MARK gcn before @@LITE-MARK end;G 1 0;"
+    "X no @@LITE-MARK gcn (the tool's exit fence);G 1 1 0;#Y Scavenge;X @@LITE-MARK gcn given twice;G 2 1 0;#Y Scavenge;X @@LITE-MARK gcn before @@LITE-MARK end;G 1 0 0;"
   check "A3' records: no marker at all; end before start -> X" \
     "$(rec "$LS")#$(rec "$S end"$'\n'"$(win "$LS")")" \
-    "X no @@LITE-MARK start;X no @@LITE-MARK gcn (the tool's exit fence);G 1 0;#X @@LITE-MARK end before @@LITE-MARK start;Y Scavenge;G 2 1;"
+    "X no @@LITE-MARK start;X no @@LITE-MARK gcn (the tool's exit fence);G 1 0 0;#X @@LITE-MARK end before @@LITE-MARK start;Y Scavenge;G 2 1 0;"
   check "A13 records: a CR on the start / end / gcn marker line -> X 'not exactly that marker line' (and the marker counts as missing)" \
     "$(rec "$S start"$'\r'$'\n'"$LS"$'\n'"$S end"$'\n'"$LS"$'\n'"$S gcn")#$(rec "$S start"$'\n'"$LS"$'\n'"$S end"$'\r'$'\n'"$LS"$'\n'"$S gcn")#$(rec "$(win "$LS")"$'\r')" \
-    "X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;X @@LITE-MARK end before @@LITE-MARK start;X @@LITE-MARK gcn before @@LITE-MARK end;G 2 0;#Y Scavenge;X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;Y Scavenge;X @@LITE-MARK gcn before @@LITE-MARK end;G 2 0;#Y Scavenge;X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;X no @@LITE-MARK gcn (the tool's exit fence);G 2 1;"
-  check "A5' records: 5,000 GC lines before start + 5,000 between end and gcn -> exactly 1 record line 'G 10000 5000'" \
-    "$(rec "$(rep "$LS" 5000)"$'\n'"$S start"$'\n'"$S end"$'\n'"$(rep "$LS" 5000)"$'\n'"$S gcn")" "G 10000 5000;"
+    "X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;X @@LITE-MARK end before @@LITE-MARK start;X @@LITE-MARK gcn before @@LITE-MARK end;G 2 0 0;#Y Scavenge;X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;Y Scavenge;X @@LITE-MARK gcn before @@LITE-MARK end;G 2 0 0;#Y Scavenge;X a line holding @@LITE-MARK start, end or gcn that is not exactly that marker line;X no @@LITE-MARK gcn (the tool's exit fence);G 2 1 0;"
+  check "A5' records: 5,000 GC lines before start + 5,000 between end and gcn -> exactly 1 record line 'G 10000 5000 0'" \
+    "$(rec "$(rep "$LS" 5000)"$'\n'"$S start"$'\n'"$S end"$'\n'"$(rep "$LS" 5000)"$'\n'"$S gcn")" "G 10000 5000 0;"
 
   # --- the guard preload text: gcn_cjs() == PLAN-phase4-g1 TASK 0d's evidence/p4-guard/0d/gcn.cjs + the R20 main-thread
-  # line before `const v8` (A14) ---
+  # line before `const v8` + PLAN-s1-delta D2 (R, gcnSame / gcnMatch, "<count> <delta>" on fd 3) + Q-S1-FORK (a) (no
+  # fd-3 write when process.channel is set) (A14) ---
   gcn_cjs >"$d/gcn.ref"
   if command -v sha256sum >/dev/null 2>&1; then x=$(sha256sum <"$d/gcn.ref"); else x=$(shasum -a 256 <"$d/gcn.ref"); fi
-  check "A14 gcn_cjs() is p4-guard/0d/gcn.cjs + the R20 main-thread line: sha256 2089e91f.., 2042 bytes" \
-    "${x%% *}|$(wc -c <"$d/gcn.ref" | tr -d ' ')" "2089e91faaf7896ba2585c4a7a3a324699adae09b1d42cf525e140fd3891b481|2042"
+  check "A14 gcn_cjs() is p4-guard/0d/gcn.cjs + the R20 main-thread line + S1 D2 + the IPC guard: sha256 92dd437b.., 4623 bytes" \
+    "${x%% *}|$(wc -c <"$d/gcn.ref" | tr -d ' ')" "92dd437b10b0b9a6f999a07ca13aa0bad9711f8bc9f0b898bd63de3d91c7b5ce|4623"
 
   # --- this script end to end on a fake node (bash): it appends its argv to <its dir>/log and "<rq> <fd3> <req>" to
   # <its dir>/req (rq: ok = an absolute --require cmp-equal to gcn_cjs(), else none / rel / bad), exits 7 if
@@ -709,8 +811,8 @@ self_test() {
   # (FAKE_VER_RC: that exit); --v8-options prints 7 name + type line pairs of test/fixtures/v8flags/v8-options.v26.8.2.txt
   # verbatim (expose-gc, lazy-feedback-allocation, max-inlined-bytecode-size, allow-natives-syntax, opt, turbo-filter
   # (string), trace-osr) and exits 0 (FAKE_V8O_RC: that exit); neither is a run. A run (n = its run count in that driver
-  # dir) cats ./trace.<n>.txt or ./trace.txt; when rq = ok and no ./nocount it writes ./count.<n>, ./count or the number
-  # of `[<digits>:0x` lines before the first gcn line to fd 3 (./rmcount: then deletes the tool's gcn.<side>.<k> files);
+  # dir) cats ./trace.<n>.txt or ./trace.txt; when rq = ok and no ./nocount it writes ./count.<n>, ./count or "<n> 0" (n = the number
+  # of `[<digits>:0x` lines before the first gcn line) to fd 3 (./rmcount: then deletes the tool's gcn.<side>.<k> files);
   # ./err.txt to stderr; exits ./rc.<n>, ./rc or 0. A mktemp shim (first on PATH) logs each call. ---
   fk="$d/fk"; mk="$d/mk"; dr="$d/dr"
   mkdir -p "$fk" "$mk" "$dr" "$d/cwd" "$d/tmp" "$d/sh"
@@ -740,7 +842,7 @@ if [ -f "./trace.$n.txt" ]; then tf="./trace.$n.txt"; elif [ -f ./trace.txt ]; t
 cat "$tf"
 if [ "$rq" = ok ] && [ ! -f ./nocount ]; then
   if [ -f "./count.$n" ]; then cat "./count.$n" >&3; elif [ -f ./count ]; then cat ./count >&3
-  else "$AWKB" '$0 == "@@LITE-MARK " "gcn" { exit } /\[[0-9]+:0x/ { c++ } END { printf "%d\n", c }' "$tf" >&3; fi
+  else "$AWKB" '$0 == "@@LITE-MARK " "gcn" { exit } /\[[0-9]+:0x/ { c++ } END { printf "%d 0\n", c }' "$tf" >&3; fi
   if [ -f ./rmcount ]; then rm -f "$(dirname "$req")"/gcn.*.*; fi
 fi 2>/dev/null
 if [ -f ./err.txt ]; then cat ./err.txt >&2; fi
@@ -876,11 +978,11 @@ FAKE_MKTEMP
   mkd g6 "$A1T"; mkd g6b "$A1T"
   check "A6 e2e: G 6 / count 6 -> SAME; every spawn got the absolute cmp-equal preload and fd 3" \
     "$(spawn -- "$NO" --runs 3 "$dr/g6/driver.js" "$dr/g6b/driver.js")|$(reqs)" "0|VERDICT SAME|8|ok yes x6"
-  mkd g7 "$A1T"; cnt g7 '7\n'; mkd g9 "$A1T"; cnt g9 '9\n'
+  mkd g7 "$A1T"; cnt g7 '7 0\n'; mkd g9 "$A1T"; cnt g9 '9 0\n'
   check "A6 e2e: count 7 -> 'trace lost 1 GC line in run 1'; count 9 -> 'trace lost 3 GC lines'" \
     "$(spawn -- "$NO" --runs 3 "$dr/g6/driver.js" "$dr/g7/driver.js")|$(has '  NO-VERDICT -- after: trace lost 1 GC line in run 1 (guard count 7, trace 6)')#$(spawn -- "$NO" --runs 3 "$dr/g9/driver.js" "$dr/g6/driver.js")|$(has '  NO-VERDICT -- before: trace lost 3 GC lines in run 1 (guard count 9, trace 6)')" \
     "2|VERDICT NO-VERDICT|8|1#2|VERDICT NO-VERDICT|8|1"
-  mkd g5 "$A1T"; cnt g5 '5\n'; mkd g0 "$A1T"; cnt g0 '0\n'
+  mkd g5 "$A1T"; cnt g5 '5 0\n'; mkd g0 "$A1T"; cnt g0 '0 0\n'
   check "A6 e2e: count 5 -> '1 GC line in run 1 the guard did not count'; count 0 is a count -> '6 GC lines ...'" \
     "$(spawn -- "$NO" --runs 3 "$dr/g6/driver.js" "$dr/g5/driver.js")|$(has '  NO-VERDICT -- after: 1 GC line in run 1 the guard did not count (guard count 5, trace 6)')#$(spawn -- "$NO" --runs 3 --zero "$dr/g0/driver.js")|$(has '  NO-VERDICT -- driver: 6 GC lines in run 1 the guard did not count (guard count 0, trace 6)')" \
     "2|VERDICT NO-VERDICT|8|1#2|VERDICT NO-VERDICT|5|1"
@@ -889,31 +991,32 @@ FAKE_MKTEMP
     "$(spawn -- "$NO" --runs 3 "$dr/g6/driver.js" "$dr/gnone/driver.js")|$(has '  NO-VERDICT -- after: no guard count in run 1')#$(spawn -- "$NO" --runs 3 --zero "$dr/grm/driver.js")|$(has '  NO-VERDICT -- driver: no guard count in run 1')" \
     "2|VERDICT NO-VERDICT|8|1#2|VERDICT NO-VERDICT|5|1"
   i=0; o=""
-  for c in '' '6' '7x\n' ' 6\n' '6 \n' '06\n' '-6\n' '+6\n' '6\n6\n' '6\n\n' '6\r\n' '6\000\n' '\0006\n' '1234567890\n' '0x6\n' '6.0\n'; do
+  for c in '' '6 0' '7x 0\n' ' 6 0\n' '6 0 \n' '06 0\n' '-6 0\n' '+6 0\n' '6 0\n6 0\n' '6 0\n\n' '6 0\r\n' '6 0\000\n' '\0006 0\n' '1234567890 0\n' '0x6 0\n' '6.0 0\n' \
+    '7\n' '7 \n' '7  0\n' '7 -1\n' '7 01\n' '7 nv\n' '7 NV0\n' '7 0 0\n' '7\t0\n' '7 1234567890\n'; do
     i=$((i + 1)); mkd "gb$i" "$A1T"; cnt "gb$i" "$c"
     o="$o#$(spawn -- "$NO" --runs 3 --zero "$dr/gb$i/driver.js")|$(has '  NO-VERDICT -- driver: no guard count in run 1')"
   done
-  check "A14(b) e2e: 16 count files that are not one canonical decimal line (empty, no newline, sign, leading zero, 10 digits, NUL, CR, 2 lines, ...) -> each 'no guard count'" \
-    "$o" "$(printf '#2|VERDICT NO-VERDICT|5|1%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)"
-  mkd gr2 "$A1T"; printf '7\n' >"$dr/gr2/count.2"; mkd gr3 "$A1T"; printf '5\n' >"$dr/gr3/count.3"
+  check "A14(b) e2e: 26 count files that are not one '<count> <delta>' line (empty, no newline, sign, leading zero, 10 digits, NUL, CR, 2 lines, the old one-field 'N', a missing / doubled / signed / padded / lower-case / glued / tab-separated delta, ...) -> each 'no guard count'" \
+    "$o" "$(printf '#2|VERDICT NO-VERDICT|5|1%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26)"
+  mkd gr2 "$A1T"; printf '7 0\n' >"$dr/gr2/count.2"; mkd gr3 "$A1T"; printf '5 0\n' >"$dr/gr3/count.3"
   check "e2e: a count mismatch in run 2 only / run 3 only -> named with its run" \
     "$(spawn -- "$NO" --runs 3 --zero "$dr/gr2/driver.js")|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 2 (guard count 7, trace 6)')#$(spawn -- "$NO" --runs 3 --zero "$dr/gr3/driver.js")|$(has '  NO-VERDICT -- driver: 1 GC line in run 3 the guard did not count (guard count 5, trace 6)')" \
     "2|VERDICT NO-VERDICT|5|1#2|VERDICT NO-VERDICT|5|1"
   mkd gt1 "x$LS"$'\n'"$A1T"
   mkd gt2 "$S start"$'\n'"$LS"$'\n'"$S end"$'\n'"$LS"$'\n'"partial-write$LS"$'\n'"$S gcn"
-  mkd gt4 "abc"; printf '\000%s\n%s\n' "$LS" "$A1T" >>"$dr/gt4/trace.txt"; printf '7\n' >"$dr/gt4/count"
+  mkd gt4 "abc"; printf '\000%s\n%s\n' "$LS" "$A1T" >>"$dr/gt4/trace.txt"; printf '7 0\n' >"$dr/gt4/count"
   check "A13 e2e: a torn GC line glued after text before start / between end and gcn / after a NUL before start -> 'trace lost 1'" \
     "$(spawn -- "$NO" --runs 3 "$dr/g6/driver.js" "$dr/gt1/driver.js")|$(has '  NO-VERDICT -- after: trace lost 1 GC line in run 1 (guard count 7, trace 6)')#$(spawn -- "$NO" --runs 3 --zero "$dr/gt2/driver.js")|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 3, trace 2)')#$(spawn -- "$NO" --runs 3 --zero "$dr/gt4/driver.js")|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6)')" \
     "2|VERDICT NO-VERDICT|8|1#2|VERDICT NO-VERDICT|5|1#2|VERDICT NO-VERDICT|5|1"
-  mkd gdg "$S start"$'\n'"$LS"$'\n'"$S end"$'\n'"$LS"$'\n'"$S gcn"$'\n'"$LS"$'\n'"$S gcn"; printf '3\n' >"$dr/gdg/count"
+  mkd gdg "$S start"$'\n'"$LS"$'\n'"$S end"$'\n'"$LS"$'\n'"$S gcn"$'\n'"$LS"$'\n'"$S gcn"; printf '3 0\n' >"$dr/gdg/count"
   check "A13 e2e: a driver-written @@LITE-MARK gcn (the tool's follows) -> X 'given twice'" \
     "$(spawn -- "$NO" --runs 3 --zero "$dr/gdg/driver.js")|$(has '  NO-VERDICT -- driver: unparseable --trace-gc output in run 1: @@LITE-MARK gcn given twice')" "2|VERDICT NO-VERDICT|5|1"
-  mkd gx "$(win "$LFOO")"; printf '9\n' >"$dr/gx/count"; mkd gp0 "$S start"$'\n'"$S end"$'\n'"$S gcn"; : >"$dr/gp0/nocount"
+  mkd gx "$(win "$LFOO")"; printf '9 0\n' >"$dr/gx/count"; mkd gp0 "$S start"$'\n'"$S end"$'\n'"$S gcn"; : >"$dr/gp0/nocount"
   check "A6 judge order e2e: X + count mismatch -> the X; p = 0 + no count -> the p reason" \
     "$(spawn -- "$NO" --runs 3 --zero "$dr/gx/driver.js")|$(has "  NO-VERDICT -- driver: unparseable --trace-gc output in run 1: unknown GC kind 'Foo' in the window")#$(spawn -- "$NO" --runs 3 --zero "$dr/gp0/driver.js")|$(has "  NO-VERDICT -- driver: no GC line between @@LITE-MARK end and the tool's exit fence in run 1")" \
     "2|VERDICT NO-VERDICT|5|1#2|VERDICT NO-VERDICT|5|1"
-  mkd gmc "$(win "$LS"$'\n'"$LMC")"; printf '4\n' >"$dr/gmc/count"
-  mkd gnc "$(win "$(rep "$LS" 3)")"; cp "$dr/z0/trace.txt" "$dr/gnc/trace.2.txt"; printf '9\n' >"$dr/gnc/count.3"   # young 3, 0, 3
+  mkd gmc "$(win "$LS"$'\n'"$LMC")"; printf '4 0\n' >"$dr/gmc/count"
+  mkd gnc "$(win "$(rep "$LS" 3)")"; cp "$dr/z0/trace.txt" "$dr/gnc/trace.2.txt"; printf '9 0\n' >"$dr/gnc/count.3"   # young 3, 0, 3
   check "A6 judge order e2e: Mark-Compact + count 4 (g 3) -> the count; null control (run 2) + count mismatch (run 3) -> the count" \
     "$(spawn -- "$NO" --runs 3 --zero "$dr/gmc/driver.js")|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 4, trace 3)')#$(spawn -- "$NO" --runs 3 --zero "$dr/gnc/driver.js")|$(has '  NO-VERDICT -- driver: trace lost 5 GC lines in run 3 (guard count 9, trace 4)')" \
     "2|VERDICT NO-VERDICT|5|1#2|VERDICT NO-VERDICT|5|1"
@@ -1092,18 +1195,85 @@ FAKE_MKTEMP
   LIS='[17005:0x7a0980c000]       17 ms: Scavenge (interleaved) 3.8 (6.6) -> 3.8 (6.6) MB, pooled: 0 MB, 0.17 / 0.00 ms  (average mu = 1.000, current mu = 1.000) external memory pressure; '
   LIMS=${LIS/ ms: Scavenge (interleaved) / ms: Minor Mark-Sweep (interleaved) }
   check "IL1 records: v22 Scavenge (interleaved) x3 in the window, one before start -> 3x 'Y Scavenge' (the young base kind), counted in g" \
-    "$(rec "$LIS"$'\n'"$(win "$(rep "$LIS" 3)")")" "Y Scavenge;Y Scavenge;Y Scavenge;G 5 1;"
+    "$(rec "$LIS"$'\n'"$(win "$(rep "$LIS" 3)")")" "Y Scavenge;Y Scavenge;Y Scavenge;G 5 1 0;"
   check "IL2 records: Minor Mark-Sweep (interleaved) in the window -> 'Y Minor Mark-Sweep'" \
-    "$(rec "$(win "$LIMS")")" "Y Minor Mark-Sweep;G 2 1;"
+    "$(rec "$(win "$LIMS")")" "Y Minor Mark-Sweep;G 2 1 0;"
   check "IL3 records: Mark-Compact (interleaved), Incremental Mark-Compact (interleaved) in the window -> X unknown GC kind (old kinds never drop it)" \
     "$(rec "$(win "${LMC/ ms: Mark-Compact / ms: Mark-Compact (interleaved) }")")#$(rec "$(win "${L2/ ms: Incremental Mark-Compact / ms: Incremental Mark-Compact (interleaved) }")")" \
-    "X unknown GC kind 'Mark-Compact (interleaved)' in the window;G 2 1;#X unknown GC kind 'Incremental Mark-Compact (interleaved)' in the window;G 2 1;"
+    "X unknown GC kind 'Mark-Compact (interleaved)' in the window;G 2 1 0;#X unknown GC kind 'Incremental Mark-Compact (interleaved)' in the window;G 2 1 0;"
   check "IL4 records: Scavenge (interleaved) (during sweeping), Scavenge (during sweeping) (interleaved) in the window -> X unknown GC kind, named after the one drop (at most one suffix)" \
     "$(rec "$(win "${LIS/ (interleaved) / (interleaved) (during sweeping) }")")#$(rec "$(win "${LIS/ (interleaved) / (during sweeping) (interleaved) }")")" \
-    "X unknown GC kind 'Scavenge (interleaved)' in the window;G 2 1;#X unknown GC kind 'Scavenge (during sweeping) (interleaved)' in the window;G 2 1;"
+    "X unknown GC kind 'Scavenge (interleaved)' in the window;G 2 1 0;#X unknown GC kind 'Scavenge (during sweeping) (interleaved)' in the window;G 2 1 0;"
   check "IL5 records: Minor (interleaved) Mark-Sweep in the window -> X unknown GC kind (only a TRAILING ' (interleaved)' drops)" \
     "$(rec "$(win "${LIS/ ms: Scavenge (interleaved) / ms: Minor (interleaved) Mark-Sweep }")")" \
-    "X unknown GC kind 'Minor (interleaved) Mark-Sweep' in the window;G 2 1;"
+    "X unknown GC kind 'Minor (interleaved) Mark-Sweep' in the window;G 2 1 0;"
+
+  # --- S1-DELTA (PLAN-s1-delta D3-D5, A1-A3): a = the grammar lines after gcn (G g p a), the fd-3 line "<count> <delta>"
+  # and the judge's c > g arm (d = c - g accepted when d <= delta and d <= a; NV a tie). B6: g 6, p 1, young 3, a 0 ---
+  local B6 NT
+  B6="$LS"$'\n'"$LS"$'\n'"$S start"$'\n'"$(rep "$LS" 3)"$'\n'"$S end"$'\n'"$LS"$'\n'"$S gcn"
+  s1d() { local t=$B6; if [[ -n "${3:-}" ]]; then t="$t"$'\n'"$3"; fi; mkd "$1" "$t"; if [[ -n "$2" ]]; then cnt "$1" "$2"; fi; }   # NAME COUNT ('' = the fake's "<n> 0") [LINES AFTER gcn]
+  z3() { spawn -- "$NO" --runs 3 --zero "$dr/$1/driver.js"; }
+  nt() { grep -c -e ' guard count [0-9]* = trace ' "$d/sp.out" || true; }   # the D5 note lines
+  sl() { grep -e '^  \(before\|after\|driver\): ' "$d/sp.out" | sed -e 's/ young 3 \[Scavenge x3\], old 0 in the window; 6 GC line(s) before the fence, 1 after end; young per run 3,3,3$/ <counts>/' | tr '\n' '/'; }
+  NT='  driver: run 1 young 3 [Scavenge x3], old 0 in the window; 6 GC line(s) before the fence, 1 after end; young per run 3,3,3'
+  check "S1-1 records (D3): after gcn a Scavenge -> a 1; Mark-Compact, Minor Mark-Sweep, Foo and a Scavenge head + Mark-Compact tail (each matches the grammar) -> a 4; never a Y / O / X record, g and p unchanged" \
+    "$(rec "$B6"$'\n'"$LS")#$(rec "$B6"$'\n'"$LMC"$'\n'"$LMM"$'\n'"$LFOO"$'\n'"${H1} MB, pooled${T2}")" \
+    "Y Scavenge;Y Scavenge;Y Scavenge;G 6 1 1;#Y Scavenge;Y Scavenge;Y Scavenge;G 6 1 4;"
+  check "S1-2 records (D3): after gcn '[1:0xzz] junk', a Scavenge line + x, x + a Scavenge line, @@LITE-MARK op 7 / end -> a 0, no X; a 2nd gcn after 1 Scavenge -> X 'given twice', a 2" \
+    "$(rec "$B6"$'\n'"[1:0xzz] junk"$'\n'"${LS}x"$'\n'"x$LS"$'\n'"$S op 7"$'\n'"$S end")#$(rec "$B6"$'\n'"$LS"$'\n'"$S gcn"$'\n'"$LS")" \
+    "Y Scavenge;Y Scavenge;Y Scavenge;G 6 1 0;#Y Scavenge;Y Scavenge;Y Scavenge;X @@LITE-MARK gcn given twice;G 6 1 2;"
+  s1d s1a '' "$LS"; printf '7 1\n' >"$dr/s1a/count.1"
+  check "S1-3 A1 e2e (H2-inj): --zero, run 1 count '7 1' (g 6, a 1), runs 2-3 '6 0' -> no NO-VERDICT (exit 1 NONZERO), counts unchanged, one D5 note right after the counts line" \
+    "$(z3 s1a)|$(has "$NT")|$(nt)|$(awk 'f { print; exit } /^  driver: run 1 young /{ f = 1 }' "$d/sp.out")|$(grep -c NO-VERDICT "$d/sp.out" || true)" \
+    "1|VERDICT NONZERO|5|1|1|  driver: run 1 guard count 7 = trace 6 + 1 GC line after the exit fence (window 1)|0"
+  s1d s1b '8 2\n' "$LS"$'\n'"$LS"; s1d s1c '7 1\n' "$LMC"
+  check "S1-4 A1 e2e: '8 2' (a 2) in every run -> one note per run (3), plural 'lines'; '7 1' with a Mark-Compact after gcn (a 1) -> accepted (3 notes), no old-generation reason" \
+    "$(z3 s1b)|$(grep -e ' guard count ' "$d/sp.out" | tr '\n' '/')#$(z3 s1c)|$(nt)|$(grep -c 'old-generation' "$d/sp.out" || true)" \
+    "1|VERDICT NONZERO|5|  driver: run 1 guard count 8 = trace 6 + 2 GC lines after the exit fence (window 2)/  driver: run 2 guard count 8 = trace 6 + 2 GC lines after the exit fence (window 2)/  driver: run 3 guard count 8 = trace 6 + 2 GC lines after the exit fence (window 2)/#1|VERDICT NONZERO|5|3|0"
+  s1d s1h '7 0\n' "$LS"
+  check "S1-5 A2 e2e (H1-inj; LOSS + replay is the same input): '7 0', a 1 -> the HEAD text 'trace lost 1 GC line in run 1 (guard count 7, trace 6)', no note" \
+    "$(z3 s1h)|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6)')|$(nt)" "2|VERDICT NO-VERDICT|5|1|0"
+  s1d s1l '7 1\n'; s1d s1m '8 2\n' "$LS"
+  check "S1-6 A2 e2e (LOSS): '7 1', a 0 -> '... (guard count 7, trace 6, window 1, after the fence 0)'; '8 2', a 1 -> '... window 2, after the fence 1)'" \
+    "$(z3 s1l)|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 0)')#$(z3 s1m)|$(has '  NO-VERDICT -- driver: trace lost 2 GC lines in run 1 (guard count 8, trace 6, window 2, after the fence 1)')" \
+    "2|VERDICT NO-VERDICT|5|1#2|VERDICT NO-VERDICT|5|1"
+  s1d s1w '8 1\n' "$LS"$'\n'"$LS"
+  check "S1-7 A2 e2e: '8 1', a 2 (d 2 > delta 1) -> '... (guard count 8, trace 6, window 1, after the fence 2)'" \
+    "$(z3 s1w)|$(has '  NO-VERDICT -- driver: trace lost 2 GC lines in run 1 (guard count 8, trace 6, window 1, after the fence 2)')" "2|VERDICT NO-VERDICT|5|1"
+  s1d s1p0 '5 0\n' "$LS"; s1d s1p1 '5 1\n' "$LS"; s1d s1pn '5 NV\n' "$LS"
+  o=""; for x in s1p0 s1p1 s1pn; do o="$o#$(z3 "$x")|$(has '  NO-VERDICT -- driver: 1 GC line in run 1 the guard did not count (guard count 5, trace 6)')"; done
+  check "S1-8 A2 / A5 e2e (phantom, c < g): '5 0', '5 1', '5 NV' (a 1) -> each the HEAD text '1 GC line in run 1 the guard did not count (guard count 5, trace 6)'" \
+    "$o" "$(printf '#2|VERDICT NO-VERDICT|5|1%.0s' 1 2 3)"
+  s1d s1c0 '6 0\n' "$LS"$'\n'"$LS"; s1d s1cn '6 NV\n' "$LS"; s1d s1c3 '6 3\n'
+  o=""; for x in s1c0 s1cn s1c3; do o="$o#$(z3 "$x")|$(has "$NT")|$(nt)"; done
+  check "S1-9 A2 / A3 / A5 e2e (c == g): '6 0' a 2 (AC-inj), '6 NV' a 1, '6 3' a 0 -> each CLEAN (exit 1 NONZERO, counts unchanged, no note)" \
+    "$o" "$(printf '#1|VERDICT NONZERO|5|1|0%.0s' 1 2 3)"
+  s1d s1n1 '7 NV\n' "$LS"; s1d s1n3 '9 NV\n' "$LS"$'\n'"$LS"$'\n'"$LS"
+  check "S1-10 A3 e2e (tie): '7 NV', a 1 -> 'trace lost 1 GC line in run 1 (guard count 7, trace 6, window match a tie)'; '9 NV', a 3 -> '3 GC lines ...'" \
+    "$(z3 s1n1)|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window match a tie)')|$(nt)#$(z3 s1n3)|$(has '  NO-VERDICT -- driver: trace lost 3 GC lines in run 1 (guard count 9, trace 6, window match a tie)')" \
+    "2|VERDICT NO-VERDICT|5|1|0#2|VERDICT NO-VERDICT|5|1"
+  s1d s1o '7\n' "$LS"
+  check "S1-11 A3 e2e (old format): a one-field '7' count file, a 1 -> 'no guard count in run 1' (never delta 0)" \
+    "$(z3 s1o)|$(has '  NO-VERDICT -- driver: no guard count in run 1')" "2|VERDICT NO-VERDICT|5|1"
+  s1d s1j '7 1\n' "[1:0xzz] junk"$'\n'"${LS}x"
+  check "S1-12 A3 e2e: '7 1' with '[1:0xzz] junk' and a Scavenge line + x after gcn (a 0) -> refused '... window 1, after the fence 0)', no unparseable reason" \
+    "$(z3 s1j)|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 0)')|$(grep -c unparseable "$d/sp.out" || true)" "2|VERDICT NO-VERDICT|5|1|0"
+  mkd s1q "$S start"$'\n'"$(rep "$LS" 3)"$'\n'"$S end"$'\n'"$S gcn"$'\n'"$LS"; cnt s1q '4 1\n'
+  check "S1-13 D4 order e2e: p = 0 (g 3) with '4 1' and a 1 -> the p reason, no note" \
+    "$(z3 s1q)|$(has "  NO-VERDICT -- driver: no GC line between @@LITE-MARK end and the tool's exit fence in run 1")|$(nt)" "2|VERDICT NO-VERDICT|5|1|0"
+  s1d s1k ''; printf '%s\n' "$B6"$'\n'"$LS" >"$dr/s1k/trace.2.txt"; printf '7 1\n' >"$dr/s1k/count.2"
+  s1d s1k2 '' "$LS"; printf '%s\n' "$B6" >"$dr/s1k2/trace.2.txt"; printf '7 1\n' >"$dr/s1k2/count.2"
+  check "S1-14 e2e run k only: count.2 '7 1' + run 2's trace with 1 line after gcn (runs 1, 3 '6 0', a 0) -> accepted, one note naming run 2; a 1 in runs 1, 3 and a 0 in run 2 -> refused naming run 2" \
+    "$(z3 s1k)|$(grep -e ' guard count ' "$d/sp.out" | tr '\n' '/')#$(z3 s1k2)|$(has '  NO-VERDICT -- driver: trace lost 1 GC line in run 2 (guard count 7, trace 6, window 1, after the fence 0)')" \
+    "1|VERDICT NONZERO|5|  driver: run 2 guard count 7 = trace 6 + 1 GC line after the exit fence (window 1)/#2|VERDICT NO-VERDICT|5|1"
+  s1d s1p ''; s1d s1da '' "$LS"; printf '7 1\n' >"$dr/s1da/count.1"
+  check "S1-15 e2e diff mode, the delta on the AFTER side: run 1 '7 1' (a 1) -> SAME, the note after the after counts line; after '7 1' with a 0 -> 'NO-VERDICT -- after: ... window 1, after the fence 0)'" \
+    "$(spawn -- "$NO" --runs 3 "$dr/s1p/driver.js" "$dr/s1da/driver.js")|$(sl)#$(spawn -- "$NO" --runs 3 "$dr/s1p/driver.js" "$dr/s1l/driver.js")|$(has '  NO-VERDICT -- after: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 0)')" \
+    "0|VERDICT SAME|8|  before: run 1 <counts>/  after: run 1 <counts>/  after: run 1 guard count 7 = trace 6 + 1 GC line after the exit fence (window 1)/#2|VERDICT NO-VERDICT|8|1"
+  check "S1-16 e2e diff mode, the delta on the BEFORE side: run 1 '7 1' (a 1) -> SAME, the note after the before counts line; before '7 1' with a 0 -> 'NO-VERDICT -- before: ... window 1, after the fence 0)'" \
+    "$(spawn -- "$NO" --runs 3 "$dr/s1da/driver.js" "$dr/s1p/driver.js")|$(sl)#$(spawn -- "$NO" --runs 3 "$dr/s1l/driver.js" "$dr/s1p/driver.js")|$(has '  NO-VERDICT -- before: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 0)')" \
+    "0|VERDICT SAME|8|  before: run 1 <counts>/  before: run 1 guard count 7 = trace 6 + 1 GC line after the exit fence (window 1)/  after: run 1 <counts>/#2|VERDICT NO-VERDICT|8|1"
 
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
@@ -1264,9 +1434,10 @@ say ""
 # ---------------------------------------------------------------------------------------------
 # runs: k = 1..R, before then after (or the one driver); each keeps its driver exit and its GC_AWK records
 # ---------------------------------------------------------------------------------------------
-RUN_RC=0; RUN_TX=""; RUN_CNT=""
+RUN_RC=0; RUN_TX=""; RUN_CNT=""; RUN_DLT=""
 run_side() { # dir base rawfile errfile cntfile: one node run of ./base in dir; sets RUN_RC (the driver exit, or
-  # "<tee|tr|awk|append> <rc>"), RUN_TX, RUN_CNT (the guard count, "" when the count file is missing, empty or malformed)
+  # "<tee|tr|awk|append> <rc>"), RUN_TX, RUN_CNT (the guard count, "" when the count file is missing, empty or malformed),
+  # RUN_DLT (its window match delta: a canonical decimal or NV; "" exactly when RUN_CNT is "")
   local tx st n t r a sz c nrc=0 ar=0
   # stdout is a regular file, never a pipe (Q-B70-ADPIPE): $T/run.out (T is under its EXIT trap; no mktemp per run). The
   # run is a background job the main shell waits for (drv_wait, lib/prologue.sh), so a SIGINT / SIGTERM / SIGHUP kills
@@ -1294,29 +1465,30 @@ run_side() { # dir base rawfile errfile cntfile: one node run of ./base in dir; 
   # a full TMPDIR is named after a tee / tr / awk failure and before the driver exit (awk > tr > tee > append > driver)
   if [[ $ar != 0 && $RUN_RC != *' '* ]]; then RUN_RC="append $ar"; fi
   RUN_TX="$tx"
-  # the count: one canonical decimal line. Read with a sentinel (no trailing-newline loss) and length-checked against
+  # the count: one line "<count> <delta>" (count: a canonical decimal; delta: one, or NV; the old one-field line is
+  # malformed: no guard count, fails closed). Read with a sentinel (no trailing-newline loss) and length-checked against
   # the file size (bash drops a NUL byte from $( ), which would otherwise pass "1<NUL>2").
-  RUN_CNT=""
+  RUN_CNT=""; RUN_DLT=""
   if [[ -f "$5" ]]; then
     sz=$(wc -c <"$5" | tr -d ' '); c=$(cat "$5"; printf x); c=${c%x}
-    if [[ "${#c}" == "$sz" && "$c" =~ $CNT_RE ]]; then RUN_CNT=${BASH_REMATCH[1]}; fi
+    if [[ "${#c}" == "$sz" && "$c" =~ $CNT_RE ]]; then RUN_CNT=${BASH_REMATCH[1]}; RUN_DLT=${BASH_REMATCH[2]}; fi
   fi
 }
-RC0=(); RC1=(); REC0=(); REC1=(); CN0=(); CN1=(); YL0=""; YL1=""
+RC0=(); RC1=(); REC0=(); REC1=(); CN0=(); CN1=(); DL0=(); DL1=(); YL0=""; YL1=""
 for k in $(seq 1 "$RUNS"); do
   for ((i = 0; i < ${#SIDES[@]}; i++)); do
     s=${SIDES[$i]}
     if [[ -n "$OUT" ]]; then raw="$OUT/raw/$s/run.$k.txt"; err="$OUT/raw/$s/run.$k.err"; else raw=""; err="$T/$s.run.$k.err"; fi
     run_side "${DRV_DIR[$i]}" "${DRV_BASE[$i]}" "$raw" "$err" "$T/gcn.$s.$k"
     if [[ "$RUN_RC" == 0 ]]; then y=$(ycount "$RUN_TX"); else y=-; fi
-    if [[ $i == 0 ]]; then RC0+=("$RUN_RC"); REC0+=("$RUN_TX"); CN0+=("$RUN_CNT"); YL0="${YL0:+$YL0,}$y"
-    else RC1+=("$RUN_RC"); REC1+=("$RUN_TX"); CN1+=("$RUN_CNT"); YL1="${YL1:+$YL1,}$y"; fi
+    if [[ $i == 0 ]]; then RC0+=("$RUN_RC"); REC0+=("$RUN_TX"); CN0+=("$RUN_CNT"); DL0+=("$RUN_DLT"); YL0="${YL0:+$YL0,}$y"
+    else RC1+=("$RUN_RC"); REC1+=("$RUN_TX"); CN1+=("$RUN_CNT"); DL1+=("$RUN_DLT"); YL1="${YL1:+$YL1,}$y"; fi
   done
 done
 
 if [[ $ZERO == 1 ]]; then
-  JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JCNT=("${CN0[@]}"); judge
-  side_line driver "${RC0[0]}" "${REC0[0]}" "$YL0"
+  JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JCNT=("${CN0[@]}"); JDLT=("${DL0[@]}"); judge
+  side_line driver "${RC0[0]}" "${REC0[0]}" "$YL0"; note_lines driver "$JNOTE"
   if [[ $JV == NO-VERDICT ]]; then
     VERDICT=NO-VERDICT; say "  NO-VERDICT -- driver: $JWHY"
   else
@@ -1332,10 +1504,10 @@ if [[ $ZERO == 1 ]]; then
     fi
   fi
 else
-  JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JCNT=("${CN0[@]}"); judge; VB=$JV; WB=$JWHY
-  JRC=("${RC1[@]}"); JREC=("${REC1[@]}"); JCNT=("${CN1[@]}"); judge; VA=$JV; WA=$JWHY
-  side_line before "${RC0[0]}" "${REC0[0]}" "$YL0"
-  side_line after "${RC1[0]}" "${REC1[0]}" "$YL1"
+  JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JCNT=("${CN0[@]}"); JDLT=("${DL0[@]}"); judge; VB=$JV; WB=$JWHY; NB=$JNOTE
+  JRC=("${RC1[@]}"); JREC=("${REC1[@]}"); JCNT=("${CN1[@]}"); JDLT=("${DL1[@]}"); judge; VA=$JV; WA=$JWHY; NA=$JNOTE
+  side_line before "${RC0[0]}" "${REC0[0]}" "$YL0"; note_lines before "$NB"
+  side_line after "${RC1[0]}" "${REC1[0]}" "$YL1"; note_lines after "$NA"
   if [[ $VB == NO-VERDICT || $VA == NO-VERDICT ]]; then
     VERDICT=NO-VERDICT
     if [[ $VB == NO-VERDICT ]]; then say "  NO-VERDICT -- before: $WB"; fi

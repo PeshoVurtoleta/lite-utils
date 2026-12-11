@@ -337,7 +337,11 @@ function t4real(root) {
 // GC line in run k (guard count c, trace c-1)", k in [1-2]); either way the counts line reads run 1 young 0, old 0 and
 // young per run 0,0. Anything else throws AssertionError.
 const T4_COUNTS = /^ {2}driver: run 1 young 0, old 0 in the window; .*; young per run 0,0$/;
-const T4_GUARD1 = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-2]) \(guard count (\d+), trace (\d+)\)$/;
+// S1-DELTA (PLAN-s1-delta D4): the same refusal may carry ", window <delta>, after the fence <a>" (delta >= 1; refused only
+// when NOT 1 <= min(delta, a)) or ", window match a tie" (delta NV) inside the parentheses; T4_GUARD1_HEAD = the 81cc8f6
+// pattern (parity: it refuses both suffixed texts)
+const T4_GUARD1_HEAD = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-2]) \(guard count (\d+), trace (\d+)\)$/;
+const T4_GUARD1 = /^ {2}NO-VERDICT -- driver: trace lost 1 GC line in run ([1-2]) \(guard count (\d+), trace (\d+)(?:, window ([1-9]\d*), after the fence (\d+)|, window match a tie)?\)$/;
 function t4Ok(r) {
     const m = r.stdout.slice(-600) + r.stderr.slice(-300);
     const L = lines(r.stdout);
@@ -355,6 +359,7 @@ function t4Ok(r) {
     const x = T4_GUARD1.exec(nv[0]);
     assert.ok(x, 'the only NO-VERDICT is "trace lost 1 GC line" in run 1 or 2\n' + m);
     assert.equal(Number(x[3]), Number(x[2]) - 1, 'trace = guard count - 1\n' + m);
+    if (x[4] !== undefined) assert.ok(!(1 <= Number(x[4]) && 1 <= Number(x[5])), 'a window the judge accepts (1 <= min(window, after the fence)) is never a refusal\n' + m);
     return 'guard1';
 }
 test('G-T4 real: allocation-diff --runs 2 --zero under POSIXLY_CORRECT=1 -> VERDICT ZERO (exit 0), or the ruled guard NO-VERDICT (exit 2, "trace lost 1 GC line", young 0,0; Q-B97-L2ROW (a)), and the driver sees process.env.POSIXLY_CORRECT === undefined', { skip }, (t) => {
@@ -385,6 +390,8 @@ const T4_PASS = [
     ['the guard1 sighting (run 1)', t4Fx(2), 'guard1'],
     ['run 2 (guard count 14, trace 13)', t4Fx(2, t4Why('trace lost 1 GC line in run 2 (guard count 14, trace 13)')), 'guard1'],
     ['a ZERO run', t4Fx(0, T4_ZERO), 'zero'],
+    ['S1 window 1, after the fence 0 (run 2)', t4Fx(2, t4Why('trace lost 1 GC line in run 2 (guard count 14, trace 13, window 1, after the fence 0)')), 'guard1'],
+    ['S1 window match a tie (run 1)', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window match a tie)')), 'guard1'],
 ];
 const T4_FAIL = [
     ['old-generation reason', t4Fx(2, t4Why('old-generation GC in the window in run 1 (Mark-Compact)'))],
@@ -406,9 +413,28 @@ const T4_FAIL = [
     ['status 0 with VERDICT NO-VERDICT', t4Fx(0, [T4_ZERO[0]])],
     ['status 0, VERDICT ZERO, a NO-VERDICT line', t4Fx(0, [T4_ZERO[1]])],
     ['two NO-VERDICT lines', t4Fx(2, [[T4_NV, T4_NV + '\n' + T4_NV.replace('in run 1', 'in run 2')]])],
+    // S1-DELTA negatives: each new shape in run 3, with trace != count - 1, or with 2 lines lost; then mis-shaped suffixes
+    ['S1 window, run 3', t4Fx(2, t4Why('trace lost 1 GC line in run 3 (guard count 13, trace 12, window 1, after the fence 0)'))],
+    ['S1 window, trace 11', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 11, window 1, after the fence 0)'))],
+    ['S1 window, 2 lines lost', t4Fx(2, t4Why('trace lost 2 GC lines in run 1 (guard count 14, trace 12, window 1, after the fence 0)'))],
+    ['S1 tie, run 3', t4Fx(2, t4Why('trace lost 1 GC line in run 3 (guard count 13, trace 12, window match a tie)'))],
+    ['S1 tie, trace 11', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 11, window match a tie)'))],
+    ['S1 tie, 2 lines lost', t4Fx(2, t4Why('trace lost 2 GC lines in run 1 (guard count 14, trace 12, window match a tie)'))],
+    ['S1 window 1, after the fence 1 (accepted by the judge)', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1, after the fence 1)'))],
+    ['S1 window 0', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 0, after the fence 0)'))],
+    ['S1 window 01', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 01, after the fence 0)'))],
+    ['S1 window, no after the fence', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1)'))],
+    ['S1 after the fence first', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, after the fence 0, window 1)'))],
+    ['S1 tie + after the fence', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window match a tie, after the fence 0)'))],
+    ['S1 both suffixes', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12, window 1, after the fence 0, window match a tie)'))],
+    ['S1 suffix outside the parentheses', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12), window match a tie'))],
+    ['S1 window match a tie, no comma', t4Fx(2, t4Why('trace lost 1 GC line in run 1 (guard count 13, trace 12 window match a tie)'))],
 ];
 test(`G-T4 real canned pin (no spawn): t4Ok -> ${T4_PASS.length} fixtures pass ('guard1' / 'zero'), ${T4_FAIL.length} throw AssertionError (other reasons, run 3, 2 lines lost, young != 0, exit 1, verdict / status mismatch, two NO-VERDICT)`, (t) => {
     for (const [n, fx, want] of T4_PASS) assert.equal(t4Ok(fx), want, n);
+    // parity: the 81cc8f6 pattern refuses both S1-DELTA shapes t4Ok accepts; it still accepts the plain sighting
+    for (const [n, fx] of T4_PASS.filter(([n]) => n.startsWith('S1 '))) assert.equal(T4_GUARD1_HEAD.test(lines(fx.stdout).find((l) => l.startsWith('  NO-VERDICT -- '))), false, n);
+    assert.equal(T4_GUARD1_HEAD.test(T4_NV), true);
     for (const [n, fx] of T4_FAIL) {
         assert.throws(() => t4Ok(fx), (e) => { t.diagnostic(`refused ${n}: ${e.message.split('\n')[0]}`); return e instanceof assert.AssertionError; }, n);
     }
