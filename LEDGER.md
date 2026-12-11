@@ -1210,7 +1210,7 @@ while kill -0 answers (fail closed, REVIEW-b-r1 DESIGN reject, Q-SR150CI-BREJ op
 commands. Not reproduced locally before the fix (2 slowed runs green). Rule: a reap of sibling processes stops them
 all before it kills any, so no process can act on a sibling's death. Ruled Q-SR150CI-J04 option 1 "Close both races"
 and Q-SR150CI-BREJ option 1 (maintainer, 2026-12-09, sr-150-ci). Tier: race 1 DETERMINISTIC (SR-CI1, a PATH ps shim
-that holds st_reap's ps calls on W until an event: red on fd5e719, green on NEW); race 2 REPORTED (CI only). Open: a
+that holds st_reap's ps calls on W until an event: red on fd5e719, green on c5222eb); race 2 REPORTED (CI only). Open: a
 SIGKILL of the self-test between st_reap's two passes leaves STOPped orphans (not gated). Line numbers at c5222eb.
 Evidence (local, untracked): `.handoff/sr-150-ci/` (SPEC-j04.md, REVIEW-b-r1.md, REVIEW-b-r2.md, RULED-in-burst.md),
 `.handoff/rel-150/ci/aa213aa-48209155884.txt`.
@@ -2214,10 +2214,10 @@ load up to ~40 and under a concurrent suite-run test storm (36 s each, load did 
 -- `ledger pids 0` (+ exit 143 where P02 / P03 want 137 / 0: the watchdog's TERM after 1 s landed before the fake,
 which first calls `ps -o pgid=` through the shim, had logged its pids and set its trap) and `over 6 s` / `over 10 s`
 (st_to's $SECONDS bound). J04 failed 0 / 4 there. Host sleep ruled out for the gate window (pmset log, on AC). The
-gate's row is therefore MOST LIKELY one of P01-P03 / S12 (UNCONFIRMED: line lost). Fix: the fake sets its trap and
-logs its pids first; the four rows use `--timeout 3`, bounds 8 / 12 / 8 s; the self-test gate rows print every FAIL +
-want line at the top of their message; SR-CI2 holds the fake's pgid `ps` 1.5 s (red on 7219bde, green on NEW). This
-narrows the race (3x budget, fewer forks before readiness); it does not close it. Rule: a self-test row whose
+gate's row is therefore MOST LIKELY one of P01-P03 / S12 (UNCONFIRMED: line lost). Fix (950fcda): the fake sets its trap
+and logs its pids first; the four rows use `--timeout 3`, bounds 8 / 12 / 8 s; the self-test gate rows print every FAIL
++ want line at the top of their message; SR-CI2 holds the fake's pgid `ps` 1.5 s (red on 7219bde, green on 950fcda).
+This narrows the race (3x budget, fewer forks before readiness); it does not close it. Rule: a self-test row whose
 verdict needs a fake to be ready before a fixed timer fires is a timing race; and a gate message keeps every FAIL
 line, never only a tail. Ruled Q-SRJ04-FIX option 1 "Report + widen" (maintainer, 2026-12-11, sr-j04); declined
 "Readiness-gated retry" (close by design: an unready attempt is UNMEASURED and re-runs with the timeout doubled).
@@ -2914,29 +2914,30 @@ stays a post-1.0 candidate.
 Evidence: `audit/2026-11-10-cross-script/FINDINGS.md`, `.handoff/evidence/b77-confirm/B/`.
 
 **#138 allocation-diff guard hand-over: a stack-guard GC inside the gcn.cjs P/Q overlap (H1) or after the gcn write
-(H2) reads "trace lost 1 GC line" (b97, OPEN).** (a) Sighting: CI run 45091044522 (job 137420421262, ubuntu-latest, node
-v26.13.1, V8 14.6.202.34-node.40) read the L2 control (D-F64 `--zero --runs 3`) as NO-VERDICT "trace lost 1 GC line in
-run 1 (guard count 13, trace 12)", exit 2 (want 0 ZERO), with young 0,0,0 / old 0 (12 GC lines before the fence, 6
-after end). The window read clean; only the guard cross-check failed, so the tool failed closed. The first sighting in
-any saved CI log; the 7 other legs were green. (b) Mechanism: node's GCProfiler `Stop()` copies the record before it
-allocates and never removes its GC callbacks; the gcn.cjs preload starts profiler Q before it stops P, so one GC in that
-window is counted by both (H1); a GC serviced at the `stop()` entry after the gcn write is counted while its trace line
-lands after gcn (H2). Both give count = g + 1, the exact message. A natural trigger is a GC requested through the stack
-guard (V8 finalizes incremental marking that way) and serviced at the next JS entry. (c) Proof: injection with
-`%ScheduleGCInStackCheck`, 5/5 runs per window (H1 between Q.start and P.stop, H2 between the gcn write and Q.stop), the
-unchanged gcn.cjs 5/5 clean and the control before Q.start 5/5 clean. Natural trigger seen (an mc2 driver, 6 of 200
-runs with an Incremental Mark-Compact line right after gcn); a natural hit 0 of 800 locally (300 + 300 under load + 200
-mc2). Every number is a COUNT, REPORTED, macOS arm64 node v26.8.2. H3 (a real line missing from the trace) is NOT
-excluded: it needs one ubuntu node 26.13 D-F64 baseline (g, p, count): 13 / 7 / 13 means a line went missing (H3),
-12 / 6 / 12 means one GC was counted extra (H1 or H2). (d) Consequence: a false NO-VERDICT (fail closed), never a wrong
-verdict by itself; but an H1 double count can cancel one genuinely lost line ("a lost line cancelled by an extra one"
-is already a Not-detected case). Every live allocation-diff row has the same exposure. (e) Rulings: Q-B97-L2FIX (a)
-(diagnose first; the F-H1 fix, GCs seen by both profilers counted once, gets a planner after the evidence, in 1.1.2 or
-1.2.0; gcn.cjs sha pinned by self-test A14), Q-B97-L2ROW (a) and Q-B98-L2TWINS (a) (tests accept exactly this
-NO-VERDICT on the L2 control and audit-g3 A2, with a dump on any guard NO-VERDICT in the live rows; audit-g0 G-T4 real
-and env-strip alloc stay strict), Q-B98-A2PIN (a). Law: a guard cross-check has its own race windows: every hand-over
-between two counters is a window a GC can land in. What would close it: the ubuntu baseline plus the next CI sighting's
-dump (H1 / H2 / H3). Evidence (local, untracked): `.handoff/FINDING-b97-L2TRACE.md`, `.handoff/b97/L2/probes/`.
+(H2) reads "trace lost 1 GC line" (b97; H2 accepted in 1.5.2 by S1-DELTA, (j); F-H1 CLOSED, (h); H3d OPEN).** (a)
+Sighting: CI run 45091044522 (job 137420421262, ubuntu-latest, node v26.13.1, V8 14.6.202.34-node.40) read the L2
+control (D-F64 `--zero --runs 3`) as NO-VERDICT "trace lost 1 GC line in run 1 (guard count 13, trace 12)", exit 2 (want
+0 ZERO), with young 0,0,0 / old 0 (12 GC lines before the fence, 6 after end). The window read clean; only the guard
+cross-check failed, so the tool failed closed. The first sighting in any saved CI log; the 7 other legs were green. (b)
+Mechanism: node's GCProfiler `Stop()` copies the record before it allocates and never removes its GC callbacks; the
+gcn.cjs preload starts profiler Q before it stops P, so one GC in that window is counted by both (H1); a GC serviced at
+the `stop()` entry after the gcn write is counted while its trace line lands after gcn (H2). Both give count = g + 1,
+the exact message. A natural trigger is a GC requested through the stack guard (V8 finalizes incremental marking that
+way) and serviced at the next JS entry. (c) Proof: injection with `%ScheduleGCInStackCheck`, 5/5 runs per window (H1
+between Q.start and P.stop, H2 between the gcn write and Q.stop), the unchanged gcn.cjs 5/5 clean and the control before
+Q.start 5/5 clean. Natural trigger seen (an mc2 driver, 6 of 200 runs with an Incremental Mark-Compact line right after
+gcn); a natural hit 0 of 800 locally (300 + 300 under load + 200 mc2). Every number is a COUNT, REPORTED, macOS arm64
+node v26.8.2. H3 (a real line missing from the trace) is NOT excluded: it needs one ubuntu node 26.13 D-F64 baseline (g,
+p, count): 13 / 7 / 13 means a line went missing (H3), 12 / 6 / 12 means one GC was counted extra (H1 or H2). (d)
+Consequence: a false NO-VERDICT (fail closed), never a wrong verdict by itself; but an H1 double count can cancel one
+genuinely lost line ("a lost line cancelled by an extra one" is already a Not-detected case). Every live allocation-diff
+row has the same exposure. (e) Rulings: Q-B97-L2FIX (a) (diagnose first; the F-H1 fix, GCs seen by both profilers
+counted once, gets a planner after the evidence, in 1.1.2 or 1.2.0; gcn.cjs sha pinned by self-test A14), Q-B97-L2ROW
+(a) and Q-B98-L2TWINS (a) (tests accept exactly this NO-VERDICT on the L2 control and audit-g3 A2, with a dump on any
+guard NO-VERDICT in the live rows; audit-g0 G-T4 real and env-strip alloc stay strict), Q-B98-A2PIN (a). Law: a guard
+cross-check has its own race windows: every hand-over between two counters is a window a GC can land in. What would
+close it: the ubuntu baseline plus the next CI sighting's dump (H1 / H2 / H3). Evidence (local, untracked):
+`.handoff/FINDING-b97-L2TRACE.md`, `.handoff/b97/L2/probes/`.
 
 (f) Addendum (b102, 1.1.2 G-A): the one CI dump (run 45133611956, ubuntu-latest, node v26.13.1) names neither H1 nor H2:
 GC lines 6 / 0 / 6 / 1 (before start / start..end / end..gcn / after gcn), guard count 13, trace 12, and the line after

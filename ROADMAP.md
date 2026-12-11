@@ -555,6 +555,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   Deoptimizer::TraceMarkForDeoptimization under `--trace-deopt` (glue / tear risk as `[bailout`, LEDGER #93(d)). A code
   object is marked once, so one mutation per process per dependency group; group names move between V8 versions
   (kContextCellChangedGroup, kEmptyContextExtensionGroup): probe them per node.
+  STATUS: research 2026-12-02 (.handoff/PROPOSAL-deopt-dependent.md), 13 Q-L9-* RULED (a); plans APPROVED 2026-12-10
+  (plan-l9, then the plan-l9b DELTA, r3; .handoff/l9-deopt-dependent/). Coding not started: coders after L12 ships, on
+  the maintainer's word; first unit G1 B1.
 - L10 feedback-diff (lead) and tier-diff (lead). feedback-diff: the FeedbackVector V8 prints at Maglev compile
   (`--print-maglev-code`, node >= 24; prints nothing on 22): BinaryOp / CompareOp / Call feedback, `is in object`,
   `is double`, Map[N] instance size -- blind spots of ic-diff and shape-diff. `--print-opt-code-filter` does NOT filter
@@ -601,6 +604,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   variable shifts every index). UNVERIFIED here: the `NoCell` opcode family was seen on v26.8.2 only (LiteSignal's
   report); where a node lacks it the column reads "-" / NO-VERDICT, never 0. A minor: a research burst first; after
   1.4.0 in the Release plan unless the maintainer reorders.
+  STATUS: planned + ruled 2026-12-02 (.handoff/l12-plan/, SPEC.md; Q-L12P-* (a)); DELTA plans APPROVED 2026-12-10
+  (plan-l12); Q-L12R-* ruled (SPEC A3). Coding started 2026-12-11: G4 B0-B2a landed in f304ee4 (the mode-off parity
+  file test/bytecode-budget-parity.test.mjs, 129 tests); G4 B2b and G1 in progress.
 - L13 grammar fuzzing + metamorphic oracles (research lead, maintainer "Add it to the ROADMAP" 2026-12-01, from the
   LiteAbGate research reading list: Zeller et al. "The Fuzzing Book" (Grammars, Mutation Analysis); Hughes "How to
   Specify It!"; McKeeman "Differential Testing for Software"; cargo-mutants DESIGN.md; Petrovic et al. "Practical

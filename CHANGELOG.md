@@ -61,14 +61,16 @@ other tool's flag, exit-code meaning, verdict or reason string changed.
   (2 harness, 113 refusal rows, 2 self-test, 8 live, M8a-c, 1 teardown). Parity of bytecode-budget's mode-off output
   (the refusals, both self-tests, the 8 live cases) against the frozen v1.5.1 root (commit 81cc8f6,
   `bytecode-budget.sh` sha256-8 deeee04c). DETERMINISTIC.
-- CI (ci.yml, repo-only): the ubuntu `shellcheck` step is now a gate (8e33977, Q-E2-GATE):
-  `.github/shellcheck-baseline.txt` holds one line per shipped bash root and code (shellcheck 0.11.0); the step is red
-  when a count rises above its line, a pair is new or shellcheck is missing on an ubuntu leg, and a fall prints a
+- CI (ci.yml, repo-only): the ubuntu `shellcheck (report only)` step is now the gate `shellcheck (baseline gate)`
+  (8e33977, Q-E2-GATE): `.github/shellcheck-baseline.txt` holds one line per shipped bash root and code (shellcheck
+  0.11.0); the step is red when a count rises above its line, a pair is new, shellcheck is missing on an ubuntu leg or
+  exits with rc > 1, the baseline file is missing or empty, or package.json bin names no `.sh` root; a fall prints a
   notice. 5942994 raises the `allocation-diff.sh` SC2004 line 5 -> 6 for the S1-DELTA root (Q-SC2004). macOS legs stay
   skipped.
-- One local full `npm test` at 5942994 + the 1.5.2 release-step files (the release gate, 2026-12-11
-  17:10:19Z-17:48:09Z, node v26.8.2, darwin arm64, load1 1.43 at start, QUIET): 6607 tests, 6585 pass / 0 fail / 22
-  skip. A measurement, not a guarantee.
+- One local full `npm test` at 5942994 + the 1.5.2 release-step files as they stood before the README count paragraph,
+  the CI bullet above, this bullet and the ROADMAP 1.5.2 lines (the release gate, 2026-12-11 17:10:19Z-17:48:09Z, node
+  v26.8.2, darwin arm64, load1 1.43 at start, QUIET): 6607 tests, 6585 pass / 0 fail / 22 skip. A measurement, not a
+  guarantee.
 
 ## [1.5.1] - 2026-12-11
 
@@ -142,7 +144,8 @@ exit-code meaning, verdict or reason string changed.
 
 - IA-B1 and the L13 gates (repo-only, in `npm test`). `test/import-audit-cli.test.mjs`: 129 -> 152 tests (+23 net; 5
   `[T4]` / `[T5]` rows renamed by widening their text), 152 pass (node v26.8.2, private copy with .git, quiet lock,
-  2026-12-10, tree d630dbe).
+  2026-12-10, tree d630dbe). At the release: 154 tests, 154 pass (+ [T5 why] in 1f3c5b6 and [T5 why-cap] in 16e7f32;
+  node v26.8.2, 2026-12-11, tree 16e7f32), so 129 -> 154 for 1.5.1.
 - `test/code-size-diff-replay.test.mjs` (helper `test/csd-replay-lib.mjs`, no tests): 9 tests, 8 pass / 1 skip (the
   opt-in SHOW row). Replays the 12 TF / SP v26.8.2 fixture logs through the built root with the replay node (0 real
   node spawns): 8 base pairs and 62 seeded corruption cells (mulberry32 seed 23). DETERMINISTIC; the exit pin and the
@@ -160,7 +163,7 @@ exit-code meaning, verdict or reason string changed.
 - census [H7] keys each planted pid by pid + start time, so a recycled pid is no plant (new row
   [H7-identity]; the PLANTED floor is 10, 7 on a refusal leg). The cli T4 / T5 / VS failing sets keep each
   failing row's full assertion text (new row [T5 why]).
-- Tests: census [NBW-retention] reads the row's own pid ledger through a new watchdogRow `ledgerTo` copy, so a fast
+- census [NBW-retention] reads the row's own pid ledger through a new watchdogRow `ledgerTo` copy, so a fast
   audit that kills the watchdog before its sleep execs no longer reads as vacuous; plantAlive allows 2 s of lstart
   slack (Linux procps); new census row [H7-closed] pins plantRows' fail-closed ps branches and new cli row
   [T5 why-cap] pins rowWhy's 80-line cap and its cut marker.
@@ -177,8 +180,8 @@ exit-code meaning, verdict or reason string changed.
 - CI (ci.yml, repo-only): the provenance step also prints `ps --version` and the procps dpkg version (E1,
   Q-E1-PSPROV); a new report-only `shellcheck (report only)` step on the ubuntu legs runs `shellcheck -s bash -f gcc`
   over the shipped bash roots and never fails the job (E2, Q-E2-STEP). Neither gates anything.
-- One local full `npm test` at d630dbe (the maintainer's gate, 2026-12-10 08:29:59Z-09:06:31Z, load 2.26, QUIET): 6379
-  tests, 6358 pass / 0 fail / 21 skip. A measurement, not a guarantee.
+- One local full `npm test` at d630dbe (IA-B1; the maintainer's gate, 2026-12-10 08:29:59Z-09:06:31Z, load 2.26, QUIET):
+  6379 tests, 6358 pass / 0 fail / 21 skip. A measurement, not a guarantee.
 - One local full `npm test` at ff0b30c (the maintainer's gate, 2026-12-11 03:06:19Z-03:42:11Z, node v26.8.2, darwin
   arm64, load 2.08 at start): 6432 tests, 6410 pass / 0 fail / 22 skip. A measurement, not a guarantee.
 - Repo-only (no shipped script). 12 new real-V8 mocks (`mocks/`, not in `npm test`; the maintainer's release

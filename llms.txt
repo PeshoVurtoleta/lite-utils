@@ -170,7 +170,7 @@ change? Counts of GC events, never bytes.
   `trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)`; delta 0 keeps the plain
   `(guard count <c>, trace <g>)` form (LEDGER #138).
 - fd 3: the guard owns it and writes one `<count> <delta>` line; writing to it or closing it reads `no guard count`
-  (an old one-field line too). A fork()ed child's fd 3 is the IPC channel: its guard writes none while it is
+  (an old one-field line too). A fork()ed child's fd 3 is the IPC channel: its guard writes none while that channel is
   open, so a driver that forks reads `@@LITE-MARK gcn given twice`.
 - ZERO means less than one semi-space of young allocation in the
   window, not zero bytes. An allocation TurboFan scalar-replaces is not an
