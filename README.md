@@ -31,7 +31,7 @@ A tenth command, `suite-run`, is a runner and not a tool (its own section): it d
 driver-pair tools over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.5.0), three ways:
+Install (version 1.5.1), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -894,12 +894,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 5892 tests (node:test), 5872 pass / 0 fail / 20 skip in one local run (2026-12-06, node v26.8.2, macOS
-arm64, /bin/bash 3.2.57, 2158 s, host PRELIMINARY at start (load1 2.48 vs baseline 1.34); the 1.4.3 release gate, tree
-46e60c9 + the 1.4.3 release-step files as they stood before the count lines and three comment / doc review nits; a
-measurement, not a guarantee). The total includes 47 rows for a runner that is not shipped in 1.4.3 (it is not in
-`files[]` or `bin`): the 44 tests of `test/suite-run-g1.test.mjs` and 3 `-h` rows of `test/audit-g0.test.mjs`, all
-repo-only.
+`npm test` runs 6432 tests (node:test), 6410 pass / 0 fail / 22 skip in one local run (2026-12-11, node v26.8.2, macOS
+arm64, /bin/bash 3.2.57, 2179 s, load1 2.25 at start vs baseline 1.34; the 1.5.1 release gate, tree 2adad68 + the
+1.5.1 release-step files as they stood before this count paragraph, the L13 note below, one CHANGELOG wording fix and
+the ROADMAP 1.5.1 lines; a measurement, not a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -920,7 +918,7 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   lanes run there, and an off-table node is codes-only.
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
-Test files of the L13 gates (repo-only; run in `npm test`; not in the total above, which predates them). Counts are
+Test files of the L13 gates (repo-only; run in `npm test`; counted in the total above). Counts are
 from private-copy runs at d630dbe, node v26.8.2, 2026-12-10:
 
 - `test/code-size-diff-replay.test.mjs`: 9 tests, 8 pass / 1 skip (an opt-in SHOW row); the 12 TF / SP v26.8.2

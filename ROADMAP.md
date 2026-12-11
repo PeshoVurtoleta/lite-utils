@@ -43,8 +43,12 @@ this line and publishes npm 1.5.0): suite-run, the tenth command (post-1.0 item 
 driver-pair tools, with the fixes of its 2026-12-08 audit (19189d7, 02f5d92, aa213aa, 5ad23bd, fd5e719) and of its
 two hosted-CI reds on aa213aa (c5222eb: the A17vi control row, the self-test reap). QM-2 (a): the import-audit
 audit fixes ship as 1.5.1.
-Next: 1.5.1 (the import-audit audit fixes), then the L12 bytecode-context and L9 deopt-dependent minors, then
-heap-count-diff. Release order after 1.5.1 = L12 bytecode-context -> L9 deopt-dependent -> heap-count-diff
+1.5.1 RELEASED 2026-12-11 (release step prepared by rel-151; the maintainer tags v1.5.1 on the commit that carries
+this line and publishes npm 1.5.1): the import-audit audit fixes (QM-2 (a)): the CLI refusals and run-loop count
+(IA-B1, d630dbe), the driver holes and the end-marker EAGAIN cause (IA-B2, 8d1d20c) with their documented limits
+(IA-B3, 88fcde6), and a narrower `--timeout` race in the suite-run `--self-test` (sr-j04, 950fcda).
+Next: the L12 bytecode-context and L9 deopt-dependent minors, then heap-count-diff. Release order after 1.5.1 =
+L12 bytecode-context -> L9 deopt-dependent -> heap-count-diff
 (maintainer 2026-12-10, verbatim "L12, then L9"; amends Q-HCD-SLOT (a)). The guard fix F-H1 is CLOSED per
 Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332 CI
 tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (research

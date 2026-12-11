@@ -5,10 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-11
+
+Patch: the import-audit CLI refusals and run-loop count (IA-B1), the import-audit driver holes and the end-marker
+EAGAIN cause (IA-B2) with their documented limits, and a narrower `--timeout` race in the suite-run `--self-test`.
+import-audit gains refusals and NO-VERDICT reasons, and its `-h` text changed (IA-B2). No other tool's flag,
+exit-code meaning, verdict or reason string changed.
+
 ### Fixed
 
-- import-audit CLI (IA-B1, commit d630dbe; rulings A23, A24, A31). These CLI contract changes are not in `-h`: B1
-  changed no `-h` byte. Root `import-audit.sh` sha256-8 ae5b37e7 -> 6e36baa4.
+- import-audit CLI (IA-B1, commit d630dbe; rulings A23, A24, A31). B1 changed no `-h` byte; of these changes only the
+  run-loop count is in the 1.5.1 `-h` (a NO-VERDICT cause added by IA-B2). Root `import-audit.sh` sha256-8 ae5b37e7 ->
+  6e36baa4.
   - `--runs` and `--timeout` take decimal digits only, at most 2 (`--runs`) / 3 (`--timeout`) digits, and are read with
     `10#`. Before, `--runs 024` ran 24 audits (octal in the test, decimal in `seq`) and a 20-digit `--timeout` wrapped
     in 64 bits. A refused value is echoed as typed (`--runs must be 2..20, got '024'`); a value inside the digit cap
@@ -40,6 +48,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     exited 1`. Both are NO-VERDICT; never CLEAN, because V8 trace lines on the full pipe may be lost.
   - Tier: DETERMINISTIC (the `test/import-audit-b2.test.mjs` rows; the I5 and end-marker EAGAIN rows run on darwin
     only and skip elsewhere with a stated reason).
+- suite-run `--self-test` (sr-j04; ruling Q-SRJ04-FIX). Rows P01-P03 and S12 ran their fake under `--timeout 1`:
+  on a stalled host the watchdog's TERM could land before the fake had logged its pids and set its trap, and the
+  row read FAIL (seen once in a local gate, 1 of 138 checks). The fakes now take their pgid, set the trap, start
+  the grandchild and log both pids first, and the four rows use `--timeout 3` (wall bounds 8 / 12 / 8 s). This
+  narrows the race; it does not close it. 138 checks. Root `suite-run.sh` sha256-8 1f36d5d0 -> 93c44aa0.
 
 ### Documented limits
 
@@ -82,8 +95,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - census [H7] keys each planted pid by pid + start time, so a recycled pid is no plant (new row
   [H7-identity]; the PLANTED floor is 10, 7 on a refusal leg). The cli T4 / T5 / VS failing sets keep each
   failing row's full assertion text (new row [T5 why]).
+- Tests: census [NBW-retention] reads the row's own pid ledger through a new watchdogRow `ledgerTo` copy, so a fast
+  audit that kills the watchdog before its sleep execs no longer reads as vacuous; plantAlive allows 2 s of lstart
+  slack (Linux procps); new census row [H7-closed] pins plantRows' fail-closed ps branches and new cli row
+  [T5 why-cap] pins rowWhy's 80-line cap and its cut marker.
+- `test/suite-run-selftest.test.mjs`: 4 -> 5 tests. ST1, ST2 and SR-CI1 put every FAIL + want line first in their
+  messages (a gate red now names its row); SR-CI2 holds the fake's pgid `ps` 1.5 s: red on 7219bde (P01-P03,
+  S12), green on the new root.
+- `test/import-audit-qa.test.mjs` (NEW, IA-QA): 16 tests, 16 pass (node 26.8.2, darwin). The 1.5.1 qa boundary
+  rows, written from the rulings apart from the coders' rows: the `--runs` echo and digit-cap edges (`00` echoed
+  `0`; `020` and 2^64 + 2 refused as typed, 0 node calls), the ruled `-h` texts (the Not-detected residuals, the
+  W, disallow-codegen, run-loop and EAGAIN NO-VERDICT causes with the A40 placements, the identity sentences) and
+  the README / llms.txt copies of the run-loop and EAGAIN causes and the identity sentences. 15 rows are red on
+  the pre-fix build (root ae5b37e7, docs at 278f34f); a real-node temp-dir retention control passes on both.
+  `test/import-audit-docs.test.mjs`: the Testing RED (history) pin names the new file.
+- CI (ci.yml, repo-only): the provenance step also prints `ps --version` and the procps dpkg version (E1,
+  Q-E1-PSPROV); a new report-only `shellcheck (report only)` step on the ubuntu legs runs `shellcheck -s bash -f gcc`
+  over the shipped bash roots and never fails the job (E2, Q-E2-STEP). Neither gates anything.
 - One local full `npm test` at d630dbe (the maintainer's gate, 2026-12-10 08:29:59Z-09:06:31Z, load 2.26, QUIET): 6379
   tests, 6358 pass / 0 fail / 21 skip. A measurement, not a guarantee.
+- One local full `npm test` at ff0b30c (the maintainer's gate, 2026-12-11 03:06:19Z-03:42:11Z, node v26.8.2, darwin
+  arm64, load 2.08 at start): 6432 tests, 6410 pass / 0 fail / 22 skip. A measurement, not a guarantee.
 - Repo-only (no shipped script). 12 new real-V8 mocks (`mocks/`, not in `npm test`; the maintainer's release
   run): `ic-diff` `poly-to-mega-diff-offset` and `homomorphic-to-mega`, `inlining-budget-diff` `maglev-turbo-split`,
   `import-audit` `nv-t2-01` .. `nv-t2-07` (7), `bytecode-budget` `array-destructure-grew` and
