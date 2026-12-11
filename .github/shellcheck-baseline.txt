@@ -6,7 +6,7 @@
 # version: 0.11.0
 allocation-diff.sh SC1003 1
 allocation-diff.sh SC1007 4
-allocation-diff.sh SC2004 5
+allocation-diff.sh SC2004 6
 allocation-diff.sh SC2012 5
 allocation-diff.sh SC2015 1
 allocation-diff.sh SC2016 5
