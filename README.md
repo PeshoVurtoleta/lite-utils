@@ -956,6 +956,12 @@ the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.mjs` 
   darwin, root bb3b528b): the IA-B2 driver rows (Buffer / process identity, the drained microtasks, the `[lexical]`
   shadow and the disallow-codegen canary NO-VERDICT, the unwritten-stdout line, the end-marker EAGAIN line). Rows
   marked "darwin only" in their titles skip elsewhere with a stated reason.
+- `test/import-audit-qa.test.mjs` (16 at IA-QA: 16 pass; node v26.8.2, darwin, root bb3b528b): the 1.5.1 qa
+  boundary rows, written from the rulings apart from the coders' rows: the `--runs` echo and digit-cap edges
+  (`00`, `020`, 2^64 + 2), the ruled `-h` texts (Not-detected residuals, NO-VERDICT causes, the identity sentences)
+  and the README / llms.txt copies of the run-loop and EAGAIN causes and the identity sentences, each red on the
+  pre-fix build (root ae5b37e7 = 1.4.3, docs at 278f34f); plus a temp-dir retention control (real node, darwin
+  only) that passes on both builds.
 - `test/import-audit-docs.test.mjs` (36): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
   detected block, both node-major refusal strings, the young-GC tier phrase, no stale tool-count phrase, and this list
   against the test files on disk.
