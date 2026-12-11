@@ -20,9 +20,10 @@
 // iaLive), premiseRun (capSync group:true), premFails (the twin check), inject (split / join, exactly one match),
 // runRow(root, id) -> { res, reading } for the data kinds, bespokeRow(root, id) -> { res, reading } for the 8
 // mutant-killing bespoke rows (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine; C-PPID1SCOPE: pidShim, ledgerRows; A16:
-// GATE_POLLS, the gated pidShim), watchdogRow(root) -> { res, reading } for NB-watchdog-no-orphan (own-ledger
-// `sleep 37` count), metaRow(id, modPath) for the 12 lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) ->
-// { pass, detail } for the 7 runner-teeth rows (TEETH_IDS, DELTA-B3 R1; the PC rows count via ppid1Hang(dirs)).
+// GATE_POLLS, the gated pidShim), watchdogRow(root, { ledgerTo }) -> { res, reading } for NB-watchdog-no-orphan
+// (own-ledger `sleep 37` count; ledgerTo: a copy of that ledger, ia-census A1), metaRow(id, modPath) for the 12
+// lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) -> { pass, detail } for the 7 runner-teeth rows
+// (TEETH_IDS, DELTA-B3 R1; the PC rows count via ppid1Hang(dirs)).
 import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, existsSync,
     readdirSync, symlinkSync, realpathSync, constants } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
@@ -681,15 +682,25 @@ export function bespokeRow(root, id, o = {}) {
         try { if (s !== null) killMine(mineRows(s.ledger)); } finally { w.done(); }
     }
 }
-// watchdogRow(root, { node, major }) -> { res: 'pass' | 'fail' | 'refused', reading } (bespokeRow's shape and checks:
-// options node / major only, root an absolute path to a file). NB-watchdog-no-orphan behind the own-pid ledger
-// (C-PPID1SCOPE A16): the root runs `--runs 2 --timeout 37 empty.mjs` behind the GATED pidShim (the canary's watchdog
-// sleep always logs). Pass iff CLEAN rc 0, >= 1 ledger `sleep` line, and 0 live `sleep 37` rows of a ledger sleep pid
-// (any PPID). The finally SIGKILLs by PID only own PPID-1 `sleep 37` rows; a sleep still parented by its watchdog
-// subshell is left alone (killing it would wake the subshell into kill-by-PID lines on stale pids).
+// watchdogRow(root, { node, major, ledgerTo }) -> { res: 'pass' | 'fail' | 'refused', reading } (bespokeRow's shape
+// and checks: options node / major / ledgerTo only, root an absolute path to a file). NB-watchdog-no-orphan behind
+// the own-pid ledger (C-PPID1SCOPE A16): the root runs `--runs 2 --timeout 37 empty.mjs` behind the GATED pidShim
+// (the canary's watchdog sleep always logs). Pass iff CLEAN rc 0, >= 1 ledger `sleep` line, and 0 live `sleep 37`
+// rows of a ledger sleep pid (any PPID). The finally SIGKILLs by PID only own PPID-1 `sleep 37` rows; a sleep still
+// parented by its watchdog subshell is left alone (killing it would wake the subshell into kill-by-PID lines on stale
+// pids).
+// ledgerTo (ia-census A1): an absolute path; after that PPID-1 kill and before the work dir goes, the finally copies
+// the row's own (inner) ledger there when it exists. A missing inner ledger copies nothing: the caller fails closed on
+// a missing copy. Omitted = no copy (the 950fcda behavior).
 export function watchdogRow(root, o = {}) {
     for (const k of Object.keys(o)) {
-        if (k !== 'node' && k !== 'major') throw new TypeError(`watchdogRow: unknown option ${k} (node, major)`);
+        if (k !== 'node' && k !== 'major' && k !== 'ledgerTo') {
+            throw new TypeError(`watchdogRow: unknown option ${k} (node, major, ledgerTo)`);
+        }
+    }
+    const ledgerTo = o.ledgerTo;
+    if ('ledgerTo' in o && !(typeof ledgerTo === 'string' && isAbsolute(ledgerTo))) {
+        throw new TypeError(`watchdogRow: ledgerTo must be an absolute path: ${String(ledgerTo)}`);
     }
     if (typeof root !== 'string' || !isAbsolute(root)) {
         throw new TypeError(`watchdogRow: root must be an absolute path: ${root}`);
@@ -715,7 +726,10 @@ export function watchdogRow(root, o = {}) {
         return verifyOutput(t.rc, 0, t.out, 'CLEAN', ['']) && sleeps >= 1 && left === 0 ? B_PASS
             : bFail(id, `rc=${t.rc} sleep_left=${left} ledger_sleeps=${sleeps}`, t.out);
     } finally {
-        try { if (s !== null) killMine(own37(s.ledger).filter((f) => f[1] === '1')); } finally { w.done(); }
+        try { if (s !== null) killMine(own37(s.ledger).filter((f) => f[1] === '1')); } finally {
+            try { if (s !== null && ledgerTo !== undefined && existsSync(s.ledger)) copyFileSync(s.ledger, ledgerTo); }
+            finally { w.done(); }
+        }
     }
 }
 

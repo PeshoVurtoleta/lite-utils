@@ -792,6 +792,15 @@ test('[T5 why] a failing row\'s detail keeps its full assertion text (rc, stdout
         assert.ok(k === 3 && s1[4].startsWith('"'), `S-1: the stderr after the long stdout line\n${why}`);
         assert.ok(s1.every((l) => l.length <= WHY_LINE + 40), `S-1: every line bounded\n${why}`);
     });
+// ia-census L4: rowWhy's 80-line bound and its cut marker, pure (spawns nothing): 100 lines keep the first 80 in order
+// then `[... 20 more lines cut]`; 80 lines take no marker; 81 lines cut 1
+test('[T5 why-cap] rowWhy keeps the first 80 lines, then one `[... N more lines cut]` line', () => {
+    const ls = (n) => Array.from({ length: n }, (_, i) => `line ${i}`);
+    const keep = ['X: line 0', ...ls(80).slice(1)];
+    assert.deepEqual(rowWhy('X', new Error(ls(100).join('\n'))).split('\n'), [...keep, '[... 20 more lines cut]']);
+    assert.deepEqual(rowWhy('X', new Error(ls(80).join('\n'))).split('\n'), keep);
+    assert.deepEqual(rowWhy('X', new Error(ls(81).join('\n'))).split('\n'), [...keep, '[... 1 more lines cut]']);
+});
 test('[T5 M-22-A4] M-22 + a v22 fake node: iaLive(major 22) throws; the unmutated copy is refused', { skip: MUTSKIP },
     () => {
         const run = (root, c, what) => spawn(BASH, [root, c.mod],
