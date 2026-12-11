@@ -8,10 +8,13 @@
 // Compared bytes pass through no replace and no normalization.
 // B2a (PLAN-G4 T4 + PLAN-G4-v2 D-G4-5 / T5 M8a-c / A4'): 8 live rows on a real node through an argv-logging shim, and
 // the three argv mutants of the new build (prefix, tail, order).
+// B2b (PLAN-G4 T5 / T6 + PLAN-G4-v2 T5, A2' / A5'; C-M7): must-fail controls M1-M6, M9, C1-C3, the compare() branch
+// controls (report.txt, raw/, P/w) and the M7 row (stub module ./bytecode-budget-parity-m7.mjs, static import).
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { capSync } from './spawn-cap.mjs';
+import { MUTANT_M7 } from './bytecode-budget-parity-m7.mjs';
 import {
     mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, readdirSync, mkdirSync, cpSync, copyFileSync,
     existsSync, lstatSync, realpathSync, symlinkSync, linkSync, renameSync,
@@ -32,7 +35,8 @@ const FIXSRC = join(HERE, 'fixtures', 'bytecode-budget', 'node-26.8.2');
 // reachable from origin/main (B0 a-git.txt). Read by `git show F:bytecode-budget.sh`, never from the live tree.
 const F = '81cc8f61cf600e8a824ba689a7dc3ac2e292a829';
 const F_SHA8 = 'deeee04c';
-// Frozen self-test counts (the frozen output's count line; B0 hand-back, test/bytecode-budget.test.mjs:23-24).
+// Frozen self-test counts (the frozen output's count line; B0 hand-back): K_P = C 69 and K_F = 93 = C 69 + F 24 of
+// test/bytecode-budget.test.mjs:23-24.
 const K_P = 69;
 const K_F = 93;
 // the rung that adds context self-test rows bumps these in the same commit (C-ROWS)
@@ -75,6 +79,18 @@ function frozenOk() {
 }
 const fzSkip = skip || histSkip(haveF);
 
+// ---- T4 node check (B2a), run BEFORE P exists: a throw at load skips after(), and a process 'exit' hook left P behind
+// too (measured, B2b; node:test rethrows the load error, exit code 7), so every load-time spawn (S1 git show, this)
+// precedes the mkdtemp
+const NV = process.version;
+function nodeUsable() {   // no catch: a cap / spawn error throws at load and fails the file (spawn-cap.mjs:21-22)
+    if (skip || !existsSync(process.execPath) || process.execPath.includes("'")) return false;
+    const r = capSync(process.execPath, ['--version'], { env: cleanEnv(), encoding: 'utf8' }, 30000,
+        'node --version');
+    return r.status === 0 && r.stdout === `${NV}\n`;
+}
+const execOk = nodeUsable();
+
 // ---- S6 private dir P (realpath: the prefixes below spell W as the root prints it)
 const P = skip ? '' : realpathSync(mkdtempSync(join(tmpdir(), 'bb-parity-')));
 const W = join(P, 'w');
@@ -95,7 +111,10 @@ function fixPerms(d) {
     chmodSync(d, 0o755);
     for (const n of readdirSync(d)) fixPerms(join(d, n));
 }
-function teardown() { fixPerms(P); rmSync(P, { recursive: true, force: true }); }
+function teardownOf(d) { fixPerms(d); rmSync(d, { recursive: true, force: true }); }
+function teardown() { teardownOf(P); }
+// the retention check (A5'): '' when d is gone, else the problem (C2 is its must-fail twin)
+const retained = (d) => (existsSync(d) ? `${d} still exists after the run` : '');
 after(() => { if (P !== '') teardown(); });
 
 // stub node (fakeNode shape, test/bytecode-budget.test.mjs:255-289): --version, --v8-options; every spawn appends
@@ -145,10 +164,11 @@ const GIT_ID = {
     GIT_AUTHOR_NAME: 'g4', GIT_AUTHOR_EMAIL: 'g4@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
     GIT_COMMITTER_NAME: 'g4', GIT_COMMITTER_EMAIL: 'g4@example.invalid', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
 };
-function G(...args) {   // git with a fixed identity and dates, no hooks, no signing
+function G(...args) {   // git with a fixed identity and dates, no hooks, no signing, no host / system config
     const r = capSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false',
-        '-c', 'core.hooksPath=/dev/null', ...args], { env: cleanEnv(GIT_ID), encoding: 'utf8' }, 30000,
-        `setup git ${args.join(' ')}`);
+        '-c', 'core.hooksPath=/dev/null', ...args],
+        { env: cleanEnv({ ...GIT_ID, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }), encoding: 'utf8' },
+        30000, `setup git ${args.join(' ')}`);
     assert.equal(r.status, 0, `setup git ${args.join(' ')}: ${r.stderr}`);
 }
 function mkrepo() {   // W/repo: c1 = mod.mjs (driver) + link.mjs (symlink), c2 = mod.mjs one-match edited
@@ -225,6 +245,27 @@ function rawNames(dir) {
     };
     return walk(dir, '') ? out.sort() : null;
 }
+// carry (b): the P/w listing a run leaves, as the two builds are compared (post + live rows, stream 'P/w'): every line
+// of lst(W) after the run (post), where a line equal to its pre line (the run left that path as the setup made it)
+// keeps type, mode and name with its hash elided as '=' (setup bytes such as a fixture repo's .git/index carry stat
+// data that differ per setup), and the hash of every regular file under OUT/raw/ (rawRel, './o/raw/') is '*' (node's
+// output: names only, as S2 reads raw/). Every path the run made or changed keeps its hash; a removed path is absent.
+function wKey(pre, post, rawRel) {
+    const was = new Set(pre.split('\n'));
+    return post.split('\n').map((l) => {
+        const m = /^(\S+) (\S+) \S+ (.*)$/.exec(l);
+        if (m === null) return l;
+        if (was.has(l)) return `${m[1]} ${m[2]} = ${m[3]}`;
+        return m[1] === 'f' && rawRel !== null && m[3].startsWith(rawRel) ? `f ${m[2]} * ${m[3]}` : l;
+    }).join('\n');
+}
+// the P/w lines only one build left (a P/w failure message)
+function wDiff(fz, nw) {
+    const a = fz.wKey.split('\n'), b = nw.wKey.split('\n');
+    const sa = new Set(a), sb = new Set(b);
+    return `\n--- P/w frozen only:\n${a.filter((l) => !sb.has(l)).join('\n')}`
+        + `\n--- P/w new only:\n${b.filter((l) => !sa.has(l)).join('\n')}`;
+}
 
 // ---- one run: fresh P/w (base + the row's setup), the build installed at BIN, the row's argv
 function runOnce(build, label, row) {
@@ -241,11 +282,12 @@ function runOnce(build, label, row) {
     const rec = {
         stdout: r.stdout, stderr: r.stderr, status: r.status, signal: r.signal,
         argv: existsSync(ARGV) ? readFileSync(ARGV) : null,
-        pre: wPre, post: lst(W), tLeft: readdirSync(T).length, out: null, outThere: false,
+        pre: wPre, post: lst(W), tLeft: readdirSync(T).length, out: null, outThere: false, wKey: '',
     };
     const oi = row.args.indexOf('--out');
+    const o = oi >= 0 ? row.args[oi + 1] : '';
+    rec.wKey = wKey(rec.pre, rec.post, o.startsWith(`${W}/`) ? `.${o.slice(W.length)}/raw/` : null);
     if (oi >= 0) {
-        const o = row.args[oi + 1];
         rec.outThere = existsSync(o);
         let rep = null, raw = null;
         const rp = join(o, 'report.txt');
@@ -256,9 +298,10 @@ function runOnce(build, label, row) {
     return rec;
 }
 const sameBuf = (a, b) => (a === null || b === null ? a === b : a.equals(b));
-// compare(fz, nw) -> the first differing stream: stdout, stderr, exit, argv.log (absent vs present counts), and with
-// --out report.txt (bytes) and raw/ (recursive names, rawNames); '' when all equal
-function compare(fz, nw) {
+// compare(fz, nw, withW) -> the first differing stream: stdout, stderr, exit, argv.log (absent vs present counts), with
+// --out report.txt (bytes) and raw/ (recursive names, rawNames), and with withW (post + live rows) P/w (wKey); ''
+// when all equal
+function compare(fz, nw, withW = false) {
     if (!fz.stdout.equals(nw.stdout)) return 'stdout';
     if (!fz.stderr.equals(nw.stderr)) return 'stderr';
     if (fz.status !== nw.status || fz.signal !== nw.signal) return 'exit';
@@ -268,6 +311,7 @@ function compare(fz, nw) {
         if (!sameBuf(fz.out.report, nw.out.report)) return 'report.txt';
         if (JSON.stringify(fz.out.raw) !== JSON.stringify(nw.out.raw)) return 'raw/';
     }
+    if (withW && fz.wKey !== nw.wKey) return 'P/w';
     return '';
 }
 const show = (rec) => `exit ${rec.status}/${rec.signal}\n--- stdout:\n${rec.stdout.toString('latin1')}`
@@ -524,10 +568,19 @@ row('c115', 1407, 'postmm', '  add: NO-VERDICT -- node version mismatch',
     ['--max', 'add=1', '--node-version', 'v0.0.1', '--out', w('o'), D]);
 
 const NEW = () => readFileSync(SCRIPT);
+// one record per (build bytes, row id): the runs are deterministic (B0 A/A), so a control reuses the frozen and the
+// unmutated records of the rows above it instead of re-running them; a mutant build is always a fresh run
+const MEMO = new Map();
+function runKept(build, label, row) {
+    const k = `${createHash('sha256').update(build).digest('hex')} ${row.id}`;
+    if (!MEMO.has(k)) MEMO.set(k, runOnce(build, label, row));
+    return MEMO.get(k);
+}
+const rowOf = (r) => (r.nogit ? { ...r, path: `${STUBD}:${nogit()}` } : r);
 function runBoth(r) {
-    const o = r.nogit ? { ...r, path: `${STUBD}:${nogit()}` } : r;
-    const fz = runOnce(FZ, 'frozen', o);
-    const nw = runOnce(NEW(), 'new', o);
+    const o = rowOf(r);
+    const fz = runKept(FZ, 'frozen', o);
+    const nw = runKept(NEW(), 'new', o);
     return { fz, nw };
 }
 const nameOf = (s) => (P === '' ? s : s.split(P).join('P'));
@@ -544,29 +597,33 @@ test(`parity harness: the refusal table holds R_N = ${R_N} reachable rows (111 p
         assert.equal(ROWS.filter((r) => r.kind !== 'pre').length, 2);
     });
 
-// ---- T2 refusal rows
+// ---- T2 refusal rows (refusalChecks: C3 runs the same checks on a row whose OUT the harness pre-creates)
+function refusalChecks(r, fz, nw) {
+    const want = `bytecode-budget: ${r.pfx}`;
+    assert.equal(fz.status, 2, `frozen exit ${fz.status}, want 2\n${show(fz)}`);
+    if (r.kind === 'postmm') {
+        assert.ok(fz.stdout.toString('latin1').includes(r.pfx), `frozen stdout lacks the prefix\n${show(fz)}`);
+    } else {
+        assert.ok(fz.stderr.toString('latin1').startsWith(want), `frozen stderr lacks the prefix\n${show(fz)}`);
+    }
+    if (r.noHint) assert.ok(!/did you mean/.test(fz.stderr.toString('latin1')), 'S5: --zzz must carry no hint');
+    const d = compare(fz, nw, r.kind !== 'pre');
+    assert.equal(d, '', `new != frozen on ${d}\n=== frozen ${show(fz)}\n=== new ${show(nw)}`
+        + (d === 'P/w' ? wDiff(fz, nw) : ''));
+    for (const [n, rec] of [['frozen', fz], ['new', nw]]) {
+        assert.equal(rec.tLeft, 0, `${n}: P/t holds ${rec.tLeft} entr(ies) after the run`);
+        if (r.kind !== 'pre') continue;
+        // law 3 spawn budget: no spawn and no write before the refusal
+        assert.equal(rec.argv, null, `${n}: argv.log present (a spawn before the refusal)`);
+        assert.equal(rec.post, rec.pre, `${n}: the run changed P/w (a write before the refusal)`);
+        if (rec.out !== null && !r.outPre) assert.equal(rec.outThere, false, `${n}: OUT exists after the refusal`);
+    }
+}
 for (const r of ROWS) {
     test(nameOf(`parity refusal ${r.id} (F:${r.line}, ${r.kind}) ${r.pfx}`), { skip: fzSkip }, () => {
         frozenOk();
         const { fz, nw } = runBoth(r);
-        const want = `bytecode-budget: ${r.pfx}`;
-        assert.equal(fz.status, 2, `frozen exit ${fz.status}, want 2\n${show(fz)}`);
-        if (r.kind === 'postmm') {
-            assert.ok(fz.stdout.toString('latin1').includes(r.pfx), `frozen stdout lacks the prefix\n${show(fz)}`);
-        } else {
-            assert.ok(fz.stderr.toString('latin1').startsWith(want), `frozen stderr lacks the prefix\n${show(fz)}`);
-        }
-        if (r.noHint) assert.ok(!/did you mean/.test(fz.stderr.toString('latin1')), 'S5: --zzz must carry no hint');
-        const d = compare(fz, nw);
-        assert.equal(d, '', `new != frozen on ${d}\n=== frozen ${show(fz)}\n=== new ${show(nw)}`);
-        for (const [n, rec] of [['frozen', fz], ['new', nw]]) {
-            assert.equal(rec.tLeft, 0, `${n}: P/t holds ${rec.tLeft} entr(ies) after the run`);
-            if (r.kind !== 'pre') continue;
-            // law 3 spawn budget: no spawn and no write before the refusal
-            assert.equal(rec.argv, null, `${n}: argv.log present (a spawn before the refusal)`);
-            assert.equal(rec.post, rec.pre, `${n}: the run changed P/w (a write before the refusal)`);
-            if (rec.out !== null && !r.outPre) assert.equal(rec.outThere, false, `${n}: OUT exists after the refusal`);
-        }
+        refusalChecks(r, fz, nw);
     });
 }
 
@@ -583,6 +640,9 @@ for (const [label, args, K, N] of SELF) {
             assert.equal(countLineRule(fz, nw, K, N), '', `=== frozen ${show(fz)}\n=== new ${show(nw)}`);
             assert.equal(fz.tLeft, 0, 'frozen: P/t is not empty after the self-test');
             assert.equal(nw.tLeft, 0, 'new: P/t is not empty after the self-test');
+            // carry (c): argv.log compared too -- absent on both (the self-test spawns no node)
+            assert.equal(fz.argv, null, `frozen: argv.log present (the self-test spawned node)\n${fz.argv}`);
+            assert.equal(nw.argv, null, `new: argv.log present (the self-test spawned node)\n${nw.argv}`);
         });
 }
 
@@ -592,16 +652,10 @@ for (const [label, args, K, N] of SELF) {
 // platform skip alone); a missing / unrunnable process.execPath is the only extra skip (local only; CI=true runs and
 // fails), never a tree state (#196).
 const SHIM = join(P, 'bin', 'node');
-const NV = process.version;
-const IS_2682 = NV === 'v26.8.2';
-function nodeUsable() {   // no catch: a cap / spawn error throws at load and fails the file (spawn-cap.mjs:21-22)
-    if (skip || !existsSync(process.execPath) || process.execPath.includes("'")) return false;
-    const r = capSync(process.execPath, ['--version'], { env: cleanEnv(), encoding: 'utf8' }, 30000,
-        'node --version');
-    return r.status === 0 && r.stdout === `${NV}\n`;
-}
-const execOk = nodeUsable();
+const IS_2682 = NV === 'v26.8.2';   // NV and execOk (nodeUsable): above P
 const liveSkip = fzSkip || (execOk || CI_STRICT ? false : `no usable node at ${process.execPath}`);
+// every row that runs the real node starts here: under CI=true an unusable node fails each such row on its own
+const liveOk = () => { if (!execOk) assert.fail(`no usable node at ${process.execPath} (CI=true: the row fails)`); };
 before(() => {
     if (skip) return;
     writeFileSync(SHIM, `#!/bin/sh
@@ -646,12 +700,14 @@ function moved(fz, nw) {
         if (!sameBuf(fz.out.report, nw.out.report)) m.push('report.txt');
         if (JSON.stringify(fz.out.raw) !== JSON.stringify(nw.out.raw)) m.push('raw/');
     }
+    if (fz.wKey !== nw.wKey) m.push('P/w');
     return m;
 }
 function liveChecks(c, fz, nw) {   // the per-run facts every live run must show (both builds)
     for (const [n, rec] of [['frozen', fz], ['new', nw]]) {
         assert.equal(rec.tLeft, 0, `${n}: P/t holds ${rec.tLeft} entr(ies) after the run`);
-        assert.notEqual(rec.argv, null, `${n}: no argv.log (the shim never ran)\n${show(rec)}`);
+        assert.notEqual(rec.argv, null, `${n}: no argv.log (no spawn logged: the shim and the PATH stub write the same `
+            + `ARGV file)\n${show(rec)}`);
         if (c.args.includes('--out')) {
             assert.notEqual(rec.out.report, null, `${n}: no OUT/report.txt\n${show(rec)}`);
             assert.ok(rec.out.raw !== null && rec.out.raw.length > 0, `${n}: OUT/raw is empty or unreadable`);
@@ -660,15 +716,19 @@ function liveChecks(c, fz, nw) {   // the per-run facts every live run must show
 }
 for (const c of LIVE) {
     const pin = c.exit === null ? `exit not pinned on ${NV}` : `frozen exit ${c.exit}`;
-    test(`parity live ${c.id} ${c.what}: ${pin}, new == frozen (stdout, stderr, exit, argv.log, OUT)`,
+    test(`parity live ${c.id} ${c.what}: ${pin}, new == frozen (stdout, stderr, exit, argv.log, OUT, P/w)`,
         { skip: liveSkip }, () => {
+            liveOk();
             frozenOk();
             const { fz, nw } = runBoth(c);
             if (c.exit !== null) {
                 assert.equal(fz.status, c.exit, `frozen exit ${fz.status}, want ${c.exit}\n${show(fz)}`);
+            } else {   // carry (d), #213: off v26.8.2 the gate still reaches a verdict (WITHIN 0 or OVER 1, never 2)
+                assert.ok(fz.status === 0 || fz.status === 1, `frozen exit ${fz.status}, want 0 or 1\n${show(fz)}`);
             }
-            const d = compare(fz, nw);
-            assert.equal(d, '', `new != frozen on ${d}\n=== frozen ${show(fz)}\n=== new ${show(nw)}`);
+            const d = compare(fz, nw, true);
+            assert.equal(d, '', `new != frozen on ${d}\n=== frozen ${show(fz)}\n=== new ${show(nw)}`
+                + (d === 'P/w' ? wDiff(fz, nw) : ''));
             liveChecks(c, fz, nw);
         });
 }
@@ -688,6 +748,7 @@ const M8_CASES = ['l1', 'l5'];   // report (no --out) and the suite-run-shape di
 for (const [id, line, what, old, nwText] of M8) {
     test(`parity mutant ${id} (F:${line}) ${what}: compare() names argv.log on ${M8_CASES.join(', ')}; `
         + 'the unmutated copy is green', { skip: liveSkip }, (t) => {
+        liveOk();
         frozenOk();
         mkdirSync(MUT, { recursive: true });
         const src = join(MUT, 'new.sh');
@@ -711,9 +772,183 @@ for (const [id, line, what, old, nwText] of M8) {
     });
 }
 
+// ---- B2b must-fail controls (PLAN-G4 T5, PLAN-G4-v2 T5): mutants of the NEW build's copy in P/mut (split/join,
+// one-match anchors of B0 ANCHORS.tsv at F); each runs only its own cases, asserts its named stream, and the unmutated
+// copy is green on the same cases (revert check). Frozen and unmutated records come from runKept (no re-run).
+function mutant(id, old, nwText) {
+    mkdirSync(MUT, { recursive: true });
+    const src = join(MUT, 'new.sh');
+    const dst = join(MUT, `${id}.sh`);
+    writeFileSync(src, NEW());
+    edit1(src, dst, old, nwText);
+    return readFileSync(dst);
+}
+// live stream controls: [id, F line, what, old, new, cases, the stream compare() names, every stream that moves].
+// M1 / M2: PLAN-G4 A4. Mrep / Mraw (carry (a)) and Mpw (carry (b)) each reach their own compare() branch: nothing
+// compare() reads before it moves; report.txt and raw/ are files in P/w/o, so P/w (read last) moves with them.
+const SAY = `say() { printf '%s\\n' "$*" | tee -a "$REPORT"; }`;
+const DIFFEND = 'FINAL=1; case "$VERDICT" in SAME) exit 0 ;;';
+const GATEEND = 'case "$VERDICT" in WITHIN|REPORTED)';
+const MLIVE = [
+    ['M1', 1569, 'report line spacing', '$n match(es): $lens', '$n match(es):  $lens', ['l1', 'l3'], 'stdout',
+        ['stdout']],
+    ['M2', 1580, 'OVER) exit 1 -> exit 3', 'OVER) exit 1', 'OVER) exit 3', ['l3'], 'exit', ['exit']],
+    ['Mrep', 375, 'say() without its tee to report.txt', SAY, `say() { printf '%s\\n' "$*"; }`, ['l5'], 'report.txt',
+        ['report.txt', 'P/w']],
+    ['Mraw', 1556, 'an extra OUT/raw/after/zz.txt', DIFFEND, `: >"$OUT/raw/after/zz.txt"; ${DIFFEND}`, ['l5'], 'raw/',
+        ['raw/', 'P/w']],
+    ['Mpw', 1580, 'a stray file in the driver dir', GATEEND, `: >"$DRV_DIR/zz.txt"; ${GATEEND}`, ['l1'], 'P/w',
+        ['P/w']],
+    ['Mpwmod', 1580, 'the driver file edited in place', GATEEND, `printf x >>"$DRV_DIR/driver.mjs"; ${GATEEND}`,
+        ['l1'], 'P/w', ['P/w']],
+];
+for (const [id, line, what, old, nwText, cases, want, mv] of MLIVE) {
+    test(`parity mutant ${id} (F:${line}) ${what}: compare() names ${want} on ${cases.join(', ')}, moved `
+        + `${mv.join(', ')}; the unmutated copy is green`, { skip: liveSkip }, (t) => {
+        liveOk();
+        frozenOk();
+        const mut = mutant(id, old, nwText);
+        for (const cid of cases) {
+            const c = liveOf(cid);
+            const fz = runKept(FZ, 'frozen', c);
+            const mu = runOnce(mut, id, c);
+            const un = runKept(NEW(), 'new', c);
+            const m = moved(fz, mu);
+            t.diagnostic(`${id} ${cid}: moved ${m.join(',') || 'none'}`);
+            assert.equal(compare(fz, mu, true), want, `${id} ${cid}: moved ${m.join(',') || 'none'}\n${show(mu)}`);
+            assert.deepEqual(m, mv, `${id} ${cid}: moved streams`);
+            assert.equal(compare(fz, un, true), '', `${id} ${cid}: the unmutated copy differs (revert check)`);
+            liveChecks(c, fz, un);
+        }
+    });
+}
+// M9 (A5', #197): the per-probe tmp cleanup (F:1482-1483, two-line anchor; the one-line form matches twice) dropped
+const M9_OLD = 'ar=$?\n  rm -f -- "$BB_TMP" || true; BB_TMP=""';
+test('parity mutant M9 (F:1482-1483) the per-probe tmp cleanup dropped: liveChecks names P/t on l1; '
+    + 'the unmutated copy is green', { skip: liveSkip }, (t) => {
+    liveOk();
+    frozenOk();
+    const c = liveOf('l1');
+    const mut = mutant('M9', M9_OLD, 'ar=$?\n  BB_TMP=""');
+    const fz = runKept(FZ, 'frozen', c);
+    const mu = runOnce(mut, 'M9', c);
+    const un = runKept(NEW(), 'new', c);
+    t.diagnostic(`M9 l1: P/t holds ${mu.tLeft}; moved ${moved(fz, mu).join(',') || 'none'}`);
+    assert.throws(() => liveChecks(c, fz, mu), /^AssertionError.*new: P\/t holds [1-9][0-9]* entr\(ies\) after/);
+    liveChecks(c, fz, un);
+});
+// M3 (A2): every refusal row against the mutant; exactly one moves, on stderr
+test('parity mutant M3 (F:1296) --runs `in [2, 20]` -> `in [2, 21]`: exactly one refusal row moves (c037, stderr); '
+    + 'the unmutated copy is green', { skip: fzSkip }, (t) => {
+    frozenOk();
+    const mut = mutant('M3', 'in [2, 20]', 'in [2, 21]');
+    const red = [];
+    for (const r of ROWS) {
+        const o = rowOf(r);
+        const d = compare(runKept(FZ, 'frozen', o), runOnce(mut, 'M3', o), r.kind !== 'pre');
+        if (d !== '') red.push(`${r.id} ${d}`);
+    }
+    t.diagnostic(`M3 moved rows: ${red.join('; ') || 'none'}`);
+    assert.deepEqual(red, ['c037 stderr']);
+    const r37 = ROWS.find((r) => r.id === 'c037');
+    assert.equal(compare(runKept(FZ, 'frozen', r37), runKept(NEW(), 'new', r37)), '', 'c037: revert check');
+});
+// M4-M6 (A3): self-test mutants on the plain mode; countLineRule must return the named problem
+const SELF_PLAIN = { id: 'self-plain', args: ['--self-test'] };
+const NP = N_CTX_PLAIN;
+const MSELF = [
+    ['M4', 802, 'the first self-test row name (prefix check)', 'count 1, bad 0, its length"',
+        'count 1, bad 0, its len"', 'new: the frozen stdout (minus blank + count) is not a byte prefix; '],
+    ['M5', 1196, 'the count line $oks -> $((oks + 1)) (count check)', 'echo "self-test: $oks check(s) ok"',
+        'echo "self-test: $((oks + 1)) check(s) ok"', `new: count line "self-test: ${K_P + NP + 1} check(s) ok", `
+        + `want ${K_P + NP}`],
+    ['M6', 1195, 'a phantom ok line with no oks++ (line-count check)', '  rm -rf "$d"; echo',
+        '  echo "ok   ctx: phantom"\n  rm -rf "$d"; echo', `new: ${NP + 1} line(s) after the frozen prefix, want ${NP} `
+        + 'ok line(s)'],
+];
+for (const [id, line, what, old, nwText, want] of MSELF) {
+    test(`parity mutant ${id} (F:${line}) ${what}: countLineRule names it; the unmutated copy is green`,
+        { skip: fzSkip }, (t) => {
+            frozenOk();
+            const mut = mutant(id, old, nwText);
+            const fz = runKept(FZ, 'frozen', SELF_PLAIN);
+            const mu = runOnce(mut, id, SELF_PLAIN);
+            const un = runKept(NEW(), 'new', SELF_PLAIN);
+            const got = countLineRule(fz, mu, K_P, NP);
+            t.diagnostic(`${id}: ${got}`);
+            assert.ok(got.startsWith(want), `${id}: countLineRule gave "${got}", want "${want}..."`);
+            assert.equal(countLineRule(fz, un, K_P, NP), '', `${id}: the unmutated copy fails (revert check)`);
+        });
+}
+// C1 (A3): the comparator alone, on the frozen plain self-test output
+test('parity control C1 (comparator): countLineRule frozen vs frozen is green at N=0, red at N=1; a one-byte stdout '
+    + 'edit (prefix, count digit) is red', { skip: fzSkip }, () => {
+    frozenOk();
+    const fz = runKept(FZ, 'frozen', SELF_PLAIN);
+    assert.equal(countLineRule(fz, fz, K_P, 0), '');
+    assert.equal(countLineRule(fz, fz, K_P, 1), 'new: 0 line(s) after the frozen prefix, want 1 ok line(s)');
+    const edited = (i) => { const b = Buffer.from(fz.stdout); b[i] ^= 1; return { ...fz, stdout: b }; };
+    const digit = fz.stdout.length - ' check(s) ok\n'.length - 1;
+    assert.ok(countLineRule(fz, edited(0), K_P, 0).startsWith('new: the frozen stdout (minus blank + count) is not '
+        + 'a byte prefix; first difference at byte 0'));
+    assert.ok(countLineRule(fz, edited(digit), K_P, 0).startsWith('new: count line "self-test: '));
+});
+// C2 (A5', #197): the retention check's must-fail twin, on a throwaway P' inside P (a failed row leaves it to P)
+test("parity control C2 (#197): teardown skipped on a throwaway P' -> retained() is red; teardownOf -> green",
+    { skip }, () => {
+        const p2 = mkdtempSync(join(P, 'c2-'));
+        mkdirSync(join(p2, 'w', 'ro'), { recursive: true });
+        writeFileSync(join(p2, 'w', 'ro', 'f'), 'x\n');
+        chmodSync(join(p2, 'w', 'ro'), 0o555);
+        mkdirSync(join(p2, 'w', 'none'));
+        chmodSync(join(p2, 'w', 'none'), 0o000);
+        assert.equal(retained(p2), `${p2} still exists after the run`, 'C2: retained() must name the skipped teardown');
+        teardownOf(p2);
+        assert.equal(retained(p2), '', 'C2: teardownOf removes P\'');
+    });
+// C3 (A2'): the OUT-absent check of a pre-spawn --out row must fail when OUT exists after the refusal
+test('parity control C3 (A2\'): c035 with OUT pre-created by the harness -> its OUT-absent check is red; c035 as '
+    + 'tabled is green', { skip: fzSkip }, () => {
+    frozenOk();
+    const r = ROWS.find((x) => x.id === 'c035');
+    assert.ok(r.kind === 'pre' && !r.setup && !r.outPre && r.args.includes('--out'), 'C3: c035 is a plain --out row');
+    const pc = { ...r, id: 'C3-c035', setup: () => mkdirSync(w('o')) };
+    const bad = runBoth(pc);
+    assert.throws(() => refusalChecks(pc, bad.fz, bad.nw), /frozen: OUT exists after the refusal/);
+    const good = runBoth(r);
+    refusalChecks(r, good.fz, good.nw);
+});
+
+// ---- M7 (C-M7, Q-L12R-M7STUB (a)): MUTANT_M7 is imported statically (no module = the file fails, never a skip, #196).
+// landed false (the stub): the new root's one `OPTS="` line holds no --context. landed true (the rung that adds
+// --context to OPTS swaps in { landed: true, old, new }, CONTEXT=0 -> CONTEXT=1): OPTS holds --context and the
+// one-match mutant reddens the report case l1 while the unmutated copy stays green.
+const CTX_RE = /(^|[\s"])--context([\s"=]|$)/;
+test(`parity mutant M7 (C-M7) context on by default: MUTANT_M7.landed ${MUTANT_M7.landed}`,
+    { skip: MUTANT_M7.landed === true ? liveSkip : fzSkip }, (t) => {
+        frozenOk();
+        assert.equal(typeof MUTANT_M7.landed, 'boolean', 'MUTANT_M7.landed must be a boolean');
+        const opts = NEW().toString('latin1').split('\n').filter((l) => l.startsWith('OPTS="'));
+        assert.equal(opts.length, 1, `the new root holds ${opts.length} OPTS=" line(s), want 1`);
+        if (MUTANT_M7.landed === false) {
+            assert.ok(!CTX_RE.test(opts[0]), `MUTANT_M7 is the stub but OPTS holds --context: land M7\n${opts[0]}`);
+            return;
+        }
+        liveOk();
+        assert.ok(CTX_RE.test(opts[0]), `MUTANT_M7.landed is true but OPTS holds no --context\n${opts[0]}`);
+        assert.ok(typeof MUTANT_M7.old === 'string' && typeof MUTANT_M7.new === 'string', 'MUTANT_M7: old / new');
+        const c = liveOf('l1');
+        const mut = mutant('M7', MUTANT_M7.old, MUTANT_M7.new);
+        const fz = runKept(FZ, 'frozen', c);
+        const mu = runOnce(mut, 'M7', c);
+        t.diagnostic(`M7 l1: moved ${moved(fz, mu).join(',') || 'none'}`);
+        assert.notEqual(compare(fz, mu, true), '', 'M7: context on by default must redden the report case');
+        assert.equal(compare(fz, runKept(NEW(), 'new', c), true), '', 'M7: the unmutated copy differs');
+    });
+
 // ---- retention: P removed (existsSync on the known path, never a scan of the shared tmpdir)
 test('parity harness: teardown removes P', { skip }, () => {
     assert.equal(existsSync(P), true, 'P exists before teardown');
     teardown();
-    assert.equal(existsSync(P), false, 'P is gone after teardown');
+    assert.equal(retained(P), '', 'P is gone after teardown');
 });
