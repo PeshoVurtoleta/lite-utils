@@ -23,6 +23,14 @@
 //        CI=true fails a missing history, locally it is a skip with the reason) under the same shim: >= 1 ran-on.
 //        Race 2 of the ruling (kill -0 answers for a zombie that a loaded host reaps late) has NO deterministic gate
 //        here: st_live's stat check is REPORTED by CI only (Q-SR150CI-J04).
+//   SR-CI2 (sr-j04 unit T, ruling Q-SRJ04-FIX): the `--timeout` rows (P01-P03, S12) tolerate a 1.5 s stall before the
+//        fake tool is ready. A POSIX sh `ps` shim first on PATH holds (1.5 s, absolute sleep, logs `held`) the one
+//        `ps -o pgid= -p <pid>` call whose TMPDIR is under a `*/rtmp/*` path and whose pid is a deopt-diff.sh fake.
+//        NEW (the LIVE root): exit 0, `self-test: 138 check(s) ok`, >= 4 `held`. Teeth: the 7219bde root from git
+//        history (sha256 prefix 1f36d5d0 pinned; CI=true fails a missing history, locally a skip with the reason):
+//        exit 1, the FAIL ids include P01, P02, P03 and every FAIL id is one of P01, P02, P03, S12.
+//   T1 (sr-j04): ST1, ST2, SR-CI1 (both legs) and SR-CI2 put `fails(stdout)` (every FAIL line + its `  want: ` line)
+//        at the TOP of every assertion message, ahead of msg()'s 4000-char tails.
 // The 14 B2 mutants of PLAN-G1 TASK 8 live in the lane evidence (not in npm test).
 // Spawns only via capSync (spawn-cap.mjs; S5 census).
 import { test, after } from 'node:test';
@@ -87,6 +95,16 @@ function runRoot(root, args, tmp, fake, cap, what) {
     if (fake) { env.PATH = fake.d + delimiter + (process.env.PATH || ''); env.NODE = fake.bin; }
     return capSync(BASH, [root, ...args], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 }, cap, what);
 }
+// every FAIL line of a self-test stdout and the `  want: ` line right after it (T1: the next red names its check)
+function fails(out) {
+    const L = lines(out), o = [];
+    for (let i = 0; i < L.length; i++) {
+        if (!L[i].startsWith('FAIL ')) continue;
+        o.push(L[i]);
+        if (i + 1 < L.length && L[i + 1].startsWith('  want: ')) o.push(L[i + 1]);
+    }
+    return o.length ? `FAILS:\n${o.join('\n')}\n` : '';
+}
 const lines = (s) => String(s).split('\n').filter((l, i, a) => !(i === a.length - 1 && l === ''));
 const entries = (tmp) => readdirSync(tmp).sort();
 
@@ -96,14 +114,14 @@ test('ST1 --self-test passes twice in one private TMPDIR: all lines ok, summary 
     const fake = fakeNode();
     for (let k = 1; k <= 2; k++) {
         const r = runRoot(ROOT, ['--self-test'], tmp, fake, ST_CAP, `suite-run --self-test run ${k}`);
-        assert.equal(r.status, 0, `run ${k}\n${msg(r)}`);
+        assert.equal(r.status, 0, `${fails(r.stdout)}run ${k}\n${msg(r)}`);
         const L = lines(r.stdout);
-        assert.ok(L.length >= 2, `run ${k}: too few lines\n${msg(r)}`);
+        assert.ok(L.length >= 2, `${fails(r.stdout)}run ${k}: too few lines\n${msg(r)}`);
         const m = /^self-test: ([0-9]+) check\(s\) ok$/.exec(L[L.length - 1]);
-        assert.ok(m, `run ${k}: last line is not the ok summary\n${msg(r)}`);
+        assert.ok(m, `${fails(r.stdout)}run ${k}: last line is not the ok summary\n${msg(r)}`);
         const body = L.slice(0, -1);
-        assert.ok(body.every((l) => l.startsWith('ok ')), `run ${k}: a non-ok line\n${msg(r)}`);
-        assert.ok(!/^FAIL /m.test(r.stdout), `run ${k}: a FAIL line\n${msg(r)}`);
+        assert.ok(body.every((l) => l.startsWith('ok ')), `${fails(r.stdout)}run ${k}: a non-ok line\n${msg(r)}`);
+        assert.ok(!/^FAIL /m.test(r.stdout), `${fails(r.stdout)}run ${k}: a FAIL line\n${msg(r)}`);
         assert.equal(Number(m[1]), body.length, `run ${k}: summary count != number of ok lines`);
         assert.deepEqual(entries(tmp), [], `after run ${k}: entries left in the private TMPDIR`);
         assert.equal(existsSync(fake.ledger), false, `run ${k}: the self-test started node: ${
@@ -119,12 +137,12 @@ test('ST2 teeth: a root copy that accepts VERDICT ZERO fails the ZERO conformanc
     chmodSync(p, 0o755);
     const tmp = mk('muttmp');
     const r = runRoot(p, ['--self-test'], tmp, null, ST_CAP, 'suite-run --self-test (ST2 mutant)');
-    assert.equal(r.status, 1, msg(r));
+    assert.equal(r.status, 1, fails(r.stdout) + msg(r));
     const L = lines(r.stdout);
-    assert.match(L[L.length - 1], /^self-test: [0-9]+ check\(s\) FAILED \([0-9]+ ok\)$/, msg(r));
-    const fails = L.filter((l) => l.startsWith('FAIL '));
-    assert.ok(fails.length >= 1, `no FAIL line\n${msg(r)}`);
-    assert.ok(fails.some((l) => l.startsWith(`FAIL ${ZERO_ID} `)), `no FAIL ${ZERO_ID} line\n${msg(r)}`);
+    assert.match(L[L.length - 1], /^self-test: [0-9]+ check\(s\) FAILED \([0-9]+ ok\)$/, fails(r.stdout) + msg(r));
+    const fl = L.filter((l) => l.startsWith('FAIL '));
+    assert.ok(fl.length >= 1, `${fails(r.stdout)}no FAIL line\n${msg(r)}`);
+    assert.ok(fl.some((l) => l.startsWith(`FAIL ${ZERO_ID} `)), `${fails(r.stdout)}no FAIL ${ZERO_ID} line\n${msg(r)}`);
     assert.deepEqual(entries(tmp), [], 'entries left in the private TMPDIR');
 });
 
@@ -213,7 +231,7 @@ function srciRun(root, what) {
     const env = cleanEnv({ PWD: cwd, TMPDIR: tmp, SRCI_LOG: log, PATH: shim + delimiter + (process.env.PATH || '') });
     const r = capSync(BASH, [root, '--self-test'], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 }, SRCI_CAP, what);
     const L = existsSync(log) ? lines(readFileSync(log, 'utf8')) : [];
-    return { r, L, n: (w) => L.filter((l) => l === w).length, pic: `SRCI_LOG: ${JSON.stringify(L)}\n${msg(r)}` };
+    return { r, L, n: (w) => L.filter((l) => l === w).length, pic: `${fails(r.stdout)}SRCI_LOG: ${JSON.stringify(L)}\n${msg(r)}` };
 }
 
 test('SR-CI1 J04 reap: no ledger process runs on after a sibling is killed (PATH ps shim)', { skip }, (t) => {
@@ -238,4 +256,73 @@ test('SR-CI1 J04 reap: no ledger process runs on after a sibling is killed (PATH
     const o = srciRun(old, `suite-run --self-test (SR-CI1 teeth, ${OLD_COMMIT}, ps shim)`);
     t.diagnostic(`SR-CI1 ${OLD_COMMIT} SRCI_LOG: ${JSON.stringify(o.L)}`);
     assert.ok(o.n('ran-on') >= 1, `${OLD_COMMIT}: no ran-on (the watchdog did not run on after its sleep was killed)\n${o.pic}`);
+});
+
+// ---- SR-CI2 (the --timeout rows tolerate a stall before the fake is ready) --------------------------------------
+const SLOW_COMMIT = '7219bde';
+const SLOW_SHA_PREFIX = '1f36d5d0';
+const slowShow = skip ? null : capSync('git', ['-C', PKG, 'show', `${SLOW_COMMIT}:suite-run.sh`],
+    { env: cleanEnv(), maxBuffer: 1 << 26 }, 30000, `git show ${SLOW_COMMIT}:suite-run.sh`);
+const haveSlow = slowShow !== null && slowShow.status === 0
+    ? true : `no git history with ${SLOW_COMMIT}:suite-run.sh: the teeth leg not checked, never passed`;
+// the ps shim of SR-CI2 (header): a `-o pgid= -p <pid>` call whose TMPDIR is under */rtmp/* (the fake tool's WORK/tmp.<i>
+// inside the runner's rtmp; the plain */rtmp value is the runner itself, never held) for a deopt-diff.sh pid is held 1.5 s
+function slowShim(ps, sl) {
+    return [
+        '#!/bin/sh',
+        `R='${ps}'; Z='${sl}'`,
+        'case "${TMPDIR-}" in',
+        '  */rtmp/*)',
+        '    q=""; x=""; g=""',
+        '    for a in "$@"; do [ "$x" != -p ] || q=$a; [ "$a" != pgid= ] || g=1; x=$a; done',
+        '    if [ -n "$q" ] && [ -n "$g" ]; then',
+        '      case $("$R" -o command= -p "$q" 2>/dev/null) in',
+        '        *deopt-diff.sh*) echo held >>"$SRCI_LOG"; "$Z" 1.5 ;;',
+        '      esac',
+        '    fi ;;',
+        'esac',
+        'exec "$R" "$@"',
+        '',
+    ].join('\n');
+}
+function slowRun(root, what) {
+    const ps = which('ps'), sl = which('sleep');
+    assert.ok(ps !== null && sl !== null, `no absolute ps / sleep on PATH (ps ${ps}, sleep ${sl})`);
+    const d = mk('srci2');
+    assert.ok(!/suite-run|'/.test(d + ps + sl), `a path names suite-run or holds a quote: ${d} ${ps} ${sl}`);
+    const shim = join(d, 'shim'), tmp = join(d, 'tmp'), log = join(d, 'srci2.log'), cwd = mk('cwd');
+    mkdirSync(shim); mkdirSync(tmp);
+    writeFileSync(join(shim, 'ps'), slowShim(ps, sl)); chmodSync(join(shim, 'ps'), 0o755);
+    const env = cleanEnv({ PWD: cwd, TMPDIR: tmp, SRCI_LOG: log, PATH: shim + delimiter + (process.env.PATH || '') });
+    const r = capSync(BASH, [root, '--self-test'], { cwd, env, encoding: 'utf8', maxBuffer: 1 << 26 }, SRCI_CAP, what);
+    const L = existsSync(log) ? lines(readFileSync(log, 'utf8')) : [];
+    return { r, L, n: (w) => L.filter((l) => l === w).length, pic: `${fails(r.stdout)}SRCI_LOG: ${JSON.stringify(L)}\n${msg(r)}` };
+}
+
+test('SR-CI2 the --timeout rows tolerate a 1.5 s stall before the fake is ready (PATH ps shim)', { skip }, (t) => {
+    const a = slowRun(ROOT, 'suite-run --self-test (SR-CI2 NEW, ps shim)');
+    assert.equal(a.r.status, 0, a.pic);
+    const L = lines(a.r.stdout);
+    assert.equal(L[L.length - 1], 'self-test: 138 check(s) ok', a.pic);
+    assert.ok(a.n('held') >= 4, `NEW: the shim held ${a.n('held')} fake ps call(s), want >= 4 (P01-P03 + S12)\n${a.pic}`);
+    t.diagnostic(`SR-CI2 NEW SRCI_LOG: ${JSON.stringify(a.L)}`);
+    // teeth: the 7219bde root (--timeout 1, the fake sets its trap late) under the same shim
+    if (haveSlow !== true) {
+        if (CI_STRICT) assert.fail(`${haveSlow} (CI=true: a history row fails, never skips)`);
+        t.skip(haveSlow);
+        return;
+    }
+    const sha = createHash('sha256').update(slowShow.stdout).digest('hex');
+    assert.ok(sha.startsWith(SLOW_SHA_PREFIX), `${SLOW_COMMIT}:suite-run.sh is sha256 ${sha}, want a prefix of ${SLOW_SHA_PREFIX}`);
+    const old = join(mk('slow'), 'suite-run.sh');
+    writeFileSync(old, slowShow.stdout); chmodSync(old, 0o755);
+    const o = slowRun(old, `suite-run --self-test (SR-CI2 teeth, ${SLOW_COMMIT}, ps shim)`);
+    t.diagnostic(`SR-CI2 ${SLOW_COMMIT} SRCI_LOG: ${JSON.stringify(o.L)}`);
+    assert.equal(o.r.status, 1, `${SLOW_COMMIT}: want exit 1 under the stall\n${o.pic}`);
+    const ids = lines(o.r.stdout).filter((l) => l.startsWith('FAIL ')).map((l) => l.split(' ')[1]);
+    for (const id of ['P01', 'P02', 'P03']) {
+        assert.ok(ids.includes(id), `${SLOW_COMMIT}: no FAIL ${id} (ids ${JSON.stringify(ids)})\n${o.pic}`);
+    }
+    const bad = ids.filter((id) => !['P01', 'P02', 'P03', 'S12'].includes(id));
+    assert.deepEqual(bad, [], `${SLOW_COMMIT}: FAIL ids outside P01 P02 P03 S12\n${o.pic}`);
 });

@@ -527,13 +527,24 @@ ST_ENV=(); ST_CWD=""; ST_LK=""   # the two hooks of st_run0; the entry a mode ro
 # st_fake: the text of every fake <tool>.sh. It appends one block per spawn to ../led (argv one per line, ME, TMPDIR,
 # stdin, the --out directory as found, its pid), makes its --out directory as a tool does, then replays
 # ../ctl/<tool>.{out,err,rc}. ../ctl/<tool>.mode: grand = a grandchild `sleep 300`, then wait; grandterm = the same
-# with TERM ignored; termsame = on TERM print the canned stdout and exit 0. Those three log "<pid> <pgid>" for
-# themselves and for the grandchild in ../pids. ../ctl/<tool>.hook, when there, is sourced after the ledger block
-# with $q / $p = the last two arguments (the two drivers): a staged row copies the stage aside there, while it exists
+# with TERM ignored; termsame = on TERM print the canned stdout and exit 0. Those three FIRST (before the stdin read
+# and the ledger block) set their TERM trap, start the grandchild and log "<pid> <pgid>" for themselves and for the
+# grandchild in ../pids; then the ledger block, --out and the hook run as for every fake, then they wait.
+# ../ctl/<tool>.hook, when there, is sourced after the ledger block with $q / $p = the last two arguments (the two
+# drivers): a staged row copies the stage aside there, while it exists
 st_fake() {
   cat <<'ST_FAKE'
 #!/bin/bash
 t=${0##*/}; t=${t%.sh}; D=${0%/*}/..; c=$D/ctl/$t; o=""; p=""; q=""; m=plain
+[ ! -f "$c.mode" ] || IFS= read -r m <"$c.mode"
+case $m in
+  grand|grandterm|termsame)
+    g=$(ps -o pgid= -p $$ | tr -d ' ')
+    [ "$m" != grandterm ] || trap '' TERM
+    [ "$m" != termsame ] || trap 'cat "$c.out"; exit 0' TERM
+    sleep 300 &
+    printf '%s %s\n%s %s\n' "$$" "$g" "$!" "$g" >>"$D/pids" ;;
+esac
 if IFS= read -r -t 2 s || [ -n "$s" ]; then s=data; else s=eof; fi
 {
   printf '== %s\n' "$t"
@@ -554,14 +565,8 @@ if IFS= read -r -t 2 s || [ -n "$s" ]; then s=data; else s=eof; fi
 } >>"$D/led"
 [ -z "$o" ] || { mkdir -p "$o" && : >"$o/ev"; }
 [ ! -f "$c.hook" ] || . "$c.hook"
-[ ! -f "$c.mode" ] || m=$(cat "$c.mode")
 case $m in
   grand|grandterm|termsame)
-    g=$(ps -o pgid= -p $$ | tr -d ' ')
-    [ "$m" != grandterm ] || trap '' TERM
-    [ "$m" != termsame ] || trap 'cat "$c.out"; exit 0' TERM
-    sleep 300 &
-    printf '%s %s\n%s %s\n' "$$" "$g" "$!" "$g" >>"$D/pids"
     if [ "$m" = grandterm ]; then k=0; while [ "$k" -lt 15 ]; do sleep 1; k=$((k + 1)); done; exit 0; fi
     wait
     exit 0 ;;
@@ -717,11 +722,11 @@ st_c() {
   st_check "$1 $2" "$g" \
     "exit $6|a deopt-diff: VERDICT $7 (exit $3)$8$bn|last line VERDICT $7|VERDICT lines 1, .txt $wt"
 }
-# st_to id label mode exit bound: `--timeout 1` against a fake that outlives it (ASSERTION 4); wall by $SECONDS
+# st_to id label mode exit bound: `--timeout 3` against a fake that outlives it (ASSERTION 4); wall by $SECONDS
 st_to() {
-  local g t0 b="over $5 s" np w="timed out after 1 s (tool process group killed)"
+  local g t0 b="over $5 s" np w="timed out after 3 s (tool process group killed)"
   st_pkg; st_pair a "$ST_G"; st_ok SAME; st_tool deopt-diff 0 "$OKT" "" "$3"
-  t0=$SECONDS; st_run --timeout 1
+  t0=$SECONDS; st_run --timeout 3
   [[ $((SECONDS - t0)) -gt $5 ]] || b="within $5 s"
   np=$(st_count '' "$ST_D/pids"); st_dead
   g="exit $R_RC|$(st_line)|$b|ledger pids $np, alive $ST_ALIVE"
@@ -886,9 +891,9 @@ self_test() {
     "exit 2|$RL NO-VERDICT (exit 2)$ST_KEPT|.txt equal|.prev.txt equal|.log equal"
 
   # ASSERTION 4: process / disk census, by ledger pid only
-  st_to P01 "--timeout 1 vs a fake waiting on a grandchild sleep 300 -> timed out, both pids dead" grand 143 6
-  st_to P02 "--timeout 1 vs a TERM-ignoring fake -> timed out, both pids dead after the KILL" grandterm 137 10
-  st_to P03 "--timeout 1 vs a fake that prints VERDICT SAME on TERM and exits 0 -> still timed out" termsame 0 6
+  st_to P01 "--timeout 3 vs a fake waiting on a grandchild sleep 300 -> timed out, both pids dead" grand 143 8
+  st_to P02 "--timeout 3 vs a TERM-ignoring fake -> timed out, both pids dead after the KILL" grandterm 137 12
+  st_to P03 "--timeout 3 vs a fake that prints VERDICT SAME on TERM and exits 0 -> still timed out" termsame 0 8
   st_pkg; st_pair a $'tools=bytecode-budget,code-size-diff,deopt-diff,ic-diff,shape-diff\nfn=add\n'
   for t in bytecode-budget code-size-diff deopt-diff ic-diff shape-diff; do st_tool "$t" 0 "$S"; done
   st_run
@@ -1362,10 +1367,10 @@ self_test() {
 
     # the stage after a timed-out run, an interrupted run and a die inside stage_write
     st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_tool deopt-diff 0 "$S" "" grand
-    st_run --timeout 1 $RF r2
+    st_run --timeout 3 $RF r2
     np=$(st_count '' "$ST_D/pids"); st_dead
-    w="a deopt-diff: VERDICT NO-VERDICT (exit 143), timed out after 1 s (tool process group killed)$ST_KEPT"
-    st_check "S12 --timeout 1 on a staged pair -> timed out, BASE/a/stage absent afterwards" \
+    w="a deopt-diff: VERDICT NO-VERDICT (exit 143), timed out after 3 s (tool process group killed)$ST_KEPT"
+    st_check "S12 --timeout 3 on a staged pair -> timed out, BASE/a/stage absent afterwards" \
       "exit $R_RC|$(st_line)|stage $(st_has "$BA/stage")|ledger pids $np, alive $ST_ALIVE|tmp $(st_tmpn)" \
       "exit 2|$w|stage no|ledger pids 2, alive 0|tmp 0"
     st_sp; st_spair a "tools=deopt-diff"$'\n'"$SM"; st_tool deopt-diff 0 "$S" "" grand
