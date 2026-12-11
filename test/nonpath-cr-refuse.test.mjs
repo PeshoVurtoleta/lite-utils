@@ -46,7 +46,7 @@
 //       unmutated live root both halves of that kill assertion fail for every named row
 //   A6  retention: the mkdtemp top is removed in after(); the live `git status --porcelain` `??` set is unchanged; 0 --out dirs
 //       across the 127 live rows
-//   A3  self-test counts: live AND 861f3d3 --self-test, rc 0 and `self-test: N check(s) ok`, N = ad 85 (861f3d3: 83), bb 69,
+//   A3  self-test counts: live AND 861f3d3 --self-test, rc 0 and `self-test: N check(s) ok`, N = ad 85 (861f3d3: 83), bb 119 (861f3d3: 69),
 //       dd 107, ic 83, ibd 92 (the PLAN numbers: F-G adds no check; Q-ADZ-NC (a) added ad rows 84 / 85 in 1.1.2); the
 //       861f3d3 half SKIPs / CI=true FAILs as A2. No csd count here (csd joins A1 / A5 only)
 // Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (csd's probe, whose
@@ -504,8 +504,9 @@ test('A6: 0 --out dirs created across the 127 live rows', { skip }, () => {
 
 
 // ---- A3 self-test counts (PLAN section 2: "Self-test counts do not change") ----
-const COUNT = { [AD]: 106, [BB]: 69, [DD]: 107, [IC]: 85, [IBD]: 113 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106)
-const OLD_COUNT = { ...COUNT, [AD]: 83, [IC]: 83, [IBD]: 92 }; // 861f3d3 predates the Q-ADZ-NC (a) self-test rows 84 / 85 and the b123 rows
+const COUNT = { [AD]: 106, [BB]: 119, [DD]: 107, [IC]: 85, [IBD]: 113 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106)
+// L12 G1 (C-ROWS): live bb + 50 offline ctx: rows (69 -> 119); 861f3d3 predates them, so OLD_COUNT keeps [BB]: 69
+const OLD_COUNT = { ...COUNT, [AD]: 83, [BB]: 69, [IC]: 83, [IBD]: 92 }; // 861f3d3 predates the Q-ADZ-NC (a) self-test rows 84 / 85 and the b123 rows
 // fv1-132 B1: ibd 92 -> 101, B2: 101 -> 113; 861f3d3's ibd count is 92
 function selfTest(root, what) {
     const d = mk('st'); const cwd = join(d, 'cwd'), tmp = join(d, 'tmp'); mkdirSync(cwd); mkdirSync(tmp);

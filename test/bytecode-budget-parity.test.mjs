@@ -40,7 +40,7 @@ const F_SHA8 = 'deeee04c';
 const K_P = 69;
 const K_F = 93;
 // the rung that adds context self-test rows bumps these in the same commit (C-ROWS)
-const N_CTX_PLAIN = 0, N_CTX_FIX = 0;
+const N_CTX_PLAIN = 50, N_CTX_FIX = 50;
 const R_N = 113;      // REFUSALS.tsv reachable rows: 111 pre-spawn + 2 post-spawn
 const CAP = 120000;
 const SELF_CAP = 180000;

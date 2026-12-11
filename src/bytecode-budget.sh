@@ -288,6 +288,189 @@ want && /^Bytecode length: [0-9]+$/ && length($3) <= 9 { good++; out = out (out 
 END { bad = n - good; print n + 0, bad + 0, (out == "" ? "-" : out) }
 '
 
+# --context parse core (L12 G1; only --self-test runs it so far). The mode-off path (COUNT_AWK, judge, diff_fn, probe,
+# base_list) never calls any of it.
+# CTX_AWK: --print-bytecode output -> one line per header COUNT_AWK counts, in input order (so the line count is
+# COUNT_AWK's n). A header named EXACTLY fn whose next line is a length of 1..9 digits opens a record that runs to the
+# next header, glued header or orphan length line (or EOF), and prints
+#   R <len> <ctx> <nocell> <distinct> <reg> <frame> <star16> <slots>
+# or B <code> [detail]. A glued header prints B glued, a length line with no header line right above it B orphan, a
+# fn header not followed by its length line B nolen. The first code a record hits wins: reg-missing / reg-dup /
+# reg-bad and frame-missing / frame-dup / frame-bad (Register count, Frame size: once each, 1..9 digits, ahead of the
+# first instruction), gap (instruction offsets chain from 0), opcode (the token after the hex byte pairs is not
+# ^[A-Z][A-Za-z0-9_]*(.Wide|.ExtraWide)?), eval, with, newfnctx (CallRuntime [NewFunctionContext]), twoctx (a second
+# CreateFunctionContext*), unlisted <op> (a name holding "context", any case, not in -v ops), nocap-nocell (a NoCell
+# store while -v cap is not 1), operand; at the end noins (no instruction line) and trunc (last offset + its bytes
+# != len). Columns: ctx = the [n] of CreateFunctionContext[WithCells] [i], [n] (0 without one); nocell = the
+# StaCurrentContextSlotNoCell [s] (key 0:s) + StaContextSlotNoCell rX, [s], [d] (key d:s) stores; distinct = its
+# keys; star16 = Star rN with N >= 16; slots = the keys in first-seen order joined by ;. show=1 prints nocell and
+# distinct (else -), slots=1 (with show=1) the slots (else -). Op names drop .Wide / .ExtraWide; operand text is
+# never searched for an op name. -v scan=1: no framing; prints S 1 if any instruction op ends in NoCell, else S 0.
+# shellcheck disable=SC2016
+CTX_AWK='
+function cx_tok(t,   p, q, k, m) {
+  if (!match(t, /0x[0-9a-fA-F]+ @ +[0-9]+ : /)) return 0
+  if (substr(t, 1, RSTART - 1) !~ /^ *([0-9]+ [A-Z]> +)?$/) return 0
+  q = substr(t, RSTART, RLENGTH); sub(/^0x[0-9a-fA-F]+ @ +/, "", q); sub(/ : $/, "", q); CO = q + 0
+  q = substr(t, RSTART + RLENGTH); m = length(q); CB = 0
+  for (k = 0; k < m; k += 3) { if (substr(q, 1, 3) !~ /^[0-9a-f][0-9a-f] $/) break; CB++; q = substr(q, 4) }
+  sub(/^ +/, "", q); p = index(q, " ")
+  if (p) { CT = substr(q, 1, p - 1); CR = substr(q, p + 1) } else { CT = q; CR = "" }
+  if (CB < 1 || CT !~ /^[A-Z][A-Za-z0-9_]*(\.(Wide|ExtraWide))?$/) return 2
+  CN = CT; sub(/\.(Wide|ExtraWide)$/, "", CN); return 1
+}
+function cx_num(k,   v, w) {
+  w = k " "; v = substr($0, length(w) + 1)
+  if (substr($0, 1, length(w)) != w || v !~ /^[0-9]+$/ || length(v) > 9) return -1
+  return v + 0
+}
+function cx_open() {
+  st = 1; cd = ""; ln = 0; ni = 0; nx = 0; rn = 0; rv = 0; fz = 0; fv = 0; nf = 0; cx = 0
+  nc = 0; nk = 0; ks = ""; sx = 0; split("", seen)
+}
+function cx_key(k) {
+  nc++
+  if (!(k in seen)) { seen[k] = 1; nk++; ks = (nk == 1 ? k : (ks ";" k)) }
+}
+function cx_close(   a, b) {
+  if (st == 1) print "B nolen"
+  if (st == 2) {
+    if (cd == "" && !rn) cd = "reg-missing"
+    if (cd == "" && !fz) cd = "frame-missing"
+    if (cd == "" && !ni) cd = "noins"
+    if (cd == "" && nx != ln) cd = "trunc"
+    a = "- -"; b = "-"
+    if (show == 1) { a = nc " " nk; if (slots == 1 && nk) b = ks }
+    if (cd != "") print "B " cd
+    else print "R " ln " " cx " " a " " rv " " fv " " sx " " b
+  }
+  st = 0
+}
+function cx_body(   r, v, lc, cf, h, s, x) {
+  if (substr($0, 1, 14) == "Register count") {
+    if (rn) { cd = "reg-dup"; return }
+    v = cx_num("Register count"); if (v < 0) { cd = "reg-bad" } else { rn = 1; rv = v }
+    return
+  }
+  if (substr($0, 1, 10) == "Frame size") {
+    if (fz) { cd = "frame-dup"; return }
+    v = cx_num("Frame size"); if (v < 0) { cd = "frame-bad" } else { fz = 1; fv = v }
+    return
+  }
+  r = cx_tok($0)
+  if (!r) return
+  if (!rn) { cd = "reg-missing"; return }
+  if (!fz) { cd = "frame-missing"; return }
+  if (CO != nx) { cd = "gap"; return }
+  if (r == 2) { cd = "opcode"; return }
+  ni++; nx = CO + CB
+  cf = (CN == "CreateFunctionContext" || CN == "CreateFunctionContextWithCells")
+  if (CN == "CreateEvalContext") { cd = "eval"; return }
+  if (CN == "CreateWithContext") { cd = "with"; return }
+  if (CN == "CallRuntime" && substr(CR, 1, 20) == "[NewFunctionContext]") { cd = "newfnctx"; return }
+  if (cf && nf) { cd = "twoctx"; return }
+  lc = tolower(CN)
+  if (index(lc, "context") && !(CN in OK)) { cd = "unlisted " CN; return }
+  if ((CN == "StaCurrentContextSlotNoCell" || CN == "StaContextSlotNoCell") && cap != 1) { cd = "nocap-nocell"; return }
+  if (cf) {
+    nf = 1
+    if (!match(CR, /, \[[0-9]+\]$/) || substr(CR, 1, RSTART - 1) !~ /^\[[0-9]+(:.*)?\]$/) { cd = "operand"; return }
+    v = substr(CR, RSTART + 3, RLENGTH - 4)
+    if (length(v) > 9) { cd = "operand"; return }
+    cx = v + 0; return
+  }
+  if (CN == "StaCurrentContextSlotNoCell") {
+    if (CR !~ /^\[[0-9]+\]$/ || length(CR) > 11) { cd = "operand"; return }
+    cx_key("0:" (substr(CR, 2, length(CR) - 2) + 0)); return
+  }
+  if (CN == "StaContextSlotNoCell") {
+    if (CR !~ /^[^ ,]+, \[[0-9]+\], \[[0-9]+\]$/) { cd = "operand"; return }
+    split(CR, h, ", "); s = substr(h[2], 2, length(h[2]) - 2); x = substr(h[3], 2, length(h[3]) - 2)
+    if (length(s) > 9 || length(x) > 9) { cd = "operand"; return }
+    cx_key((x + 0) ":" (s + 0)); return
+  }
+  if (CN == "Star" && CR ~ /^r[0-9]+$/ && substr(CR, 2) + 0 >= 16) sx++
+}
+BEGIN {
+  HD = "[generated bytecode" " for function: "; HL = length(HD)
+  LT = "Bytecode" " length:"; LL = length(LT); LS = LT " "
+  k = split(ops, OL, " "); for (i = 1; i <= k; i++) OK[OL[i]] = 1
+}
+scan == 1 { if (cx_tok($0) == 1 && CN ~ /NoCell$/) sv = 1; next }
+{ tl = substr($0, 2) }
+index(tl, HD) { cx_close(); print "B glued"; ah = 1; next }
+substr($0, 1, HL) == HD {
+  cx_close(); ah = 1; nm = substr($0, HL + 1); p = index(nm, " (0x"); if (p) nm = substr(nm, 1, p - 1)
+  if (nm == fn) cx_open()
+  next
+}
+st == 1 {
+  ah = 0; st = 0; v = substr($0, LL + 2)
+  if (substr($0, 1, LL + 1) == LS && v ~ /^[0-9]+$/ && length(v) < 10) { st = 2; ln = v + 0 } else { print "B nolen" }
+  next
+}
+!ah && substr($0, 1, LL) == LT { cx_close(); print "B orphan"; next }
+st == 2 && cd == "" { cx_body() }
+{ ah = 0 }
+END { if (scan == 1) print "S " (sv + 0); else cx_close() }
+'
+
+# Context-op lists per censused V8 major (Q-L12-OPSET (a)): the bytecode names of V8's src/interpreter/bytecodes.h
+# (BYTECODE_LIST), cited by name, never copied, that hold "context" and were seen on that major: the R0 census
+# (.handoff/research/bytecode-context/ci/CAPTURE.md) UNION the L12 T0 census (CreateCatchContext seen on 13.6; the
+# eval-lookup and script-context ops), sorted. CreateEvalContext / CreateWithContext are never listed (S-5 refuses
+# them first). Only 14.6 / 15.6 have the NoCell store family. Adding a major is a capture plus a list edit.
+CTX_OPS_12_4="CreateBlockContext CreateCatchContext CreateFunctionContext LdaContextSlot LdaCurrentContextSlot"
+CTX_OPS_12_4="$CTX_OPS_12_4 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlot"
+CTX_OPS_12_4="$CTX_OPS_12_4 LdaLookupContextSlotInsideTypeof PopContext PushContext StaContextSlot"
+CTX_OPS_12_4="$CTX_OPS_12_4 StaCurrentContextSlot StaCurrentScriptContextSlot"
+CTX_OPS_13_6="CreateBlockContext CreateCatchContext CreateFunctionContext LdaContextSlot LdaCurrentContextSlot"
+CTX_OPS_13_6="$CTX_OPS_13_6 LdaCurrentScriptContextSlot LdaImmutableContextSlot LdaImmutableCurrentContextSlot"
+CTX_OPS_13_6="$CTX_OPS_13_6 LdaLookupContextSlot LdaLookupContextSlotInsideTypeof PopContext PushContext StaContextSlot"
+CTX_OPS_13_6="$CTX_OPS_13_6 StaCurrentContextSlot StaCurrentScriptContextSlot"
+CTX_OPS_14_6="CreateBlockContext CreateCatchContext CreateFunctionContext CreateFunctionContextWithCells LdaContextSlot"
+CTX_OPS_14_6="$CTX_OPS_14_6 LdaContextSlotNoCell LdaCurrentContextSlot LdaCurrentContextSlotNoCell"
+CTX_OPS_14_6="$CTX_OPS_14_6 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlotNoCell"
+CTX_OPS_14_6="$CTX_OPS_14_6 LdaLookupContextSlotNoCellInsideTypeof PopContext PushContext StaContextSlot"
+CTX_OPS_14_6="$CTX_OPS_14_6 StaContextSlotNoCell StaCurrentContextSlot StaCurrentContextSlotNoCell"
+CTX_OPS_15_6="CreateBlockContext CreateCatchContext CreateFunctionContext CreateFunctionContextWithCells LdaContextSlot"
+CTX_OPS_15_6="$CTX_OPS_15_6 LdaContextSlotNoCell LdaCurrentContextSlot LdaCurrentContextSlotNoCell"
+CTX_OPS_15_6="$CTX_OPS_15_6 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlotNoCell"
+CTX_OPS_15_6="$CTX_OPS_15_6 LdaLookupContextSlotNoCellInsideTypeof PopContext PushContext StaContextSlot"
+CTX_OPS_15_6="$CTX_OPS_15_6 StaContextSlotNoCell StaCurrentContextSlot StaCurrentContextSlotNoCell"
+
+# ctx_resolve SEEN V8FLTAB V8VER (S-10; R-3, Q-L12-ABSENT (a), Q-L12-OPSET (a), C-CAPCENSUS): pure bash, no spawn.
+# SEEN: 1 iff the baseline stream held a NoCell op (CTX_AWK -v scan=1), else 0; V8FLTAB: lib/v8flags.sh's V8FL_TAB;
+# V8VER: this node's process.versions.v8. Sets CTX_CAP (SEEN, or a function-context-cells row in V8FLTAB; never
+# present by default), CTX_SHOW (1: nocell is printed), CTX_OPS (the major's list; an uncensused major gets the newest,
+# 15.6), CTX_NOTE (the one head NOTE line, or "") and CTX_BAD (why the inputs cannot be used, or ""; the rest is then
+# reset). On 12.4 / 13.6 (no NoCell store in the census) a capability that resolves present is CTX_BAD.
+ctx_resolve() {
+  local seen="$1" tab="$2" ver="$3" re='^([0-9]{1,4})\.([0-9]{1,4})\.' maj
+  local absent="NOTE    NoCell opcode family absent on this node/V8; nocell reads '-' (not 0)"
+  CTX_CAP=0; CTX_SHOW=0; CTX_OPS=""; CTX_NOTE=""; CTX_BAD=""
+  if [[ "$seen" != 0 && "$seen" != 1 ]]; then CTX_BAD="NoCell seen flag '$seen' is not 0 or 1"; return 0; fi
+  if [[ "$tab" != $'\n'?* ]]; then
+    CTX_BAD="no V8 flag table (--v8-options rows) to read the capability from"; return 0
+  fi
+  if ! [[ "$ver" =~ $re ]]; then CTX_BAD="V8 version '$ver' does not start <major>.<minor>."; return 0; fi
+  maj="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+  if [[ "$seen" == 1 || "$tab" == *$'\n'"function-context-cells "* ]]; then CTX_CAP=1; fi
+  case "$maj" in
+    12.4) CTX_OPS=$CTX_OPS_12_4 ;;
+    13.6) CTX_OPS=$CTX_OPS_13_6 ;;
+    14.6) CTX_OPS=$CTX_OPS_14_6 ;;
+    15.6) CTX_OPS=$CTX_OPS_15_6 ;;
+    *) CTX_OPS=$CTX_OPS_15_6; CTX_NOTE="NOTE    NoCell census not captured for V8 $maj"; return 0 ;;
+  esac
+  if [[ " $CTX_OPS " == *" StaCurrentContextSlotNoCell "* && " $CTX_OPS " == *" StaContextSlotNoCell "* ]]; then
+    CTX_SHOW=$CTX_CAP
+  elif [[ $CTX_CAP == 1 ]]; then
+    CTX_CAP=0; CTX_OPS=""; CTX_BAD="NoCell capability present on V8 $maj, whose census has no NoCell op"; return 0
+  fi
+  if [[ $CTX_SHOW != 1 ]]; then CTX_NOTE=$absent; fi
+}
+
 # @include lib/common.sh
 # @include lib/tracked.sh
 
@@ -781,6 +964,245 @@ EOF
     done <<<"$pairs"
     check "fixture distinct(COUNT_AWK) == BYTECODE_AWK on all 23 pairs" "${mis:-none}" none
   fi
+  # --- L12 G1 (S-11): CTX_AWK, the CTX_OPS_* lists and ctx_resolve on canned text (no spawn; titles start ctx:) ---
+  local cxo cxv cxn cxt0 cxtf
+  local -a cxa
+  # cx FILE FN CAP SHOW SLOTS [OPS]: CTX_AWK's lines joined by |; OPS defaults to the V8 14.6 list
+  cx() {
+    awk -v fn="$2" -v cap="$3" -v show="$4" -v slots="$5" -v ops="${6-$CTX_OPS_14_6}" "$CTX_AWK" "$1" | paste -sd'|' -
+  }
+  # cb NAME REG FRAME HEX:OP ..: one record (REG / FRAME - = no such line), offsets chained from 0, length = its bytes
+  cb() {
+    local n=$1 r=$2 f=$3 o=0 x h; shift 3
+    for x in "$@"; do h=${x%%:*}; o=$((o + (${#h} + 1) / 3)); done
+    hdr "$n" 1; echo "Bytecode length: $o"; echo 'Parameter count 1'
+    if [[ $r != - ]]; then echo "Register count $r"; fi
+    if [[ $f != - ]]; then echo "Frame size $f"; fi
+    o=0
+    for x in "$@"; do h=${x%%:*}; echo "         0x1 @ $o : $h    ${x#*:}"; o=$((o + (${#h} + 1) / 3)); done
+  }
+  # ci LEN LINE..: a record of f with Register count 1, Frame size 8 and these raw body lines
+  ci() { local n=$1; shift; hdr f 1; printf '%s\n' "Bytecode length: $n" 'Register count 1' 'Frame size 8' "$@"; }
+  # cr SEEN TAB VER: ctx_resolve as "CAP SHOW LIST [NOTE] [BAD]" (a marked copy of the 15.6 list tells it from 14.6)
+  cr() {
+    local CTX_OPS_15_6="$CTX_OPS_15_6 =" l=none
+    ctx_resolve "$1" "$2" "$3"
+    if [[ $CTX_OPS == "$CTX_OPS_12_4" ]]; then l=12.4; elif [[ $CTX_OPS == "$CTX_OPS_13_6" ]]; then l=13.6
+    elif [[ $CTX_OPS == "$CTX_OPS_14_6" ]]; then l=14.6; elif [[ $CTX_OPS == "$CTX_OPS_15_6" ]]; then l=15.6
+    elif [[ -n $CTX_OPS ]]; then l=other; fi
+    echo "$CTX_CAP $CTX_SHOW $l [$CTX_NOTE] [$CTX_BAD]"
+  }
+  { hdr writePair 067e7189d0b9; cat <<'EOF'
+Bytecode length: 44
+Parameter count 2
+Register count 1
+Frame size 8
+  534 S> 0x14fae05f4c48 @    0 : 13 00             LdaConstant [0:0x067e7189d2d9 <HeapNumber 0.25>]
+  542 E> 0x14fae05f4c4a @    2 : 42 03 00          Mul a0, FBV[0]
+         0x14fae05f4c4d @    5 : d2                Star0
+         0x14fae05f4c4e @    6 : 17 02             LdaCurrentContextSlotNoCell [2]
+  538 E> 0x14fae05f4c50 @    8 : b8 01             ThrowReferenceErrorIfHole [1:"dbl"]
+         0x14fae05f4c52 @   10 : 0b f9             Ldar r0
+         0x14fae05f4c54 @   12 : 27 02             StaCurrentContextSlotNoCell [2]
+  554 S> 0x14fae05f4c56 @   14 : 0b 03             Ldar a0
+  562 E> 0x14fae05f4c58 @   16 : 01 4d 01 00 00 40 01 00 00 00 AddSmi.ExtraWide [1073741825], FBV[1]
+         0x14fae05f4c62 @   26 : d2                Star0
+         0x14fae05f4c63 @   27 : 17 03             LdaCurrentContextSlotNoCell [3]
+  558 E> 0x14fae05f4c65 @   29 : b8 02             ThrowReferenceErrorIfHole [2:"big"]
+         0x14fae05f4c67 @   31 : 0b f9             Ldar r0
+         0x14fae05f4c69 @   33 : 27 03             StaCurrentContextSlotNoCell [3]
+  627 S> 0x14fae05f4c6b @   35 : 17 02             LdaCurrentContextSlotNoCell [2]
+         0x14fae05f4c6d @   37 : d2                Star0
+         0x14fae05f4c6e @   38 : 17 03             LdaCurrentContextSlotNoCell [3]
+  638 E> 0x14fae05f4c70 @   40 : 40 f9 02          Add r0, FBV[2]
+  644 S> 0x14fae05f4c73 @   43 : b7                Return
+EOF
+  } >"$d/cxgold"
+  check "ctx: S-1 / S-6 golden: writePair, a V8 14.6 dump (node 26.8.2, R3 after) -> R 44 0 2 2 1 8 0 0:2;0:3" \
+    "$(cx "$d/cxgold" writePair 1 1 1)" 'R 44 0 2 2 1 8 0 0:2;0:3'
+  check "ctx: S-8 show=0 prints - for nocell, distinct and slots" \
+    "$(cx "$d/cxgold" writePair 1 0 1)" 'R 44 0 - - 1 8 0 -'
+  check "ctx: S-6 slots=0 prints - for slots only" "$(cx "$d/cxgold" writePair 1 1 0)" 'R 44 0 2 2 1 8 0 -'
+  check "ctx: S-8 a NoCell store with cap=0 or cap unset -> B nocap-nocell (never present by default)" \
+    "$(cx "$d/cxgold" writePair 0 1 1)#$(cx "$d/cxgold" writePair '' 1 1)" 'B nocap-nocell#B nocap-nocell'
+  { cb read.set 1 8 'b7:Return'; cb reader 1 8 '0c:LdaZero' 'b7:Return'; cb read 1 8 '0d 00:LdaSmi [0]' 'b7:Return'
+    cb rea 1 8 '0d 00:LdaSmi [0]' '0c:LdaZero' 'b7:Return'; } >"$d/cxnames"
+  check "ctx: S-1 exact name (read never opens read.set or reader; rea never opens read)" \
+    "$(cx "$d/cxnames" read 1 1 1)#$(cx "$d/cxnames" rea 1 1 1)" 'R 3 0 0 0 1 8 0 -#R 4 0 0 0 1 8 0 -'
+  { cb f 1 8 '0d 00:LdaSmi [0]' 'b7:Return'; cb g 1 8 'b7:Return'; cb f 1 8 'b7:Return'; } >"$d/cxsame"
+  check "ctx: S-1 same-name records each print, in input order (f g f -> lengths 3 then 1)" \
+    "$(cx "$d/cxsame" f 1 1 1)" 'R 3 0 0 0 1 8 0 -|R 1 0 0 0 1 8 0 -'
+  { cb '' 1 8 'b7:Return'; cb 'get size' 1 8 '0c:LdaZero' 'b7:Return'; } >"$d/cxanon"
+  check "ctx: S-1 the anonymous (empty) name and a getter name with a space" \
+    "$(cx "$d/cxanon" '' 1 1 1)#$(cx "$d/cxanon" 'get size' 1 1 1)" 'R 1 0 0 0 1 8 0 -#R 2 0 0 0 1 8 0 -'
+  { cb f 1 8 'b7:Return'; printf 'step '; hdr f 2; echo 'Bytecode length: 1'; } >"$d/cxglued"
+  check "ctx: S-1 a glued header -> B glued (it ends the open record; also one glued onto a column-1 header)" \
+    "$(cx "$d/cxglued" f 1 1 1)#$(cx "$d/gluedcr" f 1 1 1)" 'R 1 0 0 0 1 8 0 -|B glued#B glued'
+  { cb f 1 8 'b7:Return'; echo 'Bytecode length: 9'; } >"$d/cxorphan"
+  check "ctx: S-1 a length line with no header line right above it -> B orphan (it ends the open record)" \
+    "$(cx "$d/cxorphan" f 1 1 1)" 'R 1 0 0 0 1 8 0 -|B orphan'
+  { hdr f 1; echo 'Parameter count 1'; cb f 1 8 'b7:Return'; hdr f 3; } >"$d/cxnolen"
+  check "ctx: S-1 a fn header not followed by its length line -> B nolen (mid-stream and at EOF)" \
+    "$(cx "$d/cxnolen" f 1 1 1)" 'B nolen|R 1 0 0 0 1 8 0 -|B nolen'
+  { hdr f 1; echo 'Bytecode length: 1234567890'; hdr f 2; echo 'Bytecode length: 0000000001'; hdr f 3
+    echo 'Bytecode length: 1 '; hdr f 4
+    printf '%s\n' 'Bytecode length: 000000001' 'Register count 1' 'Frame size 8' '         0x1 @ 0 : b7    Return'
+  } >"$d/cxcap"
+  check "ctx: S-1 a length has 1..9 digits (10 digits, leading zeros included, or a trailing space -> B nolen)" \
+    "$(cx "$d/cxcap" f 1 1 1)" 'B nolen|B nolen|B nolen|R 1 0 0 0 1 8 0 -'
+  cxo=""
+  for x in 'add:add' names:read names:rea dups:f bad:f cap:f anon: glued:f gluedcr:f orphan:f \
+    dups:nosuch cxsame:f cxglued:f cxorphan:f cxnolen:f cxcap:f; do
+    cxv=$(awk -v fn="${x#*:}" -v cap=1 -v ops="$CTX_OPS_14_6" "$CTX_AWK" "$d/${x%%:*}" | wc -l)
+    cxo="$cxo ${cxv// /}"
+  done
+  check "ctx: S-1 one line per header COUNT_AWK counts (the n the count: rows pin, on the count: and ctx: inputs)" \
+    "$cxo" ' 1 1 1 6 3 4 1 1 1 2 0 2 2 2 3 4'
+  { cb f 1 8 '0c:ldaZero'; cb f 1 8 '0c:LdaZero.Wider'; cb f 1 8 '0c:'; cb f 1 8 ':LdaZero'; } >"$d/cxop"
+  check "ctx: S-2 a bad op token -> B opcode (lower case, .Wider, no op after the bytes, no byte pair)" \
+    "$(cx "$d/cxop" f 1 1 1)" 'B opcode|B opcode|B opcode|B opcode'
+  { cb f 1 8 '00 27 00 01:StaCurrentContextSlotNoCell.Wide [256]' 'b7:Return'
+    cb f 1 8 '01 99 00 00 00 00:LdaFancyContext.ExtraWide [0]' 'b7:Return'; } >"$d/cxwide"
+  check "ctx: S-2 .Wide / .ExtraWide are dropped (a .Wide NoCell store counts; an unlisted op is named bare)" \
+    "$(cx "$d/cxwide" f 1 1 1)" 'R 5 0 1 1 1 8 0 0:256|B unlisted LdaFancyContext'
+  { cb f 1 8 '13 00:LdaConstant [0:0x1 <String[27]: #StaCurrentContextSlotNoCell>]' \
+    '0b 03:Ldar StaContextSlotNoCell' 'b7:Return'; } >"$d/cxdecoy"
+  check "ctx: S-2 the op is the token after the byte pairs (a NoCell store name in an operand counts nothing)" \
+    "$(cx "$d/cxdecoy" f 1 1 1)" 'R 5 0 0 0 1 8 0 -'
+  { cb f 1 8; ci 1 '             @ 0 : b7    Return'; } >"$d/cxnoins"
+  check "ctx: S-3 no instruction line (none, or one without its 0x address) -> B noins" \
+    "$(cx "$d/cxnoins" f 1 1 1)" 'B noins|B noins'
+  { ci 2 '         0x1 @ 1 : 0c    LdaZero' '         0x2 @ 2 : b7    Return'
+    ci 3 '         0x1 @ 0 : 0c    LdaZero' '             @ 1 : 0c    LdaZero' '         0x3 @ 2 : b7    Return'
+    ci 3 '         0x1 @ 0 : 0c    LdaZero' 'junk     0x2 @ 1 : 0c    LdaZero' '         0x3 @ 2 : b7    Return'
+    ci 3 '         0x1 @ 0 : 0c    LdaZero' '         0x3 @ 2 : b7    Return'; } >"$d/cxgap"
+  check "ctx: S-3 offsets chain from 0 (first at 1; a middle line without 0x or with a stray prefix; a skip) -> B gap" \
+    "$(cx "$d/cxgap" f 1 1 1)" 'B gap|B gap|B gap|B gap'
+  { ci 5 '         0x1 @ 0 : 0c    LdaZero' '         0x2 @ 1 : b7    Return'
+    ci 1 '         0x1 @ 0 : 0c    LdaZero' '         0x2 @ 1 : b7    Return'; } >"$d/cxtrunc"
+  check "ctx: S-3 the last offset + its bytes must equal the length (2 bytes vs 5, vs 1) -> B trunc" \
+    "$(cx "$d/cxtrunc" f 1 1 1)" 'B trunc|B trunc'
+  { cb f - 8 'b7:Return'; hdr f 1
+    printf '%s\n' 'Bytecode length: 1' 'Frame size 8' '         0x1 @ 0 : b7    Return' 'Register count 1'
+  } >"$d/cxregm"
+  check "ctx: S-4 Register count missing, or only after the first instruction -> B reg-missing" \
+    "$(cx "$d/cxregm" f 1 1 1)" 'B reg-missing|B reg-missing'
+  { cb f $'1\nRegister count 1' 8 'b7:Return'; ci 1 '         0x1 @ 0 : b7    Return' 'Register count 1'; } >"$d/cxregd"
+  check "ctx: S-4 Register count twice (ahead of or after the first instruction) -> B reg-dup" \
+    "$(cx "$d/cxregd" f 1 1 1)" 'B reg-dup|B reg-dup'
+  { cb f x 8 'b7:Return'; cb f 1234567890 8 'b7:Return'; cb f '1 ' 8 'b7:Return'; cb f '' 8 'b7:Return'; } >"$d/cxregb"
+  check "ctx: S-4 Register count malformed (x, 10 digits, a trailing space, empty) -> B reg-bad" \
+    "$(cx "$d/cxregb" f 1 1 1)" 'B reg-bad|B reg-bad|B reg-bad|B reg-bad'
+  cb f 1 - 'b7:Return' >"$d/cxfrm"
+  check "ctx: S-4 Frame size missing -> B frame-missing" "$(cx "$d/cxfrm" f 1 1 1)" 'B frame-missing'
+  cb f 1 $'8\nFrame size 8' 'b7:Return' >"$d/cxfrd"
+  check "ctx: S-4 Frame size twice -> B frame-dup" "$(cx "$d/cxfrd" f 1 1 1)" 'B frame-dup'
+  { cb f 1 x 'b7:Return'; cb f 1 1234567890 'b7:Return'; } >"$d/cxfrb"
+  check "ctx: S-4 Frame size malformed (x, 10 digits) -> B frame-bad" \
+    "$(cx "$d/cxfrb" f 1 1 1)" 'B frame-bad|B frame-bad'
+  { cb f 47 376 'b7:Return'; cb f 0 0 'b7:Return'; } >"$d/cxregv"
+  check "ctx: S-6 reg and frame are the Register count / Frame size values (47 376; 0 0)" \
+    "$(cx "$d/cxregv" f 1 1 1)" 'R 1 0 0 0 47 376 0 -|R 1 0 0 0 0 0 0 -'
+  cb f 1 8 '8e 00 01:CreateEvalContext [0], [1]' 'b7:Return' >"$d/cxeval"
+  check "ctx: S-5 CreateEvalContext -> B eval (ahead of the list check)" "$(cx "$d/cxeval" f 1 1 1)" 'B eval'
+  cb f 1 8 '90 f7 02:CreateWithContext r2, [2]' 'b7:Return' >"$d/cxwith"
+  check "ctx: S-5 CreateWithContext -> B with (ahead of the list check)" "$(cx "$d/cxwith" f 1 1 1)" 'B with'
+  { cb f 1 8 '6e 79 01 f8 01:CallRuntime [NewFunctionContext], r1-r1' 'b7:Return'
+    cb f 1 8 '6e 10 01 f8 01:CallRuntime [ThrowIteratorError], r1-r1' 'b7:Return'; } >"$d/cxnewf"
+  check "ctx: S-5 CallRuntime [NewFunctionContext] -> B newfnctx (another runtime call reads normally)" \
+    "$(cx "$d/cxnewf" f 1 1 1)" 'B newfnctx|R 6 0 0 0 1 8 0 -'
+  { cb f 1 8 '8e 00 01:CreateFunctionContext [0], [1]' \
+    '8f 00 01:CreateFunctionContextWithCells [0:0x1 <ScopeInfo FUNCTION_SCOPE>], [1]' 'b7:Return'
+    cb f 1 8 '8e 00 01:CreateFunctionContext [0], [1]' '8e 00 01:CreateFunctionContext [0], [1]' \
+    'b7:Return'; } >"$d/cxtwo"
+  check "ctx: S-5 a second CreateFunctionContext* in one body -> B twoctx" \
+    "$(cx "$d/cxtwo" f 1 1 1)" 'B twoctx|B twoctx'
+  cb f 1 8 '8e 00 05:CreateFunctionContext [0], [5]' 'b7:Return' >"$d/cxctx1"
+  cb f 1 8 '8f 00 02:CreateFunctionContextWithCells [0:0x1 <ScopeInfo FUNCTION_SCOPE>], [2]' 'b7:Return' >"$d/cxctx2"
+  check "ctx: S-6 ctx is the [n] of CreateFunctionContext [i], [n] (12.4 form) or ...WithCells (14.6 form)" \
+    "$(cx "$d/cxctx1" f 0 0 0 "$CTX_OPS_12_4")#$(cx "$d/cxctx2" f 1 1 1)" 'R 4 5 - - 1 8 0 -#R 4 2 0 0 1 8 0 -'
+  { cb f 1 8 '8e 00:CreateFunctionContext [0]' 'b7:Return'
+    cb f 1 8 '8e 00 01:CreateFunctionContext [0], [x]' 'b7:Return'
+    cb f 1 8 '8e 00 01:CreateFunctionContext 0, [3]' 'b7:Return'
+    cb f 1 8 '8e 00 01:CreateFunctionContext [0], [1234567890]' 'b7:Return'; } >"$d/cxctxb"
+  check "ctx: S-6 a CreateFunctionContext operand that is not [i], [n] (n of 1..9 digits) -> B operand" \
+    "$(cx "$d/cxctxb" f 1 1 1)" 'B operand|B operand|B operand|B operand'
+  { cb f 1 8 '27 04:StaCurrentContextSlotNoCell [4]' '26 ff 02 01:StaContextSlotNoCell <context>, [2], [1]' \
+    '17 02:LdaCurrentContextSlotNoCell [2]' '27 04:StaCurrentContextSlotNoCell [4]' \
+    '26 f9 02 01:StaContextSlotNoCell r0, [2], [1]' '26 f9 04 00:StaContextSlotNoCell r0, [4], [0]' \
+    'b7:Return'; } >"$d/cxnc"
+  check "ctx: S-6 nocell counts every NoCell store (not a load), distinct its depth:slot keys, slots first-seen" \
+    "$(cx "$d/cxnc" f 1 1 1)" 'R 19 0 5 2 1 8 0 0:4;1:2'
+  { cb f 1 8 '27 f9:StaCurrentContextSlotNoCell r0' 'b7:Return'
+    cb f 1 8 '26 02 01:StaContextSlotNoCell [2], [1]' 'b7:Return'
+    cb f 1 8 '27 ff:StaCurrentContextSlotNoCell [1234567890]' 'b7:Return'
+    cb f 1 8 '26 ff 02 01:StaContextSlotNoCell <context>, [2]' 'b7:Return'; } >"$d/cxncb"
+  check "ctx: S-6 a NoCell store operand that is not [s] / rX, [s], [d] (1..9 digits) -> B operand" \
+    "$(cx "$d/cxncb" f 1 1 1)" 'B operand|B operand|B operand|B operand'
+  cb f 20 160 'd2:Star0' '1a f0:Star r15' '1a ef:Star r16' '00 1a 00 ff:Star.Wide r300' 'b7:Return' >"$d/cxstar"
+  check "ctx: S-6 star16 counts Star rN with N >= 16 (not Star0, not r15; .Wide included)" \
+    "$(cx "$d/cxstar" f 1 1 1)" 'R 10 0 0 0 20 160 2 -'
+  { cb f 1 8 '15 01:LdaFancyContextSlot [1]' 'b7:Return'; cb f 1 8 '2a f9:PushCONTEXT r1' 'b7:Return'
+    cb f 1 8 '2a f9:PushContext r1' 'b7:Return'; } >"$d/cxunl"
+  check "ctx: S-7 an op naming context (any case) that is not in the list -> B unlisted <op>; a listed one reads" \
+    "$(cx "$d/cxunl" f 1 1 1)" 'B unlisted LdaFancyContextSlot|B unlisted PushCONTEXT|R 3 0 0 0 1 8 0 -'
+  { cb f 1 8 '2a f9:PushContextX r1' 'b7:Return'; cb f 1 8 '2a f9:XPushContext r1' 'b7:Return'; } >"$d/cxexact"
+  check "ctx: S-7 the list match is exact and per major (PushContextX, XPushContext; ...WithCells on the 12.4 list)" \
+    "$(cx "$d/cxexact" f 1 1 1)#$(cx "$d/cxctx2" f 0 0 0 "$CTX_OPS_12_4")" \
+    'B unlisted PushContextX|B unlisted XPushContext#B unlisted CreateFunctionContextWithCells'
+  cb f 1 8 '2a f9:PushContext r1' 'b7:Return' >"$d/cxpush"
+  check "ctx: S-7 an empty list lists nothing (PushContext -> B unlisted)" "$(cx "$d/cxpush" f 1 1 1 '')" \
+    'B unlisted PushContext'
+  printf '%s\n' '         0x1 @ 0 : 00 27 00 01    StaCurrentContextSlotNoCell.Wide [256]' >"$d/cxbare"
+  check "ctx: S-9 scan=1: a NoCell op -> S 1 (the golden body; a bare .Wide store line with no header)" \
+    "$(awk -v scan=1 "$CTX_AWK" "$d/cxgold")#$(awk -v scan=1 "$CTX_AWK" "$d/cxbare")" 'S 1#S 1'
+  check "ctx: S-9 scan=1: a NoCell name only in an operand, or no input -> S 0" \
+    "$(awk -v scan=1 "$CTX_AWK" "$d/cxdecoy")#$(awk -v scan=1 "$CTX_AWK" /dev/null)" 'S 0#S 0'
+  cxo=""; cxv=""
+  for x in "$CTX_OPS_12_4" "$CTX_OPS_13_6" "$CTX_OPS_14_6" "$CTX_OPS_15_6"; do
+    read -r -a cxa <<<"$x"; cxo="$cxo ${#cxa[@]}"
+    if printf '%s\n' "${cxa[@]}" | LC_ALL=C sort -c -u 2>/dev/null; then cxo="$cxo/sorted"; fi
+    case " $x " in *" CreateEvalContext "*|*" CreateWithContext "*) cxo="$cxo/evalwith" ;; esac
+    if [[ " $x " == *" StaCurrentContextSlotNoCell "* && " $x " == *" StaContextSlotNoCell "* ]]; then cxv="${cxv}y"
+    else cxv="${cxv}n"; fi
+  done
+  if [[ "$CTX_OPS_14_6" == "$CTX_OPS_15_6" ]]; then cxo="$cxo same"; fi
+  check "ctx: S-7 lists: 12.4 / 13.6 / 14.6 / 15.6 hold 14 / 15 / 18 / 18 sorted ops, 14.6 == 15.6, no Eval / With" \
+    "$cxo" ' 14/sorted 15/sorted 18/sorted 18/sorted same'
+  check "ctx: S-7 lists: only 14.6 / 15.6 hold the NoCell store family (both stores)" "$cxv" nnyy
+  cxt0=$'\nexpose-gc bool\nfunction-context-cells-max-size int\n'
+  cxtf=$'\nexpose-gc bool\nfunction-context-cells bool\n'
+  cxn="NOTE    NoCell opcode family absent on this node/V8; nocell reads '-' (not 0)"
+  check "ctx: S-10 resolve: V8 14.6, a NoCell op seen, no flag row -> cap 1, show 1, the 14.6 list, no NOTE" \
+    "$(cr 1 "$cxt0" 14.6.202.34-node.28)" '1 1 14.6 [] []'
+  check "ctx: S-10 resolve: 14.6, none seen: the function-context-cells row -> cap 1; only a -max-size row -> absent" \
+    "$(cr 0 "$cxtf" 14.6.202.34-node.28)#$(cr 0 "$cxt0" 14.6.202.34-node.28)" "1 1 14.6 [] []#0 0 14.6 [$cxn] []"
+  cxo="$(cr 0 "$cxt0" 12.4.254.21-node.57)#$(cr 0 "$cxt0" 13.6.233.17-node.63)"
+  cxo="$cxo#$(cr 1 "$cxt0" 15.6.75.50-node.11)#$(cr 0 "$cxt0" 15.6.75.50-node.11)"
+  check "ctx: S-10 resolve: 12.4 / 13.6 absent -> own list, show 0, the absent NOTE; 15.6 -> own list, show = cap" \
+    "$cxo" "0 0 12.4 [$cxn] []#0 0 13.6 [$cxn] []#1 1 15.6 [] []#0 0 15.6 [$cxn] []"
+  cxv="] [NoCell capability present on V8"
+  check "ctx: S-10 resolve: 12.4 / 13.6 with the capability present (seen, or the flag row) -> CTX_BAD (C-CAPCENSUS)" \
+    "$(cr 1 "$cxt0" 12.4.254.21-node.57)#$(cr 0 "$cxtf" 13.6.233.17-node.63)" \
+    "0 0 none [$cxv 12.4, whose census has no NoCell op]#0 0 none [$cxv 13.6, whose census has no NoCell op]"
+  cxv="NOTE    NoCell census not captured for V8"
+  check "ctx: S-10 resolve: an uncensused major (99.1, 11.3, 14.7) -> the 15.6 list, show 0, the census NOTE" \
+    "$(cr 1 "$cxt0" 99.1.0)#$(cr 0 "$cxtf" 11.3.244.8)#$(cr 0 "$cxt0" 14.7.1)" \
+    "1 0 15.6 [$cxv 99.1] []#1 0 15.6 [$cxv 11.3] []#0 0 15.6 [$cxv 14.7] []"
+  cxo=""
+  for x in '' 2 yes '1 ' 01; do cxo="$cxo$(cr "$x" "$cxtf" 14.6.1)#"; done
+  check "ctx: S-10 resolve: SEEN not exactly 0 or 1 ('', 2, yes, '1 ', 01) -> CTX_BAD, cap 0" "$cxo" \
+    "$(printf "0 0 none [] [NoCell seen flag '%s' is not 0 or 1]#" '' 2 yes '1 ' 01)"
+  cxo=""
+  for x in '' 14 14.6 v14.6.1 12345.6.1 14.6x; do cxo="$cxo$(cr 1 "$cxtf" "$x")#"; done
+  check "ctx: S-10 resolve: a V8 version not <1..4 digits>.<1..4 digits>. (empty, 14, 14.6, v14.6.1, ...) -> CTX_BAD" \
+    "$cxo" \
+    "$(printf "0 0 none [] [V8 version '%s' does not start <major>.<minor>.]#" '' 14 14.6 v14.6.1 12345.6.1 14.6x)"
+  check "ctx: S-10 resolve: an empty flag table (no name-type row) -> CTX_BAD, never read as absent" \
+    "$(cr 1 '' 14.6.1)#$(cr 0 $'\n' 14.6.1)#" \
+    "$(printf '0 0 none [] [no V8 flag table (--v8-options rows) to read the capability from]#%.0s' 1 2)"
+  check "ctx: S-10 resolve is pure bash (PATH set to a missing dir: the same result)" \
+    "$(PATH=/nonexistent-ctx-resolve; cr 0 "$cxtf" 14.6.202.34-node.28)" '1 1 14.6 [] []'
   rm -rf "$d"; echo
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1

@@ -22,6 +22,7 @@ bytecode-budget.sh SC2015 1
 bytecode-budget.sh SC2016 11
 bytecode-budget.sh SC2018 3
 bytecode-budget.sh SC2019 3
+bytecode-budget.sh SC2123 1
 bytecode-budget.sh SC2154 1
 bytecode-budget.sh SC2155 1
 bytecode-budget.sh SC2209 1

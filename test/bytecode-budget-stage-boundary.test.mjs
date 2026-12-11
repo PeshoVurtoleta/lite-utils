@@ -610,9 +610,10 @@ const emuCheck = (r) => {
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.deepEqual(fails, [EMU_FAIL]);
     assert.match(r.stdout, /^ {5}got: {2}git exited 128: fatal: no tag message\?$/m);
-    assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('ok   ')).length, 60);   // 69 - the 9 staged rows (repo setup failed)
+    // L12 G1 (C-ROWS): the 50 ctx: rows (no git) run after the failed staged block: 60 + 50 = 110
+    assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('ok   ')).length, 110);   // 119 - the 9 staged rows (repo setup failed)
 };
-test('stage boundary: 8 KNOWN GAP EMULATED git < 2.32 + ~/.gitconfig tag.gpgSign=true -> --self-test exit 1, ONE FAIL (repo setup: "no tag message?"), 60 ok', { skip }, () => {
+test('stage boundary: 8 KNOWN GAP EMULATED git < 2.32 + ~/.gitconfig tag.gpgSign=true -> --self-test exit 1, ONE FAIL (repo setup: "no tag message?"), 110 ok', { skip }, () => {
     emuCheck(stRun(SCRIPT, emuEnv()));
 });
 test('stage boundary teeth: [8 KNOWN GAP EMULATED] the 9173830d build has no staged rows (exit 0) -> the row is red', { skip: baseSkip }, () => {
