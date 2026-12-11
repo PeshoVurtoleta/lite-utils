@@ -92,24 +92,41 @@ jobs:
       - name: macOS bash on PATH is /bin/bash
         if: runner.os == 'macOS'
         run: test "$(command -v bash)" = /bin/bash
-      # E2 (Q-E2-STEP, 2026-12-11): ShellCheck over the shipped bash roots (package.json bin, *.sh), REPORT ONLY:
-      # this step never fails the job. ubuntu only (shellcheck ships on the runner image, 0.11.0; macOS has none).
-      # Default severity (style and up); the roots' own `# shellcheck disable=` comments apply. The folded group
-      # holds every finding plus per-file per-code counts (the later gate, Q-E2-GATE: a committed baseline of
-      # those counts, red only when one rises).
-      - name: shellcheck (report only)
+      # E2 gate (Q-E2-GATE, 2026-12-11): ShellCheck over the shipped bash roots (package.json bin, *.sh), default
+      # severity, the roots' own `# shellcheck disable=` comments applied. RED when a (root, code) count rises above
+      # .github/shellcheck-baseline.txt or a pair is new; a fall is a notice (lower the baseline line in the same
+      # commit as the fix). ubuntu only (shellcheck ships on the runner image, 0.11.0; macOS has none). No shellcheck
+      # on an ubuntu leg = red (Q-E2-MISSING); a version other than the baseline's is compared anyway, with a
+      # warning (Q-E2-VER). The folded group holds every finding plus the counts in the baseline's format.
+      - name: shellcheck (baseline gate)
         if: runner.os == 'Linux'
         run: |
-          command -v shellcheck >/dev/null || { echo "::warning::shellcheck (report only): not on PATH"; exit 0; }
-          shellcheck --version | sed -n 2p || true
+          base=.github/shellcheck-baseline.txt
+          command -v shellcheck >/dev/null || { echo "::error::shellcheck gate: not on PATH (Q-E2-MISSING)"; exit 1; }
+          [ -s "$base" ] || { echo "::error::shellcheck gate: $base missing or empty"; exit 1; }
+          ver=$(shellcheck --version | sed -n 's/^version: //p')
+          bver=$(sed -n 's/^# version: //p' "$base")
+          echo "shellcheck $ver (baseline made with $bver)"
+          [ "$ver" = "$bver" ] || echo "::warning::shellcheck gate: version $ver, baseline made with $bver (Q-E2-VER: compared anyway)"
           mapfile -t roots < <(node -p "Object.values(require('./package.json').bin).filter(f => f.endsWith('.sh')).join('\n')")
-          out=$(shellcheck -s bash -f gcc "${roots[@]}") || true
-          echo "::group::shellcheck findings + per-file per-code counts"
+          [ "${#roots[@]}" -gt 0 ] && [ -n "${roots[0]}" ] || { echo "::error::shellcheck gate: no .sh roots in package.json bin"; exit 1; }
+          # shellcheck rc: 0 = no findings, 1 = findings; 2 (a file not processed) and 3 / 4 (bad options) are red
+          out=$(shellcheck -s bash -f gcc "${roots[@]}") && sc=0 || sc=$?
+          [ "$sc" -le 1 ] || { printf '%s\n' "$out"; echo "::error::shellcheck gate: shellcheck rc $sc"; exit 1; }
+          cur=$(printf '%s\n' "$out" | sed -n 's/^\([^:]*\):.*\[\(SC[0-9]*\)\]$/\1 \2/p' | LC_ALL=C sort | uniq -c | awk '{ print $2, $3, $1 }')
+          echo "::group::shellcheck findings + per-file per-code counts (baseline format)"
           printf '%s\n' "$out"
-          printf '%s\n' "$out" | sed -n 's/^\([^:]*\):.*\[\(SC[0-9]*\)\]$/\1 \2/p' | sort | uniq -c || true
+          printf '%s\n' "$cur"
           echo "::endgroup::"
-          printf '%s\n' "$out" | sed -n 's/^[^:]*:[0-9]*:[0-9]*: \([a-z]*\): .*$/\1/p' | sort | uniq -c || true
-          echo "shellcheck (report only): $(printf '%s\n' "$out" | grep -c ' \[SC[0-9]*\]$' || true) findings over ${#roots[@]} roots"
+          echo "shellcheck gate: $(printf '%s\n' "$cur" | awk '{ n += $3 } END { print n + 0 }') findings over ${#roots[@]} roots"
+          printf '%s\n' "$cur" | awk -v base="$base" '
+            BEGIN { while ((getline l < base) > 0) { if (l ~ /^#/ || l == "") continue; split(l, f, " "); b[f[1] " " f[2]] = f[3] } }
+            NF == 3 { k = $1 " " $2; seen[k] = 1; lim = (k in b) ? b[k] : 0
+                      if ($3 + 0 > lim + 0) { printf "::error::shellcheck gate: %s %s = %d, baseline %d\n", $1, $2, $3, lim; bad = 1 }
+                      else if ($3 + 0 < lim + 0) low = 1 }
+            END { for (k in b) if (!(k in seen)) low = 1
+                  if (low) print "::notice::shellcheck gate: a count fell below the baseline; lower its line in .github/shellcheck-baseline.txt"
+                  exit bad }'
       # the pins live in the test files only: under CI=true a pinned-commit row whose commit is missing FAILS
       - name: full history (not a shallow clone)
         run: test "$(git rev-parse --is-shallow-repository)" = false
