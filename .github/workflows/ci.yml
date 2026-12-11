@@ -92,6 +92,24 @@ jobs:
       - name: macOS bash on PATH is /bin/bash
         if: runner.os == 'macOS'
         run: test "$(command -v bash)" = /bin/bash
+      # E2 (Q-E2-STEP, 2026-12-11): ShellCheck over the shipped bash roots (package.json bin, *.sh), REPORT ONLY:
+      # this step never fails the job. ubuntu only (shellcheck ships on the runner image, 0.11.0; macOS has none).
+      # Default severity (style and up); the roots' own `# shellcheck disable=` comments apply. The folded group
+      # holds every finding plus per-file per-code counts (the later gate, Q-E2-GATE: a committed baseline of
+      # those counts, red only when one rises).
+      - name: shellcheck (report only)
+        if: runner.os == 'Linux'
+        run: |
+          command -v shellcheck >/dev/null || { echo "::warning::shellcheck (report only): not on PATH"; exit 0; }
+          shellcheck --version | sed -n 2p || true
+          mapfile -t roots < <(node -p "Object.values(require('./package.json').bin).filter(f => f.endsWith('.sh')).join('\n')")
+          out=$(shellcheck -s bash -f gcc "${roots[@]}") || true
+          echo "::group::shellcheck findings + per-file per-code counts"
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | sed -n 's/^\([^:]*\):.*\[\(SC[0-9]*\)\]$/\1 \2/p' | sort | uniq -c || true
+          echo "::endgroup::"
+          printf '%s\n' "$out" | sed -n 's/^[^:]*:[0-9]*:[0-9]*: \([a-z]*\): .*$/\1/p' | sort | uniq -c || true
+          echo "shellcheck (report only): $(printf '%s\n' "$out" | grep -c ' \[SC[0-9]*\]$' || true) findings over ${#roots[@]} roots"
       # the pins live in the test files only: under CI=true a pinned-commit row whose commit is missing FAILS
       - name: full history (not a shallow clone)
         run: test "$(git rev-parse --is-shallow-repository)" = false
