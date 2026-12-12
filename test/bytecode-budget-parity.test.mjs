@@ -164,11 +164,20 @@ const GIT_ID = {
     GIT_AUTHOR_NAME: 'g4', GIT_AUTHOR_EMAIL: 'g4@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z',
     GIT_COMMITTER_NAME: 'g4', GIT_COMMITTER_EMAIL: 'g4@example.invalid', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z',
 };
-function G(...args) {   // git with a fixed identity and dates, no hooks, no signing, no host / system config
-    const r = capSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false',
-        '-c', 'core.hooksPath=/dev/null', ...args],
-        { env: cleanEnv({ ...GIT_ID, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }), encoding: 'utf8' },
-        30000, `setup git ${args.join(' ')}`);
+// git's detached auto-maintenance (commit -> `git maintenance run --auto`) holds .git/objects/maintenance.lock past the
+// setup call; a lock that is there BEFORE a row and gone AFTER it reddens the P/w listing (CI runs #197 #199 #201, git
+// 2.56.1, c061-c071). Off on every setup call; the tool under test only reads that repo (rev-parse / ls-files /
+// ls-tree / cat-file), which never starts maintenance. The one other git call, `git show F:` at load, runs in ROOT,
+// not in a fixture repo.
+const GIT_BASE = ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
+const GIT_NOMAINT = ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
+function gitRun(opts, args) {   // r of one setup git call under the option set opts, status unchecked
+    return capSync('git', [...GIT_BASE, ...opts, ...args],
+        { env: cleanEnv({ ...GIT_ID, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }),
+            encoding: 'utf8' }, 30000, `setup git ${args.join(' ')}`);
+}
+function G(...args) {   // git: fixed identity and dates, no hooks, no signing, no host / system config, no maintenance
+    const r = gitRun(GIT_NOMAINT, args);
     assert.equal(r.status, 0, `setup git ${args.join(' ')}: ${r.stderr}`);
 }
 function mkrepo() {   // W/repo: c1 = mod.mjs (driver) + link.mjs (symlink), c2 = mod.mjs one-match edited
@@ -945,6 +954,58 @@ test(`parity mutant M7 (C-M7) context on by default: MUTANT_M7.landed ${MUTANT_M
         assert.notEqual(compare(fz, mu, true), '', 'M7: context on by default must redden the report case');
         assert.equal(compare(fz, runKept(NEW(), 'new', c), true), '', 'M7: the unmutated copy differs');
     });
+
+// ---- fixture git: no auto-maintenance child (CI #197 / #199 / #201; the race is git's, so the control reads git's own
+// trace, not a timing). One fixture commit with GIT_TRACE2_EVENT in a private dir P/gtrace-*, outside the listed
+// tree P/w; the children of the traced commit that are `git maintenance ...` or `git gc ...` come from the trace's
+// child_start events (argv), never from a lock file or a wait.
+// git(...args) is G itself, or the control's call: the old options, with autoDetach off so that no process outlives it.
+function maintChildren(git) {
+    const d = mkdtempSync(join(P, 'gtrace-'));
+    const tr = join(d, 'trace.json'), repo = join(d, 'r');
+    mkdirSync(repo);
+    git('-C', repo, 'init', '-q');
+    writeFileSync(join(repo, 'a'), 'a\n');
+    git('-C', repo, 'add', 'a');
+    process.env.GIT_TRACE2_EVENT = tr;   // cleanEnv copies process.env at call time
+    try { git('-C', repo, 'commit', '-q', '-m', 'c'); } finally { delete process.env.GIT_TRACE2_EVENT; }
+    const kids = [];
+    let seen = 0;   // the traced commit's own cmd_name event; 0 = nothing was measured
+    maintChildren.lines = [];   // every trace line that names a maintenance / gc process (diagnostic only)
+    for (const ln of readFileSync(tr, 'utf8').split('\n')) {
+        if (ln === '') continue;
+        const e = JSON.parse(ln);
+        if (e.event === 'cmd_name' && e.name === 'commit') seen++;
+        if (e.event === 'child_start' && Array.isArray(e.argv) && e.argv[0] === 'git'
+            && (e.argv[1] === 'maintenance' || e.argv[1] === 'gc')) kids.push(e.argv.join(' '));
+        if (/"(maintenance|gc)"/.test(ln)) maintChildren.lines.push(ln.length > 300 ? ln.slice(0, 300) : ln);
+    }
+    assert.equal(seen, 1, `the trace holds ${seen} commit event(s), want 1: nothing was measured`);
+    return kids;
+}
+function noMaintChild(kids) { assert.deepEqual(kids, [], 'a fixture commit started a maintenance / gc child'); }
+test('parity harness: G() options leave the fixture commit without a maintenance child', { skip }, () => {
+    const kids = maintChildren(G);
+    noMaintChild(kids);
+});
+test('parity harness: must-fail control, the same check is red without the G() options', { skip }, (t) => {
+    const kids = maintChildren((...a) => {
+        const r = gitRun(['-c', 'maintenance.autoDetach=false', '-c', 'gc.autoDetach=false'], a);
+        assert.equal(r.status, 0, `control git ${a.join(' ')}: ${r.stderr}`);
+    });
+    const gv = capSync('git', ['--version'], { env: cleanEnv(), encoding: 'utf8' }, 30000, 'git --version')
+        .stdout.trim();
+    if (kids.length === 0) {
+        // this git starts no maintenance child under its defaults: the control proves nothing here (host reason)
+        const why = `${gv}: no maintenance / gc child with default options; the control cannot show the race`;
+        if (CI_STRICT) assert.fail(why + ' (CI=true: fails, never skips)');
+        t.skip(why);
+        return;
+    }
+    t.diagnostic(`${gv}: default-option child argv: ${kids[0]}`);
+    for (const ln of maintChildren.lines) t.diagnostic(`trace: ${ln}`);   // child_start / child_exit / its own cmd_name
+    assert.throws(() => noMaintChild(kids), /a fixture commit started a maintenance \/ gc child/);
+});
 
 // ---- retention: P removed (existsSync on the known path, never a scan of the shared tmpdir)
 test('parity harness: teardown removes P', { skip }, () => {
