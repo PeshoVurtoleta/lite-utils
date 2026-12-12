@@ -1,0 +1,9 @@
+--version
+--v8-options
+--v8-options
+-p process.versions.v8
+--no-flush-bytecode --print-bytecode --print-bytecode-filter=* -e console.log('')
+--no-flush-bytecode --print-bytecode --print-bytecode-filter=f ./driver.mjs
+--no-flush-bytecode --print-bytecode --print-bytecode-filter=f ./driver.mjs
+--no-flush-bytecode --print-bytecode --print-bytecode-filter=dup ./driver.mjs
+--no-flush-bytecode --print-bytecode --print-bytecode-filter=dup ./driver.mjs

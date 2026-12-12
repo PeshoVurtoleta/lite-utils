@@ -221,7 +221,7 @@ test('bytecode-budget A1 parity: report / gate / refusals byte-identical to the 
 for (const [mname, from, to, caseName] of [
     ['A1-control-matches', 'say "  $fn: $n match(es): $lens"', 'say "  $fn: $n matches: $lens"', 'report --fn read,dup'],
     // b71 G-SIG-2: the RL line is `probe ..; RL+=("$PROBE_OUT"); done` (probe runs in the main shell, no $( ) guard)
-    ['A1-gate-raw-name', '"${fn// /-}.$k.txt"; RL+=("$PROBE_OUT"); done', '"${fn// /-}.k$k.txt"; RL+=("$PROBE_OUT"); done', 'gate --out tree'],
+    ['A1-gate-raw-name', '"${fn// /-}.$k.txt"; RL+=("$PROBE_OUT"); RC+=("$PROBE_CTX"); done', '"${fn// /-}.k$k.txt"; RL+=("$PROBE_OUT"); RC+=("$PROBE_CTX"); done', 'gate --out tree'],
 ]) {
     test(`bytecode-budget A1 parity MUTANT ${mname}: its parity case differs from the base`, { skip: baseSkip }, () => {
         histGate(haveBase);

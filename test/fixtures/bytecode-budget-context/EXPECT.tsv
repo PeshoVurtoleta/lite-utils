@@ -1,0 +1,305 @@
+# run<TAB>label<TAB>kind<TAB>value; hand-derived from PLAN-G2a-v4 s2 / s5 and the fixture bodies (README)
+rf1	run	exit	2
+rf1	run	err	bytecode-budget: --context takes no value\nVERDICT NO-VERDICT\n
+rf1	run	nospawn	
+rf1	run	nostdverdict	
+rf2	run	exit	2
+rf2	run	err	bytecode-budget: --context given twice\nVERDICT NO-VERDICT\n
+rf2	run	nospawn	
+rf2	run	nostdverdict	
+rf3	run	exit	2
+rf3	run	err	bytecode-budget: --slots takes no value\nVERDICT NO-VERDICT\n
+rf3	run	nospawn	
+rf3	run	nostdverdict	
+rf4	run	exit	2
+rf4	run	err	bytecode-budget: --slots given twice\nVERDICT NO-VERDICT\n
+rf4	run	nospawn	
+rf4	run	nostdverdict	
+rf5	run	exit	2
+rf5	run	err	bytecode-budget: --context and --max are exclusive: --context reports on --fn LIST, --max gates its own fn=N list\nVERDICT NO-VERDICT\n
+rf5	run	nospawn	
+rf5	run	nostdverdict	
+rf6	run	exit	2
+rf6	run	err	bytecode-budget: --self-test takes only --fixtures DIR\nVERDICT NO-VERDICT\n
+rf6	run	nospawn	
+rf6	run	nostdverdict	
+rf7	run	exit	2
+rf7	run	err	bytecode-budget: --self-test takes only --fixtures DIR\nVERDICT NO-VERDICT\n
+rf7	run	nospawn	
+rf7	run	nostdverdict	
+rf8	run	exit	2
+rf8	run	err	bytecode-budget: --slots goes only with --context\nVERDICT NO-VERDICT\n
+rf8	run	nospawn	
+rf8	run	nostdverdict	
+rf9	run	exit	2
+rf9	run	err	bytecode-budget: --context with --diff is not available in this build: the diff would compare lengths only, not the context\nVERDICT NO-VERDICT\n
+rf9	run	nospawn	
+rf9	run	nostdverdict	
+rf10	run	exit	2
+rf10	run	err	bytecode-budget: --context with --diff is not available in this build: the diff would compare lengths only, not the context\nVERDICT NO-VERDICT\n
+rf10	run	nospawn	
+rf10	run	nostdverdict	
+rf10	run	outabsent	
+a2-146	run	exit	0
+a2-146	run	probes	4
+a2-146	run	bases	1
+a2-146	run	ps	1
+a2-146	run	argvoff	argv-off.txt
+a2-146	run	argvon	argv-on.txt
+a2-124	run	exit	0
+a2-124	run	probes	4
+a2-124	run	bases	1
+a2-124	run	ps	1
+a2-out	run	exit	0
+a2-out	run	probes	4
+a2-out	run	bases	1
+a2-out	run	ps	1
+a3-146	run	exit	0
+a3-146	run	probes	6
+a3-146	run	bases	1
+a3-146	run	ps	1
+a3-146	run	nopfx	NOTE    NoCell
+a3-146	f	has	  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+a3-146	f	order	  f: 1 match(es): 40||  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+a3-146	f	order	  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0||^  f: REPORTED -- 
+a3-146	dup	has	  dup[1/2] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+a3-146	dup	has	  dup[2/2] len=10 ctx=0 nocell=0(distinct=0) reg=2 frame=16 star16=0
+a3-146	get value	has	  get value[1/1] len=10 ctx=0 nocell=0(distinct=0) reg=2 frame=16 star16=0
+a3-slots	run	exit	0
+a3-slots	run	probes	10
+a3-slots	run	bases	1
+a3-slots	run	ps	1
+a3-slots	run	nopfx	NOTE    NoCell
+a3-slots	f	has	  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+a3-slots	g	has	  g[1/1] len=10 ctx=0 nocell=0(distinct=0) reg=2 frame=16 star16=0 slots=-
+a3-slots	dup	has	  dup[1/2] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+a3-slots	dup	has	  dup[2/2] len=10 ctx=0 nocell=0(distinct=0) reg=2 frame=16 star16=0 slots=-
+a3-124	run	exit	0
+a3-124	run	probes	2
+a3-124	run	bases	1
+a3-124	run	ps	1
+a3-124	run	nopfx	NOTE    NoCell census
+a3-124	c	has	  c[1/1] len=24 ctx=3 nocell=- reg=3 frame=24 star16=0
+a3-124	c	hasn	1|NOTE    NoCell opcode family absent on this node/V8; nocell reads '-' (not 0)
+a3-v99	run	exit	0
+a3-v99	run	probes	2
+a3-v99	run	bases	1
+a3-v99	run	ps	1
+a3-v99	run	nopfx	NOTE    NoCell opcode family
+a3-v99	c	has	  c[1/1] len=24 ctx=3 nocell=- reg=3 frame=24 star16=0
+a3-v99	c	hasn	1|NOTE    NoCell census not captured for V8 99.1
+a3b-noflag	run	exit	0
+a3b-noflag	run	probes	2
+a3b-noflag	run	bases	1
+a3b-noflag	run	ps	1
+a3b-noflag	run	nopfx	NOTE    NoCell
+a3b-noflag	f	has	  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+a3b-noseen	run	exit	0
+a3b-noseen	run	probes	2
+a3b-noseen	run	bases	1
+a3b-noseen	run	ps	1
+a3b-noseen	run	nopfx	NOTE    NoCell
+a3b-noseen	f	has	  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+a4-slots	run	exit	2
+a4-slots	run	probes	8
+a4-slots	run	bases	1
+a4-slots	run	ps	1
+a4-slots	n_dist	has	  n_dist: NO-VERDICT -- context: null control: run 2 differs from run 1 (run 2: R 40 3 2 1 5 40 0 0:1 | run 1: R 40 3 2 2 5 40 0 0:1;0:2)
+a4-slots	n_frame	has	  n_frame: NO-VERDICT -- context: null control: run 2 differs from run 1 (run 2: R 40 3 2 2 5 48 0 0:1;0:2 | run 1: R 40 3 2 2 5 40 0 0:1;0:2)
+a4-slots	n_s16	has	  n_s16: NO-VERDICT -- context: null control: run 2 differs from run 1 (run 2: R 40 3 2 2 5 40 1 0:1;0:2 | run 1: R 40 3 2 2 5 40 0 0:1;0:2)
+a4-slots	n_slot	has	  n_slot: NO-VERDICT -- context: null control: run 2 differs from run 1 (run 2: R 40 3 2 2 5 40 0 0:1;0:3 | run 1: R 40 3 2 2 5 40 0 0:1;0:2)
+a4-slots	n_dist	nopfx	  n_dist[
+a4-slots	n_frame	nopfx	  n_frame[
+a4-slots	n_s16	nopfx	  n_s16[
+a4-slots	n_slot	nopfx	  n_slot[
+a4-noslots	run	exit	0
+a4-noslots	run	probes	2
+a4-noslots	run	bases	1
+a4-noslots	run	ps	1
+a4-noslots	n_slot	has	  n_slot[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+a4-noslots	n_slot	pfx	  n_slot: REPORTED -- 
+a4-r3	run	exit	2
+a4-r3	run	probes	3
+a4-r3	run	bases	1
+a4-r3	run	ps	1
+a4-r3	n_r3	has	  n_r3: NO-VERDICT -- context: null control: run 3 differs from run 1 (run 3: R 40 3 2 1 5 40 0 - | run 1: R 40 3 2 2 5 40 0 -)
+a7-ver-rc3	run	exit	2
+a7-ver-rc3	run	probes	0
+a7-ver-rc3	run	bases	0
+a7-ver-rc3	run	ps	1
+a7-ver-rc3	run	rawempty	
+a7-ver-rc3	run	reportsame	
+a7-ver-rc3	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-rc3	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (node exited 3)
+a7-ver-rc3	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (node exited 3)
+a7-ver-empty	run	exit	2
+a7-ver-empty	run	probes	0
+a7-ver-empty	run	bases	0
+a7-ver-empty	run	ps	1
+a7-ver-empty	run	rawempty	
+a7-ver-empty	run	reportsame	
+a7-ver-empty	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-empty	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (it printed nothing)
+a7-ver-empty	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (it printed nothing)
+a7-ver-2lines	run	exit	2
+a7-ver-2lines	run	probes	0
+a7-ver-2lines	run	bases	0
+a7-ver-2lines	run	ps	1
+a7-ver-2lines	run	rawempty	
+a7-ver-2lines	run	reportsame	
+a7-ver-2lines	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-2lines	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (it printed more than one line)
+a7-ver-2lines	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (it printed more than one line)
+a7-ver-ctrl	run	exit	2
+a7-ver-ctrl	run	probes	0
+a7-ver-ctrl	run	bases	0
+a7-ver-ctrl	run	ps	1
+a7-ver-ctrl	run	rawempty	
+a7-ver-ctrl	run	reportsame	
+a7-ver-ctrl	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-ctrl	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (it printed a byte that is not printable ASCII)
+a7-ver-ctrl	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (it printed a byte that is not printable ASCII)
+a7-ver-v14	run	exit	2
+a7-ver-v14	run	probes	0
+a7-ver-v14	run	bases	0
+a7-ver-v14	run	ps	1
+a7-ver-v14	run	rawempty	
+a7-ver-v14	run	reportsame	
+a7-ver-v14	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-v14	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (got 'v14.6.1')
+a7-ver-v14	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (got 'v14.6.1')
+a7-ver-5maj	run	exit	2
+a7-ver-5maj	run	probes	0
+a7-ver-5maj	run	bases	0
+a7-ver-5maj	run	ps	1
+a7-ver-5maj	run	rawempty	
+a7-ver-5maj	run	reportsame	
+a7-ver-5maj	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-5maj	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (a major or minor of 5 or more digits: '14600.6.1')
+a7-ver-5maj	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (a major or minor of 5 or more digits: '14600.6.1')
+a7-ver-5min	run	exit	2
+a7-ver-5min	run	probes	0
+a7-ver-5min	run	bases	0
+a7-ver-5min	run	ps	1
+a7-ver-5min	run	rawempty	
+a7-ver-5min	run	reportsame	
+a7-ver-5min	run	hasn	1|VERDICT NO-VERDICT
+a7-ver-5min	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (a major or minor of 5 or more digits: '14.60000.1')
+a7-ver-5min	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (a major or minor of 5 or more digits: '14.60000.1')
+a7-scan-awk	run	exit	2
+a7-scan-awk	run	probes	0
+a7-scan-awk	run	bases	1
+a7-scan-awk	run	ps	1
+a7-scan-awk	run	rawempty	
+a7-scan-awk	run	reportsame	
+a7-scan-awk	run	hasn	1|VERDICT NO-VERDICT
+a7-scan-awk	f	has	  f: NO-VERDICT -- context: cannot read the NoCell capability from the baseline (scan: awk exited 3)
+a7-scan-awk	g	has	  g: NO-VERDICT -- context: cannot read the NoCell capability from the baseline (scan: awk exited 3)
+a7-scan-tr	run	exit	2
+a7-scan-tr	run	probes	0
+a7-scan-tr	run	bases	1
+a7-scan-tr	run	ps	1
+a7-scan-tr	run	rawempty	
+a7-scan-tr	run	reportsame	
+a7-scan-tr	run	hasn	1|VERDICT NO-VERDICT
+a7-scan-tr	f	has	  f: NO-VERDICT -- context: cannot read the NoCell capability from the baseline (scan: tr exited 3)
+a7-scan-tr	g	has	  g: NO-VERDICT -- context: cannot read the NoCell capability from the baseline (scan: tr exited 3)
+a7-scan-bad	run	exit	2
+a7-scan-bad	run	probes	0
+a7-scan-bad	run	bases	1
+a7-scan-bad	run	ps	1
+a7-scan-bad	run	rawempty	
+a7-scan-bad	run	reportsame	
+a7-scan-bad	run	hasn	1|VERDICT NO-VERDICT
+a7-scan-bad	f	has	  f: NO-VERDICT -- context: cannot read the NoCell capability from the baseline (scan: got 'bogus, @ 0 0')
+a7-scan-bad	g	has	  g: NO-VERDICT -- context: cannot read the NoCell capability from the baseline (scan: got 'bogus, @ 0 0')
+a7-v136	run	exit	2
+a7-v136	run	probes	0
+a7-v136	run	bases	1
+a7-v136	run	ps	1
+a7-v136	run	rawempty	
+a7-v136	run	reportsame	
+a7-v136	run	hasn	1|VERDICT NO-VERDICT
+a7-v136	f	has	  f: NO-VERDICT -- context: NoCell capability present on V8 13.6, whose census has no NoCell op
+a7-v136	g	has	  g: NO-VERDICT -- context: NoCell capability present on V8 13.6, whose census has no NoCell op
+a7b	run	exit	2
+a7b	run	probes	4
+a7b	run	bases	1
+a7b	run	ps	1
+a7b	run	same	
+a8-146	run	exit	2
+a8-146	run	probes	38
+a8-146	run	bases	1
+a8-146	run	ps	1
+a8-146	j1_r1	has	  j1_r1: NO-VERDICT -- context: cannot read the context parse's exit status in run 1 (got 'x@ 0 0')
+a8-146	j1_r2	has	  j1_r2: NO-VERDICT -- context: cannot read the context parse's exit status in run 2 (got 'x@ 0 0')
+a8-146	j2_r1	has	  j2_r1: NO-VERDICT -- context: cannot read driver output in run 1 (awk exited 3)
+a8-146	j2_r2	has	  j2_r2: NO-VERDICT -- context: cannot read driver output in run 2 (awk exited 3)
+a8-146	j5_twoctx	has	  j5_twoctx: NO-VERDICT -- context: match 1 in run 1: a second CreateFunctionContext in one body
+a8-146	j5_fancy	has	  j5_fancy: NO-VERDICT -- context: match 1 in run 1: context opcode LdaFancyContextSlot is not in the census list
+a8-146	j6	has	  j6: NO-VERDICT -- context: 2 record(s) for 1 match(es) in run 1
+a8-146	j7	has	  j7: NO-VERDICT -- context: unreadable record 'R foo' in run 1
+a8-146	j8	has	  j8: NO-VERDICT -- context: record lengths 41 differ from the counted lengths 40 in run 1
+a8-146	j9	has	  j9: NO-VERDICT -- context: record nocell '-' does not fit this run (nocell is read here)
+a8-146	j5_n2	has	  j5_n2: NO-VERDICT -- context: match 2 in run 1: a second CreateFunctionContext in one body
+a8-146	j7_n2	has	  j7_n2: NO-VERDICT -- context: unreadable record 'R bad' in run 1
+a8-146	j9_n2	has	  j9_n2: NO-VERDICT -- context: record nocell '-' does not fit this run (nocell is read here)
+a8-146	prec	fnline	prec: NO-VERDICT||driver exited 3 in run 1||context:
+a8-tr1	run	exit	2
+a8-tr1	run	probes	2
+a8-tr1	run	bases	1
+a8-tr1	run	ps	1
+a8-tr1	j3_r1	has	  j3_r1: NO-VERDICT -- context: cannot read driver output in run 1 (tr exited 3)
+a8-tr2	run	exit	2
+a8-tr2	run	probes	2
+a8-tr2	run	bases	1
+a8-tr2	run	ps	1
+a8-tr2	j3_r2	has	  j3_r2: NO-VERDICT -- context: cannot read driver output in run 2 (tr exited 3)
+a8-124	run	exit	2
+a8-124	run	probes	4
+a8-124	run	bases	1
+a8-124	run	ps	1
+a8-124	j5_nc	has	  j5_nc: NO-VERDICT -- context: match 1 in run 1: context opcode StaCurrentContextSlotNoCell is not in the census list
+a8-124	j9_z	has	  j9_z: NO-VERDICT -- context: record nocell '0' does not fit this run (nocell is not read here)
+a8-nocap	run	exit	2
+a8-nocap	run	probes	2
+a8-nocap	run	bases	1
+a8-nocap	run	ps	1
+a8-nocap	j5_nocap	has	  j5_nocap: NO-VERDICT -- context: match 1 in run 1: a NoCell store on a node without the NoCell capability
+a8-tab	run	exit	2
+a8-tab	run	probes	42
+a8-tab	run	bases	1
+a8-tab	run	ps	1
+a8-tab	t01	has	  t01: NO-VERDICT -- context: match 1 in run 1: a bytecode header after column 1 of a line
+a8-tab	t02	has	  t02: NO-VERDICT -- context: match 1 in run 1: a 'Bytecode length:' line with no header line right above it
+a8-tab	t03	has	  t03: NO-VERDICT -- context: match 1 in run 1: a header not followed by 'Bytecode length: N'
+a8-tab	t04	has	  t04: NO-VERDICT -- context: match 1 in run 1: no 'Register count' line ahead of the first instruction
+a8-tab	t05	has	  t05: NO-VERDICT -- context: match 1 in run 1: a second 'Register count' line
+a8-tab	t06	has	  t06: NO-VERDICT -- context: match 1 in run 1: an unreadable 'Register count' line
+a8-tab	t07	has	  t07: NO-VERDICT -- context: match 1 in run 1: no 'Frame size' line ahead of the first instruction
+a8-tab	t08	has	  t08: NO-VERDICT -- context: match 1 in run 1: a second 'Frame size' line
+a8-tab	t09	has	  t09: NO-VERDICT -- context: match 1 in run 1: an unreadable 'Frame size' line
+a8-tab	t10	has	  t10: NO-VERDICT -- context: match 1 in run 1: instruction offsets do not chain (a line is missing or torn)
+a8-tab	t11	has	  t11: NO-VERDICT -- context: match 1 in run 1: an instruction line with no readable opcode
+a8-tab	t12	has	  t12: NO-VERDICT -- context: match 1 in run 1: it creates an eval context (CreateEvalContext)
+a8-tab	t13	has	  t13: NO-VERDICT -- context: match 1 in run 1: it creates a with context (CreateWithContext)
+a8-tab	t14	has	  t14: NO-VERDICT -- context: match 1 in run 1: it creates its context in a runtime call (CallRuntime [NewFunctionContext])
+a8-tab	t15	has	  t15: NO-VERDICT -- context: match 1 in run 1: a second CreateFunctionContext in one body
+a8-tab	t16	has	  t16: NO-VERDICT -- context: match 1 in run 1: context opcode FooContext is not in the census list
+a8-tab	t17	has	  t17: NO-VERDICT -- context: match 1 in run 1: a NoCell store on a node without the NoCell capability
+a8-tab	t18	has	  t18: NO-VERDICT -- context: match 1 in run 1: an unreadable context operand
+a8-tab	t19	has	  t19: NO-VERDICT -- context: match 1 in run 1: no instruction line
+a8-tab	t20	has	  t20: NO-VERDICT -- context: match 1 in run 1: the instructions do not add up to its bytecode length
+a8-tab	t21	has	  t21: NO-VERDICT -- context: match 1 in run 1: unknown record code 'zzz'
+a3-slots	dist	has	  dist[1/1] len=40 ctx=3 nocell=2(distinct=1) reg=5 frame=40 star16=0 slots=0:1
+a3-slots	s16	has	  s16[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=1 slots=0:1;0:2
+a3-slots	f	seq	  f: 1 match(es): 40||^    40 bytes: ||  f[1/1] len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2||^  f: REPORTED -- 
+a3-slots	dup	seq	  dup: 2 match(es): 40,10||^    40 bytes: ||^    10 bytes: ||^  dup[1/2] ||^  dup[2/2] ||^  dup: REPORTED -- 
+a3-124	c	seq	NOTE    NoCell opcode family absent on this node/V8; nocell reads '-' (not 0)||||  c: 1 match(es): 24
+a3-v99	c	seq	NOTE    NoCell census not captured for V8 99.1||||  c: 1 match(es): 24
+a7-ver-rc3	run	seq	^limits  ||||  f: NO-VERDICT -- context: cannot read this node's V8 version (node exited 3)||  g: NO-VERDICT -- context: cannot read this node's V8 version (node exited 3)||||VERDICT NO-VERDICT
+a8-146	j8_n2	has	  j8_n2: NO-VERDICT -- context: record lengths 40,11 differ from the counted lengths 40,10 in run 1
+a8-146	j6_0	has	  j6_0: NO-VERDICT -- context: 0 record(s) for 1 match(es) in run 1
+a8-146	j7_torn	has	  j7_torn: NO-VERDICT -- context: unreadable record 'R 40 3 2 2 5 40' in run 1
+a8-146	j4_none	has	  j4_none: NO-VERDICT -- context: null control: run 2 differs from run 1 (run 2: none | run 1: R 40 3 2 2 5 40 0 -)
+a8-146	j4_join	has	  j4_join: NO-VERDICT -- context: null control: run 2 differs from run 1 (run 2: R 40 3 2 2 5 40 0 -, R 10 0 0 0 2 16 1 - | run 1: R 40 3 2 2 5 40 0 -, R 10 0 0 0 2 16 0 -)

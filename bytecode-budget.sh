@@ -6,6 +6,7 @@
 # staged beside a copy of ONE driver.
 #
 #   bytecode-budget.sh [opts] --fn LIST DRIVER                                   # report
+#   bytecode-budget.sh [opts] --context [--slots] --fn LIST DRIVER               # report + context
 #   bytecode-budget.sh [opts] --max fn=N[,fn=N] --node-version vX.Y.Z DRIVER     # gate
 #   bytecode-budget.sh [opts] --diff --fn LIST DRIVER_BEFORE DRIVER_AFTER          # diff
 #   bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL  # diff (ref)
@@ -66,8 +67,8 @@
 #                          the baseline run or a probe run SIGKILLs that run at once (its output is never read), then
 #                          "bytecode-budget: interrupted (SIG<NAME>)" + VERDICT NO-VERDICT on stderr (and as the last
 #                          two lines of DIR/report.txt once it has its head), exit 2; one during the --version /
-#                          --v8-options probes takes effect when that step ends; a signal after FINAL is set (the
-#                          step right after the verdict line) changes nothing;
+#                          --v8-options / -p (--context) spawns takes effect when that step ends; a signal after
+#                          FINAL is set (the step right after the verdict line) changes nothing;
 #                          one that lands while the verdict line is still being written ends exit 2 with a second
 #                          VERDICT NO-VERDICT line.
 #                          Diff mode: DIR/report.txt, DIR/raw/before/<fn>.<k>.txt and DIR/raw/after/<fn>.<k>.txt.
@@ -86,6 +87,10 @@
 #                          (NAME = the file name of --module, or of --after); its own file name must differ from NAME.
 #   --repo DIR             the git repo. Ref mode: the refs and --module are read there (default: the repo around the
 #                          current directory). File mode: one more <top> for the Frozen "before" check below.
+#   --context              report mode: also print each matched function's context slots, NoCell context stores and
+#                          registers (Context lines below). One more spawn: `<node> -p process.versions.v8`. Goes
+#                          neither with --max nor with --self-test. With --diff it is refused in this build.
+#   --slots                with --context: also print the distinct NoCell store targets, slots=depth:slot;..
 #   --self-test            canned checks, then exit 0 (all ok) or 1 (a FAIL line per failed check)
 #   --fixtures DIR         with --self-test: also check the real-trace captures in DIR (the node-26.8.2 set)
 #   -h, --help             this text (exit 2)
@@ -96,6 +101,7 @@
 #   take no =value; an explicit empty --opt= is refused, never filled
 #   from the next argument.
 #   --diff is given at most once, takes no =value, and goes neither with --max nor with --self-test.
+#   --context and --slots are given at most once each and take no =value. (--context --diff: refused.)
 #   A ref / file pair needs --diff; --driver / --module / --repo go only with a ref / file pair; the seven ref /
 #   file values take no newline or CR.
 #
@@ -143,6 +149,20 @@
 #   Limits are this binary's (one `--v8-options` read, then --v8-flags overrides; a NOTE lists any node 26
 #   default ASSUMED), with inlining-budget-diff's operators: TurboFan small <=, small where a HeapNumber may
 #   cross the call <=, single-inline <=; Maglev eager (greedy small) <, small <=, single-inline <.
+# Context lines (--context; run 1; only for a REPORTED fn; one per match in input order, after its "bytes:" lines):
+#   "  <fn>[<i>/<n>] len=<L> ctx=<C> nocell=<N>(distinct=<D>) reg=<R> frame=<F> star16=<S>", with --slots also
+#   " slots=<depth:slot;..>" ("-": none, or not read when nocell is -). ctx: slots of the function context the body
+#   creates (0: none). nocell: its NoCell context store instructions; distinct: their distinct (depth, slot) targets.
+#   reg: Register count. frame: Frame size. star16: its Star rN instructions with N >= 16 (Star0 .. Star15 are the
+#   1-byte forms).
+#   nocell=- (never 0) when this node has no NoCell opcodes or its V8 <major>.<minor> is not in the census; one NOTE
+#   line in the head says which. Limits:
+#   ctx counts the function context only: the size of a block context is not in the bytecode.
+#   A context change is seen only in a function that owns the context and is in --fn: a function that only uses the
+#   shifted slots reads the same.
+#   nocell is a static hazard count: it makes no claim that the cell path never allocates.
+#   reg does not show a short-Star loss when Register count is already past 16.
+#   star16 is report-only: no value of it sets the verdict or the exit code.
 # Diff lines (after "before  <path>  sha256/8 <x>" and "after   <path>  sha256/8 <x>" in the head; run 1 of each side):
 #   "  <fn>: before <count> match(es): <l1,..>" and "  <fn>: after  <count> match(es): <l1,..>"
 #   "    <len> bytes: ..." (each distinct length of either side, as in report mode), then one of
@@ -179,6 +199,33 @@
 #   also matches functions node compiles for itself, and no header says which script a function comes from.
 #   Known limit: a function node compiles only after the driver imports something (e.g. an internal of node:fs) is not
 #   in that list, so a --fn of that name still counts node's copy as the driver's.
+#   context: <reason>   (--context only, after every reason above; no context line for that fn), the first of:
+#     cannot read the context parse's exit status in run <k> (got '<s>')
+#     cannot read driver output in run <k> (<awk|tr> exited <rc>)
+#     null control: run <k> differs from run 1 (run <k>: <recs> | run 1: <recs>)
+#       (<recs>: the run's records joined by ", ", or none; a good record is
+#       `R <len> <ctx> <nocell> <distinct> <reg> <frame> <star16> <slots>`, one that cannot be read `B <code> [<op>]`)
+#     match <i> in run 1: <why>
+#       (<why> in words: a header or length line out of place; a Register count or Frame size line missing, repeated
+#       or unreadable; instruction offsets that do not chain, do not add up to the length or are not there; an
+#       unreadable opcode or context operand; a context this mode does not count (eval, with, one made in a runtime
+#       call, a second CreateFunctionContext); a context opcode that is not in the census; a NoCell store on a node
+#       without the NoCell capability)
+#     <m> record(s) for <n> match(es) in run 1
+#     unreadable record '<r>' in run 1
+#     record lengths <ls> differ from the counted lengths <lens> in run 1
+#     record nocell '<n>' does not fit this run (nocell is <read|not read> here)
+#   Three more context: reasons stop the run before any probe, for every fn (no match lines; with --out, raw/ stays
+#   empty):
+#     context: cannot read this node's V8 version (<why>)
+#       (<why>, the first that applies: node exited <rc>, it printed nothing, it printed more than one line, it printed
+#       a byte that is not printable ASCII, a major or minor of 5 or more digits: '<v>', got '<v>')
+#     context: cannot read the NoCell capability from the baseline (<why>)
+#       (<why>, the first that applies: scan: awk exited <rc>, scan: tr exited <rc>, scan: got '<output>'; <output> is
+#       all the scan printed, its last line "@ <tr exit> <awk exit>" included, newlines shown as ", ")
+#     context: NoCell capability present on V8 <major>.<minor>, whose census has no NoCell op
+#       (V8 12.4 and 13.6)
+#   A failed baseline is not one of them: the probes run and every fn reads as without --context.
 # Verdict, over every fn (NO-VERDICT > OVER > WITHIN): exit 0 WITHIN, 1 OVER, 2 NO-VERDICT. Report mode:
 #   exit 0 REPORTED, or 2 NO-VERDICT. A refused argument (Options, DRIVER, fn) exits 2 before any node is
 #   spawned; a --node BIN whose --version fails, a --v8-flags token the allowlist refuses (after --version and
@@ -186,7 +233,9 @@
 #   exits 2 after its spawn(s) (a V8 flag node lists but rejects still runs every probe). With --out, a failing
 #   --version, an allowlist refusal or a version mismatch leaves DIR holding raw/ (empty) and report.txt only (no
 #   raw/before, raw/after or stage/). Spawns: one --version, two --v8-options (the --v8-flags allowlist, then the
-#   limits), the baseline (none on a version mismatch or a refusal), then fn x runs probes.
+#   limits), the baseline (none on a version mismatch or a refusal), then fn x runs probes. With --context one more,
+#   <node> -p process.versions.v8, between the limits read and the baseline; if it fails there is no baseline, and
+#   after any context stop above no probe runs.
 # Diff verdict, over every fn (NO-VERDICT > DIFF > SAME): exit 0 SAME, 1 DIFF, 2 NO-VERDICT. Spawns: one --version,
 #   two --v8-options (the --v8-flags allowlist, then the limits), the baseline (none on a version mismatch or a refusal),
 #   then fn x runs x 2 probes. --diff with --max, or not
@@ -252,6 +301,7 @@
 #   NO-VERDICT, never OVER -- and --self-test (canned text; with --fixtures, the recorded node v26.8.2
 #   captures). REPORTED: the limit values both modes print are this binary's (its --v8-options, then
 #   --v8-flags), a measurement of that binary, not a law.
+# Tier (--context): DETERMINISTIC on the same terms; a run-to-run change of any printed column is NO-VERDICT.
 # Tier (diff mode): DETERMINISTIC on the same terms: both DRIVERs on one node binary, and any run-to-run change
 #   on either side is NO-VERDICT, never DIFF.
 # Tier (ref / file mode): DETERMINISTIC on the same terms (one node binary; each staged side keeps its null control),
@@ -362,8 +412,8 @@ want && /^Bytecode length: [0-9]+$/ && length($3) <= 9 { good++; out = out (out 
 END { bad = n - good; print n + 0, bad + 0, (out == "" ? "-" : out) }
 '
 
-# --context parse core (L12 G1; only --self-test runs it so far). The mode-off path (COUNT_AWK, judge, diff_fn, probe,
-# base_list) never calls any of it.
+# --context parse core (L12 G1): ctx_probe and ctx_scan (report mode with --context) and --self-test run it. Without
+# --context a run never calls any of it.
 # CTX_AWK: --print-bytecode output -> one line per header COUNT_AWK counts, in input order (so the line count is
 # COUNT_AWK's n). A header named EXACTLY fn whose next line is a length of 1..9 digits opens a record that runs to the
 # next header, glued header or orphan length line (or EOF), and prints
@@ -521,10 +571,11 @@ CTX_OPS_15_6="$CTX_OPS_15_6 StaContextSlotNoCell StaCurrentContextSlot StaCurren
 # reset). On 12.4 / 13.6 (no NoCell store in the census) a capability that resolves present is CTX_BAD.
 ctx_resolve() {
   local seen="$1" tab="$2" ver="$3" re='^([0-9]{1,4})\.([0-9]{1,4})\.' maj
+  local tre=$'^\n[a-z0-9-]+ [a-z0-9_]+\n'   # a first "name type" row, not just any byte after the newline
   local absent="NOTE    NoCell opcode family absent on this node/V8; nocell reads '-' (not 0)"
   CTX_CAP=0; CTX_SHOW=0; CTX_OPS=""; CTX_NOTE=""; CTX_BAD=""
   if [[ "$seen" != 0 && "$seen" != 1 ]]; then CTX_BAD="NoCell seen flag '$seen' is not 0 or 1"; return 0; fi
-  if [[ "$tab" != $'\n'?* ]]; then
+  if ! [[ "$tab" =~ $tre ]]; then
     CTX_BAD="no V8 flag table (--v8-options rows) to read the capability from"; return 0
   fi
   if ! [[ "$ver" =~ $re ]]; then CTX_BAD="V8 version '$ver' does not start <major>.<minor>."; return 0; fi
@@ -941,6 +992,115 @@ over_limits() {
   (( l <= MG_SMALL )) || o="$o, Maglev small (<=$MG_SMALL)"
   (( l < MG_ONE )) || o="$o, Maglev single-inline (<$MG_ONE)"
   if [[ -z "$o" ]]; then echo "within every limit"; else echo "over ${o#, }"; fi
+}
+
+CTX_ST_RE='^@ ([0-9]+) ([0-9]+)$'   # ctx_probe's last line: "@ <tr exit> <awk exit>"
+# one good CTX_AWK record: R <len> <ctx> <nocell> <distinct> <reg> <frame> <star16> <slots>
+CTX_REC_RE='^R [0-9]+ [0-9]+ ([0-9]+ [0-9]+|- -) [0-9]+ [0-9]+ [0-9]+ (-|[0-9]+:[0-9]+(;[0-9]+:[0-9]+)*)$'
+
+# ctx_why CODE [DETAIL]: the English text of a CTX_AWK `B <code> [detail]` record
+ctx_why() {
+  case "$1" in
+    glued) echo "a bytecode header after column 1 of a line" ;;
+    orphan) echo "a 'Bytecode length:' line with no header line right above it" ;;
+    nolen) echo "a header not followed by 'Bytecode length: N'" ;;
+    reg-missing) echo "no 'Register count' line ahead of the first instruction" ;;
+    reg-dup) echo "a second 'Register count' line" ;;
+    reg-bad) echo "an unreadable 'Register count' line" ;;
+    frame-missing) echo "no 'Frame size' line ahead of the first instruction" ;;
+    frame-dup) echo "a second 'Frame size' line" ;;
+    frame-bad) echo "an unreadable 'Frame size' line" ;;
+    gap) echo "instruction offsets do not chain (a line is missing or torn)" ;;
+    opcode) echo "an instruction line with no readable opcode" ;;
+    eval) echo "it creates an eval context (CreateEvalContext)" ;;
+    with) echo "it creates a with context (CreateWithContext)" ;;
+    newfnctx) echo "it creates its context in a runtime call (CallRuntime [NewFunctionContext])" ;;
+    twoctx) echo "a second CreateFunctionContext in one body" ;;
+    unlisted) echo "context opcode ${2:-} is not in the census list" ;;
+    nocap-nocell) echo "a NoCell store on a node without the NoCell capability" ;;
+    operand) echo "an unreadable context operand" ;;
+    noins) echo "no instruction line" ;;
+    trunc) echo "the instructions do not add up to its bytecode length" ;;
+    *) echo "unknown record code '$1'" ;;
+  esac
+}
+
+# ctx_judge LINE1 CTX1 .. CTXR: LINE1 = judge()'s probe line of run 1, CTXk = PROBE_CTX of run k. Sets CTX_WHY: "" =
+# every run's parse ended clean, the runs agree and run 1 has one good record per counted match; else the first reason
+# why not. Pure bash; JV / JWHY are not touched.
+ctx_judge() {
+  local n lens c c1="" r st ca ct k=0 m=0 ls="" len nc code det
+  CTX_WHY="context records not judged"
+  read -r _ n _ lens <<<"$1"; shift
+  for c in "$@"; do
+    k=$((k + 1)); st=${c##*$'\n'}
+    if ! [[ "$st" =~ $CTX_ST_RE ]]; then
+      CTX_WHY="cannot read the context parse's exit status in run $k (got '$st')"; return 0
+    fi
+    ct=${BASH_REMATCH[1]}; ca=${BASH_REMATCH[2]}
+    if [[ $ca != 0 ]]; then CTX_WHY="cannot read driver output in run $k (awk exited $ca)"; return 0; fi
+    if [[ $ct != 0 ]]; then CTX_WHY="cannot read driver output in run $k (tr exited $ct)"; return 0; fi
+  done
+  k=0
+  for c in "$@"; do
+    k=$((k + 1))
+    if [[ "$c" == *$'\n'* ]]; then c=${c%$'\n'*}; else c=""; fi   # the records without the exit line; "" = no record
+    if [[ $k == 1 ]]; then c1=$c; fi
+    if [[ "$c" != "$c1" ]]; then
+      c=${c//$'\n'/, }; c1=${c1//$'\n'/, }
+      CTX_WHY="null control: run $k differs from run 1 (run $k: ${c:-none} | run 1: ${c1:-none})"; return 0
+    fi
+  done
+  if [[ -n "$c1" ]]; then
+    while IFS= read -r r; do
+      m=$((m + 1))
+      if [[ "$r" == "B "* ]]; then
+        read -r _ code det <<<"$r"
+        CTX_WHY="match $m in run 1: $(ctx_why "$code" "$det")"; return 0
+      fi
+    done <<<"$c1"
+  fi
+  if [[ $m != "$n" ]]; then CTX_WHY="$m record(s) for $n match(es) in run 1"; return 0; fi
+  while IFS= read -r r; do
+    if ! [[ "$r" =~ $CTX_REC_RE ]]; then CTX_WHY="unreadable record '$r' in run 1"; return 0; fi
+    read -r _ len _ <<<"$r"; ls="$ls${ls:+,}$len"
+  done <<<"$c1"
+  if [[ "$ls" != "$lens" ]]; then
+    CTX_WHY="record lengths $ls differ from the counted lengths $lens in run 1"; return 0
+  fi
+  m=0
+  while read -r _ _ _ nc _; do
+    m=$((m + 1))
+    if [[ $CTX_SHOW == 1 && "$nc" == - || $CTX_SHOW != 1 && "$nc" != - ]]; then
+      r="not read"; if [[ $CTX_SHOW == 1 ]]; then r="read"; fi
+      CTX_WHY="record nocell '$nc' does not fit this run (nocell is $r here)"; return 0
+    fi
+  done <<<"$c1"
+  if [[ $m == "$n" ]]; then CTX_WHY=""; fi
+}
+
+# ctx_lines FN SIDE CTX1: one line per record of run 1 (ctx_judge found them good). SIDE is put in front of len= as is
+# ("" in report mode)
+ctx_lines() {
+  local fn="$1" side="$2" c="${3%$'\n'*}" t i=0 n=0 len ctx nc dist reg frame star slots
+  while IFS= read -r t; do n=$((n + 1)); done <<<"$c"
+  while read -r _ len ctx nc dist reg frame star slots; do
+    i=$((i + 1)); t="nocell=$nc"
+    if [[ "$nc" != - ]]; then t="$t(distinct=$dist)"; fi
+    t="  ${fn}[$i/$n] ${side}len=$len ctx=$ctx $t reg=$reg frame=$frame star16=$star"
+    if [[ $SLOTS == 1 ]]; then t="$t slots=$slots"; fi
+    say "$t"
+  done <<<"$c"
+  [[ $n != 0 && $i == "$n" ]] || exit 1
+}
+
+# ctx_report FN: report mode, after judge(): the context lines of a REPORTED fn, or JV / JWHY = NO-VERDICT with the
+# context reason. A fn judge() already refused keeps its reason
+ctx_report() {
+  if [[ $JV == NO-VERDICT ]]; then return 0; fi
+  ctx_judge "${RL[0]}" "${RC[@]}"
+  if [[ -n "$CTX_WHY" ]]; then JV=NO-VERDICT; JWHY="context: $CTX_WHY"; return 0; fi
+  ctx_lines "$1" "" "${RC[0]}"
 }
 
 # diff_fn FN: one fn of diff mode, from RB[@] / RA[@] (the before / after probe lines, run k at index k-1): judge()
@@ -1610,8 +1770,8 @@ EOF
     "$cxo" \
     "$(printf "0 0 none [] [V8 version '%s' does not start <major>.<minor>.]#" '' 14 14.6 v14.6.1 12345.6.1 14.6x)"
   check "ctx: S-10 resolve: an empty flag table (no name-type row) -> CTX_BAD, never read as absent" \
-    "$(cr 1 '' 14.6.1)#$(cr 0 $'\n' 14.6.1)#" \
-    "$(printf '0 0 none [] [no V8 flag table (--v8-options rows) to read the capability from]#%.0s' 1 2)"
+    "$(cr 1 '' 14.6.1)#$(cr 0 $'\n' 14.6.1)#$(cr 0 $'\n\n' 14.6.1)#" \
+    "$(printf '0 0 none [] [no V8 flag table (--v8-options rows) to read the capability from]#%.0s' 1 2 3)"
   check "ctx: S-10 resolve is pure bash (PATH set to a missing dir: the same result)" \
     "$(PATH=/nonexistent-ctx-resolve; cr 0 "$cxtf" 14.6.202.34-node.28)" '1 1 14.6 [] []'
   rm -rf "$d"; echo
@@ -1624,9 +1784,9 @@ EOF
 # --node-version gate and the limits check run after the --version spawn, at the marker line below and after it)
 # ---------------------------------------------------------------------------------------------
 FNLIST=""; MAXLIST=""; WANT_VER=""; RUNS=2; NODE_BIN="${NODE:-node}"; V8FLAGS=""; OUT=""
-SELFTEST=0; FIXTURES=""; POS=(); GOTOPT=" "; DIFFMODE=0
+SELFTEST=0; FIXTURES=""; POS=(); GOTOPT=" "; DIFFMODE=0; CONTEXT=0; SLOTS=0
 BEFORE_REF=""; AFTER_REF=""; BEFORE_FILE=""; AFTER_FILE=""; MODULE=""; DRIVER=""; REPO=""; STAGED=0; OUT_NAMES=""
-OPTS="--fn --max --node-version --runs --node --v8-flags --out --self-test --fixtures --help --diff --before-ref --after-ref --before --after --module --driver --repo"
+OPTS="--fn --max --node-version --runs --node --v8-flags --out --self-test --fixtures --help --diff --before-ref --after-ref --before --after --module --driver --repo --context --slots"
 hint() { local o; for o in $OPTS; do if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi; done; }
 need() { # value from --opt=value (returns 0) or from the next argument (returns 1: caller shifts)
   if [[ -n "$v" ]]; then return 0; fi
@@ -1643,6 +1803,11 @@ while [[ $# -gt 0 ]]; do
       [[ $EQ -eq 0 ]] || die "$a takes no value"
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice"
       GOTOPT="$GOTOPT $a "; DIFFMODE=1 ;;
+    --context|--slots)
+      [[ $EQ -eq 0 ]] || die "$a takes no value"
+      [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice"
+      GOTOPT="$GOTOPT $a "
+      if [[ "$a" == --context ]]; then CONTEXT=1; else SLOTS=1; fi ;;
     --fn|--max|--node-version|--runs|--node|--v8-flags|--out|--fixtures|--before-ref|--after-ref|--before|--after|--module|--driver|--repo)
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice (give one comma list)"
       GOTOPT="$GOTOPT $a "
@@ -1680,6 +1845,9 @@ nl_refuse "--runs" "$RUNS"
 nl_refuse "--v8-flags" "$V8FLAGS"
 nl_refuse "--node" "$NODE_BIN"
 [[ $DIFFMODE == 0 || -z "$MAXLIST" ]] || die "--diff and --max are exclusive: --diff compares two DRIVERs with --fn LIST, --max gates one"
+[[ $CONTEXT == 0 || -z "$MAXLIST" ]] || die "--context and --max are exclusive: --context reports on --fn LIST, --max gates its own fn=N list"
+[[ $SLOTS == 0 || $CONTEXT == 1 ]] || die "--slots goes only with --context"
+[[ $CONTEXT == 0 || $DIFFMODE == 0 ]] || die "--context with --diff is not available in this build: the diff would compare lengths only, not the context"
 if [[ -n "$BEFORE_REF$AFTER_REF$BEFORE_FILE$AFTER_FILE" ]]; then STAGED=1; fi
 [[ $STAGED == 0 || $DIFFMODE == 1 ]] || die "--before-ref/--after-ref and --before/--after need --diff (ref and file modes are diff modes)"
 [[ $STAGED == 1 || -z "$DRIVER$MODULE$REPO" ]] || die "--driver / --module / --repo go only with --before-ref/--after-ref or --before/--after (and --diff)"
@@ -1821,7 +1989,7 @@ bb_head() { # 1 = the run head after stage_write; 0 = the mismatch exit (a ref /
 # ---------------------------------------------------------------------------------------------
 # node version (S-6): checked before any probe
 # ---------------------------------------------------------------------------------------------
-# --- every pre-spawn refusal is above this line (so are raw/ and the empty report.txt; raw/before, raw/after and stage/ are made below, after the version check); spawns start here: --version, --v8-options (the --v8-flags allowlist: refusals exit 2 here, 0 measured runs), --v8-options (limits), the baseline (past the limits; none on a mismatch or a refusal), then the runs ---
+# --- every pre-spawn refusal is above this line (so are raw/ and the empty report.txt; raw/before, raw/after and stage/ are made below, after the version check); spawns start here: --version, --v8-options (the --v8-flags allowlist: refusals exit 2 here, 0 measured runs), --v8-options (limits), with --context -p process.versions.v8, the baseline (past the limits; none on a mismatch or a refusal), then the runs ---
 GOT_VER=$(env -u NODE_OPTIONS -u NODE_COMPILE_CACHE "$NODE_BIN" --version 2>/dev/null) || die "cannot run $NODE_BIN --version"
 v8fl_check "$NODE_BIN"
 if [[ -n "$MAXLIST" ]]; then MODE="gate (maxima for node $WANT_VER)"; elif [[ $DIFFMODE == 1 ]]; then MODE="diff"; else MODE="report"; fi
@@ -1876,13 +2044,14 @@ say "limits  TurboFan small<=$TF_SMALL (<=$TF_SMALL_HN if a HeapNumber may cross
 if [[ -n "$ASSUMED" ]]; then
   say "NOTE    limits not reported by this node binary, ASSUMED (node 26 defaults; crossings may be wrong):$ASSUMED"
 fi
-say ""
+[[ $CONTEXT == 1 ]] || say ""
 
 # ---------------------------------------------------------------------------------------------
 # probe: fn x runs, each reduced to "<driver exit> <count> <bad> <lengths>"
 # ---------------------------------------------------------------------------------------------
 probe() { # fn k dir base rawrel: run the driver dir/base once (with --out the raw output goes to $OUT/raw/<rawrel>); sets PROBE_OUT
   local rc line st n t r a nrc=0 ar=0
+  PROBE_CTX=""
   # stdout is a regular file, never a pipe: once JS touches process.stdout, libuv makes a pipe non-blocking and V8's C++
   # writes to a full pipe are dropped (EAGAIN), so a whole record vanishes while the run still ends cleanly. probe runs in
   # the main shell under set -e (a die here exits the tool): every step that may fail carries its own guard. The driver is
@@ -1899,6 +2068,7 @@ probe() { # fn k dir base rawrel: run the driver dir/base once (with --out the r
   else
     line=$(tr '\000' '?' <"$BB_TMP" | awk -v fn="$1" "$COUNT_AWK"; printf '@ %s %s\n' "$nrc" "${PIPESTATUS[*]}") || true
   fi
+  if [[ $CONTEXT == 1 ]]; then ctx_probe "$1"; fi
   # the file has been read (tee has already run, so raw/ never sees this): 64 KiB more fails if TMPDIR is still full now.
   # The brace silences a redirect-open failure too; an inline 2>/dev/null comes after the >> and would not
   { printf '%65536s' '' >>"$BB_TMP"; } 2>/dev/null || ar=$?
@@ -1915,7 +2085,12 @@ probe() { # fn k dir base rawrel: run the driver dir/base once (with --out the r
   while [[ "$PROBE_OUT" == *$'\n' ]]; do PROBE_OUT=${PROBE_OUT%$'\n'}; done
   return 0
 }
-PROBE_OUT=""
+PROBE_OUT=""; PROBE_CTX=""
+# ctx_probe FN: the context records of the run in BB_TMP: sets PROBE_CTX to CTX_AWK's lines plus a last line
+# "@ <tr exit> <awk exit>", which ctx_judge reads; PROBE_OUT and the exits judge() reads are not touched
+ctx_probe() {
+  PROBE_CTX=$(tr '\000' '?' <"$BB_TMP" | awk -v cap="$CTX_CAP" -v show="$CTX_SHOW" -v slots="$SLOTS" -v ops="$CTX_OPS" -v fn="$1" "$CTX_AWK"; printf '@ %s\n' "${PIPESTATUS[*]}") || true
+}
 
 # ---------------------------------------------------------------------------------------------
 # baseline: the functions node compiles itself in a process that only prints (one spawn, main shell, past the limits)
@@ -1945,6 +2120,7 @@ base_list() { # sets BASE_NAMES ($'\n'name$'\n'name$'\n') or BASE_BAD (the reaso
     -e "console.log('')" ) >"$BB_TMP" 2>&1 </dev/null &
   drv_wait; brc=$DRV_RC
   names=$(tr '\000' '?' <"$BB_TMP" | awk "$BASE_AWK"; printf '@ %s\n' "${PIPESTATUS[*]}") || true
+  if [[ $CONTEXT == 1 ]]; then ctx_scan; fi
   { printf '%65536s' '' >>"$BB_TMP"; } 2>/dev/null || ar=$?   # as in probe: TMPDIR must still have room
   rm -f -- "$BB_TMP" || true; BB_TMP=""
   st=${names##*$'\n'}
@@ -1958,7 +2134,62 @@ base_list() { # sets BASE_NAMES ($'\n'name$'\n'name$'\n') or BASE_BAD (the reaso
   else BASE_NAMES=$'\n'"$names"$'\n'; fi
   return 0
 }
+
+# ---------------------------------------------------------------------------------------------
+# --context, before the first probe: this node's V8 version (one spawn), the NoCell capability, the head NOTE
+# ---------------------------------------------------------------------------------------------
+CTX_V8=""; CTX_SEEN=""; CTX_SCAN_BAD=""   # ctx_v8ver: the version; ctx_scan: 0 / 1 (NoCell op seen), or the reason
+ctx_stop() { # WHY: no probe runs; every fn is NO-VERDICT with the one reason (main shell only: it exits the tool)
+  local t
+  say ""
+  for t in "${TARGETS[@]}"; do say "  $t: NO-VERDICT -- context: $1"; done
+  say ""
+  say "VERDICT NO-VERDICT"
+  FINAL=1; exit 2
+}
+ctx_v8ver() { # sets CTX_V8, one printable ASCII line that starts <1..4 digits>.<1..4 digits>., or stops the run
+  local rc=0 why="" re='^[0-9]{1,4}\.[0-9]{1,4}\.' long='^[0-9]+\.[0-9]+\.'
+  CTX_V8=$(env -u NODE_OPTIONS -u NODE_COMPILE_CACHE "$NODE_BIN" -p process.versions.v8 2>/dev/null </dev/null) || rc=$?
+  if [[ $rc != 0 ]]; then why="node exited $rc"
+  elif [[ -z "$CTX_V8" ]]; then why="it printed nothing"
+  elif [[ "$CTX_V8" == *$'\n'* ]]; then why="it printed more than one line"
+  elif [[ "$CTX_V8" == *[![:print:]]* ]]; then why="it printed a byte that is not printable ASCII"
+  elif [[ "$CTX_V8" =~ $re ]]; then return 0
+  elif [[ "$CTX_V8" =~ $long ]]; then why="a major or minor of 5 or more digits: '$CTX_V8'"
+  else why="got '$CTX_V8'"; fi
+  ctx_stop "cannot read this node's V8 version ($why)"
+}
+ctx_scan() { # called by base_list while BB_TMP still holds the baseline: sets CTX_SEEN, or CTX_SCAN_BAD (the reason)
+  local o re='^@ ([0-9]+) ([0-9]+)$'
+  CTX_SEEN=""; CTX_SCAN_BAD=""
+  o=$(tr '\000' '?' <"$BB_TMP" | awk -v scan=1 "$CTX_AWK"; printf '@ %s\n' "${PIPESTATUS[*]}") || true
+  if [[ "${o##*$'\n'}" =~ $re ]]; then
+    if [[ ${BASH_REMATCH[2]} != 0 ]]; then CTX_SCAN_BAD="scan: awk exited ${BASH_REMATCH[2]}"; return 0; fi
+    if [[ ${BASH_REMATCH[1]} != 0 ]]; then CTX_SCAN_BAD="scan: tr exited ${BASH_REMATCH[1]}"; return 0; fi
+  fi
+  case "$o" in
+    $'S 0\n@ 0 0') CTX_SEEN=0 ;;
+    $'S 1\n@ 0 0') CTX_SEEN=1 ;;
+    *) CTX_SCAN_BAD="scan: got '${o//$'\n'/, }'" ;;
+  esac
+}
+ctx_ready() { # after base_list: resolves the capability and ends the head (the NOTE, the empty line), or stops the run
+  if [[ -n "$BASE_BAD" ]]; then
+    # no list of node's own functions: judge() gives every fn the shipped reason. The empty flag only sets every CTX_*
+    # (capability absent), so its CTX_BAD is not read
+    ctx_resolve "" "$V8FL_TAB" "$CTX_V8"
+    say ""; return 0
+  fi
+  [[ -z "$CTX_SCAN_BAD" ]] || ctx_stop "cannot read the NoCell capability from the baseline ($CTX_SCAN_BAD)"
+  ctx_resolve "$CTX_SEEN" "$V8FL_TAB" "$CTX_V8"
+  [[ -z "$CTX_BAD" ]] || ctx_stop "$CTX_BAD"
+  if [[ -n "$CTX_NOTE" ]]; then say "$CTX_NOTE"; fi
+  say ""
+}
+
+if [[ $CONTEXT == 1 ]]; then ctx_v8ver; fi
 base_list
+if [[ $CONTEXT == 1 ]]; then ctx_ready; fi
 
 # ---------------------------------------------------------------------------------------------
 # diff mode: per fn, runs k = 1..R alternate before / after; judge() each side, then the length multisets
@@ -1983,8 +2214,8 @@ i=0
 for fn in "${TARGETS[@]}"; do
   max=""; [[ -z "$MAXLIST" ]] || max="${MAXES[$i]}"
   i=$((i + 1))
-  RL=()
-  for k in $(seq 1 "$RUNS"); do probe "$fn" "$k" "$DRV_DIR" "$DRV_BASE" "${fn// /-}.$k.txt"; RL+=("$PROBE_OUT"); done
+  RL=(); RC=()
+  for k in $(seq 1 "$RUNS"); do probe "$fn" "$k" "$DRV_DIR" "$DRV_BASE" "${fn// /-}.$k.txt"; RL+=("$PROBE_OUT"); RC+=("$PROBE_CTX"); done
   judge "$fn" "$max" "${RL[@]}"
   if [[ "${RL[0]}" =~ $LINE_RE ]]; then
     read -r _ n _ lens <<<"${RL[0]}"
@@ -1993,6 +2224,7 @@ for fn in "${TARGETS[@]}"; do
       while IFS= read -r l; do say "    $l bytes: $(over_limits "$l")"; done < <(distinct "$lens")
     fi
   fi
+  if [[ $CONTEXT == 1 ]]; then ctx_report "$fn"; fi
   say "  $fn: $JV -- $JWHY"
   VERDICT=$(vworst "$VERDICT" "$JV")
 done
