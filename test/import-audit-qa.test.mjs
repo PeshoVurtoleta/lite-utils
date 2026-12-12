@@ -19,6 +19,8 @@
 //                    Revert evidence: the 278f34f README.md / llms.txt (git cat-file) swapped in -> red.
 //   [qa:a6-retention control]  CLI A5 / DRIVER A6: a real-node print-8193 audit (the new W / X paths) leaves the
 //                    private TMPDIR empty. CONTROL: must pass on BOTH builds (darwin, measured majors only).
+//   [qa:a6-retention must-fail]  the same audit on a root copy whose EXIT trap keeps $TMP_DIR must fail that row's
+//                    TMPDIR check (withCase), and only that check.
 // Spawns: capSync only (spawn-cap.mjs S5). Env stripped per row; each row its own mkdtemp, removed in finally.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -61,7 +63,7 @@ function withCase(fn) {
         rmSync(dir, { recursive: true, force: true });
     }
 }
-const run = (c, args, what, cap = 120000) => capSync('/bin/bash', [ROOT, ...args],
+const run = (c, args, what, cap = 120000, root = ROOT) => capSync('/bin/bash', [root, ...args],
     { cwd: c.dir, encoding: 'utf8', env: cleanEnv(c.tmp), maxBuffer: 1 << 24 }, cap, what);
 const msg = (r) => `rc=${r.status}\n--- stdout\n${JSON.stringify(r.stdout)}\n--- stderr\n${JSON.stringify(r.stderr)}`;
 
@@ -125,7 +127,8 @@ const H_ROWS = [
         + 'globals also by lexical shadow)'],
     ['h-ciai9-77', 'Global statics,', 'C-IA-9 :77', 'each getter runs once before the baseline and once after import '
         + '(an identity check)'],
-    ['h-ciai10-gproto', ND, 'C-IA-10 GPROTO limit', 'the global object\'s own [[Prototype]] included'],
+    ['h-ciai10-gproto', ND, 'C-IA-10 GPROTO limit', 'other hidden objects not in the 11, the global '
+        + 'object\'s own [[Prototype]] included, module-private classes)'],
 ];
 for (const [id, start, what, want] of H_ROWS) {
     test(`[qa:${id}] -h section "${start}" holds the ruled text: ${what}`, () => {
@@ -134,7 +137,7 @@ for (const [id, start, what, want] of H_ROWS) {
     });
 }
 
-// ---- README / llms.txt copies of the -h NO-VERDICT causes + identity sentences (C-IA-7, A40 (2), C-IA-9) --------
+// ---- README / llms.txt copies of the -h run-loop / EAGAIN causes + identity sentences (C-IA-7, A40 (2), C-IA-9) --------
 const docFlat = (f) => flat(readFileSync(join(PKG, f), 'utf8').split('`').join(''));
 const DOC_WANT = [
     ['C-IA-7', 'a run loop that ran a different number of audits than --runs (e.g. a missing or failing seq)'],
@@ -153,12 +156,27 @@ for (const f of ['README.md', 'llms.txt']) {
 // ---- A6 retention CONTROL (both builds): a real-node audit of print-8193 leaves the private TMPDIR empty ----------
 const A6SKIP = process.platform !== 'darwin' ? `platform ${process.platform}: print-8193 is a darwin row (A29)`
     : iaRefusal(IA_MAJOR) !== null ? `node major ${IA_MAJOR} is a refusal leg (24 / 26 / 27 only)` : false;
+function a6Audit(c, root) {
+    const fx = join(HERE, 'fixtures', 'import-audit-b2', 'print-8193.mjs');
+    const r = run(c, ['--node', process.execPath, '--runs', '2', '--timeout', '15', fx], 'ia-qa a6', 180000, root);
+    assert.ok(r.status === 1 || r.status === 2, msg(r));
+    assert.match(r.stdout, /\nVERDICT (DIRTY|NO-VERDICT)\n$/, msg(r));
+}
 test('[qa:a6-retention control] CONTROL (passes on both builds): a real-node print-8193 audit, rc 1 or 2, '
     + 'private TMPDIR empty', { skip: A6SKIP }, () => {
-    withCase((c) => {
-        const fx = join(HERE, 'fixtures', 'import-audit-b2', 'print-8193.mjs');
-        const r = run(c, ['--node', process.execPath, '--runs', '2', '--timeout', '15', fx], 'ia-qa a6', 180000);
-        assert.ok(r.status === 1 || r.status === 2, msg(r));
-        assert.match(r.stdout, /\nVERDICT (DIRTY|NO-VERDICT)\n$/, msg(r));
-    });
+    withCase((c) => a6Audit(c, ROOT));
 });
+const TRAP_RM = '|| rm -rf -- \\"\\$TMP_DIR\\"; (exit';
+test('[qa:a6-retention must-fail] the same audit on a root whose EXIT trap keeps $TMP_DIR -> fails the TMPDIR check',
+    { skip: A6SKIP }, () => {
+        const parts = readFileSync(ROOT, 'latin1').split(TRAP_RM);
+        assert.equal(parts.length, 2, `EXIT trap anchor matched ${parts.length - 1} times, want 1`);
+        let kept = null;
+        assert.throws(() => withCase((c) => {
+            const root = join(c.dir, 'import-audit.sh');
+            writeFileSync(root, parts.join('|| :; (exit'), 'latin1');
+            a6Audit(c, root);
+            kept = readdirSync(c.tmp);
+        }), { name: 'AssertionError', message: /^the private TMPDIR is not empty after the row/ });
+        assert.ok(kept !== null && kept.length === 1 && kept[0].startsWith('import-audit.'), `kept: ${kept}`);
+    });

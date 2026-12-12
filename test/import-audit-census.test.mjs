@@ -920,12 +920,22 @@ describe('helper self rows', () => {
             const ctl = nbwLeft([`${process.pid} sleep`], [], 0);
             assert.ok(ctl.length === 1 && ctl[0].startsWith(`${process.pid} `),
                 `control: a live pid in the inner lines must read as left over, got [${ctl}]`);
-            for (const v of ['rel/ledger', 7, null]) {
+            for (const v of ['rel/ledger', 7, null, undefined]) {
                 assert.throws(() => H.watchdogRow(ROOT, { ledgerTo: v }),
                     { name: 'TypeError', message: `watchdogRow: ledgerTo must be an absolute path: ${String(v)}` });
             }
             assert.throws(() => H.watchdogRow(ROOT, { ledger: '/x' }),
                 { name: 'TypeError', message: 'watchdogRow: unknown option ledger (node, major, ledgerTo)' });
+            // ia-fill C: an existing ledgerTo (a file, a dangling link) is refused and left as it was
+            const stale = join(d, 'stale');
+            const dang = join(d, 'dangling');
+            writeFileSync(stale, 'old\n');
+            symlinkSync(join(d, 'nowhere'), dang);
+            for (const v of [stale, dang]) {
+                assert.throws(() => H.watchdogRow(ROOT, { ledgerTo: v }),
+                    { name: 'TypeError', message: `watchdogRow: ledgerTo already exists: ${v}` });
+            }
+            assert.deepEqual([readFileSync(stale, 'utf8'), existsSync(join(d, 'nowhere'))], ['old\n', false]);
             assert.equal(typeof sv, 'string', 'PATH is unset');
             for (let k = 1; k <= 3; k++) {
                 const o = H.pidShim(join(d, `O${k}`), sv);

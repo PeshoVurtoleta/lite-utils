@@ -11,12 +11,14 @@
 // FIFO no one writes; kill = the shim SIGKILLs itself (its FIFO already open: no watchdog involved); none = nothing;
 // forge = drain stdin to EOF, wait 1 s (node's wait has returned), write the canary tflag ($TMP_DIR/timeout.canary)
 // itself, then SIGTERM itself (rc 143: a forged tflag with a non-137 signal death).
-// Every path ends in `exec -a cat <real cat>`, so argv and PID are unchanged.
-// 6 rows: R1 bound (canary fd-1 stall, --timeout 2), R2 outside (canary fd-1 self-kill, --timeout 60), R3 run chain
+// Every path ends in `exec -a cat <real cat>`, so argv and PID are unchanged. Every name read is also logged to
+// `<ledger>.names` (H.fdNameSh): a row whose ledger is empty fails `NK-NAME: ...` with the reads, so a name the shim
+// could not read is told apart from a cat that never started (the ia-census R4 red: `ledger=[]`, cause unproven).
+// 7 rows: R1 bound (canary fd-1 stall, --timeout 2), R2 outside (canary fd-1 self-kill, --timeout 60), R3 run chain
 // (run 1 fd-3 stall, --timeout 2), R4 control (shim on, mode none -> CLEAN), R5 parity + revert: R1 / R2 / R3
 // against the pre-fix root `git show c315b02:import-audit.sh` (reachable, on origin/main) read the old text and fail
 // the new pins, R6 forge (tflag present, cat exit 143 -> outside the watchdog: the bound arm needs a 137, not any
-// signal; kills the `== 137` -> `> 128` mutant).
+// signal; kills the `== 137` -> `> 128` mutant), R7 must-fail control of NK-NAME (R4 with both name sources dead).
 // Stall rows are ordering-exact (FILLER B-1): their --node starts a fd-less sentinel in node's process group on every
 // audit.mjs run n (canary = 1, run k = k + 1), and a PATH `sleep` shim holds the watchdog's `sleep <--timeout>` (one
 // argument equal to the --timeout value; every other sleep execs /bin/sleep unchanged) after the real sleep until the
@@ -80,25 +82,14 @@ function realCat(path, bin) {
     throw new Error(`no executable cat on PATH ${path}`);
 }
 
-function shim(bin, real) {
+function shim(bin, real, names) {
     for (const p of [bin, real]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
     mkdirSync(bin, { recursive: true });
     const f = join(bin, 'cat');
     writeFileSync(f, [
         '#!/bin/bash',
         'if [[ -n "${IA_TEST_NK_MATCH:-}" && -n "${IA_TEST_NK_LEDGER:-}" && -p /dev/fd/0 ]]; then',
-        '  ia_n=""',
-        '  if [[ -L /proc/$$/fd/1 ]]; then',
-        '    ia_n=$(readlink /proc/$$/fd/1)',
-        '  else',
-        '    ia_l=/usr/sbin/lsof',
-        '    [[ -x "$ia_l" ]] || ia_l=$(command -v lsof) || ia_l=""',
-        '    if [[ -n "$ia_l" ]]; then',
-        '      while IFS= read -r ia_x; do',
-        '        case "$ia_x" in n*) ia_n=${ia_x#n} ;; esac',
-        '      done < <("$ia_l" -a -p $$ -d 1 -Fn 2>/dev/null)',
-        '    fi',
-        '  fi',
+        ...H.fdNameSh('  ', 'IA_TEST_NK_LEDGER', names),
         '  case "$ia_n" in',
         '    *"$IA_TEST_NK_MATCH")',
         '      printf \'%s %s %s\\n\' "$$" "${IA_TEST_NK_MODE:-}" "$ia_n" >> "$IA_TEST_NK_LEDGER"',
@@ -188,7 +179,7 @@ function sleepShim(bin, to, p) {
 }
 
 // one audit of a private copy of `text` with its own stub node under the cat shim; stdout + stderr merged in order
-function audit(name, text, to, mode, match) {
+function audit(name, text, to, mode, match, names = {}) {
     const dir = join(TOP, name);
     const tmp = join(dir, 'tmp');
     mkdirSync(tmp, { recursive: true });
@@ -211,7 +202,7 @@ function audit(name, text, to, mode, match) {
     writeFileSync(mod, 'export const n = 1;\n');
     const env = H.rowEnv(tmp, { IA_STUB_LOG: join(dir, 'spawns'), IA_STUB_RUN: srun, IA_TEST_NK_LEDGER: ledger,
         IA_TEST_NK_FIFO: fifo, IA_TEST_NK_MATCH: match, IA_TEST_NK_MODE: mode, IA_TEST_NK_SENT: sent });
-    shim(bin, realCat(env.PATH, bin));
+    shim(bin, realCat(env.PATH, bin), names);
     if (mode === 'stall') sleepShim(bin, String(to), { ledger, sent, fifo, fired, giveup });
     env.PATH = `${bin}:${env.PATH}`;
     const copy = join(dir, 'import-audit.sh');
@@ -234,11 +225,20 @@ function audit(name, text, to, mode, match) {
     const mruns = existsSync(srun) ? Number(readFileSync(srun, 'latin1').trim()) : 0;
     const hold = mode !== 'stall' ? null : { giveup: existsSync(giveup) ? readFileSync(giveup, 'latin1') : null,
         fired: existsSync(fired) ? readFileSync(fired, 'latin1').split('\n').filter((l) => l !== '') : [] };
-    return { status: r.status, out: String(r.stdout), wall, lines, left, mruns, hold };
+    return { status: r.status, out: String(r.stdout), wall, lines, left, mruns, hold, reads: H.nameReads(ledger) };
+}
+
+// an empty ledger is named before any other check: a name the shim could not read, or no cat on the wanted file
+function nkName(c) {
+    if (c.lines.length > 0) return;
+    const bad = H.unnamed(c.reads);
+    assert.fail(`NK-NAME: the shim logged no drain cat: ${bad !== '' ? bad : 'every name was read, none matched'}; `
+        + `reads=[${c.reads.join(' | ')}] rc=${c.status} mruns=${c.mruns}\n${c.out.slice(-2000)}`);
 }
 
 // a stall row's watchdog hold: no give-up (named, checked first), fired exactly once, for node run n
 function held(c, n) {
+    nkName(c);
     const why = `rc=${c.status} wall=${c.wall}ms ledger=[${c.lines.join(' | ')}]\n${c.out.slice(-2000)}`;
     assert.equal(c.hold.giveup, null, `NK-HOLD: the watchdog sleep shim gave up: ${c.hold.giveup}${why}`);
     assert.deepEqual(c.hold.fired, [String(n)], `NK-HOLD: the watchdog sleep shim fired for [${c.hold.fired}]\n${why}`);
@@ -246,7 +246,9 @@ function held(c, n) {
 
 // one row's reading: rc, the exact line once, last line, module runs, ledger shape, no ledger PID alive
 function check(c, want) {
-    const why = `rc=${c.status} wall=${c.wall}ms mruns=${c.mruns} ledger=[${c.lines.join(' | ')}]\n`
+    nkName(c);
+    const why = `rc=${c.status} wall=${c.wall}ms mruns=${c.mruns} ledger=[${c.lines.join(' | ')}] `
+        + `reads=[${c.reads.join(' | ')}]\n`
         + c.out.slice(-3000);
     assert.equal(c.status, want.rc, why);
     if (want.line !== undefined) assert.equal(lineCount(c.out, want.line), 1, `want once: ${want.line}\n${why}`);
@@ -324,4 +326,14 @@ test('R6 forged tflag + SIGTERM after node exit: a non-137 signal death is never
     const c = audit('r6', LIVE, 60, 'forge', '/run.canary.out');
     check(c, { rc: 2, line: L_R6, last: 'VERDICT NO-VERDICT',
         mruns: 0, ledger: '/run.canary.out', mode: 'forge' });
+});
+
+// R7: R4 with both name sources dead (no /proc link, an lsof that exits 1): the tool's reading is R4's (rc 0, CLEAN,
+// 2 runs) and the ledger is empty, the exact shape of the ia-census red; the row must fail, and say why
+test('R7 must-fail control: R4 with a shim that cannot read its fd-1 name -> fails NK-NAME, name unread', () => {
+    const c = audit('r7', LIVE, 60, 'none', '/run.canary.out', { proc: '/nonexistent/fd/1', lsof: '/usr/bin/false' });
+    assert.deepEqual([c.status, lastLine(c.out), c.mruns, c.lines], [0, 'VERDICT CLEAN', 2, []], c.out.slice(-2000));
+    assert.equal(c.reads.length, 6, `3 runs x 2 drain cats, reads=[${c.reads.join(' | ')}]`);
+    assert.throws(() => check(c, { rc: 0, last: 'VERDICT CLEAN', mruns: 2, ledger: '/run.canary.out', mode: 'none' }),
+        { name: 'AssertionError', message: /^NK-NAME: .*: fd-1 name unread in 6 of 6 shim reads \[[0-9]+ lsof 1 / });
 });

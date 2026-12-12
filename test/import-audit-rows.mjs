@@ -25,7 +25,7 @@
 // lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) -> { pass, detail } for the 7 runner-teeth rows
 // (TEETH_IDS, DELTA-B3 R1; the PC rows count via ppid1Hang(dirs)).
 import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, existsSync,
-    readdirSync, symlinkSync, realpathSync, constants } from 'node:fs';
+    readdirSync, symlinkSync, realpathSync, lstatSync, constants } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -691,7 +691,8 @@ export function bespokeRow(root, id, o = {}) {
 // pids).
 // ledgerTo (ia-census A1): an absolute path; after that PPID-1 kill and before the work dir goes, the finally copies
 // the row's own (inner) ledger there when it exists. A missing inner ledger copies nothing: the caller fails closed on
-// a missing copy. Omitted = no copy (the 950fcda behavior).
+// a missing copy. Omitted = no copy (the 950fcda behavior). A path that already exists (a dangling link too) is refused
+// before any spawn (ia-fill C): a stale file must never read as this run's copy; the copy itself is COPYFILE_EXCL.
 export function watchdogRow(root, o = {}) {
     for (const k of Object.keys(o)) {
         if (k !== 'node' && k !== 'major' && k !== 'ledgerTo') {
@@ -701,6 +702,9 @@ export function watchdogRow(root, o = {}) {
     const ledgerTo = o.ledgerTo;
     if ('ledgerTo' in o && !(typeof ledgerTo === 'string' && isAbsolute(ledgerTo))) {
         throw new TypeError(`watchdogRow: ledgerTo must be an absolute path: ${String(ledgerTo)}`);
+    }
+    if (ledgerTo !== undefined && lstatSync(ledgerTo, { throwIfNoEntry: false }) !== undefined) {
+        throw new TypeError(`watchdogRow: ledgerTo already exists: ${ledgerTo}`);
     }
     if (typeof root !== 'string' || !isAbsolute(root)) {
         throw new TypeError(`watchdogRow: root must be an absolute path: ${root}`);
@@ -727,10 +731,40 @@ export function watchdogRow(root, o = {}) {
             : bFail(id, `rc=${t.rc} sleep_left=${left} ledger_sleeps=${sleeps}`, t.out);
     } finally {
         try { if (s !== null) killMine(own37(s.ledger).filter((f) => f[1] === '1')); } finally {
-            try { if (s !== null && ledgerTo !== undefined && existsSync(s.ledger)) copyFileSync(s.ledger, ledgerTo); }
-            finally { w.done(); }
+            try {
+                if (s !== null && ledgerTo !== undefined && existsSync(s.ledger)) {
+                    copyFileSync(s.ledger, ledgerTo, constants.COPYFILE_EXCL);
+                }
+            } finally { w.done(); }
         }
     }
+}
+
+// ---- the fd-1 name read of the PATH `cat` shims (ia-fill A; import-audit-namekill / -b7stall) ---------------------
+// fdNameSh(indent, ledgerVar, o) -> the bash lines that set ia_n to the name of the shim's fd 1 (readlink
+// /proc/$$/fd/1, else lsof -Fn) and append one line per read to "$<ledgerVar>.names": `<pid> <how> <rc> <name>`
+// (how = proc | lsof | none; the name is empty when the read gave none). A shim acts only on a matching name, so
+// without this file a failed read and a cat that never started look the same (the ia-census R4 red, `ledger=[]`).
+// o.proc / o.lsof: the two sources, replaced only by the must-fail control. nameReads(ledger) -> the lines;
+// unnamed(reads) -> '' or the sentence that names every read without a name (or says that no shim read at all).
+export function fdNameSh(ind, ledgerVar, o = {}) {
+    const { proc = '/proc/$$/fd/1', lsof = '/usr/sbin/lsof' } = o;
+    return ['ia_n=""; ia_w="none 0"', `if [[ -L ${proc} ]]; then`, `  ia_n=$(readlink ${proc}); ia_w="proc $?"`,
+        'else', `  ia_l=${lsof}`, '  [[ -x "$ia_l" ]] || ia_l=$(command -v lsof) || ia_l=""',
+        '  if [[ -n "$ia_l" ]]; then', '    while IFS= read -r ia_x; do',
+        '      case "$ia_x" in n*) ia_n=${ia_x#n} ;; rc*) ia_w="lsof ${ia_x#rc}" ;; esac',
+        '    done < <("$ia_l" -a -p $$ -d 1 -Fn 2>/dev/null; printf \'rc%s\\n\' "$?")', '  fi', 'fi',
+        `printf '%s %s %s\\n' "$$" "$ia_w" "$ia_n" >> "$${ledgerVar}.names"`].map((l) => ind + l);
+}
+export function nameReads(ledger) {
+    const f = `${ledger}.names`;
+    return existsSync(f) ? readFileSync(f, 'latin1').split('\n').filter((l) => l !== '') : [];
+}
+export function unnamed(reads) {
+    if (reads.length === 0) return 'no shim read at all';
+    const bad = reads.filter((l) => !/^[1-9][0-9]* (proc|lsof) 0 \/.+$/.test(l));
+    return bad.length === 0 ? ''
+        : `fd-1 name unread in ${bad.length} of ${reads.length} shim reads [${bad.join(' | ')}]`;
 }
 
 // ---- meta rows: pure checks run against the helper module at modPath (G4 re-targets runner mutants onto a copy) ----

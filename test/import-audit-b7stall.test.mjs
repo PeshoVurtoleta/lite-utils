@@ -22,8 +22,10 @@
 // [changed]") on its canary fd-3 drain cat (fd 1 named as above, ending /run.canary.fd3, stdin a FIFO = after
 // the FIFO open) while its ledger holds fewer than IA_TEST_F1_N lines: it appends `<$$> <name>` and stalls 15 s
 // (the watchdog kills it at the 10 s bound, exit 137). Copies: the A1 anchor --timeout 60 -> 10 and the
-// recognizer 60s bound -> 10s bound, exact once each. R-census (st_run env x26, 0 msg=$( lines with the 60 s
-// bound, the recognizer once, no st_run outside self_test); R-ctl (no stall: rc 0, 0 notes); R-once (1 stall:
+// recognizer line -> recogTwin([60]): the 10s text or the shipped 60s text, exact once each (ia-fill B: a host stall
+// of any other check is re-run as the tool rules, at most one per self-test, counted apart by f1Notes). R-census
+// (st_run env x26, 0 msg=$( lines with the 60 s bound, the recognizer once, no st_run outside self_test); R-ctl (no
+// stall: rc 0, 0 notes); R-host (the l12-g1b gate red on purpose: C1 --out's canary fd-1 cat stalled once); R-once (1 stall:
 // A1 ok, 81 ok, the stderr note once, 0 on stdout); R-twice (2 stalls: A1 FAILs with the 10s drain reason, 1
 // note); R-revert (`git show 6830830:import-audit.sh`, before the retry, A1 anchor only: 1 stall FAILs A1;
 // A25: an extra FAIL passes only with the 60s texts, on 60s rows only (26 rows at 60, 2 RS rows at 9, A6 at 1
@@ -84,18 +86,7 @@ function shim(bin, real) {
     writeFileSync(f, [
         '#!/bin/bash',
         'if [[ "${IA_STUB_CANARY_NOEND:-}" == 1 && -n "${IA_TEST_B7_LEDGER:-}" && -p /dev/fd/0 ]]; then',
-        '  ia_n=""',
-        '  if [[ -L /proc/$$/fd/1 ]]; then',
-        '    ia_n=$(readlink /proc/$$/fd/1)',
-        '  else',
-        '    ia_l=/usr/sbin/lsof',
-        '    [[ -x "$ia_l" ]] || ia_l=$(command -v lsof) || ia_l=""',
-        '    if [[ -n "$ia_l" ]]; then',
-        '      while IFS= read -r ia_x; do',
-        '        case "$ia_x" in n*) ia_n=${ia_x#n} ;; esac',
-        '      done < <("$ia_l" -a -p $$ -d 1 -Fn 2>/dev/null)',
-        '    fi',
-        '  fi',
+        ...H.fdNameSh('  ', 'IA_TEST_B7_LEDGER'),
         '  case "$ia_n" in',
         '    *.fd3)',
         '      if [[ -p "${IA_TEST_B7_FIFO:-}" ]]; then',
@@ -142,7 +133,16 @@ function selftest(name, text) {
     const left = pids.filter((p) => {
         try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
     });
-    return { status: r.status, stdout: String(r.stdout), wall, lines, pids, left, tmp: readdirSync(tmp) };
+    return { status: r.status, stdout: String(r.stdout), wall, lines, pids, left, tmp: readdirSync(tmp),
+        reads: H.nameReads(ledger) };
+}
+
+// a ledger short of its stalls is named first when a shim could not read its fd-1 name or no shim read at all
+// (H.fdNameSh logs every read)
+function named(c, n) {
+    if (c.lines.length >= n) return;
+    const bad = H.unnamed(c.reads);
+    assert.equal(bad, '', `B7-NAME: ${c.lines.length} of ${n} stalls logged: ${bad}`);
 }
 
 const LIVE = readFileSync(M.ROOT, 'latin1');
@@ -150,6 +150,8 @@ let LIVE_RUN = null;
 let TWIN_RUN = null;
 const liveRun = () => (LIVE_RUN === null ? (LIVE_RUN = selftest('live', LIVE)) : LIVE_RUN);
 const failLines = (out) => out.split('\n').filter((l) => l.startsWith('FAIL '));
+// every FAIL line and its one-line tool reading (check() prints it right below): the whole output, never a tail (#245)
+const failDump = (out) => out.split('\n').filter((l) => /^(FAIL |  msg \[)/.test(l)).join('\n');
 const lastLine = (out) => { const ls = out.replace(/\n$/, '').split('\n'); return ls[ls.length - 1]; };
 
 test('A1 census: the self_test slice holds --timeout 60 x26, the B7 anchor x1, --timeout 1 x1, --timeout 9 x2', () => {
@@ -160,10 +162,11 @@ test('A1 census: the self_test slice holds --timeout 60 x26, the B7 anchor x1, -
 
 test('A2 live: B7-canary-markers reads ok under a 20 s fd-3 drain stall; rc 0, 0 FAIL, 81 checks ok', () => {
     const c = liveRun();
+    named(c, 1);
     const s = M.selftestReading(c.stdout, L_B7);
     assert.equal(s.res, 'pass', `B7 label: res ${s.res} (${s.why || s.reading}); self-test rc ${c.status}`);
+    assert.deepEqual(failLines(c.stdout), [], failDump(c.stdout));
     assert.equal(c.status, 0, c.stdout.slice(-2000));
-    assert.deepEqual(failLines(c.stdout), []);
     assert.equal(lastLine(c.stdout), 'self-test: 81 check(s) ok');
     assert.equal(c.lines.length, 1, `ledger lines [${c.lines.join(' | ')}]`);
     assert.ok(c.lines[0].endsWith('/run.canary.fd3'), `ledger line ${c.lines[0]}`);
@@ -180,6 +183,7 @@ test('A3 twin: the B7 anchor without --timeout 60 -> exactly B7-canary-markers F
     assert.equal(count(LIVE, ANCHOR), 1, 'twin anchor count');
     TWIN_RUN = selftest('twin', LIVE.split(ANCHOR).join(ANCHOR_OLD));
     const c = TWIN_RUN;
+    named(c, 1);
     assert.equal(c.status, 1, `twin self-test rc ${c.status}`);
     assert.deepEqual(failLines(c.stdout), TWIN_FAILS);
     const s = M.selftestReading(c.stdout, L_B7);
@@ -200,8 +204,16 @@ const L_A1 = 'A1: replaced prototype method record -> DIRTY (rc 1)';
 const A1_ANCHOR = 'IA_STUB_RECORD="G proto Array.map [changed]" /bin/bash "$SELF" --node "$stub" --timeout 60';
 const A1_TWIN = A1_ANCHOR.split(TOK).join(' --timeout 10');
 const RECOG = ', killed at the 60s bound)"*)';
-const RECOG_TWIN = ', killed at the 10s bound)"*)';
 const RECOG_LINE = '      case "$msg" in *"drain cat exit "*", killed at the 60s bound)"*) ;; *) break ;; esac';
+// the twins' recognizer line: the injected 10 s stalls AND the shipped bound, so the 25 other checks keep the tool's
+// one re-run (Q-LR3C-F1 (a)). Until ia-fill the twins read only the 10s text, which took that re-run away: one host
+// stall (#214: a drain cat hung 60 s, 82.1 s wall vs 22.2 s, neighbours at normal speed) reddened R-ctl at C1 --out.
+// Each other bound is an arm of its own that adds hostNote(<bound>) on stderr before NOTE, so every note is attributed.
+const hostNote = (b) => `F1 twin: re-run on the ${b}s arm`;
+const recogTwin = (bounds) => ['      case "$msg" in *"drain cat exit "*", killed at the 10s bound)"*) ;;',
+    ...bounds.map((b) => `        *"drain cat exit "*", killed at the ${b}s bound)"*) `
+        + `[[ $a != 1 ]] || printf '%s\\n' "${hostNote(b)}" >&2 ;;`), '        *) break ;; esac'].join('\n');
+const HOST_MAX = 1;
 const NOTE = 'self-test: drain cat killed at the 60s bound; re-running the check once';
 const DRAIN10 = 'protector liveness canary failed (fd 1/3 held open by a descendant (drain cat exit 0/137, '
     + 'killed at the 10s bound))';
@@ -212,34 +224,24 @@ const CI_STRICT = process.env.CI === 'true';
 const histSkip = (have) => (have === true || CI_STRICT ? false : have);
 const lineCount = (t, l) => t.split('\n').filter((x) => x === l).length;
 
-// the A1 check's canary fd-3 drain cat stalls F1_STALL_S s (after its FIFO open) while the ledger has < N lines
-function f1Shim(bin, real) {
+// the A1 check's canary fd-3 drain cat (R-host: the drain cat `sfx` of the check whose IA_STUB_RECORD is `rec`) stalls
+// F1_STALL_S s (after its FIFO open) while the ledger has < N lines
+function f1Shim(bin, real, rec = 'G proto Array.map [changed]', sfx = '/run.canary.fd3') {
     for (const p of [bin, real]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
     mkdirSync(bin, { recursive: true });
     const f = join(bin, 'cat');
     writeFileSync(f, [
         '#!/bin/bash',
-        'ia_r="G proto Array.map [changed]"',
+        `ia_r="${rec}"`,
         'if [[ "${IA_STUB_RECORD:-}" == "$ia_r" && -n "${IA_TEST_F1_LEDGER:-}" && -p /dev/fd/0 ]]; then',
         '  ia_c=0',
         '  if [[ -f "$IA_TEST_F1_LEDGER" ]]; then',
         '    while IFS= read -r _; do ia_c=$((ia_c + 1)); done < "$IA_TEST_F1_LEDGER"',
         '  fi',
         '  if [[ $ia_c -lt ${IA_TEST_F1_N:-0} ]]; then',
-        '    ia_n=""',
-        '    if [[ -L /proc/$$/fd/1 ]]; then',
-        '      ia_n=$(readlink /proc/$$/fd/1)',
-        '    else',
-        '      ia_l=/usr/sbin/lsof',
-        '      [[ -x "$ia_l" ]] || ia_l=$(command -v lsof) || ia_l=""',
-        '      if [[ -n "$ia_l" ]]; then',
-        '        while IFS= read -r ia_x; do',
-        '          case "$ia_x" in n*) ia_n=${ia_x#n} ;; esac',
-        '        done < <("$ia_l" -a -p $$ -d 1 -Fn 2>/dev/null)',
-        '      fi',
-        '    fi',
+        ...H.fdNameSh('    ', 'IA_TEST_F1_LEDGER'),
         '    case "$ia_n" in',
-        '      */run.canary.fd3)',
+        `      *${sfx})`,
         '        if [[ -p "${IA_TEST_F1_FIFO:-}" ]]; then',
         '          printf \'%s %s\\n\' "$$" "$ia_n" >> "$IA_TEST_F1_LEDGER"',
         `          read -r -t ${F1_STALL_S} _ <> "$IA_TEST_F1_FIFO" || true`,
@@ -289,21 +291,34 @@ function f1Selftest(name, text, n, shimFn = f1Shim) {
     });
     const probes = existsSync(probe) ? readFileSync(probe, 'latin1').split('\n').filter((l) => l !== '') : [];
     return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr), wall, lines, left,
-        tmp: readdirSync(tmp), probes };
+        tmp: readdirSync(tmp), probes, reads: H.nameReads(ledger) };
 }
 
-// the copy: the A1 anchor's --timeout 60 -> 10 and (recog) the recognizer's 60s bound -> 10s bound, exact once each
+// the copy: the A1 anchor's --timeout 60 -> 10 and (recog) the recognizer line -> recogTwin([60]), exact once each
 function f1Twin(text, recog) {
     assert.equal(count(text, A1_ANCHOR), 1, 'A1 anchor count');
     const t = text.split(A1_ANCHOR).join(A1_TWIN);
     if (!recog) return t;
-    assert.equal(count(t, RECOG), 1, 'recognizer count');
-    return t.split(RECOG).join(RECOG_TWIN);
+    assert.equal(count(t, RECOG_LINE), 1, 'recognizer count');
+    return t.split(RECOG_LINE).join(recogTwin([60]));
 }
 
-function f1Ledger(c, n) {
+// n injected stalls -> exactly n + h re-run notes, h = the re-runs the host caused at the shipped 60s bound (at most
+// HOST_MAX, each named on stderr by the twin's own arm), none on stdout. A host re-run is reported, never silent. Returns h.
+function f1Notes(c, n, t = null) {
+    const h = lineCount(c.stderr, hostNote(60));
+    const why = `stderr: ${c.stderr}`;
+    assert.ok(h <= HOST_MAX, `${h} host re-runs, at most ${HOST_MAX}; ${why}`);
+    assert.equal(lineCount(c.stderr, NOTE), n + h, `re-run notes, want ${n} injected + ${h} host; ${why}`);
+    assert.deepEqual([count(c.stderr, NOTE), count(c.stderr, hostNote(60))], [n + h, h], why);
+    assert.deepEqual([count(c.stdout, NOTE), count(c.stdout, hostNote(60))], [0, 0], 'a note on stdout');
+    if (h > 0 && t !== null) t.diagnostic(`${h} host stall(s) at the 60s bound, re-run once (LEDGER #214)`);
+    return h;
+}
+
+function f1Ledger(c, n, sfx = '/run.canary.fd3') {
     assert.equal(c.lines.length, n, `ledger lines [${c.lines.join(' | ')}]`);
-    for (const l of c.lines) assert.ok(l.endsWith('/run.canary.fd3'), `ledger line ${l}`);
+    for (const l of c.lines) assert.ok(l.endsWith(sfx), `ledger line ${l}`);
     assert.deepEqual(c.left, [], `ledger PIDs alive after the self-test: ${c.left.join(' ')}`);
     assert.deepEqual(c.tmp, []);
 }
@@ -319,41 +334,81 @@ test('F1 R-census: self_test holds st_run env x26, no msg=$( line with --timeout
         '[st_run env, msg=$( + --timeout 60, recognizer in slice, recognizer, st_run outside, recognizer line]');
 });
 
-test('F1 R-ctl: the 10 s copy under the shim, no stall -> rc 0, 81 checks ok, 0 re-run notes', () => {
+test('F1 R-ctl: the 10 s copy under the shim, no stall -> rc 0, 81 checks ok, 0 re-run notes but a host one', (t) => {
     const c = f1Selftest('f1-ctl', f1Twin(LIVE, true), 0);
+    assert.deepEqual(failLines(c.stdout), [], failDump(c.stdout));
     assert.equal(c.status, 0, c.stdout.slice(-2000));
-    assert.deepEqual(failLines(c.stdout), []);
     assert.equal(lastLine(c.stdout), 'self-test: 81 check(s) ok');
-    assert.equal(count(c.stderr, NOTE), 0, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stdout, NOTE), 0);
+    f1Notes(c, 0, t);
     f1Ledger(c, 0);
 });
 
-test('F1 R-once: A1 canary fd-3 drain cat stalled once past the 10 s bound -> re-run, A1 ok, 81 ok, 1 note', () => {
+// R-host: the l12-g1b gate red, on purpose: C1 --out's canary fd-1 drain cat hangs past its bound once (11 s here, on
+// an arm of its own beside the 60s one). Without the host arms this row fails exactly as the gate did:
+// `FAIL C1: --out fresh dir ...: got [2:0] want [1:1]`.
+test('F1 R-host: a host-class stall of C1 --out (canary fd-1, 11 s) in the twin -> re-run by its own arm, 81 ok, '
+    + '1 note', (t) => {
+    const TO = ' --timeout 11';
+    assert.equal(count(LIVE, OUT_ANCHOR), 1, 'C1 --out anchor count');
+    assert.equal(count(LIVE, RECOG_LINE), 1, 'recognizer count');
+    const text = LIVE.split(OUT_ANCHOR).join(OUT_ANCHOR.split(TOK).join(TO)).split(RECOG_LINE).join(recogTwin([11, 60]));
+    const c = f1Selftest('f1-host', text, 1, (b, r) => f1Shim(b, r, 'G added foo', '/run.canary.out'));
+    named(c, 1);
+    assert.deepEqual(failLines(c.stdout), [], c.stdout.slice(-3000));
+    assert.equal(c.status, 0, `self-test rc ${c.status}`);
+    assert.equal(lastLine(c.stdout), 'self-test: 81 check(s) ok');
+    assert.equal(lineCount(c.stderr, hostNote(11)), 1, `11s arm notes; stderr: ${c.stderr}`);
+    f1Notes(c, 1, t);
+    f1Ledger(c, 1, '/run.canary.out');
+    assert.ok(c.wall >= 11000 && c.wall < M.SELFTEST_CAP, `wall ${c.wall} ms`);
+});
+
+test('B7-NAME control (no spawn): a short ledger with an unread name or no read -> throws; every name read, or no stall missing -> '
+    + 'no throw', () => {
+    const ok = '12 lsof 0 /x/run.1.fd3';
+    for (const r of ['13 lsof 1 ', '13 lsof 0 ', '13 none 0 ', '13 proc 1 ']) {
+        assert.throws(() => named({ lines: [], reads: [ok, r] }, 1), (e) => e.name === 'AssertionError'
+            && e.message.startsWith(`B7-NAME: 0 of 1 stalls logged: fd-1 name unread in 1 of 2 shim reads [${r}]`), r);
+    }
+    assert.throws(() => named({ lines: [], reads: [] }, 1),
+        { name: 'AssertionError', message: /^B7-NAME: 0 of 1 stalls logged: no shim read at all/ });
+    named({ lines: [], reads: [ok, '14 proc 0 /y/run.2.fd3'] }, 1);
+    named({ lines: ['12 /x/run.1.fd3'], reads: ['13 lsof 1 '] }, 1);
+});
+
+test('F1 notes accounting (no spawn): a note with no cause, a host note with no re-run, 2 host re-runs, stdout -> throw', () => {
+    const c = (n, h, out = '') => ({ stderr: `${`${hostNote(60)}\n`.repeat(h)}${`${NOTE}\n`.repeat(n)}`, stdout: out });
+    assert.deepEqual([f1Notes(c(0, 0), 0), f1Notes(c(1, 1), 0), f1Notes(c(2, 1), 1)], [0, 1, 1]);
+    assert.throws(() => f1Notes(c(1, 0), 0), /want 0 injected \+ 0 host/);
+    assert.throws(() => f1Notes(c(0, 1), 0), /want 0 injected \+ 1 host/);
+    assert.throws(() => f1Notes(c(1, 1), 1), /want 1 injected \+ 1 host/);
+    assert.throws(() => f1Notes(c(2, 2), 0), /2 host re-runs, at most 1/);
+    assert.throws(() => f1Notes(c(0, 0, `${NOTE}\n`), 0), /a note on stdout/);
+});
+
+test('F1 R-once: A1 canary fd-3 drain cat stalled once past the 10 s bound -> re-run, A1 ok, 81 ok, 1 note', (t) => {
     const c = f1Selftest('f1-once', f1Twin(LIVE, true), 1);
+    named(c, 1);
     const s = M.selftestReading(c.stdout, L_A1);
     assert.equal(s.res, 'pass', `A1 label: res ${s.res} (${s.why || s.reading}); self-test rc ${c.status}`);
+    assert.deepEqual(failLines(c.stdout), [], failDump(c.stdout));
     assert.equal(c.status, 0, c.stdout.slice(-2000));
-    assert.deepEqual(failLines(c.stdout), []);
     assert.equal(lastLine(c.stdout), 'self-test: 81 check(s) ok');
-    assert.equal(lineCount(c.stderr, NOTE), 1, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stderr, NOTE), 1, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stdout, NOTE), 0);
+    f1Notes(c, 1, t);
     f1Ledger(c, 1);
     assert.ok(c.wall >= 10000 && c.wall < M.SELFTEST_CAP, `wall ${c.wall} ms`);
 });
 
-test('F1 R-twice: stalled on both attempts -> A1 FAILs with the 10s drain reason, 1 FAILED (80 ok), 1 note', () => {
+test('F1 R-twice: stalled on both attempts -> A1 FAILs with the 10s drain reason, 1 FAILED (80 ok), 1 note', (t) => {
     const c = f1Selftest('f1-twice', f1Twin(LIVE, true), 2);
+    named(c, 2);
     assert.equal(c.status, 1, `self-test rc ${c.status}`);
     assert.deepEqual(failLines(c.stdout), A1_FAILS);
     const s = M.selftestReading(c.stdout, L_A1);
     assert.equal(s.res, 'fail', `A1 label: res ${s.res} (${s.why})`);
     assert.ok(s.reading.includes(DRAIN10), `A1 reading: ${s.reading}`);
     assert.equal(lastLine(c.stdout), 'self-test: 1 check(s) FAILED (80 ok)');
-    assert.equal(lineCount(c.stderr, NOTE), 1, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stderr, NOTE), 1, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stdout, NOTE), 0);
+    f1Notes(c, 1, t);
     f1Ledger(c, 2);
     assert.ok(c.wall >= 20000 && c.wall < M.SELFTEST_CAP, `wall ${c.wall} ms`);
 });
@@ -427,6 +482,7 @@ test(`F1 R-revert: the ${F1_OLD_SHA} root (no re-run), A1 at 10 s, one stall -> 
         assert.deepEqual([count(F1_OLD, 'st_run'), count(F1_OLD, RECOG)], [0, 0], 'the pinned root already re-runs');
         const text = f1Twin(F1_OLD, false);
         const c = f1Selftest('f1-revert', text, 1);
+        named(c, 1);
         const d = dumpExtras(revertExtras(c.stdout));
         assert.equal(c.status, 1, `self-test rc ${c.status}; ${d}`);
         revertOracle(c.stdout, text);
@@ -546,18 +602,7 @@ function resetShim(bin, real) {
         'if [[ "${IA_STUB_RECORD:-}" == "G added foo" ]]; then ia_k=o; fi',
         'if [[ "${IA_STUB_DRIFT_RUN:-}" == 3 ]]; then ia_k=n; fi',
         'if [[ -n "$ia_k" && -n "${IA_TEST_F1_LEDGER:-}" && -p /dev/fd/0 ]]; then',
-        '  ia_n=""',
-        '  if [[ -L /proc/$$/fd/1 ]]; then',
-        '    ia_n=$(readlink /proc/$$/fd/1)',
-        '  else',
-        '    ia_l=/usr/sbin/lsof',
-        '    [[ -x "$ia_l" ]] || ia_l=$(command -v lsof) || ia_l=""',
-        '    if [[ -n "$ia_l" ]]; then',
-        '      while IFS= read -r ia_x; do',
-        '        case "$ia_x" in n*) ia_n=${ia_x#n} ;; esac',
-        '      done < <("$ia_l" -a -p $$ -d 1 -Fn 2>/dev/null)',
-        '    fi',
-        '  fi',
+        ...H.fdNameSh('  ', 'IA_TEST_F1_LEDGER'),
         '  ia_v=0; ia_o=0; ia_c=0',
         '  if [[ -f "$IA_TEST_F1_LEDGER" ]]; then',
         '    while IFS= read -r ia_x; do',
@@ -593,23 +638,22 @@ function resetShim(bin, real) {
     accessSync(f, constants.X_OK);
 }
 
-// the copy: the three stalled sites' --timeout 60 -> 10 and the recognizer's 60s bound -> 10s bound, exact once each
+// the copy: the three stalled sites' --timeout 60 -> 10 and the recognizer line -> recogTwin([60]), exact once each
 function resetTwin(text) {
     let t = text;
-    for (const a of [NF_ANCHOR, OUT_ANCHOR, NUL_ANCHOR, RECOG]) assert.equal(count(t, a), 1, `anchor count: ${a}`);
+    for (const a of [NF_ANCHOR, OUT_ANCHOR, NUL_ANCHOR, RECOG_LINE]) assert.equal(count(t, a), 1, `anchor count: ${a}`);
     for (const a of [NF_ANCHOR, OUT_ANCHOR, NUL_ANCHOR]) t = t.split(a).join(a.split(TOK).join(' --timeout 10'));
-    return t.split(RECOG).join(RECOG_TWIN);
+    return t.split(RECOG_LINE).join(recogTwin([60]));
 }
 
 test('F1 R-reset: NF-v26 run.1.fd3, C1 --out run.2.fd3, nullctl canary fd-1 stalled once each (10 s) -> every '
-    + 're-run starts reset: 81 ok, 3 notes', () => {
+    + 're-run starts reset: 81 ok, 3 notes', (t) => {
     const c = f1Selftest('f1-reset', resetTwin(LIVE), 0, resetShim);
+    named(c, 3);
     assert.deepEqual(failLines(c.stdout), [], c.stdout.slice(-3000));
     assert.equal(c.status, 0, `self-test rc ${c.status}`);
     assert.equal(lastLine(c.stdout), 'self-test: 81 check(s) ok');
-    assert.equal(lineCount(c.stderr, NOTE), 3, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stderr, NOTE), 3, `stderr: ${c.stderr}`);
-    assert.equal(count(c.stdout, NOTE), 0);
+    f1Notes(c, 3, t);
     assert.deepEqual(c.probes, [], 'a stale --out run.2.fd3 sat beside the re-run (st_rm reset)');
     assert.deepEqual(RESET_SFX.map((x) => c.lines.filter((l) => l.endsWith(x)).length), [1, 1, 1],
         `ledger lines [${c.lines.join(' | ')}]`);

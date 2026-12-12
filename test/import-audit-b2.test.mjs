@@ -4,12 +4,12 @@
 // This file is NOT in the census H.FILES list and its ids are not ROW_FILE ids. Spawns: toolRun (capSync) only, no raw cap.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IA_MAJOR } from './ia-live.mjs';
-import { FIX, IA_ROW, toolRun } from './import-audit-rows.mjs';
+import { FIX, IA_ROW, toolRun, workDir } from './import-audit-rows.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', 'import-audit.sh');
@@ -41,11 +41,18 @@ function row2(id, majors, title, fn, extraSkip = false) {
         } catch (e) { FAILED2.push(id); throw e; }
     });
 }
-function run2(file, what, extra = []) {
-    const t = toolRun(ROOT, { args: ['--runs', '2', '--timeout', '15', ...extra, file], mode: 'null', what });
-    assert.equal(t.refused, false, `${what}: refusal leg on a measured major`);
-    assert.equal(t.err, '', `${what}: ${t.err}`);
-    return { out: t.out, rc: t.rc, lines: t.out.split('\n') };
+// every audit runs in its own work dir and must leave its TMPDIR empty (ia-fill C; must-fail: [b2-tmp control])
+function run2(file, what, extra = [], root = ROOT) {
+    const work = workDir();
+    try {
+        const t = toolRun(root, { args: ['--runs', '2', '--timeout', '15', ...extra, file], mode: 'null', what, work });
+        assert.equal(t.refused, false, `${what}: refusal leg on a measured major`);
+        assert.equal(t.err, '', `${what}: ${t.err}`);
+        assert.deepEqual(readdirSync(work.tmp), [], `${what}: the private TMPDIR is not empty after the audit`);
+        return { out: t.out, rc: t.rc, lines: t.out.split('\n') };
+    } finally {
+        work.done();
+    }
 }
 const recs = (lines) => lines.filter((l) => /^ {2}[GHPELM] /.test(l));
 const nov = (lines) => lines.filter((l) => /^ {2}NO-VERDICT/.test(l));
@@ -228,6 +235,23 @@ row2('b2:A5:disallow-codegen', MAJ, '--v8-flags --disallow-code-generation-from-
     assert.ok(a.lines.includes('VERDICT NO-VERDICT'), dump(a));
     assert.deepEqual(nov(a.lines), ['  NO-VERDICT -- protector liveness canary failed (driver exited 1)'], dump(a));
 });
+
+const TRAP_RM = '|| rm -rf -- \\"\\$TMP_DIR\\"; (exit';
+test('[b2-tmp control] a root whose EXIT trap keeps $TMP_DIR fails the TMPDIR check of run2',
+    { skip: IA_ROW !== undefined ? `IA_ROW=${IA_ROW}: B2 rows run only in a full run`
+        : !eligible(MAJ) ? `node major ${IA_MAJOR} not in {${MAJ}}` : false }, () => {
+        const parts = ROOT_TEXT.split(TRAP_RM);
+        assert.equal(parts.length, 2, `EXIT trap anchor matched ${parts.length - 1} times, want 1`);
+        const w = workDir();
+        try {
+            const root = join(w.dir, 'import-audit.sh');
+            writeFileSync(root, parts.join('|| :; (exit'), 'latin1');
+            assert.throws(() => run2(join(B2, 'lex-control-1plus1.mjs'), '[b2-tmp control]', [], root),
+                { name: 'AssertionError', message: /^\[b2-tmp control\]: the private TMPDIR is not empty/ });
+        } finally {
+            w.done();
+        }
+    });
 
 test('[lanes-b2] IA-B2 rows: executed == eligible, 0 FAIL', () => {
     const want = IDS2.filter(([, m, x]) => IA_ROW === undefined && eligible(m) && x === false).map(([id]) => id);
