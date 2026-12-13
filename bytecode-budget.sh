@@ -161,8 +161,10 @@
 #   nocell=- (never 0) when this node has no NoCell opcodes or its V8 <major>.<minor> is not in the census; one NOTE
 #   line in the head says which. Limits:
 #   ctx counts the function context only: the size of a block context is not in the bytecode.
-#   A context change is seen only in a function that owns the context and is in --fn: a function that only uses the
-#   shifted slots reads the same.
+#   A context that grows shows in ctx only for the function that owns it, if that one is in --fn. A function that only
+#   uses that context reads the same ctx. Its len can change when a slot number needs a wide operand on one side, a
+#   context between the two appears or goes away, or a variable it uses turns from var to let / const or back (reg can
+#   move then too). On node 26 / 27 its nocell can change when the context passes --function-context-cells-max-size.
 #   nocell is a static hazard count: it makes no claim that the cell path never allocates.
 #   reg does not show a short-Star loss when Register count is already past 16.
 #   star16 is report-only: no value of it sets the verdict or the exit code.
@@ -437,7 +439,8 @@ END { bad = n - good; print n + 0, bad + 0, (out == "" ? "-" : out) }
 # or B <code> [detail]. A glued header prints B glued, a length line with no header line right above it B orphan, a
 # fn header not followed by its length line B nolen. The first code a record hits wins: reg-missing / reg-dup /
 # reg-bad and frame-missing / frame-dup / frame-bad (Register count, Frame size: once each, 1..9 digits, ahead of the
-# first instruction), gap (instruction offsets chain from 0), opcode (the token after the hex byte pairs is not
+# first instruction), gap (instruction offsets chain from 0; a line whose source position marker is not one V8
+# prints, `<n>` and S>, E>, s> or e>, is not read, so the chain breaks), opcode (the token after the pairs is not
 # ^[A-Z][A-Za-z0-9_]*(.Wide|.ExtraWide)?), eval, with, newfnctx (CallRuntime [NewFunctionContext]), twoctx (a second
 # CreateFunctionContext*), unlisted <op> (a name holding "context", any case, not in -v ops), nocap-nocell (a NoCell
 # store while -v cap is not 1), operand; at the end noins (no instruction line) and trunc (last offset + its bytes
@@ -450,7 +453,7 @@ END { bad = n - good; print n + 0, bad + 0, (out == "" ? "-" : out) }
 CTX_AWK='
 function cx_tok(t,   p, q, k, m) {
   if (!match(t, /0x[0-9a-fA-F]+ @ +[0-9]+ : /)) return 0
-  if (substr(t, 1, RSTART - 1) !~ /^ *([0-9]+ [A-Z]> +)?$/) return 0
+  if (substr(t, 1, RSTART - 1) !~ /^ *([0-9]+ [SEse]> +)?$/) return 0
   q = substr(t, RSTART, RLENGTH); sub(/^0x[0-9a-fA-F]+ @ +/, "", q); sub(/ : $/, "", q); CO = q + 0
   q = substr(t, RSTART + RLENGTH); m = length(q); CB = 0
   for (k = 0; k < m; k += 3) { if (substr(q, 1, 3) !~ /^[0-9a-f][0-9a-f] $/) break; CB++; q = substr(q, 4) }
@@ -1838,6 +1841,47 @@ EOF
     "$(printf '0 0 none [] [no V8 flag table (--v8-options rows) to read the capability from]#%.0s' 1 2 3)"
   check "ctx: S-10 resolve is pure bash (PATH set to a missing dir: the same result)" \
     "$(PATH=/nonexistent-ctx-resolve; cr 0 "$cxtf" 14.6.202.34-node.28)" '1 1 14.6 [] []'
+  # position markers (rows of l12-ctxfix, after the L12 G1 rows)
+  # the first 27 bytes of a for-of loop's dump (its next() call has the marker s>); the length line is set to 27
+  { hdr pickEach 36b86561bcf9; cat <<'EOF'
+Bytecode length: 27
+Parameter count 2
+Register count 15
+Frame size 120
+   68 S> 0x148628b4b40 @    0 : 86 00             CreateEmptyArrayLiteral FBV[0]
+         0x148628b4b42 @    2 : d2                Star0
+   90 S> 0x148628b4b43 @    3 : bf 03 01 03       GetIterator a0, FBV[1], FBV[3]
+         0x148628b4b47 @    7 : ce                Star4
+         0x148628b4b48 @    8 : 33 f5 00 05       GetNamedProperty r4, [0:"next"], FBV[5]
+         0x148628b4b4c @   12 : cf                Star3
+         0x148628b4b4d @   13 : 12                LdaFalse
+         0x148628b4b4e @   14 : cc                Star6
+         0x148628b4b4f @   15 : 10                LdaTheHole
+         0x148628b4b50 @   16 : c9                Star9
+         0x148628b4b51 @   17 : 1b ff ef          Mov <context>, r10
+         0x148628b4b54 @   20 : 11                LdaTrue
+         0x148628b4b55 @   21 : cc                Star6
+   85 s> 0x148628b4b56 @   22 : 66 f6 f5 07       CallProperty0 r3, r4, FBV[7]
+         0x148628b4b5a @   26 : cd                Star5
+EOF
+  } >"$d/cxlows"
+  ci 3 '   85 s> 0x1 @ 0 : 27 02    StaCurrentContextSlotNoCell [2]' '         0x3 @ 2 : b7    Return' >"$d/cxlownc"
+  # e>: node 26 / 27 hold the string next to s>; no live dump has shown one
+  ci 3 '   85 e> 0x1 @ 0 : 27 02    StaCurrentContextSlotNoCell [2]' '         0x3 @ 2 : b7    Return' >"$d/cxlowne"
+  check "ctx: S-3 a line with the position marker s> or e> is read (a V8 14.6 for-of dump; a NoCell store)" \
+    "$(cx "$d/cxlows" pickEach 1 1 1)#$(cx "$d/cxlownc" f 1 1 1)#$(cx "$d/cxlowne" f 1 1 1)" \
+    'R 27 0 0 0 15 120 0 -#R 3 0 1 1 1 8 0 0:2#R 3 0 1 1 1 8 0 0:2'
+  check "ctx: S-9 scan=1 behind the position marker s> or e>: the NoCell op is seen -> S 1" \
+    "$(awk -v scan=1 "$CTX_AWK" "$d/cxlownc")#$(awk -v scan=1 "$CTX_AWK" "$d/cxlowne")" 'S 1#S 1'
+  for x in '85 es>' '85 SS>' '85 s >' '85 ss>' '85 s' '85 >' '85 s>>' 's>' '85s>'; do
+    ci 3 '   84 S> 0x1 @ 0 : 0c    LdaZero' "   $x 0x2 @ 1 : 0c    LdaZero" '         0x3 @ 2 : b7    Return'
+  done >"$d/cxmark"
+  check "ctx: S-3 a malformed position marker (es> SS> 's >' ss> s > s>>, no number, 85s>) is not read -> B gap" \
+    "$(cx "$d/cxmark" f 1 1 1)" 'B gap|B gap|B gap|B gap|B gap|B gap|B gap|B gap|B gap'
+  ci 3 '   84 S> 0x1 @ 0 : 0c    LdaZero' '   85 X> 0x2 @ 1 : 0c    LdaZero' '         0x3 @ 2 : b7    Return' \
+    >"$d/cxmarkx"
+  check "ctx: S-3 a capital that is not S or E (X>) is an unknown position marker: not read -> B gap" \
+    "$(cx "$d/cxmarkx" f 1 1 1)" 'B gap'
   rm -rf "$d"; echo
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
