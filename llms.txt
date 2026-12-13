@@ -204,7 +204,8 @@ generalizations, as multisets)? Attributed per function; unattributed instabilit
   verdict; by default they are REPORTED and never move it), `--runs N` (2..20, default 3), `--out DIR` (keeps
   `DIR/report.txt` and `DIR/raw/<side>/run.<k>.{log,out}`). `--v8-flags` also refuses any flag whose name contains
   `sparkplug`, `concurrent-recompilation` or `stress-concurrent-inlining` (the tool pins them; message `shape-diff:
-  --v8-flags must not set <flag>: conflicts with ...`), exit 2.
+  --v8-flags must not set <flag>: conflicts with ...`), and `--disallow-developer-only-features` (it turns off the V8
+  trace flags this tool reads), exit 2.
 - CLI: an empty value for any value option (`--fn`, `--runs`, `--node`, `--v8-flags`, `--out`) is refused at its argv
   position (`<opt> must not be empty`). `--runs` takes 1-2 decimal digits (`09` is 9; `024` is refused in your
   spelling). An unknown option gets a did-you-mean hint (`--outt` -> `(did you mean --out?)`).

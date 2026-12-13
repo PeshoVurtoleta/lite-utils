@@ -1,4 +1,4 @@
-// test/shape-diff-live.test.mjs -- ../shape-diff.sh on REAL node spawns (1.2.0 G-L B1 + B2, PLAN-SD-L tasks 1, 2: S1..S9, L1..L7, C1).
+// test/shape-diff-live.test.mjs -- ../shape-diff.sh on REAL node spawns (1.2.0 G-L B1 + B2, PLAN-SD-L tasks 1, 2: S1..S9, L1..L8, C1).
 // ORACLE: the 27 assertions of research/shape-diff/probes/run-probes.sh (the BEFORE the prototype was proven on), one
 // test per run-probes section S1..S9, each assertion named by its run-probes label; never a fresh run of the tool.
 // S1 differs from run-probes on purpose (PLAN-SD-L task 1): it runs the ROOT with --out and reads raw/before/run.1.{log,out};
@@ -29,6 +29,9 @@
 // the driver dies on CodeKind::BASELINE, tool rc 2; major >= 24: >= 1 ^ code-creation line) and L1 red (6 flags).
 // L7: M7 (`|*sparkplug*)` -> `)` in the --v8-flags case arm, exact-once) lets --always-sparkplug through: no refusal
 // line and the logging --node wrapper sees spawns carrying the flag (SPEC A14 (ii)); the root refuses with 0 spawns.
+// L8: M8 (the --disallow-developer-only-features case arm removed, exact-once; F-DEVFLAG). (a) every node: the root refuses
+// the dash and the underscore form with 0 spawns, the M8 copy does not. (b) only where the node's --v8-options lists the
+// flag (V8 15.6, v27.0.0-alpha.0.1.0), else a named skip: the M8 copy reads the elements Smi -> Double pair SAME with it.
 // C1 (spawn-free, REVIEW-GL-B1-r1 NIT 3): the codes-only tier checkers (what CI's latest-per-major legs run) throw on
 // synthetic fail-open results and pass the good ones.
 // Spawns: capSync only, 300000 ms per tool run, 60000 ms per direct node spawn (nominal; the timeout is named first, law 1).
@@ -526,6 +529,68 @@ test('L7 M7 (the *sparkplug* case arm removed from a root copy): --always-sparkp
         assert.equal(mut.r.out.split('\n').filter((l) => l.includes('must not set --always-sparkplug')).length, 0, 'M7: no refusal line\n' + mut.r.out);
         assert.ok(mut.spawns.length > 0, 'M7: the wrapper node is spawned (spawns > 0)');
         assert.ok(mut.spawns.some((l) => l.split(' ').includes('--always-sparkplug')), 'M7: a node spawn carries --always-sparkplug\n' + mut.spawns.join('\n'));
+    } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+// The flag turns off --trace-elements-transitions and --trace-generalization on a V8 that has it: two empty streams.
+const DEVFLAG = '--disallow-developer-only-features';
+const M8_ARM = `      ${DEVFLAG})\n        die "--v8-flags must not set $f: it turns off the V8 trace flags this tool reads" ;;\n`;
+
+test(`L8 M8 (a) (the ${DEVFLAG} case arm removed from a root copy): the root refuses the dash and the underscore form with 0 spawns; the copy does not (every node)`, { skip }, () => {
+    const b = driver('addf-before.mjs');
+    const d = priv('l8a');
+    try {
+        assert.ok(!d.includes('\'') && !NODE.includes('\''), 'wrapper paths hold no single quote');
+        const run = (root, flag, tag) => {
+            const wrap = join(d, 'node-' + tag);
+            const log = join(d, 'spawns-' + tag + '.log');
+            writeFileSync(wrap, WRAP.split('@LOG@').join(log).split('@NODE@').join(NODE));
+            chmodSync(wrap, 0o755);
+            const r = tool(['--v8-flags', flag, '--fn', 'mk', b, b], `--v8-flags ${flag} (${tag})`, root, wrap);
+            return { r, spawns: spawnLog(log) };
+        };
+        const forms = [['dash', DEVFLAG], ['underscore', '--disallow_developer_only_features'], ['second', '--maglev ' + DEVFLAG], ['first', DEVFLAG + ' --maglev']];
+        const refusal = (flags) => `shape-diff: --v8-flags must not set ${flags.split(' ').find((f) => f !== '--maglev')}: it turns off the V8 trace flags this tool reads`;
+        const lines = (r, flag) => r.out.split('\n').filter((l) => l === refusal(flag)).length;
+        for (const [form, flag] of forms) {
+            const base = run(ROOT, flag, 'root-' + form);
+            assert.equal(lines(base.r, flag), 1, `root: the refusal line exactly once (${form} form)\n` + base.r.out);
+            assert.equal(base.r.status, 2, `root: ${flag} refused (rc 2)\n` + base.r.out);
+            assert.equal(base.spawns.length, 0, `root: 0 node spawns before the refusal (law 3) (${form} form)`);
+        }
+        const root8 = join(d, 'shape-diff.sh');
+        writeFileSync(root8, edit1(readFileSync(ROOT, 'utf8'), M8_ARM, '', 'M8'));
+        for (const [form, flag] of forms) {
+            const mut = run(root8, flag, 'm8-' + form);
+            assert.equal(lines(mut.r, flag), 0, `M8: no refusal line (${form} form)\n` + mut.r.out);
+            assert.ok(mut.spawns.length > 0, `M8: the wrapper node is spawned (spawns > 0) (${form} form)`);
+        }
+    } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+// The pair of mocks/shape-diff/elements-smi-to-double: the array stays PACKED_SMI, or goes PACKED_SMI -> PACKED_DOUBLE.
+function smiDouble(value) {
+    return `function mk(i) {\n  const a = [1, 2, 3];\n  a[0] = ${value};\n  return a[0];\n}\nlet s = 0;\nfor (let i = 0; i < 20000; i++) s += mk(i);\nif (s === -1) console.log(s);\n`;
+}
+
+test(`L8 M8 (b) (the arm removed): elements Smi -> Double reads SAME with ${DEVFLAG}, DIFF without it (only a node that lists the flag) (${TIER})`, { skip }, (t) => {
+    const opts = nodeRun(['--v8-options'], '--v8-options');
+    assert.equal(opts.status, 0, '--v8-options exits 0\n' + opts.out.slice(0, 400));
+    const lists = (flag) => opts.out.split('\n').some((l) => l.trim().split(' ')[0] === flag);
+    assert.ok(lists('--trace-elements-transitions'), '--v8-options is readable: it lists --trace-elements-transitions');
+    if (!lists(DEVFLAG)) { t.skip(`node ${process.version}: --v8-options does not list ${DEVFLAG}`); return; }
+    const d = priv('l8b');
+    try {
+        const root8 = join(d, 'shape-diff.sh');
+        writeFileSync(root8, edit1(readFileSync(ROOT, 'utf8'), M8_ARM, '', 'M8'));
+        const b = join(d, 'smi.mjs');
+        const a = join(d, 'double.mjs');
+        writeFileSync(b, smiDouble('i | 0'));
+        writeFileSync(a, smiDouble('i + 0.5'));
+        const without = tool(['--fn', 'mk', b, a], 'M8 copy, Smi -> Double', root8);
+        differCode(without, 1, 'M8 copy without the flag');
+        const withFlag = tool(['--v8-flags', DEVFLAG, '--fn', 'mk', b, a], `M8 copy, Smi -> Double, ${DEVFLAG}`, root8);
+        sameCode(withFlag, 'M8 copy with the flag (the wrong SAME the arm prevents)');
     } finally { rmSync(d, { recursive: true, force: true }); }
 });
 

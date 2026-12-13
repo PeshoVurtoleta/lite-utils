@@ -761,7 +761,7 @@ Defaults and limits:
 | `deopt-diff` | 3 | 2..20 | |
 | `ic-diff` | 3 | 2..20 | |
 | `code-size-diff` | 3 | 2..20 | `--fn LIST` is required; `--tiers` default `turbo,maglev` where Maglev is on by default, else `turbo`; `--v8-flags` also refuses `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and any `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag |
-| `shape-diff` | 3 | 2..20 | `--fn LIST` is required; transitions REPORTED only unless `--include-transitions`; `--v8-flags` also refuses any `*sparkplug*` flag |
+| `shape-diff` | 3 | 2..20 | `--fn LIST` is required; transitions REPORTED only unless `--include-transitions`; `--v8-flags` also refuses any `*sparkplug*` flag and `--disallow-developer-only-features` |
 | `import-audit` | 2 | 2..20 | `--timeout` is 15 s, range 1..300; majors 24, 26 and 27 only (any other major is refused exit 2 right after `node --version`) |
 | `inlining-budget-diff` | 3 | 2..50 | `--tiers turbo,maglev`; `--fn` `$ME`, else `m0`; `--out` `$OUTDIR`, else `$TMPDIR/inl-diff-<timestamp>` |
 

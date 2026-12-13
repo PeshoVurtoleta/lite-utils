@@ -5,6 +5,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- shape-diff (F-DEVFLAG): `--v8-flags --disallow-developer-only-features` could give a wrong SAME. On a V8 that has the
+  flag it turns off `--trace-elements-transitions` and `--trace-generalization`, so the tool read two empty streams: a
+  PACKED_SMI -> PACKED_DOUBLE elements change, DIFF without the flag, read SAME with it. Seen on node
+  v27.0.0-alpha.0.1.0 (V8 15.6); node 22.23.5, 24.22.3 and 26.13.1 do not have the flag. Now the flag, in the dash or
+  the underscore form, is refused on every node, exit 2, before any node spawn: `shape-diff: --v8-flags must not set
+  <flag>: it turns off the V8 trace flags this tool reads`. The `-h` text, README and llms.txt name it. Root
+  `shape-diff.sh` sha256-8 31d6ac87 -> 7d8db05d; `--self-test` stays 314 checks. Two new tests in
+  `test/shape-diff-live.test.mjs` (repo-only): the refusal, and the wrong SAME on a root copy without it (only a node
+  that has the flag, else a named skip).
+
 ## [1.5.2] - 2026-12-11
 
 Patch: allocation-diff no longer reads a GC that lands between the guard's last profiler stop and the exit fence as a

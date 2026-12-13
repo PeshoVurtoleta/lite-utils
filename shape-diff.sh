@@ -18,7 +18,8 @@
 #                          --no-concurrent-sparkplug --no-node-snapshot. Accepted: V8 flags this node
 #                          lists in --v8-options -- bool as --flag or --no-flag (never --noflag), numeric
 #                          as --flag=N -- except log / trace / print / prof / perf / dump / snapshot / file
-#                          flags and *sparkplug* / *concurrent-recompilation* / *stress-concurrent-inlining*.
+#                          flags, *sparkplug* / *concurrent-recompilation* / *stress-concurrent-inlining* and
+#                          --disallow-developer-only-features (it turns off the V8 trace flags this tool reads).
 #                          Refused, exit 2 at the latest after one --v8-options read and before any measured
 #                          run: every node option (--run, --test, --watch, --check, --inspect, --cpu-prof,
 #                          --snapshot-blob, ...), every string-valued V8 flag, and the tool's own flags above.
@@ -4169,6 +4170,8 @@ if [[ $SEEN_V8 -eq 1 ]]; then
     case "$g" in
       *stress-concurrent-inlining*|*concurrent-recompilation*|*sparkplug*)
         die "--v8-flags must not set $f: conflicts with script's synchronous --no-sparkplug / --no-concurrent-recompilation flags" ;;
+      --disallow-developer-only-features)
+        die "--v8-flags must not set $f: it turns off the V8 trace flags this tool reads" ;;
       --require*|--import*|--loader*|--experimental-loader*|--env-file*|--experimental-config-file*|--experimental-default-config-file*|--eval*|--print*)
         die "--v8-flags must not set $f: node preload/eval/print flag is refused" ;;
     esac
