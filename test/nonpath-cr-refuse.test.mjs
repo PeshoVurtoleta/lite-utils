@@ -504,9 +504,10 @@ test('A6: 0 --out dirs created across the 127 live rows', { skip }, () => {
 
 
 // ---- A3 self-test counts (PLAN section 2: "Self-test counts do not change") ----
-const COUNT = { [AD]: 106, [BB]: 119, [DD]: 107, [IC]: 85, [IBD]: 113 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106)
+const COUNT = { [AD]: 106, [BB]: 119, [DD]: 114, [IC]: 85, [IBD]: 113 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106)
 // L12 G1 (C-ROWS): live bb + 50 offline ctx: rows (69 -> 119); 861f3d3 predates them, so OLD_COUNT keeps [BB]: 69
-const OLD_COUNT = { ...COUNT, [AD]: 83, [BB]: 69, [IC]: 83, [IBD]: 92 }; // 861f3d3 predates the Q-ADZ-NC (a) self-test rows 84 / 85 and the b123 rows
+// L9 G1: live dd + 7 marking parser rows (107 -> 114); 861f3d3 predates them, so OLD_COUNT keeps [DD]: 107
+const OLD_COUNT = { ...COUNT, [AD]: 83, [BB]: 69, [DD]: 107, [IC]: 83, [IBD]: 92 }; // 861f3d3 predates the Q-ADZ-NC (a) self-test rows 84 / 85 and the b123 rows
 // fv1-132 B1: ibd 92 -> 101, B2: 101 -> 113; 861f3d3's ibd count is 92
 function selfTest(root, what) {
     const d = mk('st'); const cwd = join(d, 'cwd'), tmp = join(d, 'tmp'); mkdirSync(cwd); mkdirSync(tmp);
