@@ -1,8 +1,12 @@
-// test/bytecode-budget-context-rows.mjs -- L12 G2a B2 (C-ROW): the fake node, the awk / tr shims, the runner and
-// the row
+// test/bytecode-budget-context-rows.mjs -- L12 G2a B2 (C-ROW) + G2b B2: the fake node, the awk / tr shims, the runner
+// and the row
 // checker of the --context e2e rows. Exports runCtxRow(scriptPath, rowId) -> { res, reading } (+ .off for a pair),
-// expectOf(rowId), checkLabel, ROW_IDS, RF_IDS. Oracle: PLAN-G2a-v4 s2 / s5 and test/fixtures/bytecode-budget-context/
-// (EXPECT.tsv, argv-*.txt, hand-counted bodies; see its README.md), never the implementation.
+// expectOf(rowId), checkLabel, ROW_IDS, RF_IDS, DIFF_IDS. Oracle: PLAN-G2a-v4 s2 / s5, PLAN-G2b-v4 (ASSERTIONS) and
+// test/fixtures/bytecode-budget-context/ (EXPECT.tsv, EXPECT-diff.tsv, argv-*.txt, hand-counted bodies; see its
+// README.md), never the implementation.
+// G2b: DIFF_IDS are the 12 --diff --context runs (pair, file and ref mode); they are NOT in ROW_IDS, so the report
+// tests keep their 85 labels. The fake node prefixes the COUNT / body / drv keys with `before.` / `after.` when its cwd
+// is a directory named before / after (else empty: the report rows are unchanged).
 // One run = one private dir P: P/tmp (the script's TMPDIR, asserted empty), P/state (config + counters), P/bin (the
 // awk / tr shims), P/w (cwd), P/node (the fake), P/out (--out). capSync only; no kill timers; no endless loops.
 import { capSync } from './spawn-cap.mjs';
@@ -114,26 +118,59 @@ const TAB = ['glued', 'orphan', 'nolen', 'reg-missing', 'reg-dup', 'reg-bad', 'f
     });
     CFG['a8-tab'] = { args: ['--fn', names.join(','), '--context'], awk };
 }
-// A1 refusals: argv only (no fake spawn must happen); rf10 gets --out P/out
+// A1 refusals: argv only (no fake spawn must happen). G2b: rf9 / rf10 (--context --diff) are gone: the pair is accepted
 const RF = {
     rf1: ['--context=x'], rf2: ['--context', '--context'], rf3: ['--slots=x'], rf4: ['--context', '--slots', '--slots'],
     rf5: ['--context', '--max', 'add=6', '--node-version', 'v26.8.2', '@D'], rf6: ['--self-test', '--context'],
-    rf7: ['--self-test', '--slots'], rf8: ['--slots', '--fn', 'f', '@D'], rf9: ['--context', '--diff', '--fn', 'f',
-        '@D', '@D'],
-    rf10: ['--context', '--diff', '--before', '@D', '--after', '@D', '--driver', '@D', '--fn', 'f', '--out', '@O'],
+    rf7: ['--self-test', '--slots'], rf8: ['--slots', '--fn', 'f', '@D'],
 };
 export const RF_IDS = Object.keys(RF);
 export const ROW_IDS = [...RF_IDS, ...Object.keys(CFG)];
+
+// ---- G2b: the 12 --diff --context runs. mode: pair (two driver dirs P/drv/before, P/drv/after) | file | ref (the
+// module is `mod.key`: its content is the body key, read by the fake node from ./mod.key in the staged cwd). bodies are
+// keyed `before.<fn>` / `after.<fn>` (one key per run, the last repeats; `a+b` = both bodies in one print); awk /
+// drv as in CFG. Bodies and expected values: PLAN-G2b-v4 ASSERTIONS A1-A4' (hand-derived), never a run.
+const D_OK = ['--context'];
+const DCFG = {
+    'd1-146': { diff: 'pair', args: ['--fn', 'len,ctx,nc,reg,two', ...D_OK, '--slots'], bodies: {
+        'after.len': ['f1_len'], 'after.ctx': ['f1_ctx'], 'after.nc': ['f1_nc3'], 'after.reg': ['f1_reg'],
+        'after.two': ['f1_lenctx'] } },
+    'd2-same': { diff: 'pair', args: ['--fn', 'dist,frame,s16,slot,ord', ...D_OK, '--slots'], bodies: {
+        'after.dist': ['f1_dist'], 'after.frame': ['f1_frame'], 'after.s16': ['f1_s16'], 'after.slot': ['f1_slot'],
+        'before.ord': ['f1+nc'], 'after.ord': ['nc+f1'] } },
+    'd3-multi': { diff: 'pair', args: ['--fn', 'cnt,gone,dup,one,pair', ...D_OK], bodies: {
+        'after.cnt': ['f1_len+f1'], 'before.gone': ['f1+f1_len'], 'after.dup': ['f1+f1'], 'before.one': ['f1+f1_len'],
+        'after.one': ['f1_lenctx+f1'],
+        'before.pair': ['f1+f1_lenctx'], 'after.pair': ['f1_ctx+f1_len'] } },
+    'd3-124': { diff: 'pair', ...NOCAP, v8: V124, args: ['--fn', 'c_same,c_ctx,c_cnt', ...D_OK], bodies: {
+        'before.c_same': ['c12'], 'after.c_same': ['c12'], 'before.c_ctx': ['c12'], 'after.c_ctx': ['c12_ctx'],
+        'before.c_cnt': ['c12'], 'after.c_cnt': ['c12+c12'] } },
+    'd3-v99': { diff: 'pair', ...NOCAP, v8: '99.1.0\n', args: ['--fn', 'c_same', ...D_OK], bodies: {
+        'before.c_same': ['c12'], 'after.c_same': ['c12'] } },
+    'd4-side': { diff: 'pair', args: ['--fn', 'a_null,b_null,both,jfirst,good', ...D_OK], bodies: {
+        'after.a_null': ['f1', 'f1_s16'], 'before.b_null': ['f1', 'f1_s16'], 'before.both': ['twoctx'],
+        'after.both': ['fancy'] }, drv: { 'after.jfirst': 3 }, awk: { 'jfirst:2': ['fail'], 'jfirst:4': ['fail'] } },
+    'd4-plain': { diff: 'pair', pair: true, args: ['--fn', 'f,g', ...D_OK], bodies: { 'after.f': ['f1_len'] } },
+    'd4-file': { diff: 'file', args: ['--fn', 'f', ...D_OK], mod: ['f1', 'f1_ctx'] },
+    'd4-ref': { diff: 'ref', args: ['--fn', 'f', ...D_OK], mod: ['f1', 'f1_ctx'], refs: ['r1', 'r2'] },
+    'd4-refsame': { diff: 'ref', args: ['--fn', 'f', ...D_OK], mod: ['f1', 'f1_ctx'], refs: ['r1', 'r1'] },
+    'd7-stop': { diff: 'file', v8rc: 3, args: ['--fn', 'f,g', ...D_OK], mod: ['f1', 'f1_ctx'] },
+    'd7-base': { diff: 'pair', pair: true, baseRc: 3, args: ['--fn', 'f,g', ...D_OK] },
+};
+export const DIFF_IDS = Object.keys(DCFG);
 
 // ---- EXPECT.tsv: run, label, kind, value  (\n in a value = a newline)
 let EXPECT = null;
 export function expectOf(rowId) {
     if (!EXPECT) {
         EXPECT = {};
-        for (const l of readFileSync(join(FIX, 'EXPECT.tsv'), 'utf8').split('\n')) {
-            if (!l || l.startsWith('#')) continue;
-            const [run, label, kind, ...v] = l.split('\t');
-            ((EXPECT[run] ??= {})[label] ??= []).push({ kind, value: v.join('\t').replace(/\\n/g, '\n') });
+        for (const file of ['EXPECT.tsv', 'EXPECT-diff.tsv']) {
+            for (const l of readFileSync(join(FIX, file), 'utf8').split('\n')) {
+                if (!l || l.startsWith('#')) continue;
+                const [run, label, kind, ...v] = l.split('\t');
+                ((EXPECT[run] ??= {})[label] ??= []).push({ kind, value: v.join('\t').replace(/\\n/g, '\n') });
+            }
         }
     }
     return EXPECT[rowId] || {};
@@ -162,6 +199,7 @@ function setup(P, cfg) {
         if (act === 'out') writeFileSync(join(S, 'out.' + k), text);
     }
     writeFileSync(join(S, 'trfail'), (cfg.trFail || []).join(' '));
+    if (cfg.diff) setupDiff(P, cfg);
     const seenLine = cfg.seen === false ? '' : "printf '           0xbfa1cd34f00 @    0 : 10 11 " +
         "            StaCurrentContextSlotNoCell [2]\\n'\n";
     const flagRows = cfg.flag === false ? '' : "printf '  --function-context-cells (...)\\n" +
@@ -169,6 +207,7 @@ function setup(P, cfg) {
     writeExec(join(P, 'node'), `#!/bin/sh
 S=${q(S)}
 echo "$*" >> "$S/argv.log"
+pwd >> "$S/cwd.log"
 case "$1" in
   --version) [ -z "\${NODE_OPTIONS+x}" ] || exit 7; echo v26.8.2; exit 0 ;;
   --v8-options) cat ${q(EXCERPT)}
@@ -183,11 +222,13 @@ esac
 fn=
 for a in "$@"; do case "$a" in --print-bytecode-filter=*) fn="\${a#--print-bytecode-filter=}" ;; esac; done
 f=$(printf '%s' "$fn" | sed 's/ /-/g')
+sd=; case "$(basename "$(pwd)")" in before) sd=before. ;; after) sd=after. ;; esac
+f=$sd$f
 mkdir -p "$S/ctr"; n=0; [ -f "$S/ctr/COUNT.$f" ] && n=$(cat "$S/ctr/COUNT.$f"); n=$((n+1)); echo $n > "$S/ctr/COUNT.$f"
-keys=f1; [ -f "$S/body.$f" ] && keys=$(cat "$S/body.$f")
+keys=f1; [ -f ./mod.key ] && keys=$(cat ./mod.key); [ -f "$S/body.$f" ] && keys=$(cat "$S/body.$f")
 set -- $keys; i=$n; [ "$i" -le $# ] || i=$#; eval "b=\\\${$i}"
 rc=0; [ -f "$S/drv.$f" ] && rc=$(cat "$S/drv.$f")
-sed "s/@@FN@@/$fn/" ${q(FIX)}/"$b.txt"
+for x in $(printf '%s' "$b" | sed 's/+/ /g'); do sed "s/@@FN@@/$fn/" ${q(FIX)}/"$x".txt; done
 exit $rc
 `);
     const RAWK = realTool('awk'), RTR = realTool('tr');
@@ -215,6 +256,36 @@ exec ${q(RTR)} "$@"
 `);
 }
 
+// G2b: the driver dirs (each driver imports ./mod.key; in pair mode no module file exists, so the fake node falls back
+// to the body files), the frozen / live module files of file mode, the fixture repo of ref mode (r1 = mod[0],
+// r2 = mod[1])
+function setupDiff(P, cfg) {
+    for (const side of ['before', 'after']) {
+        mkdirSync(join(P, 'drv', side), { recursive: true });
+        writeFileSync(join(P, 'drv', side, 'driver.mjs'), "import './mod.key';\n");
+    }
+    if (cfg.diff === 'file') {
+        mkdirSync(join(P, 'frz')); writeFileSync(join(P, 'frz', 'mod.key'), cfg.mod[0]);
+        writeFileSync(join(P, 'w', 'mod.key'), cfg.mod[1]);
+    }
+    if (cfg.diff === 'ref') {
+        const R = join(P, 'repo'), env = cleanEnv({ GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' });
+        const git = (...a) => {
+            const r = capSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c',
+                'core.hooksPath=/dev/null', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c',
+                'commit.gpgsign=false', '-c', 'tag.gpgSign=false', ...a],
+                { cwd: R, encoding: 'utf8', env }, 20000, 'git ' + a[0]);
+            assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+        };
+        mkdirSync(join(R, 'src'), { recursive: true });
+        git('init', '-q');
+        writeFileSync(join(R, 'src', 'mod.key'), cfg.mod[0]); git('add', '.'); git('commit', '-q', '-m', 'r1');
+        git('tag', 'r1');
+        writeFileSync(join(R, 'src', 'mod.key'), cfg.mod[1]); git('add', '.'); git('commit', '-q', '-m', 'r2');
+        git('tag', 'r2');
+    }
+}
+
 function snapshot(dir) {
     const o = {};
     const walk = (rel) => {
@@ -227,12 +298,13 @@ function snapshot(dir) {
     return o;
 }
 
-export function conformOf(res) {
+export function conformOf(res, diff = false) {
     const lines = res.stdout.split('\n');
     if (lines[lines.length - 1] === '') lines.pop();
     const v = lines.filter((l) => /^VERDICT /.test(l));
     const last = lines[lines.length - 1] || '';
-    const want = last === 'VERDICT REPORTED' ? 0 : last === 'VERDICT NO-VERDICT' ? 2 : -1;
+    const want = diff ? (last === 'VERDICT SAME' ? 0 : last === 'VERDICT DIFF' ? 1 : last === 'VERDICT NO-VERDICT' ? 2 :
+        -1) : (last === 'VERDICT REPORTED' ? 0 : last === 'VERDICT NO-VERDICT' ? 2 : -1);
     const why = [];
     if (v.length !== 1) why.push(`${v.length} stdout VERDICT lines`);
     if (!/^VERDICT /.test(last)) why.push('the last stdout line is not the VERDICT line');
@@ -246,20 +318,33 @@ function oneRun(script, P, cfg, args, mode) {
     const S = join(P, 'state'), OUT = join(P, 'out');
     rmSync(join(S, 'ctr'), { recursive: true, force: true });
     rmSync(join(S, 'argv.log'), { force: true });
+    rmSync(join(S, 'cwd.log'), { force: true });
     rmSync(OUT, { recursive: true, force: true });
     for (const e of readdirSync(join(P, 'tmp'))) rmSync(join(P, 'tmp', e), { recursive: true, force: true });
     const a = args.map((x) => (x === '@D' ? DRIVER : x === '@O' ? OUT : x));
     const full = [script, '--node', join(P, 'node'), ...a];
-    if (cfg.out) full.push('--out', OUT);
-    if (cfg.refuse === undefined) full.push(DRIVER);
+    if (cfg.diff) {
+        const DB = join(P, 'drv', 'before', 'driver.mjs'), DA = join(P, 'drv', 'after', 'driver.mjs');
+        full.push('--diff');
+        if (cfg.diff === 'pair') full.push(DB, DA);
+        else if (cfg.diff === 'file') full.push('--before', join(P, 'frz', 'mod.key'), '--after',
+            join(P, 'w', 'mod.key'), '--driver', DB, '--out', OUT);
+        else full.push('--before-ref', cfg.refs[0], '--after-ref', cfg.refs[1], '--module', 'src/mod.key', '--repo',
+            join(P, 'repo'), '--driver', DB, '--out', OUT);
+    } else {
+        if (cfg.out) full.push('--out', OUT);
+        if (cfg.refuse === undefined) full.push(DRIVER);
+    }
     const env = cleanEnv({ PATH: join(P, 'bin') + ':' + process.env.PATH, TMPDIR: join(P, 'tmp') });
     const res = capSync('bash', full, { encoding: 'utf8', env, cwd: join(P, 'w'), stdio: ['ignore', 'pipe', 'pipe'] },
         CAP,
         `bytecode-budget.sh ctx row ${mode}`);
     const log = join(S, 'argv.log');
     const spawns = existsSync(log) ? readFileSync(log, 'latin1').split('\n').filter(Boolean) : [];
-    const reading = { spawns, tmpLeft: readdirSync(join(P, 'tmp')), out: existsSync(OUT) ? snapshot(OUT) : null,
-        outExists: existsSync(OUT), conform: conformOf(res), mode };
+    const clog = join(S, 'cwd.log');
+    const cwds = existsSync(clog) ? readFileSync(clog, 'latin1').split('\n').filter(Boolean) : [];
+    const reading = { spawns, cwds, tmpLeft: readdirSync(join(P, 'tmp')), out: existsSync(OUT) ? snapshot(OUT) : null,
+        outExists: existsSync(OUT), conform: conformOf(res, !!cfg.diff), mode };
     return { res, reading };
 }
 
@@ -267,12 +352,12 @@ const CACHE = new Map();
 export function runCtxRow(script, rowId) {
     const key = script + '|' + rowId;
     if (CACHE.has(key)) return CACHE.get(key);
-    assert.ok(ROW_IDS.includes(rowId), 'unknown row ' + rowId);
+    assert.ok(ROW_IDS.includes(rowId) || DIFF_IDS.includes(rowId), 'unknown row ' + rowId);
     const P = mkdtempSync(join(tmpdir(), 'bb-ctx-'));
     let out;
     try {
         const refuse = RF[rowId];
-        const cfg = refuse ? { refuse: true } : CFG[rowId];
+        const cfg = refuse ? { refuse: true } : (CFG[rowId] || DCFG[rowId]);
         setup(P, cfg);
         const args = refuse || cfg.args;
         if (cfg.pair) {
@@ -346,6 +431,29 @@ export function checkLabel(rr, rowId, label) {
             case 'same': assert.equal(res.stdout, rr.off.res.stdout, tag('mode-on stdout == mode-off stdout',
                 '') + ctx); assert.equal(res.status, rr.off.res.status); break;
             case 'err': assert.equal(res.stderr, value, tag('stderr', value)); break;
+            case 'offexit': assert.equal(rr.off.res.status, Number(value), tag('mode-off exit', Number(value)) + ctx);
+                break;
+            case 'diffblock': {   // the verdict line, then exactly the `    before=` rows right below it, in order
+                const [head, ...rows] = value.split('||');
+                const i = lines.indexOf(head);
+                assert.ok(i >= 0, tag('has line', head) + ctx);
+                const got = [];
+                for (let j = i + 1; j < lines.length && lines[j].startsWith('    before='); j++) got.push(lines[j]);
+                assert.deepEqual(got, rows, tag('the rows right after ' + JSON.stringify(head), rows) + ctx); break;
+            }
+            case 'sides': {   // the cwd of each fn probe, in order: each ends in '/' + the token
+                const want = value.split(' ');
+                const got = rd.spawns.map((l, i) => [l, rd.cwds[i]]).filter(([l]) => probesOf([l]).length === 1)
+                    .map(([, c]) => c);
+                assert.equal(got.length, want.length, tag('probe count', want.length) + '\n' + got.join('\n'));
+                want.forEach((w, i) => assert.ok(got[i] !== undefined && got[i].endsWith('/' + w),
+                    tag(`probe ${i + 1} cwd ends in`, w) + ' got ' + got[i]));
+                break;
+            }
+            case 'rawdirs': assert.deepEqual(Object.keys(rd.out || {}).filter((k) => k.startsWith('raw/')).sort(),
+                ['raw/', 'raw/after/', 'raw/before/'], tag('raw/ holds only before/ and after/, no file', '') + ctx);
+                break;
+            case 'outhas': assert.ok(Object.hasOwn(rd.out || {}, value), tag('--out holds', value) + ctx); break;
             case 'nospawn': assert.deepEqual(rd.spawns, [], tag('no spawn', '')); break;
             case 'nostdverdict': assert.ok(!/^VERDICT /m.test(res.stdout), tag('no stdout VERDICT', '') + ctx); break;
             case 'outabsent': assert.equal(rd.outExists, false, tag('--out DIR not made', '')); break;

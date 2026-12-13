@@ -1,0 +1,156 @@
+# run<TAB>label<TAB>kind<TAB>value; hand-derived from PLAN-G2b-v4 ASSERTIONS A1-A4 and the fixture bodies (README), never from a run
+d1-146	run	exit	1
+d1-146	run	probes	20
+d1-146	run	bases	1
+d1-146	run	ps	1
+d1-146	len	diffblock	  len: DIFF -- changed: len(40->100)||    before=1 after=0  40 ctx=3 nocell=2 reg=5||    before=0 after=1  100 ctx=3 nocell=2 reg=5
+d1-146	len	seq	  len: before 1 match(es): 40||  len: after  1 match(es): 100||^    40 bytes:||^    100 bytes:||  len[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2||  len[1/1] after  len=100 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2||  len: DIFF -- changed: len(40->100)||    before=1 after=0  40 ctx=3 nocell=2 reg=5||    before=0 after=1  100 ctx=3 nocell=2 reg=5
+d1-146	ctx	diffblock	  ctx: DIFF -- changed: ctx(3->4)||    before=0 after=1  40 ctx=4 nocell=2 reg=5||    before=1 after=0  40 ctx=3 nocell=2 reg=5
+d1-146	ctx	has	  ctx[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d1-146	ctx	has	  ctx[1/1] after  len=40 ctx=4 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d1-146	nc	diffblock	  nc: DIFF -- changed: nocell(2->3)||    before=0 after=1  40 ctx=3 nocell=3 reg=5||    before=1 after=0  40 ctx=3 nocell=2 reg=5
+d1-146	nc	has	  nc[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d1-146	nc	has	  nc[1/1] after  len=40 ctx=3 nocell=3(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d1-146	reg	diffblock	  reg: DIFF -- changed: reg(5->6)||    before=0 after=1  40 ctx=3 nocell=2 reg=6||    before=1 after=0  40 ctx=3 nocell=2 reg=5
+d1-146	reg	has	  reg[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d1-146	reg	has	  reg[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=6 frame=48 star16=0 slots=0:1;0:2
+d1-146	two	diffblock	  two: DIFF -- changed: len(40->100),ctx(3->4)||    before=1 after=0  40 ctx=3 nocell=2 reg=5||    before=0 after=1  100 ctx=4 nocell=2 reg=5
+d1-146	two	has	  two[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d1-146	two	has	  two[1/1] after  len=100 ctx=4 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d2-same	run	exit	0
+d2-same	run	probes	20
+d2-same	run	bases	1
+d2-same	run	ps	1
+d2-same	dist	diffblock	  dist: SAME -- identical (len, ctx, nocell, reg) multiset
+d2-same	dist	has	  dist[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d2-same	dist	has	  dist[1/1] after  len=40 ctx=3 nocell=2(distinct=1) reg=5 frame=40 star16=0 slots=0:1
+d2-same	frame	diffblock	  frame: SAME -- identical (len, ctx, nocell, reg) multiset
+d2-same	frame	has	  frame[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d2-same	frame	has	  frame[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=48 star16=0 slots=0:1;0:2
+d2-same	s16	diffblock	  s16: SAME -- identical (len, ctx, nocell, reg) multiset
+d2-same	s16	has	  s16[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d2-same	s16	has	  s16[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=1 slots=0:1;0:2
+d2-same	slot	diffblock	  slot: SAME -- identical (len, ctx, nocell, reg) multiset
+d2-same	slot	has	  slot[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d2-same	slot	has	  slot[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:3
+d2-same	ord	diffblock	  ord: SAME -- identical (len, ctx, nocell, reg) multiset
+d2-same	ord	has	  ord[1/2] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d2-same	ord	has	  ord[2/2] before len=10 ctx=0 nocell=0(distinct=0) reg=2 frame=16 star16=0 slots=-
+d2-same	ord	has	  ord[1/2] after  len=10 ctx=0 nocell=0(distinct=0) reg=2 frame=16 star16=0 slots=-
+d2-same	ord	has	  ord[2/2] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0 slots=0:1;0:2
+d3-multi	run	exit	1
+d3-multi	run	probes	20
+d3-multi	run	bases	1
+d3-multi	run	ps	1
+d3-multi	cnt	diffblock	  cnt: DIFF -- changed: len(40->40,100),ctx(3->3,3),nocell(2->2,2),reg(5->5,5)||    before=0 after=1  100 ctx=3 nocell=2 reg=5
+d3-multi	gone	diffblock	  gone: DIFF -- changed: len(40,100->40),ctx(3,3->3),nocell(2,2->2),reg(5,5->5)||    before=1 after=0  100 ctx=3 nocell=2 reg=5
+d3-multi	dup	diffblock	  dup: DIFF -- changed: len(40->40,40),ctx(3->3,3),nocell(2->2,2),reg(5->5,5)||    before=1 after=2  40 ctx=3 nocell=2 reg=5
+d3-multi	one	diffblock	  one: DIFF -- changed: ctx(3,3->3,4)||    before=0 after=1  100 ctx=4 nocell=2 reg=5||    before=1 after=0  100 ctx=3 nocell=2 reg=5
+d3-multi	pair	diffblock	  pair: DIFF -- changed: pairing (every column's multiset is equal; the tuples differ)||    before=0 after=1  40 ctx=4 nocell=2 reg=5||    before=1 after=0  40 ctx=3 nocell=2 reg=5||    before=0 after=1  100 ctx=3 nocell=2 reg=5||    before=1 after=0  100 ctx=4 nocell=2 reg=5
+d3-124	run	exit	1
+d3-124	run	probes	12
+d3-124	run	bases	1
+d3-124	run	ps	1
+d3-124	c_same	diffblock	  c_same: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)
+d3-124	c_ctx	diffblock	  c_ctx: DIFF -- changed: ctx(3->4)||    before=0 after=1  24 ctx=4 nocell=- reg=3||    before=1 after=0  24 ctx=3 nocell=- reg=3
+d3-124	c_ctx	has	  c_ctx[1/1] before len=24 ctx=3 nocell=- reg=3 frame=24 star16=0
+d3-124	c_ctx	has	  c_ctx[1/1] after  len=24 ctx=4 nocell=- reg=3 frame=24 star16=0
+d3-124	c_cnt	diffblock	  c_cnt: DIFF -- changed: len(24->24,24),ctx(3->3,3),reg(3->3,3)||    before=1 after=2  24 ctx=3 nocell=- reg=3
+d3-v99	run	exit	0
+d3-v99	run	probes	4
+d3-v99	run	bases	1
+d3-v99	run	ps	1
+d3-v99	run	hasn	1|NOTE    NoCell census not captured for V8 99.1
+d3-v99	c_same	diffblock	  c_same: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)
+d4-side	run	exit	2
+d4-side	run	ps	1
+d4-side	run	bases	1
+d4-side	run	hasn	1|VERDICT NO-VERDICT
+d4-side	a_null	has	  a_null: NO-VERDICT -- after: context: null control: run 2 differs from run 1 (run 2: R 40 3 2 2 5 40 1 - | run 1: R 40 3 2 2 5 40 0 -)
+d4-side	a_null	has	  a_null[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-side	a_null	nopfx	  a_null: NO-VERDICT -- before:
+d4-side	a_null	nopfx	  a_null[1/1] after
+d4-side	a_null	nopfx	  a_null: SAME
+d4-side	a_null	nopfx	  a_null: DIFF
+d4-side	a_null	order	  a_null[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0||^  a_null: NO-VERDICT -- after:
+d4-side	b_null	has	  b_null: NO-VERDICT -- before: context: null control: run 2 differs from run 1 (run 2: R 40 3 2 2 5 40 1 - | run 1: R 40 3 2 2 5 40 0 -)
+d4-side	b_null	has	  b_null[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-side	b_null	nopfx	  b_null: NO-VERDICT -- after:
+d4-side	b_null	nopfx	  b_null[1/1] before
+d4-side	b_null	nopfx	  b_null: SAME
+d4-side	b_null	nopfx	  b_null: DIFF
+d4-side	b_null	order	  b_null[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0||^  b_null: NO-VERDICT -- before:
+d4-side	both	has	  both: NO-VERDICT -- before: context: match 1 in run 1: a second CreateFunctionContext in one body
+d4-side	both	has	  both: NO-VERDICT -- after: context: match 1 in run 1: context opcode LdaFancyContextSlot is not in the census list
+d4-side	both	order	  both: NO-VERDICT -- before: context: match 1 in run 1: a second CreateFunctionContext in one body||  both: NO-VERDICT -- after: context: match 1 in run 1: context opcode LdaFancyContextSlot is not in the census list
+d4-side	both	nopfx	  both[
+d4-side	both	nopfx	  both: SAME
+d4-side	both	nopfx	  both: DIFF
+d4-side	jfirst	has	  jfirst: NO-VERDICT -- after: driver exited 3 in run 1
+d4-side	jfirst	has	  jfirst[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-side	jfirst	nopfx	  jfirst: NO-VERDICT -- before:
+d4-side	jfirst	nopfx	  jfirst[1/1] after
+d4-side	jfirst	nopfx	  jfirst: SAME
+d4-side	jfirst	nopfx	  jfirst: DIFF
+d4-side	good	diffblock	  good: SAME -- identical (len, ctx, nocell, reg) multiset
+d4-side	good	has	  good[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-side	good	has	  good[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-side	good	order	  good[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0||  good: SAME -- identical (len, ctx, nocell, reg) multiset
+d4-plain	run	exit	1
+d4-plain	run	offexit	1
+d4-plain	run	probes	8
+d4-plain	run	bases	1
+d4-plain	run	ps	1
+d4-plain	run	argvoff	argv-diff-off.txt
+d4-plain	run	argvon	argv-diff-on.txt
+d4-plain	run	sides	before after before after before after before after
+d4-plain	f	diffblock	  f: DIFF -- changed: len(40->100)||    before=1 after=0  40 ctx=3 nocell=2 reg=5||    before=0 after=1  100 ctx=3 nocell=2 reg=5
+d4-plain	f	has	  f[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-plain	f	has	  f[1/1] after  len=100 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-plain	g	diffblock	  g: SAME -- identical (len, ctx, nocell, reg) multiset
+d4-plain	g	has	  g[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-plain	g	has	  g[1/1] after  len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-file	run	exit	1
+d4-file	run	probes	4
+d4-file	run	bases	1
+d4-file	run	ps	1
+d4-file	run	reportsame	
+d4-file	run	sides	out/stage/before out/stage/after out/stage/before out/stage/after
+d4-file	f	diffblock	  f: DIFF -- changed: ctx(3->4)||    before=0 after=1  40 ctx=4 nocell=2 reg=5||    before=1 after=0  40 ctx=3 nocell=2 reg=5
+d4-file	f	has	  f[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-file	f	has	  f[1/1] after  len=40 ctx=4 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-ref	run	exit	1
+d4-ref	run	probes	4
+d4-ref	run	bases	1
+d4-ref	run	ps	1
+d4-ref	run	reportsame	
+d4-ref	run	sides	out/stage/before out/stage/after out/stage/before out/stage/after
+d4-ref	f	diffblock	  f: DIFF -- changed: ctx(3->4)||    before=0 after=1  40 ctx=4 nocell=2 reg=5||    before=1 after=0  40 ctx=3 nocell=2 reg=5
+d4-ref	f	has	  f[1/1] before len=40 ctx=3 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-ref	f	has	  f[1/1] after  len=40 ctx=4 nocell=2(distinct=2) reg=5 frame=40 star16=0
+d4-refsame	run	exit	0
+d4-refsame	run	probes	4
+d4-refsame	run	reportsame	
+d4-refsame	run	hasn	1|NOTE    before and after modules are byte-identical: this run is a null control (expect SAME)
+d4-refsame	f	diffblock	  f: SAME -- identical (len, ctx, nocell, reg) multiset
+d7-stop	run	exit	2
+d7-stop	run	probes	0
+d7-stop	run	bases	0
+d7-stop	run	ps	1
+d7-stop	run	rawdirs	
+d7-stop	run	outhas	stage/before/mod.key
+d7-stop	run	outhas	stage/after/mod.key
+d7-stop	run	outhas	stage/before/driver.mjs
+d7-stop	run	reportsame	
+d7-stop	run	hasn	1|VERDICT NO-VERDICT
+d7-stop	f	has	  f: NO-VERDICT -- context: cannot read this node's V8 version (node exited 3)
+d7-stop	f	nopfx	  f[
+d7-stop	f	nopfx	  f: before
+d7-stop	g	has	  g: NO-VERDICT -- context: cannot read this node's V8 version (node exited 3)
+d7-stop	g	nopfx	  g[
+d7-stop	g	nopfx	  g: before
+d7-base	run	exit	2
+d7-base	run	same	
+d7-base	run	probes	8
+d7-base	run	bases	1
+d7-base	run	ps	1

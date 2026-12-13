@@ -31,15 +31,6 @@ rf8	run	exit	2
 rf8	run	err	bytecode-budget: --slots goes only with --context\nVERDICT NO-VERDICT\n
 rf8	run	nospawn	
 rf8	run	nostdverdict	
-rf9	run	exit	2
-rf9	run	err	bytecode-budget: --context with --diff is not available in this build: the diff would compare lengths only, not the context\nVERDICT NO-VERDICT\n
-rf9	run	nospawn	
-rf9	run	nostdverdict	
-rf10	run	exit	2
-rf10	run	err	bytecode-budget: --context with --diff is not available in this build: the diff would compare lengths only, not the context\nVERDICT NO-VERDICT\n
-rf10	run	nospawn	
-rf10	run	nostdverdict	
-rf10	run	outabsent	
 a2-146	run	exit	0
 a2-146	run	probes	4
 a2-146	run	bases	1

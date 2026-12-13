@@ -11,6 +11,7 @@
 #   bytecode-budget.sh [opts] --diff --fn LIST DRIVER_BEFORE DRIVER_AFTER          # diff
 #   bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL  # diff (ref)
 #   bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before FILE --after FILE      # diff (file)
+#   (each --diff form also takes --context [--slots]: context and registers are then compared too)
 #
 #   e.g. bytecode-budget.sh --max add=6,mid=211 --node-version v26.8.2 test/fixtures/bytecode-budget/node-26.8.2/driver.mjs
 #
@@ -87,9 +88,10 @@
 #                          (NAME = the file name of --module, or of --after); its own file name must differ from NAME.
 #   --repo DIR             the git repo. Ref mode: the refs and --module are read there (default: the repo around the
 #                          current directory). File mode: one more <top> for the Frozen "before" check below.
-#   --context              report mode: also print each matched function's context slots, NoCell context stores and
-#                          registers (Context lines below). One more spawn: `<node> -p process.versions.v8`. Goes
-#                          neither with --max nor with --self-test. With --diff it is refused in this build.
+#   --context              report and diff mode: also print each matched function's context slots, NoCell context
+#                          stores and registers (Context lines below); with --diff the verdict compares (len, ctx,
+#                          nocell, reg), not the length alone. One more spawn: `<node> -p process.versions.v8`. Goes
+#                          neither with --max nor with --self-test.
 #   --slots                with --context: also print the distinct NoCell store targets, slots=depth:slot;..
 #   --self-test            canned checks, then exit 0 (all ok) or 1 (a FAIL line per failed check)
 #   --fixtures DIR         with --self-test: also check the real-trace captures in DIR (the node-26.8.2 set)
@@ -101,7 +103,7 @@
 #   take no =value; an explicit empty --opt= is refused, never filled
 #   from the next argument.
 #   --diff is given at most once, takes no =value, and goes neither with --max nor with --self-test.
-#   --context and --slots are given at most once each and take no =value. (--context --diff: refused.)
+#   --context and --slots are given at most once each and take no =value.
 #   A ref / file pair needs --diff; --driver / --module / --repo go only with a ref / file pair; the seven ref /
 #   file values take no newline or CR.
 #
@@ -149,7 +151,8 @@
 #   Limits are this binary's (one `--v8-options` read, then --v8-flags overrides; a NOTE lists any node 26
 #   default ASSUMED), with inlining-budget-diff's operators: TurboFan small <=, small where a HeapNumber may
 #   cross the call <=, single-inline <=; Maglev eager (greedy small) <, small <=, single-inline <.
-# Context lines (--context; run 1; only for a REPORTED fn; one per match in input order, after its "bytes:" lines):
+# Context lines (--context; run 1; one per match in input order, after the fn's "bytes:" lines; report mode: only for
+#   a REPORTED fn; diff mode: only for a side with no NO-VERDICT reason, with a side tag, see Diff lines):
 #   "  <fn>[<i>/<n>] len=<L> ctx=<C> nocell=<N>(distinct=<D>) reg=<R> frame=<F> star16=<S>", with --slots also
 #   " slots=<depth:slot;..>" ("-": none, or not read when nocell is -). ctx: slots of the function context the body
 #   creates (0: none). nocell: its NoCell context store instructions; distinct: their distinct (depth, slot) targets.
@@ -174,6 +177,18 @@
 #     after prefix: printed for every fn before any probe, instead of the lines above). In ref / file mode the
 #     head then has no before / after / driver / NOTE line: nothing is staged yet.
 #   The multiset is order-free and counts duplicates: 6,19 equals 19,6; 6 differs from 6,6.
+#   With --context, after the "bytes:" lines, per side with no NO-VERDICT reason (the before side first):
+#     "  <fn>[<i>/<n>] before len=<L> ctx=.." / "  <fn>[<i>/<n>] after  len=<L> ctx=.." (n: that side's match count)
+#   and the SAME / DIFF lines above are replaced by one of
+#     "  <fn>: SAME -- identical (len, ctx, nocell, reg) multiset"
+#     "  <fn>: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)" (where nocell reads -)
+#     "  <fn>: DIFF -- changed: <col>(<before values>-><after values>)[,..]" (order len, ctx, nocell, reg), then per
+#       tuple whose count differs (ascending len): "    before=<n> after=<m>  <len> ctx=<C> nocell=<N> reg=<R>"
+#   A column is named iff its own multiset differs (values ascending, comma-joined; a nocell that reads - is never
+#   named); if none does, the line reads
+#   "changed: pairing (every column's multiset is equal; the tuples differ)".
+#   distinct, frame, star16 and slots are printed but never compared between the sides (only run to run).
+#   A side's context reason reads "  <fn>: NO-VERDICT -- <before|after>: context: <reason>".
 # NO-VERDICT reasons, one line per fn ("  <fn>: NO-VERDICT -- <reason>"):
 #   node version mismatch: <bin> --version is <v>, the maxima are for <v>     (gate mode)
 #   node version mismatch: <bin> --version is <v>, --node-version is <v>      (report and diff mode)
@@ -199,7 +214,8 @@
 #   also matches functions node compiles for itself, and no header says which script a function comes from.
 #   Known limit: a function node compiles only after the driver imports something (e.g. an internal of node:fs) is not
 #   in that list, so a --fn of that name still counts node's copy as the driver's.
-#   context: <reason>   (--context only, after every reason above; no context line for that fn), the first of:
+#   context: <reason>   (--context only, after every reason above; no context line for that fn, in diff mode for that
+#     side), the first of:
 #     cannot read the context parse's exit status in run <k> (got '<s>')
 #     cannot read driver output in run <k> (<awk|tr> exited <rc>)
 #     null control: run <k> differs from run 1 (run <k>: <recs> | run 1: <recs>)
@@ -215,8 +231,8 @@
 #     unreadable record '<r>' in run 1
 #     record lengths <ls> differ from the counted lengths <lens> in run 1
 #     record nocell '<n>' does not fit this run (nocell is <read|not read> here)
-#   Three more context: reasons stop the run before any probe, for every fn (no match lines; with --out, raw/ stays
-#   empty):
+#   Three more context: reasons stop the run before any probe, for every fn (no match lines, no before / after prefix;
+#   with --out, raw/ holds no file; in diff mode its empty before/ and after/ exist, in ref / file mode stage/ too):
 #     context: cannot read this node's V8 version (<why>)
 #       (<why>, the first that applies: node exited <rc>, it printed nothing, it printed more than one line, it printed
 #       a byte that is not printable ASCII, a major or minor of 5 or more digits: '<v>', got '<v>')
@@ -238,7 +254,7 @@
 #   after any context stop above no probe runs.
 # Diff verdict, over every fn (NO-VERDICT > DIFF > SAME): exit 0 SAME, 1 DIFF, 2 NO-VERDICT. Spawns: one --version,
 #   two --v8-options (the --v8-flags allowlist, then the limits), the baseline (none on a version mismatch or a refusal),
-#   then fn x runs x 2 probes. --diff with --max, or not
+#   then fn x runs x 2 probes. With --context one more spawn, as in report mode. --diff with --max, or not
 #   exactly two DRIVERs, exits 2 before any spawn.
 #   (Ref / file mode: no DRIVER; any DRIVER path exits 2 before any spawn.)
 # Ref / file mode: --out DIR is required and DIR/stage must be absent or empty. Before any probe, but after
@@ -412,8 +428,8 @@ want && /^Bytecode length: [0-9]+$/ && length($3) <= 9 { good++; out = out (out 
 END { bad = n - good; print n + 0, bad + 0, (out == "" ? "-" : out) }
 '
 
-# --context parse core (L12 G1): ctx_probe and ctx_scan (report mode with --context) and --self-test run it. Without
-# --context a run never calls any of it.
+# --context parse core (L12 G1): ctx_probe and ctx_scan (report and diff mode with --context) and --self-test run it.
+# Without --context a run never calls any of it.
 # CTX_AWK: --print-bytecode output -> one line per header COUNT_AWK counts, in input order (so the line count is
 # COUNT_AWK's n). A header named EXACTLY fn whose next line is a length of 1..9 digits opens a record that runs to the
 # next header, glued header or orphan length line (or EOF), and prints
@@ -1080,7 +1096,7 @@ ctx_judge() {
 }
 
 # ctx_lines FN SIDE CTX1: one line per record of run 1 (ctx_judge found them good). SIDE is put in front of len= as is
-# ("" in report mode)
+# ("" in report mode, "before " / "after  " in diff mode)
 ctx_lines() {
   local fn="$1" side="$2" c="${3%$'\n'*}" t i=0 n=0 len ctx nc dist reg frame star slots
   while IFS= read -r t; do n=$((n + 1)); done <<<"$c"
@@ -1103,9 +1119,54 @@ ctx_report() {
   ctx_lines "$1" "" "${RC[0]}"
 }
 
-# diff_fn FN: one fn of diff mode, from RB[@] / RA[@] (the before / after probe lines, run k at index k-1): judge()
-# each side, then compare the run-1 length multisets. Prints the fn's lines, sets FV (SAME DIFF NO-VERDICT) and
-# folds it into VERDICT with worst(). The diff branch and --self-test both run it (one code path).
+# ctx_sides FN: diff mode with --context, after judge() of both sides. Per side that judge() did not refuse: its context
+# lines, or NO-VERDICT with the context reason. VB WB VA WA are diff_fn's locals (dynamic scope)
+ctx_sides() {
+  if [[ $VB != NO-VERDICT ]]; then
+    ctx_judge "${RB[0]}" "${CB[@]}"
+    if [[ -n "$CTX_WHY" ]]; then VB=NO-VERDICT; WB="context: $CTX_WHY"; else ctx_lines "$1" "before " "${CB[0]}"; fi
+  fi
+  if [[ $VA != NO-VERDICT ]]; then
+    ctx_judge "${RA[0]}" "${CA[@]}"
+    if [[ -n "$CTX_WHY" ]]; then VA=NO-VERDICT; WA="context: $CTX_WHY"; else ctx_lines "$1" "after  " "${CA[0]}"; fi
+  fi
+}
+# ctx_keys CTX1: the records of run 1 as a multiset of "*<TAB><len> ctx=<c> nocell=<n> reg=<r>" (MSDIFF_AWK input)
+ctx_keys() { printf '%s\n' "${1%$'\n'*}" | awk '{ print "*\t" $2 " ctx=" $3 " nocell=" $4 " reg=" $6 }' | multiset; }
+# ctx_col K CTX1: field K of every record of run 1, ascending, comma-joined
+ctx_col() {
+  printf '%s\n' "${2%$'\n'*}" | awk -v k="$1" '{ print $k }' | sort -n |
+    awk '{ printf "%s%s", (NR > 1 ? "," : ""), $0 }'
+}
+# ctx_cmp FN: diff mode with --context, both sides good: compares the two ctx_keys multisets, prints the verdict line
+# (and the rows of a DIFF), sets FV. A step that fails or yields nothing ends the tool (exit 2): no SAME, no bare DIFF
+ctx_cmp() {
+  local fn="$1" kb ka rows c b a ch=""
+  kb=$(ctx_keys "${CB[0]}"); ka=$(ctx_keys "${CA[0]}")
+  [[ -n "$kb" && -n "$ka" ]] || exit 1
+  if [[ "$kb" == "$ka" ]]; then
+    FV=SAME
+    if [[ $CTX_SHOW == 1 ]]; then say "  $fn: SAME -- identical (len, ctx, nocell, reg) multiset"
+    else say "  $fn: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)"; fi
+    return 0
+  fi
+  for c in len:2 ctx:3 nocell:4 reg:6; do
+    if [[ $c == nocell:4 && $CTX_SHOW != 1 ]]; then continue; fi
+    b=$(ctx_col "${c#*:}" "${CB[0]}"); a=$(ctx_col "${c#*:}" "${CA[0]}")
+    [[ -n "$b" && -n "$a" ]] || exit 1
+    if [[ "$b" != "$a" ]]; then ch="$ch${ch:+,}${c%%:*}($b->$a)"; fi
+  done
+  if [[ -z "$ch" ]]; then ch="pairing (every column's multiset is equal; the tuples differ)"; fi
+  rows=$(awk "$MSDIFF_AWK" <(printf '%s\n' "$kb") <(printf '%s\n' "$ka") | sort -k 3,3n | sed 's/^/  /')
+  [[ -n "$rows" ]] || exit 1
+  FV=DIFF; say "  $fn: DIFF -- changed: $ch"
+  say "$rows"
+}
+
+# diff_fn FN: one fn of diff mode, from RB[@] / RA[@] (the before / after probe lines, run k at index k-1; with
+# --context also CB[@] / CA[@], their PROBE_CTX): judge() each side, then compare the run-1 length multisets (with
+# --context: ctx_sides, ctx_cmp). Prints the fn's lines, sets FV (SAME DIFF NO-VERDICT) and folds it into VERDICT with
+# worst(). The diff branch and --self-test both run it (one code path).
 diff_fn() {
   local fn="$1" VB VA WB WA LB LA LS MSB MSA n l
   judge "$fn" "" "${RB[@]}"; VB=$JV; WB=$JWHY
@@ -1117,10 +1178,13 @@ diff_fn() {
   if [[ -n "$LS" ]]; then
     while IFS= read -r l; do say "    $l bytes: $(over_limits "$l")"; done < <(distinct "$LS")
   fi
+  if [[ $CONTEXT == 1 ]]; then ctx_sides "$fn"; fi
   if [[ $VB == NO-VERDICT || $VA == NO-VERDICT ]]; then
     FV=NO-VERDICT
     if [[ $VB == NO-VERDICT ]]; then say "  $fn: NO-VERDICT -- before: $WB"; fi
     if [[ $VA == NO-VERDICT ]]; then say "  $fn: NO-VERDICT -- after: $WA"; fi
+  elif [[ $CONTEXT == 1 ]]; then
+    ctx_cmp "$fn"
   else
     MSB=$(lens_ms "$LB"); MSA=$(lens_ms "$LA")
     if [[ "$MSB" == "$MSA" ]]; then
@@ -1847,7 +1911,6 @@ nl_refuse "--node" "$NODE_BIN"
 [[ $DIFFMODE == 0 || -z "$MAXLIST" ]] || die "--diff and --max are exclusive: --diff compares two DRIVERs with --fn LIST, --max gates one"
 [[ $CONTEXT == 0 || -z "$MAXLIST" ]] || die "--context and --max are exclusive: --context reports on --fn LIST, --max gates its own fn=N list"
 [[ $SLOTS == 0 || $CONTEXT == 1 ]] || die "--slots goes only with --context"
-[[ $CONTEXT == 0 || $DIFFMODE == 0 ]] || die "--context with --diff is not available in this build: the diff would compare lengths only, not the context"
 if [[ -n "$BEFORE_REF$AFTER_REF$BEFORE_FILE$AFTER_FILE" ]]; then STAGED=1; fi
 [[ $STAGED == 0 || $DIFFMODE == 1 ]] || die "--before-ref/--after-ref and --before/--after need --diff (ref and file modes are diff modes)"
 [[ $STAGED == 1 || -z "$DRIVER$MODULE$REPO" ]] || die "--driver / --module / --repo go only with --before-ref/--after-ref or --before/--after (and --diff)"
@@ -2193,14 +2256,15 @@ if [[ $CONTEXT == 1 ]]; then ctx_ready; fi
 
 # ---------------------------------------------------------------------------------------------
 # diff mode: per fn, runs k = 1..R alternate before / after; judge() each side, then the length multisets
+# (with --context: ctx_cmp)
 # ---------------------------------------------------------------------------------------------
 if [[ $DIFFMODE == 1 ]]; then
   VERDICT=SAME
   for fn in "${TARGETS[@]}"; do
-    r="${fn// /-}"; RB=(); RA=()
+    r="${fn// /-}"; RB=(); RA=(); CB=(); CA=()
     for k in $(seq 1 "$RUNS"); do
-      probe "$fn" "$k" "$DRV_B_DIR" "$DRV_B_BASE" "before/$r.$k.txt"; RB+=("$PROBE_OUT")
-      probe "$fn" "$k" "$DRV_A_DIR" "$DRV_A_BASE" "after/$r.$k.txt"; RA+=("$PROBE_OUT")
+      probe "$fn" "$k" "$DRV_B_DIR" "$DRV_B_BASE" "before/$r.$k.txt"; RB+=("$PROBE_OUT"); CB+=("$PROBE_CTX")
+      probe "$fn" "$k" "$DRV_A_DIR" "$DRV_A_BASE" "after/$r.$k.txt"; RA+=("$PROBE_OUT"); CA+=("$PROBE_CTX")
     done
     diff_fn "$fn"
   done

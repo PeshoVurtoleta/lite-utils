@@ -272,8 +272,10 @@ diffRow('--runs 3: the probes alternate before / after per run (b a b a b a)', (
 test('bytecode-budget diff QA MUTANT M-two-loops (every BEFORE run, then every AFTER run): the order row goes red', { skip }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'bbq-order-'));
     try {
-        // b71 G-SIG-2: the RA line is `probe ..; RA+=("$PROBE_OUT")` (probe runs in the main shell, no $( ) guard)
-        const RA = '      probe "$fn" "$k" "$DRV_A_DIR" "$DRV_A_BASE" "after/$r.$k.txt"; RA+=("$PROBE_OUT")\n    done';
+        // b71 G-SIG-2: the RA line is `probe ..; RA+=("$PROBE_OUT"); CA+=("$PROBE_CTX")`
+        // (probe runs in the main shell, no $( ) guard)
+        const RA = '      probe "$fn" "$k" "$DRV_A_DIR" "$DRV_A_BASE" "after/$r.$k.txt"; ' +
+            'RA+=("$PROBE_OUT"); CA+=("$PROBE_CTX")\n    done';
         const p = variant(dir, 'two-loops', RA, '    done\n    for k in $(seq 1 "$RUNS"); do\n' + RA);
         const { r, spawns } = diffRun({ b: { mid: [211] }, a: { mid: [212] } }, 'mid', p, ['--runs', '3']);
         assert.equal(r.status, 1, 'the mutant keeps the verdict: ' + r.stdout + r.stderr);

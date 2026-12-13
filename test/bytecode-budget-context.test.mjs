@@ -24,7 +24,7 @@ const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : fa
 const OPTS_SKIP = { skip };   // skip = a Windows host only (bash script)
 const RUN_IDS = ROW_IDS.filter((id) => !RF_IDS.includes(id));
 
-// ---- A1 refusals (10) ----
+// ---- A1 refusals (8; G2b: --context --diff is accepted, see bytecode-budget-context-diff.test.mjs) ----
 for (const id of RF_IDS) {
     test(`A1 ${id}: refused with the exact stderr, exit 2, 0 spawns, 0 stdout VERDICT`, OPTS_SKIP, () => {
         checkLabel(runCtxRow(SCRIPT, id), id, 'run');
@@ -124,8 +124,6 @@ const J = {
     J5: '[[ "$r" == "B "* ]]', J6: '[[ $m != "$n" ]]', J7: '! [[ "$r" =~ $CTX_REC_RE ]]', J8: '[[ "$ls" != "$lens" ]]',
     J9: '[[ $CTX_SHOW == 1 && "$nc" == - || $CTX_SHOW != 1 && "$nc" != - ]]',
 };
-const SEAM = '[[ $CONTEXT == 0 || $DIFFMODE == 0 ]] || die "--context with --diff is not available in this build: ' +
-    'the diff would compare lengths only, not the context"';
 const M9_OLD = 'ar=$?\n  rm -f -- "$BB_TMP" || true; BB_TMP=""';
 const THREE = 'if [[ $CONTEXT == 1 ]]; then ctx_v8ver; fi\nbase_list\nif [[ $CONTEXT == 1 ]]; then ctx_ready; fi';
 const L = (run, label) => (s) => checkLabel(runCtxRow(s, run), run, label);
@@ -200,7 +198,6 @@ control('A6 a context line printed after the verdict line',
     'say "  f[1/1] late"\nFINAL=1\ncase "$VERDICT" in WITHIN|REPORTED) exit 0 ;; OVER) exit 1 ;; *) exit 2 ;; esac',
     [{ fn: (s) => conformCheck(s, 'a3-146'), needle: '[a3-146/conform on]' }],
     [() => conformCheck(SCRIPT, 'a3-146')]);   // the unmutated root conforms (red on a root without --context)
-control('A1 seam tooth: without the seam line rf9 (--context --diff) runs on', SEAM, ':', [red('rf9', 'run')]);
 // A8: each J condition off -> its rows go red (own text), a neighbour row of the same run stays green
 const OFF = (name, key, reds, greens) => control(`A8 ${name} off`, J[key], 'false', reds, greens);
 // J1 off also loses BASH_REMATCH for J2 / J3, so every row of the run is red: no green leg
