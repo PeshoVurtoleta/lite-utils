@@ -8,7 +8,8 @@
 // tests keep their 85 labels. The fake node prefixes the COUNT / body / drv keys with `before.` / `after.` when its cwd
 // is a directory named before / after (else empty: the report rows are unchanged).
 // One run = one private dir P: P/tmp (the script's TMPDIR, asserted empty), P/state (config + counters), P/bin (the
-// awk / tr shims), P/w (cwd), P/node (the fake), P/out (--out). capSync only; no kill timers; no endless loops.
+// awk / tr shims, P/node as `node`), P/w (cwd), P/node (the fake), P/out (--out).
+// capSync only; no kill timers; no endless loops.
 import { capSync } from './spawn-cap.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, chmodSync,
@@ -231,6 +232,8 @@ rc=0; [ -f "$S/drv.$f" ] && rc=$(cat "$S/drv.$f")
 for x in $(printf '%s' "$b" | sed 's/+/ /g'); do sed "s/@@FN@@/$fn/" ${q(FIX)}/"$x".txt; done
 exit $rc
 `);
+    // also as `node` on PATH: a run without --node (rf6, rf7) must not start a real node unseen
+    writeExec(join(P, 'bin', 'node'), `#!/bin/sh\nexec ${q(join(P, 'node'))} "$@"\n`);
     const RAWK = realTool('awk'), RTR = realTool('tr');
     writeExec(join(P, 'bin', 'awk'), `#!/bin/sh
 S=${q(S)}
@@ -322,7 +325,8 @@ function oneRun(script, P, cfg, args, mode) {
     rmSync(OUT, { recursive: true, force: true });
     for (const e of readdirSync(join(P, 'tmp'))) rmSync(join(P, 'tmp', e), { recursive: true, force: true });
     const a = args.map((x) => (x === '@D' ? DRIVER : x === '@O' ? OUT : x));
-    const full = [script, '--node', join(P, 'node'), ...a];
+    // --self-test refuses --node by itself, so a row with it runs without --node: the refusal it reads must be its own
+    const full = [script, ...(a.includes('--self-test') ? [] : ['--node', join(P, 'node')]), ...a];
     if (cfg.diff) {
         const DB = join(P, 'drv', 'before', 'driver.mjs'), DA = join(P, 'drv', 'after', 'driver.mjs');
         full.push('--diff');
