@@ -31,7 +31,7 @@ A tenth command, `suite-run`, is a runner and not a tool (its own section): it d
 driver-pair tools over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.5.2), three ways:
+Install (version 1.6.0), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -954,9 +954,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 6951 tests (node:test), 6926 pass / 0 fail / 25 skip in one local run (2026-12-13, node v26.8.2, macOS
-arm64, /bin/bash 3.2.57, 2451 s, load1 1.98 at start; a run of tree e66cf61 before `test/bytecode-context-docs.test.mjs`
-(12 tests) was added; a measurement, not a guarantee).
+`npm test` runs 6963 tests (node:test), 6938 pass / 0 fail / 25 skip in one local run (2026-12-13, node v26.8.2, macOS
+arm64, /bin/bash 3.2.57, 2430 s, load1 2.33 at start; the 1.6.0 release gate, tree 22c9bea + the 1.6.0 release-step
+files as they stood before this count paragraph, the "counted in the total above" line of the bytecode context mode and
+the CHANGELOG release-gate bullet; a measurement, not a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -995,8 +996,8 @@ Test files of allocation-diff S1-DELTA (new in 1.5.2; counted in the total above
   controls S-a..S-f, a 44,044-pair brute force against a reference DISTINCT, zero young GCs over 2,000,000 matches
   with a must-fail control, retention and the IPC (fork) guard. DETERMINISTIC.
 
-Test files of the bytecode context mode (new in the L12 minor; `--context` of `bytecode-budget`; repo-only; counted in
-the total above, except `test/bytecode-context-docs.test.mjs`). All DETERMINISTIC:
+Test files of the bytecode context mode (new in 1.6.0; `--context` of `bytecode-budget`; repo-only; counted in the
+total above). All DETERMINISTIC:
 
 - `test/bytecode-budget-context.test.mjs` (170): fake-node rows of report-mode `--context` / `--slots`: the refusals,
   the column values of hand-counted fixture bodies, and must-fail controls.
@@ -1041,11 +1042,11 @@ leg, the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.
   (3 rows, each with an in-file must-fail twin), the `A6-hang-tla` probe-row token, and a lanes row; ci.yml's ubuntu
   "import-audit rows (mawk first)" step also runs it under mawk.
 - `test/import-audit-b2.test.mjs` (27 at IA-B2: 26 pass, 1 skip, the linux-only REPORTED probe row; node v26.8.2,
-  darwin, root bb3b528b): the IA-B2 driver rows (Buffer / process identity, the drained microtasks, the `[lexical]`
-  shadow and the disallow-codegen canary NO-VERDICT, the unwritten-stdout line, the end-marker EAGAIN line). Rows
-  marked "darwin only" in their titles skip elsewhere with a stated reason.
-- `test/import-audit-qa.test.mjs` (16 at IA-QA: 16 pass; node v26.8.2, darwin, root bb3b528b): the 1.5.1 qa
-  boundary rows, written from the rulings apart from the coders' rows: the `--runs` echo and digit-cap edges
+  darwin, root bb3b528b; 28 at 5ee05db): the IA-B2 driver rows (Buffer / process identity, the drained microtasks,
+  the `[lexical]` shadow and the disallow-codegen canary NO-VERDICT, the unwritten-stdout line, the end-marker EAGAIN
+  line). Rows marked "darwin only" in their titles skip elsewhere with a stated reason.
+- `test/import-audit-qa.test.mjs` (16 at IA-QA: 16 pass; node v26.8.2, darwin, root bb3b528b; 17 at 5ee05db): the
+  1.5.1 qa boundary rows, written from the rulings apart from the coders' rows: the `--runs` echo and digit-cap edges
   (`00`, `020`, 2^64 + 2), the ruled `-h` texts (Not-detected residuals, NO-VERDICT causes, the identity sentences)
   and the README / llms.txt copies of the run-loop and EAGAIN causes and the identity sentences, each red on the
   pre-fix build (root ae5b37e7 = 1.4.3, docs at 278f34f); plus a temp-dir retention control (real node, darwin
@@ -1058,16 +1059,17 @@ leg, the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.
   bespoke row, 21 by `--self-test`), each run on a private copy, with unmutated controls of the killing rows;
   `test/ia-mutants-runner.test.mjs` (47): the 23 runner mutants; `test/ia-mutants-meta.test.mjs` (37): the pins of the
   103-row mutant table (80 + 23) and their must-fail controls. Every mutant must read KILLED by its killing row.
-- `test/import-audit-b7stall.test.mjs` (11): a PATH `cat` shim stalls the B7-canary-markers check's fd-3 drain cat 20 s
-  and the live root reads every check ok; a twin without that check's `--timeout 60` must fail it with the drain
-  reason (LEDGER #183; #184, the same mechanism at the 60 s bound, is named by the 1.4.2 reason suffix, not
-  prevented: since 1.4.3 the self-test re-runs such a check once, and a real audit still reads NO-VERDICT naming
-  the kill). F1 rows (LEDGER #214): a stub check whose drain cat is killed at the 60s bound is re-run once and a
-  second hit FAILs; copies with a 10 s bound prove once -> ok and twice -> FAIL, that three sites stalled once each
-  re-run from a reset state (NF-selftest-v26, C1 `--out`, nullctl), and that the 6830830 root (no re-run) FAILs.
-- `test/import-audit-namekill.test.mjs` (6): a drain cat that the run watchdog kills at `--timeout` names the
-  bound in the NO-VERDICT reason, a cat killed by any other signal reads `killed outside the watchdog`, a control
-  reads CLEAN, and the 1.4.1 root reads the old text (LEDGER #184).
+- `test/import-audit-b7stall.test.mjs` (11 in the run above; 20 at 5ee05db): a PATH `cat` shim stalls the
+  B7-canary-markers check's fd-3 drain cat 20 s and the live root reads every check ok; a twin without that check's
+  `--timeout 60` must fail it with the drain reason (LEDGER #183; #184, the same mechanism at the 60 s bound, is named
+  by the 1.4.2 reason suffix, not prevented: since 1.4.3 the self-test re-runs such a check once, and a real audit
+  still reads NO-VERDICT naming the kill). F1 rows (LEDGER #214): a stub check whose drain cat is killed at the 60s
+  bound is re-run once and a second hit FAILs; copies with a 10 s bound prove once -> ok and twice -> FAIL, that three
+  sites stalled once each re-run from a reset state (NF-selftest-v26, C1 `--out`, nullctl), and that the 6830830 root
+  (no re-run) FAILs.
+- `test/import-audit-namekill.test.mjs` (6 in the run above; 7 at 5ee05db): a drain cat that the run watchdog kills at
+  `--timeout` names the bound in the NO-VERDICT reason, a cat killed by any other signal reads
+  `killed outside the watchdog`, a control reads CLEAN, and the 1.4.1 root reads the old text (LEDGER #184).
 - Helpers (no tests): `test/import-audit-rows.mjs` (the shared rows), `test/ia-mutants-lib.mjs` (the mutant helper)
   and `test/ia-live.mjs` (the node-major refusal check).
 

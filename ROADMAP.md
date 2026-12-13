@@ -52,8 +52,13 @@ line and publishes npm 1.5.2): the allocation-diff fh2 S1-DELTA patch (51185b6; 
 NO-VERDICT, no new flag): a GC that lands between the guard's last profiler stop and the exit fence can be accepted with
 one REPORTED line (LEDGER #138 H2, (j)); a fork()ed child's guard writes no fd-3 count while its IPC channel is open
 (Q-S1-FORK (a)).
-Next: the L12 bytecode-context and L9 deopt-dependent minors, then heap-count-diff. Release order after 1.5.2 = L12
-bytecode-context -> L9 deopt-dependent -> heap-count-diff (maintainer 2026-12-10, verbatim "L12, then L9"; amends
+1.6.0 RELEASED 2026-12-13 (release step prepared by rel-160; the maintainer tags v1.6.0 on the commit that carries this
+line and publishes npm 1.6.0): the L12 bytecode-context minor: `bytecode-budget --context` / `--slots`, report mode
+(90e69dc) and `--diff` (584f6bd), with the `s>` position-marker fix (e66cf61); plus L9 G1 (71bdc2a: deopt-diff reads
+the marking-dependent-code lines, parser only, and is NO-VERDICT on one it cannot trust) and the shape-diff refusal of
+`--disallow-developer-only-features` (98c368a, F-DEVFLAG).
+Next: the L9 deopt-dependent minor from its G2 on, then heap-count-diff. Release order after 1.6.0 = L9
+deopt-dependent (G2 on) -> heap-count-diff (maintainer 2026-12-10, verbatim "L12, then L9"; amends
 Q-HCD-SLOT (a)). Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 +
 G1 plans APPROVED 2026-12-11, .handoff/plan-l8-l3-l11/; L3 lands before L11 on allocation-diff.sh). The guard fix F-H1
 is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
@@ -389,7 +394,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
      -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
      plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
-     (2026-12-11); coding waits for L12 and L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+     (2026-12-11); coding waits for L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
      LEDGER #232.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
@@ -480,7 +485,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
   -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
   plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
-  (2026-12-11); coding waits for L12 and L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+  (2026-12-11); coding waits for L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
   LEDGER #232.
 - L6 suite-wide runner: run the shipped bash tools over every package's drivers; store the
   REPORTED tables as a per-package baseline.
@@ -556,8 +561,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   object is marked once, so one mutation per process per dependency group; group names move between V8 versions
   (kContextCellChangedGroup, kEmptyContextExtensionGroup): probe them per node.
   STATUS: research 2026-12-02 (.handoff/PROPOSAL-deopt-dependent.md), 13 Q-L9-* RULED (a); plans APPROVED 2026-12-10
-  (plan-l9, then the plan-l9b DELTA, r3; .handoff/l9-deopt-dependent/). Coding not started: coders after L12 ships, on
-  the maintainer's word; first unit G1 B1.
+  (plan-l9, then the plan-l9b DELTA, r3; .handoff/l9-deopt-dependent/). G1 (71bdc2a, the parser only: NO-VERDICT on a
+  marking line it cannot trust) shipped in 1.6.0; G2 on not started, on the maintainer's word.
 - L10 feedback-diff (lead) and tier-diff (lead). feedback-diff: the FeedbackVector V8 prints at Maglev compile
   (`--print-maglev-code`, node >= 24; prints nothing on 22): BinaryOp / CompareOp / Call feedback, `is in object`,
   `is double`, Map[N] instance size -- blind spots of ic-diff and shape-diff. `--print-opt-code-filter` does NOT filter
@@ -609,12 +614,12 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   NO-VERDICT, and so is a function whose body holds a NoCell store without it. A minor; its slot and rulings are in
   .handoff/PROPOSAL-bytecode-context.md section 9.
   STATUS: planned + ruled 2026-12-02 (.handoff/l12-plan/, SPEC.md; Q-L12P-* (a)); DELTA plans APPROVED 2026-12-10
-  (plan-l12); Q-L12R-* ruled (SPEC A3); shipped in [Unreleased] (the L12 minor), not yet released. Commits:
+  (plan-l12); Q-L12R-* ruled (SPEC A3); shipped in 1.6.0. Commits:
   f304ee4 (mode-off parity vs frozen v1.5.1), eaad668 (must-fail controls for the parity file), 4e8198b (G1: context
   parse core, self-test only), 15771f8 (ci: --self-test with mawk first), b78834c (test: no git auto-maintenance in the
   parity fixture), 90e69dc (G2a: `--context` / `--slots`, report mode), 584f6bd (G2b: `--context --diff`), d3e1564 (G3:
   47 mutants), ccfcd36 (G5: recorded real code), 65f1726 (G6: eight mock cases), e66cf61 (fix: the `s>` position
-  marker).
+  marker), 22c9bea (G7: docs).
 - L13 grammar fuzzing + metamorphic oracles (research lead, maintainer "Add it to the ROADMAP" 2026-12-01, from the
   LiteAbGate research reading list: Zeller et al. "The Fuzzing Book" (Grammars, Mutation Analysis); Hughes "How to
   Specify It!"; McKeeman "Differential Testing for Software"; cargo-mutants DESIGN.md; Petrovic et al. "Practical

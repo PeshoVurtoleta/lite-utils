@@ -3,7 +3,11 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.6.0] - 2026-12-13
+
+Minor: bytecode-budget `--context` and `--slots` (L12). Two tools refuse more: deopt-diff reads NO-VERDICT on a run with
+a `[marking dependent code` line it cannot trust (L9 G1), and shape-diff refuses `--disallow-developer-only-features` in
+`--v8-flags` (F-DEVFLAG). No exit-code meaning changed, and no other shipped script changed.
 
 ### Added
 
@@ -88,10 +92,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Other test changes since 1.5.2: `test/import-audit-b7stall.test.mjs` 17 -> 20, `test/import-audit-namekill.test.mjs`
   6 -> 7, `test/import-audit-qa.test.mjs` 16 -> 17 and `test/import-audit-b2.test.mjs` 27 -> 28 (commit 5ee05db); two
   tests in `test/shape-diff-live.test.mjs` (the Fixed entry above).
-- One local full `npm test` at tree e66cf61, before `test/bytecode-context-docs.test.mjs` was added (2026-12-13,
-  15:41:51Z-16:22:42Z, node v26.8.2, macOS arm64, bash 3.2.57, 2451 s, load1 1.98 at start): 6951 tests, 6926 pass /
-  0 fail / 25 skip, 0 orphans. The 6607 of the 1.5.2 gate to 6951 is +344: 170 + 35 + 22 + 92 + 17 (parity) + 6
-  (import-audit, above) + 2 (shape-diff-live). A measurement, not a guarantee.
+- One local full `npm test` at 22c9bea + the 1.6.0 release-step files as they stood before the README count paragraph,
+  the README "counted in the total above" line of the bytecode context mode and this bullet (the release gate,
+  2026-12-13, 20:09:19Z-20:49:49Z, node v26.8.2, macOS arm64, bash 3.2.57, 2430 s, load1 2.33 at start): 6963 tests,
+  6938 pass / 0 fail / 25 skip. The 6607 of the 1.5.2 gate to 6963 is +356: 170 + 35 + 22 + 92 + 12
+  (bytecode-context-docs) + 17 (parity) + 6 (import-audit, above) + 2 (shape-diff-live). A measurement, not a guarantee.
 
 ## [1.5.2] - 2026-12-11
 
