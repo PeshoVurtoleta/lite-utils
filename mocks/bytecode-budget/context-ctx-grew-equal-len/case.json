@@ -1,0 +1,41 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: two plain locals become captured slots at equal bytecode length",
+  "kind": "change",
+  "claim": "bytecode-budget -h: with --context the verdict compares (len, ctx, 'nocell, reg), not the length alone.'; 'A column is named iff its own multiset differs', so an owner that gains two captured slots at equal length reads DIFF with ctx named first and len not named",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "coldOwner",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "coldOwner: before 1 match(es):"
+      ],
+      [
+        "coldOwner: after  1 match(es):"
+      ],
+      [
+        "coldOwner: DIFF -- changed: ctx("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)",
+      "len("
+    ]
+  }
+}

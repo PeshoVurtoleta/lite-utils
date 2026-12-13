@@ -1,0 +1,109 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: a per-iteration block goes from one to two captured let bindings",
+  "kind": "limit",
+  "claim": "bytecode-budget -h: 'ctx counts the function context only: the size of a block context is not in the bytecode.' A second captured let in the loop body grows the block context: DIFF names len and nocell, never ctx; 'nocell=- (never 0) when this node has no NoCell opcodes' -> DIFF naming len",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "blockLoop",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "blockLoop: before 1 match(es):"
+      ],
+      [
+        "blockLoop: after  1 match(es):"
+      ],
+      [
+        "blockLoop: DIFF -- changed: len(",
+        "nocell("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)",
+      "ctx(",
+      "nocell=-"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "blockLoop: before 1 match(es):"
+        ],
+        [
+          "blockLoop: after  1 match(es):"
+        ],
+        [
+          "blockLoop: DIFF -- changed: len("
+        ],
+        [
+          "blockLoop[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "blockLoop[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        " 0 match(es)",
+        "ctx(",
+        "nocell("
+      ]
+    },
+    "24": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "blockLoop: before 1 match(es):"
+        ],
+        [
+          "blockLoop: after  1 match(es):"
+        ],
+        [
+          "blockLoop: DIFF -- changed: len("
+        ],
+        [
+          "blockLoop[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "blockLoop[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        " 0 match(es)",
+        "ctx(",
+        "nocell("
+      ]
+    }
+  }
+}

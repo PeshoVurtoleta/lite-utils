@@ -1,0 +1,41 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: an owner whose slot count needs the Wide prefix captures two more vars",
+  "kind": "change",
+  "claim": "bytecode-budget -h: 'ctx: slots of the function context the body' creates; an owner with two more captured vars creates a larger function context, also when its slot count needs the Wide form -> DIFF naming ctx",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "bigOwner",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "bigOwner: before 1 match(es):"
+      ],
+      [
+        "bigOwner: after  1 match(es):"
+      ],
+      [
+        "bigOwner: DIFF -- changed: ",
+        "ctx("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)"
+    ]
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: a writer turns to NoCell stores when its owner gains a third captured binding",
+  "kind": "change",
+  "claim": "bytecode-budget -h: 'nocell: its NoCell context store instructions'; storePair does not own the context it writes (pairOwner does), and its text is unchanged: once the context of pairOwner outgrows the context cells, the stores of storePair are NoCell stores at equal length -> DIFF naming nocell only; 'nocell=- (never 0) when this node has no NoCell opcodes' -> SAME 'identical (len, ctx, reg) multiset (nocell -: not read)'",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "storePair",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "storePair: before 1 match(es):"
+      ],
+      [
+        "storePair: after  1 match(es):"
+      ],
+      [
+        "storePair: DIFF -- changed: nocell("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)",
+      "len(",
+      "ctx(",
+      "nocell=-"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "storePair: before 1 match(es):"
+        ],
+        [
+          "storePair: after  1 match(es):"
+        ],
+        [
+          "storePair: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)"
+        ],
+        [
+          "storePair[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "storePair[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "DIFF --",
+        " 0 match(es)",
+        "nocell("
+      ]
+    },
+    "24": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "storePair: before 1 match(es):"
+        ],
+        [
+          "storePair: after  1 match(es):"
+        ],
+        [
+          "storePair: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)"
+        ],
+        [
+          "storePair[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "storePair[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "DIFF --",
+        " 0 match(es)",
+        "nocell("
+      ]
+    }
+  }
+}

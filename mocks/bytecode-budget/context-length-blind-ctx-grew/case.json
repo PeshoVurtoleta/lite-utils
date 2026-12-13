@@ -1,0 +1,40 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "without --context: the context-ctx-grew-equal-len pair (length blind)",
+  "kind": "limit",
+  "claim": "bytecode-budget -h: --diff without --context probes both drivers 'and compare the two length multisets per fn.'; an owner that gains two captured slots at equal length reads SAME (limit: the length does not show the context)",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--fn",
+    "coldOwner",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "coldOwner: before 1 match(es):"
+      ],
+      [
+        "coldOwner: after  1 match(es):"
+      ],
+      [
+        "coldOwner: SAME -- identical length multiset ("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      " 0 match(es)",
+      "ctx="
+    ]
+  }
+}

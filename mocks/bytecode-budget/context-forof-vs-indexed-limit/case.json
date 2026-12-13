@@ -1,0 +1,108 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: indexed for loop -> for-of, each with its own per-iteration block",
+  "kind": "limit",
+  "claim": "bytecode-budget -h: 'ctx counts the function context only: the size of a block context is not in the bytecode.' Both loop forms keep their captured binding in a block context: DIFF names len, never ctx; 'nocell=- (never 0) when this node has no NoCell opcodes' -> DIFF naming len",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "pickEach",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "pickEach: before 1 match(es):"
+      ],
+      [
+        "pickEach: after  1 match(es):"
+      ],
+      [
+        "pickEach: DIFF -- changed: len("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)",
+      "ctx(",
+      "nocell=-"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "pickEach: before 1 match(es):"
+        ],
+        [
+          "pickEach: after  1 match(es):"
+        ],
+        [
+          "pickEach: DIFF -- changed: len("
+        ],
+        [
+          "pickEach[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "pickEach[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        " 0 match(es)",
+        "ctx(",
+        "nocell("
+      ]
+    },
+    "24": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "pickEach: before 1 match(es):"
+        ],
+        [
+          "pickEach: after  1 match(es):"
+        ],
+        [
+          "pickEach: DIFF -- changed: len("
+        ],
+        [
+          "pickEach[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "pickEach[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        " 0 match(es)",
+        "ctx(",
+        "nocell("
+      ]
+    }
+  }
+}

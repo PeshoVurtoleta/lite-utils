@@ -1,0 +1,109 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: captured var -> let adds the hole stores of the temporal dead zone",
+  "kind": "change",
+  "claim": "bytecode-budget -h: 'nocell: its NoCell context store instructions'; a captured let is first set to the hole, then to its value, so var -> let adds context stores and bytecode with the same slots -> DIFF naming len and nocell, never ctx; 'nocell=- (never 0) when this node has no NoCell opcodes' -> DIFF naming len",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "tdzOwner",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "tdzOwner: before 1 match(es):"
+      ],
+      [
+        "tdzOwner: after  1 match(es):"
+      ],
+      [
+        "tdzOwner: DIFF -- changed: len(",
+        "nocell("
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      " 0 match(es)",
+      "ctx(",
+      "nocell=-"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "tdzOwner: before 1 match(es):"
+        ],
+        [
+          "tdzOwner: after  1 match(es):"
+        ],
+        [
+          "tdzOwner: DIFF -- changed: len("
+        ],
+        [
+          "tdzOwner[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "tdzOwner[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        " 0 match(es)",
+        "ctx(",
+        "nocell("
+      ]
+    },
+    "24": {
+      "verdict": "DIFF",
+      "text": [
+        [
+          "tdzOwner: before 1 match(es):"
+        ],
+        [
+          "tdzOwner: after  1 match(es):"
+        ],
+        [
+          "tdzOwner: DIFF -- changed: len("
+        ],
+        [
+          "tdzOwner[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "tdzOwner[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "SAME --",
+        " 0 match(es)",
+        "ctx(",
+        "nocell("
+      ]
+    }
+  }
+}

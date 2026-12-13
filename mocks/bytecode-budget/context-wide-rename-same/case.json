@@ -1,0 +1,103 @@
+{
+  "tool": "bytecode-budget.sh",
+  "mode": "diff",
+  "class": "--context: rename locals and add comments in an owner full of Wide operands",
+  "kind": "same",
+  "claim": "bytecode-budget -h: renamed locals and comments move no column, also with Wide constants, registers and slots -> SAME 'identical (len, ctx, nocell, reg) multiset'; where nocell is not read, SAME 'identical (len, ctx, reg) multiset (nocell -: not read)'",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--diff",
+    "--context",
+    "--fn",
+    "wideOwner",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "wideOwner: before 1 match(es):"
+      ],
+      [
+        "wideOwner: after  1 match(es):"
+      ],
+      [
+        "wideOwner: SAME -- identical (len, ctx, nocell, reg) multiset"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "DIFF --",
+      " 0 match(es)",
+      "nocell=-"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "wideOwner: before 1 match(es):"
+        ],
+        [
+          "wideOwner: after  1 match(es):"
+        ],
+        [
+          "wideOwner: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)"
+        ],
+        [
+          "wideOwner[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "wideOwner[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "DIFF --",
+        " 0 match(es)"
+      ]
+    },
+    "24": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "wideOwner: before 1 match(es):"
+        ],
+        [
+          "wideOwner: after  1 match(es):"
+        ],
+        [
+          "wideOwner: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)"
+        ],
+        [
+          "wideOwner[1/1] before len=",
+          " nocell=- "
+        ],
+        [
+          "wideOwner[1/1] after  len=",
+          " nocell=- "
+        ],
+        [
+          "NOTE    NoCell opcode family absent on this node/V8"
+        ]
+      ],
+      "forbid": [
+        "NO-VERDICT",
+        "DIFF --",
+        " 0 match(es)"
+      ]
+    }
+  }
+}
