@@ -5,6 +5,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- bytecode-budget `--context` and `--slots` (L12; commits 90e69dc, 584f6bd, e66cf61). `--context` works in report mode
+  and in every `--diff` form (driver pair, ref, file) and adds one line per matched function: `len`, `ctx` (slots of
+  the function context its body creates), `nocell` (its NoCell context stores, with the distinct targets), `reg`
+  (Register count), `frame` (Frame size) and `star16` (its Star rN instructions with N >= 16). `--slots` adds the
+  store targets. In a diff the verdict compares (len, ctx, nocell, reg), not the length alone; `SAME` and `DIFF` read
+  as `-h` and the README say, and a `DIFF` names the columns that moved in a `changed:` list (or `changed: pairing`).
+  `nocell` reads `-`, never 0, on a node with no NoCell opcodes or a V8 version outside the census, with one NOTE line
+  in the head. Refused, exit 2 before any spawn: `--context` with `--max`, `--context` with `--self-test`, `--slots`
+  without `--context`. `--context` costs one more spawn, `<node> -p process.versions.v8`; exit codes are unchanged.
+  Root `bytecode-budget.sh` sha256-8 deeee04c -> 31cd9591. Tier: DETERMINISTIC (`--self-test`, the fake-node rows and
+  the recorded real code); on a live driver a run-to-run change of any printed column is `NO-VERDICT`.
+  - What it does not show is in the `-h` text, README and llms.txt (Limits of `--context`). The one most easily read too
+    far, quoted: "Its len can change when a slot number needs a wide operand on one side, a context between the two
+    appears or goes away, or a variable it uses turns from var to let / const or back (reg can move then too)."
+  - Position markers (e66cf61): V8 can print a source position marker before a bytecode line. The `--context` reader
+    takes the four that the V8 binaries hold: `S>`, `E>`, and on node 26 / 27 also `s>` (for example at the `next()`
+    call of a for...of loop) and `e>` (no dump has shown one yet). A line with any other marker is not read, and the
+    function reads `NO-VERDICT`.
+  - Without `--context` the output is held equal to the frozen v1.5.1 root (commit 81cc8f6, sha256-8 deeee04c) only as
+    far as `test/bytecode-budget-parity.test.mjs` goes: the refusals, both self-tests and the live cases. The
+    `--self-test` output is held by a prefix rule: the frozen output without its last two lines (a blank line and the
+    count line) is a byte prefix of the new one, followed by the new `ctx:` rows, a blank line and the new count line.
+
+### Changed
+
+- deopt-diff: a run whose trace holds a `[marking dependent code` line the parser cannot trust now reads NO-VERDICT
+  (exit 2); up to 1.5.x such a line was ignored (L9 G1, commit 71bdc2a). The reason is `unparseable trace line naming
+  '<fn>' in run <k>: <why>`, with `<why>` one of:
+  - `marking: torn trace line`, for every `--fn`: the line is cut short, holds a second head, or is such a head after
+    other output on the same line (another thread or the driver wrote into it). A malformed line that names one function
+    reads so for every other `--fn`;
+  - `trace text not at line start`: a whole marking line naming fn after other output on the same line;
+  - for a line at line start that names fn: `marking: no space after the prefix`, `marking: no code object`,
+    `marking: code kind`, `marking: malformed function`, `marking: function name`, `marking: opt id`,
+    `marking: no for-deoptimization text`, `marking: text after the reason`, `marking: empty reason or a tab`,
+    `marking: CR or bracket in the reason`.
+
+  A driver that itself prints such text is read as V8 trace output, as before for `[bailout` and `[completed compiling
+  `. A run that was already NO-VERDICT can name another `<why>` (a bailout line of fn with a torn marking head glued
+  on: "bailout: after code tier" -> "marking: torn trace line"). A run with none of these lines prints the same report
+  and exits with the same code as before. Self-test 107 -> 114 checks (124 -> 131 with `--fixtures`). Tier:
+  DETERMINISTIC (`--self-test`).
+
 ### Fixed
 
 - shape-diff (F-DEVFLAG): `--v8-flags --disallow-developer-only-features` could give a wrong SAME. On a V8 that has the
@@ -16,6 +61,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `shape-diff.sh` sha256-8 31d6ac87 -> 7d8db05d; `--self-test` stays 314 checks. Two new tests in
   `test/shape-diff-live.test.mjs` (repo-only): the refusal, and the wrong SAME on a root copy without it (only a node
   that has the flag, else a named skip).
+
+### Tests
+
+- bytecode-budget `--context` (L12; repo-only, in `npm test`; DETERMINISTIC): `bytecode-budget.sh --self-test` 69 ->
+  123 checks (50 `ctx:` rows in L12 G1, 69 -> 119; 4 more with the position-marker fix, 119 -> 123) and `--fixtures`
+  93 -> 147. The count pins in the test files that read them moved with it.
+  - NEW `test/bytecode-budget-context.test.mjs`: 170 fake-node tests (report mode). NEW
+    `test/bytecode-budget-context-diff.test.mjs`: 35 (`--diff`). NEW `test/bytecode-budget-realcode.test.mjs`: 22
+    tests on 41 recorded traces of 5 pairs (one pair is a patch that never landed); 20 pass / 2 skip on a host with no
+    gawk and no mawk.
+  - NEW 47 mutants of the `--context` code (51 kill runs: 34 killed by `--self-test`, 17 by fake-node rows; the 4 column
+    mutants run in both), each of which must read KILLED: `test/bytecode-budget-ctxmut-meta.test.mjs` (15),
+    `-offline-a` (15), `-offline-b` (15), `-offline-c` (13) and `-e2e` (34), 92 tests, with the shared
+    `test/bytecode-budget-ctxmut-lib.mjs`.
+  - `test/bytecode-budget-parity.test.mjs`: 129 -> 146 tests (must-fail controls M1-M7, M9 and C1-C3, the four compare
+    branch controls, and two rows on git's auto-maintenance, LEDGER #246). Helpers:
+    `test/bytecode-budget-context-rows.mjs`, `test/bytecode-budget-parity-m7.mjs`.
+  - NEW `test/bytecode-context-docs.test.mjs`: 12 tests, doc truth of the `--context` text.
+- CI (ci.yml, repo-only): the ubuntu legs on node other than 22 are configured to run `bash bytecode-budget.sh
+  --self-test` with a fail-closed mawk first on PATH (step `bytecode-budget --self-test (mawk first)`, commit
+  15771f8); the count is derived from the PATH-awk run and may not fall below 119.
+- Mock corpus (repo-only, not in `npm test`; run `mocks/run.mjs` on real V8): 256 -> 264 cases, bytecode-budget 21 -> 29
+  (commit 65f1726). Seven of the eight new cases run `--context`; the eighth, `context-length-blind-ctx-grew`, is the
+  control without it (length alone reads SAME). The cases see which columns moved, not their direction or values.
+- Other test changes since 1.5.2: `test/import-audit-b7stall.test.mjs` 17 -> 20, `test/import-audit-namekill.test.mjs`
+  6 -> 7, `test/import-audit-qa.test.mjs` 16 -> 17 and `test/import-audit-b2.test.mjs` 27 -> 28 (commit 5ee05db); two
+  tests in `test/shape-diff-live.test.mjs` (the Fixed entry above).
+- One local full `npm test` at tree e66cf61, before `test/bytecode-context-docs.test.mjs` was added (2026-12-13,
+  15:41:51Z-16:22:42Z, node v26.8.2, macOS arm64, bash 3.2.57, 2451 s, load1 1.98 at start): 6951 tests, 6926 pass /
+  0 fail / 25 skip, 0 orphans. The 6607 of the 1.5.2 gate to 6951 is +344: 170 + 35 + 22 + 92 + 17 (parity) + 6
+  (import-audit, above) + 2 (shape-diff-live). A measurement, not a guarantee.
 
 ## [1.5.2] - 2026-12-11
 

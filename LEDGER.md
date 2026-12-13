@@ -1066,6 +1066,14 @@ it. Gates added: the W1 static gate and the M-mawk emulation (the create-before-
 mawk). Rule: no shipped-tool test runs under mawk, so an awk idiom mawk evaluates differently is covered by the W1
 static gate plus the M-mawk emulation. Tier: DETERMINISTIC (W1, M-mawk); the CI catch is REPORTED. Evidence (local,
 untracked): `.handoff/archive/NEXT-csd131a-start.md` (FILLER 246), `.handoff/csd-131a/PLAN-unit-a.md` :34, :80.
+Note 2026-12-13 (l12-g7), nothing above rewritten: the clause "no shipped-tool test runs under mawk" no longer holds for
+two roots. `.github/workflows/ci.yml` (e66cf61) configures two steps on Linux, node != 22: "import-audit rows (mawk
+first)" at :143-164 (six import-audit test files and `import-audit.sh --self-test`, mawk first on PATH) and
+"bytecode-budget --self-test (mawk first)" at :170-191 (its self-test under mawk must end on the same
+`self-test: <n> check(s) ok` line as under the PATH awk, with n >= 119). Also, test/bytecode-budget-realcode.test.mjs
+has a mawk twin row (and a gawk one) inside `npm test`: it runs only where mawk is on PATH, skips elsewhere with the
+reason, and fails on a Linux leg with CI=true. The steps are configured; this note makes no claim about a CI result.
+The old clause still holds for every other root.
 
 **#186 a test shim that stalls can starve a timer-killed child before it logs (Q-S9-C1GATE; FILLER 359, B part).** A
 shim that stalls can leave a child, which the run's timer kills, no time to write its log line, so the check reads a
@@ -1546,6 +1554,29 @@ verified PC d8 (`D8 SKIP <reason>` elsewhere), R-PC5..R-PC7 on a fake d8 in CI. 
 is not a browser measurement (it says "a pointer-compressed V8 <ver> allocates here") and it counts, never bytes (#17).
 Evidence (local, untracked): `.handoff/PROPOSAL-l11-ptr-compr.md` (sections 1, 3, 6, Rulings),
 `.handoff/research/post-1.0/l11/` (PROGRESS.md, probe-smi.js, probe-smi2.js, evidence/run2/, evidence/run3/).
+
+**#246 bytecode-budget parity test: git's auto-maintenance child may have held `maintenance.lock` into the BEFORE
+listing (child CONFIRMED by trace, the lock INFERRED; fixed in the test, b78834c, L12 G2a).** CI runs #197, #199 and
+#201 failed rows c061-c071 of test/bytecode-budget-parity.test.mjs 17 times with "the run changed P/w (a write before
+the refusal)". The tool wrote nothing: `.git/objects/maintenance.lock` was in the listing taken before the run and gone
+after it. CONFIRMED (GIT_TRACE2_EVENT, git 2.54.0 on the Mac and 2.56.1 on the lu-ci-arm64 VM): each fixture commit in
+`G()` starts a child `git maintenance run --auto --quiet --detach` (a `child_start` event, run-command.c; the child's
+own trace has cmd_name `maintenance` and a `detach` region at builtin/gc.c, so it can outlive the commit call).
+INFERRED, not observed: that this child held the lock into the next row's BEFORE listing; the CI listings fit it and
+nothing else was found. NOT reproduced locally: the VM run of the old file (144 tests) was green, and the race did not
+show. The tool under test only reads (rev-parse, ls-files, cat-file), so it starts no maintenance. Fix: every `G()` call
+passes `-c maintenance.auto=false -c gc.auto=0` (`GIT_NOMAINT`); the listing is unchanged, with no filter and no wait.
+Two tests read the trace instead of the clock (parity 144 -> 146): no maintenance child with the new options, and a
+must-fail control that makes the same commit with the old options and asserts the child is there. A mutant that reverts
+the `G()` options is red on the first test and green on the control (ci-maint-r2/mut.log). Rule: a test that lists a
+tree holding a git repo built by commits turns auto-maintenance off, and never filters the lock out of the listing or
+waits for it. No ruling. Tier: the two trace tests DETERMINISTIC; the argv and the git versions are REPORTED (one Mac
+and one VM, 2026-12-12); that the lock caused the CI red is INFERRED. A grep sweep of other test files that commit in a
+fixture repo found no other listing that includes `.git` (the sweep did not read every file; the import-audit files were
+left out; the reviewer read test/deopt-diff-stage.test.mjs: not exposed). Line numbers at b78834c. Evidence (local,
+untracked): `.handoff/l12-g2a/evidence/ci-maint/` (mac-new.log has the trace lines; vm-old/, vm-new/, vm-summary.txt,
+run.sh, vm.sh), `.handoff/l12-g2a/evidence/ci-maint-r2/` (mac.log, mut.log, vm/, vm.log, sha.txt, run.sh),
+`.handoff/l12-g2a/reviews/HANDBACK-CI-MAINT-helper.md`.
 
 ---
 
@@ -2226,6 +2257,24 @@ starvation ranking REPORTED (4 runs, PRELIMINARY host, batch stopped early). Lin
 (local, untracked): `.handoff/sr-j04/evidence/` (b1-b3 summaries, b4-PARTIAL.md), `.handoff/ia-144-fix/
 gate-evidence-ia152f/NPMTEST.log`.
 
+**#247 bytecode-budget --context: a verdict over several columns needs one row per column moving ALONE, and a
+drop-column mutant for each (F-L12-3; fixed in the shipped tests, L12 G3).** In the research prototype of L12 (drop
+21b1e287, rechecked 2026-11-29), removing any one column (ctx, reg, len or nocell) from the tuple the diff compares
+survived its 27-check offline self-test (recheck D-1), and 12 of its 16 offline mutants survived (recheck D-9: noreg,
+noframe, noctxseen, noregdup, noregbad, noctxcol, noregcol, nolencol, nonocellcol, nostreamcap, noflagcap, nodenyre). By
+reading, the R3 and R5 lanes would have killed the len and nocell drops but not ctx or reg; live mutants were not run.
+Every logged `changed:` line that moved ctx or reg also moved another column, so neither had a witness of its own. Both
+counts are REPORTED, of a research prototype and not of the shipped tool. Rule: a verdict over several columns gets one
+row per column that differs in that column alone, and for each column a mutant that drops it (law 6). The shipped
+tests follow it: test/bytecode-budget-ctxmut-lib.mjs holds 47 mutants (34 offline, 17 e2e; COL-LEN, COL-CTX, COL-NOCELL
+and COL-REG are in both lanes), run as 51 kill runs by the ctxmut-offline-a / -b / -c and -e2e files; the e2e mutant of
+each column is judged on the run d1-146, which has one fn per column moving alone (`len(40->100)`, `ctx(3->4)`,
+`nocell(2->3)`, `reg(5->6)`). No ruling: PROPOSAL-bytecode-context.md section 3 R-1 and R-7 are binding
+requirements without a Q-id.
+Tier: the 47 mutants and their kills DETERMINISTIC (gated in `npm test`); the research counts REPORTED. Line numbers at
+e66cf61. Evidence (local, untracked): `.handoff/research/post-1.0/RECHECK-bytecode-context.md` (D-1, D-9),
+`.handoff/PROPOSAL-bytecode-context.md` (section 3), `.handoff/research/bytecode-context/STATE.md` (F-L12-3).
+
 ---
 
 ## E. Process lessons
@@ -2437,6 +2486,23 @@ ruling. Tier: process lesson, no gate; the 3.5 h and rc 127 are REPORTED (one in
 NEXT.md and the memory note give them; not re-measured). Evidence (local, untracked): `.handoff/NEXT.md` (l13-tests
 block, LOCK INCIDENT), `.handoff/research/post-1.0/l13/PROGRESS.md` (the `$SEEDS` slip); memory note
 `lock-wait-loop-starvation.md` (maintainer memory, outside the repo; l13t G1-B1, 2026-12-10).
+
+**#248 A research runner hashed its frozen expectations file and never read it, so "23/23 vs frozen" hid two missed
+details (F-L12-2; the shipped real-code test reads the file, L12 G5).** The L12 research drop (rechecked 2026-11-29)
+said "23/23 PASS" and "exact match vs frozen expectation" for its real-code lane. Its frozen TSV (sha256/8 6e1277d5,
+written 00:15:18Z) says R5.1c "reg stays 15" and R5.2 "reg(15->16)"; the measured values are 18 -> 18 and 18 -> 19.
+The runner was last edited at 00:38:56Z, after two measured R5 runs (00:36:30Z and 00:37:33Z), and it asserts
+`reg(18->19)`; it hashed the TSV and never read it. What held: every expected verdict (8 of 8 cases). What did not: 2
+frozen details (the R5.1c and R5.2 Register count), and the R5.1c nocell 9 -> 10 was not predicted; the R5.2 assertions
+were written after the measurement (recheck L-1, D-10). The numbers are REPORTED, of a research prototype. Rule: a
+runner READS the frozen expectations file and compares every value against it, and it keeps the log of a failing run;
+a pinned hash alone proves the file did not move, not that the runner used it. test/bytecode-budget-realcode.test.mjs
+now does both: it builds each expected line from `EXPECT.tsv` at run time (the sha256 is pinned too), states the
+`changed:` lists a second time as literals (CHANGED) so a wrong EXPECT edit and a wrong builder cannot cancel out, and
+a failed comparison keeps its `fail-*` directory. No ruling. Tier: DETERMINISTIC for the shipped test; REPORTED for the
+research timeline. Line numbers at e66cf61. Evidence (local, untracked):
+`.handoff/research/post-1.0/RECHECK-bytecode-context.md` (L-1, D-10), `.handoff/research/bytecode-context/STATE.md`
+(F-L12-2), `test/fixtures/bytecode-budget/r5-node-26.8.2/EXPECT.tsv`.
 
 ---
 

@@ -601,12 +601,20 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   a double write there may box) and `Register count`, from the `--print-bytecode` stream the tool already reads.
   DETERMINISTIC (S-6). It sees #70 (a cold closure grew a function context by 2 slots and shifted slot indices in 63
   functions, byte lengths unchanged), which the length verdict cannot. Counts, not slot operands (one added context
-  variable shifts every index). UNVERIFIED here: the `NoCell` opcode family was seen on v26.8.2 only (LiteSignal's
-  report); where a node lacks it the column reads "-" / NO-VERDICT, never 0. A minor: a research burst first; after
-  1.4.0 in the Release plan unless the maintainer reorders.
+  variable shifts every index). The `NoCell` opcode family is present on V8 14.6 / 15.6 (node v26.3.1, v26.8.2, v27)
+  and absent on V8 12.4 / 13.6 (node v22, v24): REPORTED, the research drop's runs on 5 nodes
+  (.handoff/PROPOSAL-bytecode-context.md section 4, R0). CI capture run 46214935427 (section 10) shows the same on
+  Linux x64 for V8 12.4, 13.6 and 14.6 (node v22.23.5, v24.22.3, v26.13.1); it had no V8 15.6 leg. Where a node lacks
+  the family the column reads `-` plus one NOTE line, never 0. On 12.4 / 13.6 a capability that reads present is
+  NO-VERDICT, and so is a function whose body holds a NoCell store without it. A minor; its slot and rulings are in
+  .handoff/PROPOSAL-bytecode-context.md section 9.
   STATUS: planned + ruled 2026-12-02 (.handoff/l12-plan/, SPEC.md; Q-L12P-* (a)); DELTA plans APPROVED 2026-12-10
-  (plan-l12); Q-L12R-* ruled (SPEC A3). Coding started 2026-12-11: G4 B0-B2a landed in f304ee4 (the mode-off parity
-  file test/bytecode-budget-parity.test.mjs, 129 tests); G4 B2b and G1 in progress.
+  (plan-l12); Q-L12R-* ruled (SPEC A3); shipped in [Unreleased] (the L12 minor), not yet released. Commits:
+  f304ee4 (mode-off parity vs frozen v1.5.1), eaad668 (must-fail controls for the parity file), 4e8198b (G1: context
+  parse core, self-test only), 15771f8 (ci: --self-test with mawk first), b78834c (test: no git auto-maintenance in the
+  parity fixture), 90e69dc (G2a: `--context` / `--slots`, report mode), 584f6bd (G2b: `--context --diff`), d3e1564 (G3:
+  47 mutants), ccfcd36 (G5: recorded real code), 65f1726 (G6: eight mock cases), e66cf61 (fix: the `s>` position
+  marker).
 - L13 grammar fuzzing + metamorphic oracles (research lead, maintainer "Add it to the ROADMAP" 2026-12-01, from the
   LiteAbGate research reading list: Zeller et al. "The Fuzzing Book" (Grammars, Mutation Analysis); Hughes "How to
   Specify It!"; McKeeman "Differential Testing for Software"; cargo-mutants DESIGN.md; Petrovic et al. "Practical

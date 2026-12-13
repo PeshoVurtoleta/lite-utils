@@ -64,13 +64,16 @@ environment).
 
 ### bytecode-budget (bytecode-budget.sh)
 
-Question: how many bytes of bytecode does each NAMED function compile to?
+Question: how many bytes of bytecode does each NAMED function compile to? With `--context` also: its context slots,
+NoCell context stores and registers.
 
     bytecode-budget.sh [opts] --fn LIST DRIVER                                 # report
+    bytecode-budget.sh [opts] --context [--slots] --fn LIST DRIVER             # report + context
     bytecode-budget.sh [opts] --max fn=N[,fn=N] --node-version vX.Y.Z DRIVER   # gate
     bytecode-budget.sh [opts] --diff --fn LIST DRIVER_BEFORE DRIVER_AFTER      # diff
     bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL   # diff, ref mode
     bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before FILE --after FILE                      # diff, file mode
+    # each --diff form also takes --context [--slots]: context and registers are then compared too
 
 - Report: exit 0 REPORTED, 2 NO-VERDICT.
 - Gate: `--max` limits plus `--node-version` (required; must equal
@@ -79,10 +82,30 @@ Question: how many bytes of bytecode does each NAMED function compile to?
 - Diff: compares the length multisets of two drivers (or two staged module
   versions in ref / file mode); exit 0 SAME, 1 DIFF, 2 NO-VERDICT. `--max` is
   refused with `--diff`.
+- `--context` (report and diff): one more line per matched function: len, ctx (slots of the function context its body
+  creates), nocell (its NoCell context stores, with distinct targets), reg (Register count), frame (Frame size),
+  star16 (its Star rN instructions with N >= 16); `--slots` adds the store targets as depth:slot. In a diff the
+  verdict compares (len, ctx, nocell, reg), not the length alone: SAME reads `identical (len, ctx, nocell, reg)
+  multiset` (where nocell reads `-`: `identical (len, ctx, reg) multiset (nocell -: not read)`), DIFF reads `changed:
+  <col>(<before values>-><after values>)` in the order len, ctx, nocell, reg, naming a column only when its own
+  multiset differs; when none does it reads `changed: pairing (every column's multiset is equal; the tuples differ)`.
+  distinct, frame, star16 and slots are printed, never compared between the sides. nocell reads `-`, never 0, on a
+  node with no NoCell opcodes or a V8 outside the census, with one NOTE line in the head. `--context` is refused with
+  `--max` and with `--self-test`; `--slots` goes only with `--context`. One more spawn (`<node> -p
+  process.versions.v8`); exit codes unchanged.
+- Limits of `--context`: ctx counts the function context only: the size of a block context is not in the bytecode. A
+  context that grows shows in ctx only for the function that owns it, if that one is in --fn. A function that only
+  uses that context reads the same ctx. Its len can change when a slot number needs a wide operand on one side, a
+  context between the two appears or goes away, or a variable it uses turns from var to let / const or back (reg can
+  move then too). On node 26 / 27 its nocell can change when the context passes --function-context-cells-max-size.
+  nocell is a static hazard count: it makes no claim that the cell path never allocates. reg does not show a
+  short-Star loss when Register count is already past 16. star16 is report-only: no value of it sets the verdict or
+  the exit code.
 - Ref / file mode needs git. In file mode the "before" file must be a frozen
   copy, not a git-tracked file.
 - Tier: DETERMINISTIC on one node binary and one driver; any run-to-run change
-  is NO-VERDICT, never OVER or DIFF. The limit values the tool prints are that
+  is NO-VERDICT, never OVER or DIFF (with `--context`, a run-to-run change of any printed
+  column too). The limit values the tool prints are that
   binary's, a measurement of that binary, not a law. Maxima are only valid on
   the node version they were recorded on.
 
@@ -531,8 +554,8 @@ is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VE
 ## Tiers
 
 - DETERMINISTIC: same inputs give the same verdict. bytecode-budget (one node
-  binary), import-audit's CLEAN / DIRTY verdict (its young-GC counts are REPORTED only), each tool's `--self-test`,
-  the deopt-diff natives pair, code-size-diff's verdict on a recorded log (fixtures
+  binary, `--context` included), import-audit's CLEAN / DIRTY verdict (its young-GC counts are REPORTED only), each
+  tool's `--self-test`, the deopt-diff natives pair, code-size-diff's verdict on a recorded log (fixtures
   replay, `--self-test`).
 - STATISTICAL: the verdict on a user driver follows warm-up, GC and tier-up
   timing (deopt-diff, ic-diff, inlining-budget-diff, allocation-diff, alloc-per-op, code-size-diff on a user driver). Run
@@ -548,8 +571,8 @@ is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VE
 ## Requirements
 
 - bash >= 3.2 (the eight bash tools and the runner suite-run; alloc-per-op needs only node).
-- A POSIX awk (BSD awk and the ubuntu-latest awk are what the CI matrix uses;
-  other awks are not claimed).
+- A POSIX awk (BSD awk and the ubuntu-latest awk are what the CI matrix uses; the workflow is also configured to run
+  the --self-test of import-audit and bytecode-budget under mawk (ubuntu, node 22 left out); no other awk is claimed).
 - node >= 22, with the ic-diff and inlining-budget-diff caveats above; import-audit is the exception: node 24, 26 and
   27 only (a node 22 or any other major is refused, see its section).
 - git, for ref and file modes.
@@ -565,6 +588,7 @@ above) and only the ic-diff one has an id.
   (#124)
 - #66: `--v8-flags` numeric values are checked for FORM only; a value such as `=NaN` passes the check, node then fails,
   and the tool ends NO-VERDICT.
+- bytecode-budget `--context`: what the context columns do not show is in the Limits bullet of its section.
 - #83: ic-diff on node 22 and 24 ends NO-VERDICT; a NO-VERDICT, never a wrong verdict. V8 15.6 (node 27 alpha) uses
   the V8 14.x numbering, so it gives verdicts (#128).
 - #122: a refusal may print a name that git, readlink or a PATH lookup resolved; a CR or newline in it (behind a
@@ -655,7 +679,8 @@ above) and only the ic-diff one has an id.
 - Not a security boundary: the argument refusals are fail-closed hygiene, not a sandbox.
 - suite-run (the runner): a pair whose `tools=` names ic-diff ends NO-VERDICT for that run on node 22 and 24 (ic-diff's
   own limit, #83), so the whole run exits 2 there, by design.
-- suite-run: there is no `--node-version` (bytecode-budget's gate mode is not offered); a baseline is keyed on nothing.
+- suite-run: there is no `--node-version` (bytecode-budget's gate mode and its `--context` report are not offered; run
+  it directly); a baseline is keyed on nothing.
 - suite-run: it does not run import-audit or alloc-per-op (one module / bench modules with no VERDICT line); run them
   directly.
 - suite-run: locking is the caller's. It never takes a lock; hold ONE around the whole run (all pairs, all tools).

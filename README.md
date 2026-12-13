@@ -127,7 +127,7 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 
 | Tool | Question | Modes | Verdict words | Tier |
 |------|----------|-------|---------------|------|
-| `bytecode-budget` | How long is the bytecode of these functions? | report, gate (`--max`), `--diff` (driver, ref, file) | REPORTED / WITHIN / OVER; SAME / DIFF; NO-VERDICT | DETERMINISTIC |
+| `bytecode-budget` | How long is the bytecode of these functions? (with `--context`: context slots, NoCell stores, registers) | report, gate (`--max`), `--diff` (driver, ref, file), `--context` on report and diff | REPORTED / WITHIN / OVER; SAME / DIFF; NO-VERDICT | DETERMINISTIC |
 | `deopt-diff` | Which deopts did these functions have, before vs after? | driver, ref, file, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `ic-diff` | In which state did their inline-cache sites end? | driver | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `inlining-budget-diff` | Which inlining decisions did TurboFan and Maglev make? | driver (ref / file: lite-signal shaped) | SAME / DIFF / NO-VERDICT | STATISTICAL (budget report: REPORTED) |
@@ -154,14 +154,17 @@ verdict words and exit codes (its section below). The runner `suite-run` ends it
 ## bytecode-budget
 
 The bytecode LENGTH of named functions on one node binary: a report, a gate against per-function maxima, or a diff of
-two drivers (or of one module at two git refs, or of a frozen copy and the live file).
+two drivers (or of one module at two git refs, or of a frozen copy and the live file). With `--context` it also reads
+each function's context slots, NoCell context stores and registers.
 
 ```bash
 bytecode-budget.sh [opts] --fn LIST DRIVER                                   # report
+bytecode-budget.sh [opts] --context [--slots] --fn LIST DRIVER               # report + context
 bytecode-budget.sh [opts] --max fn=N[,fn=N] --node-version vX.Y.Z DRIVER     # gate
 bytecode-budget.sh [opts] --diff --fn LIST DRIVER_BEFORE DRIVER_AFTER          # diff
 bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL
 bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before FILE --after FILE
+# each --diff form also takes --context [--slots]: context and registers are then compared too
 ```
 
 - **Gate.** Every function named in `--max` must have a length `<=` its maximum. The maxima record the node version they
@@ -169,13 +172,51 @@ bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before FILE
   failure. Exit 0 `WITHIN`, 1 `OVER`, 2 `NO-VERDICT`.
 - **Report.** Exit 0 `REPORTED`, or 2 `NO-VERDICT`. The limit values it prints are this binary's, a measurement of that
   binary.
-- **Diff.** The length multisets of each function in the two builds are compared; exit 0 `SAME`, 1 `DIFF`, 2
-  `NO-VERDICT`. Ref mode reads `--module` at two git refs; file mode takes a frozen copy as `--before` and the live
-  file as `--after`.
+- **Diff.** The length multisets of each function in the two builds are compared (more than the length with
+  `--context`, below); exit 0 `SAME`, 1 `DIFF`, 2 `NO-VERDICT`. Ref mode reads `--module` at two git refs; file mode
+  takes a frozen copy as `--before` and the live file as `--after`.
+- **Context** (`--context`, report and diff). Each matched function gets one more line, `len`, `ctx` (slots of the
+  function context its body creates), `nocell` (its NoCell context stores, with `distinct` targets), `reg` (Register
+  count), `frame` (Frame size) and `star16` (its Star rN instructions with N >= 16); `--slots` adds the store targets
+  as `depth:slot`. In a diff the verdict compares (len, ctx, nocell, reg), not the length alone: `SAME -- identical
+  (len, ctx, nocell, reg) multiset` (with nocell `-`: `identical (len, ctx, reg) multiset (nocell -: not read)`), or
+  `DIFF -- changed: <col>(<before values>-><after values>)` in the order len, ctx, nocell, reg, which names a column
+  only when its own multiset differs; when none does the line reads `changed: pairing (every column's multiset is
+  equal; the tuples differ)`. `distinct`, `frame`, `star16` and `slots` are printed and never compared between the
+  sides. nocell reads `-`, never 0, on a node with no NoCell opcodes or a V8 version outside the census, and one NOTE
+  line in the head says which. `--context` is refused with `--max` and with `--self-test`; `--slots` goes only with
+  `--context`. It costs one more spawn (`<node> -p process.versions.v8`). Exit codes are unchanged. A function with a
+  context this mode does not count (for example eval or with) reads `NO-VERDICT`; `-h` lists every reason.
+- **Limits of `--context`.** ctx counts the function context only: the size of a block context is not in the bytecode.
+  A context that grows shows in ctx only for the function that owns it, if that one is in --fn. A function that only
+  uses that context reads the same ctx. Its len can change when a slot number needs a wide operand on one side, a
+  context between the two appears or goes away, or a variable it uses turns from var to let / const or back (reg can
+  move then too). On node 26 / 27 its nocell can change when the context passes --function-context-cells-max-size.
+  nocell is a static hazard count: it makes no claim that the cell path never allocates. reg does not show a
+  short-Star loss when Register count is already past 16. star16 is report-only: no value of it sets the verdict or
+  the exit code.
 - **Matching** is exact and counts every function with that name (same-name functions, class and object methods); each
   one is gated. `read` never matches `reader`.
-- **Tier: DETERMINISTIC.** Bytecode length does not depend on tier-up timing; any run-to-run change is `NO-VERDICT`.
+- **Tier: DETERMINISTIC.** Bytecode length does not depend on tier-up timing; any run-to-run change is `NO-VERDICT`;
+  with `--context` a run-to-run change of any printed column is `NO-VERDICT`.
   The gate is pinned to one node version, so a stored maximum is only meaningful for the node version it names.
+
+Example: `--context --diff` on LiteSignal `createRegistry`, at two commits (645f4b6 before, fa1bae4 after), two drivers
+with the same bytes. The head and the `bytes:` lines are cut here:
+
+```
+  createRegistry: before 1 match(es): 2181
+  createRegistry: after  1 match(es): 2211
+  createRegistry[1/1] before len=2181 ctx=118 nocell=174(distinct=118) reg=47 frame=376 star16=122
+  createRegistry[1/1] after  len=2211 ctx=123 nocell=182(distinct=123) reg=47 frame=376 star16=122
+  createRegistry: DIFF -- changed: len(2181->2211),ctx(118->123),nocell(174->182)
+    before=1 after=0  2181 ctx=118 nocell=174 reg=47
+    before=0 after=1  2211 ctx=123 nocell=182 reg=47
+VERDICT DIFF
+```
+
+REPORTED: 2 identical live runs, 2026-12-13, node v26.8.2, darwin arm64, load1 2.69. `reg` is the same on both sides, so
+the `changed:` list does not name it.
 
 ---
 
@@ -716,9 +757,10 @@ the runner cannot name that directory it refuses with `cannot name it (give --to
   `NO-VERDICT`); and a stage that cannot be made or written when its pair's turn comes exits 2 after the earlier pairs
   ran and stored their baselines.
 - **Limits.** `import-audit` and `alloc-per-op` are not run here (one module, or bench modules with no `VERDICT`
-  line): run them directly. There is no `--node-version`: `bytecode-budget`'s gate mode is not offered, and a baseline
-  is keyed on nothing. A pair whose `tools=` names `ic-diff` ends `NO-VERDICT` for that run on node 22 and 24 (the
-  limit of `ic-diff` itself), so the whole `suite-run` exits 2 there, by design.
+  line): run them directly. There is no `--node-version`: `bytecode-budget`'s gate mode and its `--context` report are
+  not offered (run it directly), and a baseline is keyed on nothing. A pair whose `tools=` names `ic-diff` ends
+  `NO-VERDICT` for that run on node 22 and 24 (the limit of `ic-diff` itself), so the whole `suite-run` exits 2 there,
+  by design.
 - **Locking is the caller's.** The runner never takes a lock. Hold ONE lock around the whole run (all pairs, all
   tools): `quiet-lock run "<pkg> suite-run" -- ./node_modules/.bin/suite-run PKG_DIR`. `quiet-lock` is this suite's own
   host lock wrapper and is NOT shipped in this package: substitute your own lock wrapper (anything that runs one
@@ -757,7 +799,7 @@ Defaults and limits:
 | Tool | `--runs` default | `--runs` range | Other defaults |
 |------|------------------|----------------|----------------|
 | `allocation-diff` | 5 | 2..20 | semi-space pinned to 1 MB |
-| `bytecode-budget` | 2 | 2..20 | `--max` value N is 1..9 digits |
+| `bytecode-budget` | 2 | 2..20 | `--max` value N is 1..9 digits; `--context` not with `--max`; `--slots` only with `--context` |
 | `deopt-diff` | 3 | 2..20 | |
 | `ic-diff` | 3 | 2..20 | |
 | `code-size-diff` | 3 | 2..20 | `--fn LIST` is required; `--tiers` default `turbo,maglev` where Maglev is on by default, else `turbo`; `--v8-flags` also refuses `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and any `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag |
@@ -775,7 +817,8 @@ Requirements:
 
 - bash >= 3.2 for the eight bash tools and the `suite-run` runner (CI exercises macOS `/bin/bash`); `alloc-per-op`
   needs only node.
-- A POSIX awk. CI runs the BSD awk of macOS and the awk of `ubuntu-latest`; no other awk is claimed.
+- A POSIX awk. CI runs the BSD awk of macOS and the awk of `ubuntu-latest`; the workflow is also configured to run the
+  `--self-test` of `import-audit` and `bytecode-budget` under mawk (ubuntu, node 22 left out). No other awk is claimed.
 - `import-audit` accepts node majors 24, 26 and 27 only. Node 22 is refused by name, exit 2: `Node 22: trackPromises
   unsupported, the PromiseHook guard cannot hold`; any other major is refused exit 2 with
   `Node <N>: not a measured major for import-audit (24, 26, 27)`.
@@ -911,10 +954,9 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 6607 tests (node:test), 6585 pass / 0 fail / 22 skip in one local run (2026-12-11, node v26.8.2, macOS
-arm64, /bin/bash 3.2.57, 2270 s, load1 1.43 at start vs baseline 1.34; the 1.5.2 release gate, tree 5942994 + the
-1.5.2 release-step files as they stood before this count paragraph, the CHANGELOG CI and release-gate bullets and the
-ROADMAP 1.5.2 lines; a measurement, not a guarantee).
+`npm test` runs 6951 tests (node:test), 6926 pass / 0 fail / 25 skip in one local run (2026-12-13, node v26.8.2, macOS
+arm64, /bin/bash 3.2.57, 2451 s, load1 1.98 at start; a run of tree e66cf61 before `test/bytecode-context-docs.test.mjs`
+(12 tests) was added; a measurement, not a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -952,6 +994,31 @@ Test files of allocation-diff S1-DELTA (new in 1.5.2; counted in the total above
 - `test/allocation-diff-s1.test.mjs` (13): a node:vm harness over the shipped `gcn.cjs` bytes: the event order, the tie
   controls S-a..S-f, a 44,044-pair brute force against a reference DISTINCT, zero young GCs over 2,000,000 matches
   with a must-fail control, retention and the IPC (fork) guard. DETERMINISTIC.
+
+Test files of the bytecode context mode (new in the L12 minor; `--context` of `bytecode-budget`; repo-only; counted in
+the total above, except `test/bytecode-context-docs.test.mjs`). All DETERMINISTIC:
+
+- `test/bytecode-budget-context.test.mjs` (170): fake-node rows of report-mode `--context` / `--slots`: the refusals,
+  the column values of hand-counted fixture bodies, and must-fail controls.
+- `test/bytecode-budget-context-diff.test.mjs` (35): fake-node rows of `--diff --context [--slots]` in pair, file and
+  ref mode: the verdict over (len, ctx, nocell, reg), the `changed:` list, the `pairing` line, the print order, with
+  controls.
+- `test/bytecode-budget-realcode.test.mjs` (22; 20 pass / 2 skip in the run above, whose host has no gawk and no mawk):
+  `--context` on real code recorded on node v26.8.2, replayed through a fake node: 5 pairs, 41 traces of LiteSignal,
+  LiteLogLogN and LiteArena functions; one pair is a patch that never landed.
+- `test/bytecode-budget-parity.test.mjs` (146): mode-off parity of the live root against the frozen v1.5.1 build
+  (commit 81cc8f6, root sha256-8 deeee04c): the refusals, both self-tests and the live cases, with must-fail controls.
+- `test/bytecode-budget-ctxmut-meta.test.mjs` (15), `test/bytecode-budget-ctxmut-offline-a.test.mjs` (15),
+  `test/bytecode-budget-ctxmut-offline-b.test.mjs` (15), `test/bytecode-budget-ctxmut-offline-c.test.mjs` (13) and
+  `test/bytecode-budget-ctxmut-e2e.test.mjs` (34): the 47 mutants of the `--context` code (51 kill runs: 34 killed by
+  `--self-test`, 17 by fake-node rows; the 4 column mutants run in both). Each mutant must read KILLED by its designed
+  row; the meta file checks the mutant table and the judge.
+- `test/bytecode-context-docs.test.mjs` (12): doc truth of the `--context` text: the `-h` Limits sentences against the
+  README and llms.txt copies, the example, the synopsis lines, the suite-run Limits clause and this list against the
+  files on disk.
+- Helpers (no tests): `test/bytecode-budget-context-rows.mjs` (the fake node and the row runner),
+  `test/bytecode-budget-ctxmut-lib.mjs` (the mutant table and its judge) and `test/bytecode-budget-parity-m7.mjs` (the
+  parity mutant M7).
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
@@ -1039,6 +1106,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   (class 2; LEDGER #124).
 - The `--v8-flags` allowlist checks a numeric value's FORM only: `--max-inlined-bytecode-size=NaN` passes, node
   then exits non-zero on every run and the tool ends `NO-VERDICT` (LEDGER #66).
+- `bytecode-budget --context`: what the context columns do not show is in the "Limits of `--context`" bullet of its
+  section.
 - `ic-diff` ends `NO-VERDICT` on node 22 and 24, by design (LEDGER #83).
 - A refusal can print a name that git, readlink or a PATH lookup resolved; a newline or CR in such a name, behind a
   symlink with a clean name (or in a PATH directory), reaches stderr inside that one refusal (exit 2; the last line is
