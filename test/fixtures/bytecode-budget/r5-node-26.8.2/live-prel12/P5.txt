@@ -1,0 +1,16 @@
+bytecode-budget  node v26.8.2  /opt/homebrew/Cellar/node/26.8.2/bin/node  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)
+before  /var/folders/92/l2sc1xx55mx1mt70vfw3pyg40000gp/T/l12-g5-t0.FfnKbcN3ZA/drv/arena-before/driver.mjs  sha256/8 133aefc4
+after   /var/folders/92/l2sc1xx55mx1mt70vfw3pyg40000gp/T/l12-g5-t0.FfnKbcN3ZA/drv/arena-after/driver.mjs  sha256/8 133aefc4
+mode    diff  runs 2  v8 flags --no-flush-bytecode --print-bytecode --print-bytecode-filter=<fn>
+limits  TurboFan small<=30 (<=75 if a HeapNumber may cross) single<=460 | Maglev eager (greedy small)<30 small<=27 single<100
+
+  joinN: before 1 match(es): 420
+  joinN: after  1 match(es): 435
+    420 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+    435 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  joinN: DIFF -- length multiset differs (before 420 | after 435)
+    before=1 after=0  420
+    before=0 after=1  435
+
+VERDICT DIFF
+rc=1

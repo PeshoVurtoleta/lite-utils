@@ -1,0 +1,16 @@
+import { Arena } from "./Arena.js";
+const a = new Arena(64);
+a.registerFlags();
+const c1 = a.registerComponent({});
+const c2 = a.registerComponent({});
+const e1 = a.spawn();
+const e2 = a.spawn();
+c1.add(e1); c2.add(e1);
+c1.add(e2); c2.add(e2);
+a.setFlags(e1, 3);
+const hf = a.hasFlags(e1, 1);
+a.clearFlags(e1, 1);
+const al = a.isAlive(e1);
+const j = a.joinN([c1, c2]);
+a.despawn(e2);
+if (hf && al && j.count === -999) console.log("unreachable");

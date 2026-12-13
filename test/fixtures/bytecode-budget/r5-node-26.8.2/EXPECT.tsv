@@ -1,0 +1,63 @@
+# EXPECT.tsv -- L12 R5 real-code expectations, node v26.8.2 (V8 14.6.202.34-node.28), Darwin arm64
+# FROZEN 2026-12-13T09:16:11Z, before the first --context run on these traces
+# oracle ORACLE-raw-grep.log sha256 1a201ebbb8ec9457b0097002b6bff3efb14f816a2d1736b7160af03f8450db5c
+# r5-oracle.sh sha256 d4e8c0f00cc9e95d1e9c7f530b69a0e1ac02cce27724a25a0dbc910a35bc7b61
+# rule: DIFF iff len, ctx, nocell or reg moved; star16, distinct, frame are printed details, never in changed
+# base: 1 iff base-star.txt lists the name (NO-VERDICT); src: recheck = ORACLE :15-19 holds the 6 values, t0-oracle = r5-oracle.sh
+#side	side	fn	hdr	len	ctx	nocell	reg	star16	distinct	frame	base	src
+side	sig-before	createRegistry	1/1	2181	118	174	47	122	118	376	0	recheck
+side	sig-before	executeEffect	1/1	450	0	10	16	0	5	128	0	t0-oracle
+side	sig-before	pullComputed	1/1	79	0	0	4	0	0	32	0	t0-oracle
+side	sig-before	peekComputed	1/1	82	0	0	4	0	0	32	0	t0-oracle
+side	sig-before	flushEffects	1/1	442	0	9	18	5	5	144	0	recheck
+side	sig-before	effectTail	1/1	25	0	0	1	0	0	8	0	t0-oracle
+side	sig-after	createRegistry	1/1	2211	123	182	47	122	123	376	0	recheck
+side	sig-after	executeEffect	1/1	450	0	10	16	0	5	128	0	t0-oracle
+side	sig-after	pullComputed	1/1	79	0	0	4	0	0	32	0	t0-oracle
+side	sig-after	peekComputed	1/1	82	0	0	4	0	0	32	0	t0-oracle
+side	sig-after	flushEffects	1/1	456	0	10	18	5	6	144	0	recheck
+side	sig-after	effectTail	1/1	46	0	0	1	0	0	8	0	t0-oracle
+side	sig-r0a	flushEffects	1/1	470	0	9	19	11	5	152	0	recheck
+side	lln-before	has	1/1	452	0	0	21	4	0	168	0	t0-oracle
+side	lln-before	add	1/1	838	0	0	19	5	0	152	0	t0-oracle
+side	lln-before	delete	1/1	899	0	0	21	14	0	168	0	t0-oracle
+side	lln-before	min	1/1	56	0	0	5	0	0	40	0	t0-oracle
+side	lln-before	max	1/1	56	0	0	5	0	0	40	0	t0-oracle
+side	lln-before	_bmpNextGEQ	1/1	411	0	0	16	0	0	128	0	t0-oracle
+side	lln-before	_bmpPrevLEQ	1/1	373	0	0	15	0	0	120	0	t0-oracle
+side	lln-after	has	1/1	452	0	0	21	4	0	168	0	t0-oracle
+side	lln-after	add	1/1	838	0	0	19	5	0	152	0	t0-oracle
+side	lln-after	delete	1/1	899	0	0	21	14	0	168	0	t0-oracle
+side	lln-after	min	1/1	56	0	0	5	0	0	40	0	t0-oracle
+side	lln-after	max	1/1	56	0	0	5	0	0	40	0	t0-oracle
+side	lln-after	_bmpNextGEQ	1/1	363	0	0	16	0	0	128	0	t0-oracle
+side	lln-after	_bmpPrevLEQ	1/1	332	0	0	15	0	0	120	0	t0-oracle
+side	arena-before	despawn	1/1	215	0	0	5	0	0	40	0	t0-oracle
+side	arena-before	isAlive	1/1	40	0	0	3	0	0	24	0	t0-oracle
+side	arena-before	spawn	1/1	93	0	0	5	0	0	40	0	t0-oracle
+side	arena-before	setFlags	1/1	48	0	0	4	0	0	32	0	t0-oracle
+side	arena-before	hasFlags	1/1	68	0	0	4	0	0	32	0	t0-oracle
+side	arena-before	clearFlags	1/1	50	0	0	4	0	0	32	0	t0-oracle
+side	arena-before	joinN	1/1	420	0	0	23	15	0	184	0	t0-oracle
+side	arena-after	despawn	1/1	215	0	0	5	0	0	40	0	t0-oracle
+side	arena-after	isAlive	1/1	40	0	0	3	0	0	24	0	t0-oracle
+side	arena-after	spawn	1/1	93	0	0	5	0	0	40	0	t0-oracle
+side	arena-after	setFlags	1/1	48	0	0	4	0	0	32	0	t0-oracle
+side	arena-after	hasFlags	1/1	68	0	0	4	0	0	32	0	t0-oracle
+side	arena-after	clearFlags	1/1	50	0	0	4	0	0	32	0	t0-oracle
+side	arena-after	joinN	1/1	435	0	0	23	16	0	184	0	t0-oracle
+#case	case	before	after	fns	verdict	exit	changed-per-fn
+case	R5.1a	sig-before	sig-after	createRegistry	DIFF	1	createRegistry=len(2181->2211),ctx(118->123),nocell(174->182)
+case	R5.1b	sig-before	sig-after	executeEffect,pullComputed,peekComputed	SAME	0	executeEffect=SAME;pullComputed=SAME;peekComputed=SAME
+case	R5.1c	sig-before	sig-after	flushEffects,effectTail	DIFF	1	flushEffects=len(442->456),nocell(9->10);effectTail=len(25->46)
+case	R5.2	sig-before	sig-r0a	flushEffects	DIFF	1	flushEffects=len(442->470),reg(18->19)
+case	R5.3a	lln-before	lln-after	has,add,delete,min,max	SAME	0	has=SAME;add=SAME;delete=SAME;min=SAME;max=SAME
+case	R5.3b	lln-before	lln-after	_bmpNextGEQ,_bmpPrevLEQ	DIFF	1	_bmpNextGEQ=len(411->363);_bmpPrevLEQ=len(373->332)
+case	R5.4a	arena-before	arena-after	despawn,isAlive,spawn,setFlags,hasFlags,clearFlags	SAME	0	despawn=SAME;isAlive=SAME;spawn=SAME;setFlags=SAME;hasFlags=SAME;clearFlags=SAME
+case	R5.4b	arena-before	arena-after	joinN	DIFF	1	joinN=len(420->435)
+#run	run	before	after	fns	cases	verdict	exit	probes
+run	P1	sig-before	sig-after	createRegistry,executeEffect,pullComputed,peekComputed,flushEffects,effectTail	R5.1a,R5.1b,R5.1c	DIFF	1	24
+run	P2	sig-before	sig-r0a	flushEffects	R5.2	DIFF	1	4
+run	P3	lln-before	lln-after	has,add,delete,min,max,_bmpNextGEQ,_bmpPrevLEQ	R5.3a,R5.3b	DIFF	1	28
+run	P4	arena-before	arena-after	despawn,isAlive,spawn,setFlags,hasFlags,clearFlags	R5.4a	SAME	0	24
+run	P5	arena-before	arena-after	joinN	R5.4b	DIFF	1	4

@@ -1,0 +1,33 @@
+bytecode-budget  node v26.8.2  /opt/homebrew/Cellar/node/26.8.2/bin/node  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)
+before  /var/folders/92/l2sc1xx55mx1mt70vfw3pyg40000gp/T/l12-g5-t0.FfnKbcN3ZA/drv/arena-before/driver.mjs  sha256/8 133aefc4
+after   /var/folders/92/l2sc1xx55mx1mt70vfw3pyg40000gp/T/l12-g5-t0.FfnKbcN3ZA/drv/arena-after/driver.mjs  sha256/8 133aefc4
+mode    diff  runs 2  v8 flags --no-flush-bytecode --print-bytecode --print-bytecode-filter=<fn>
+limits  TurboFan small<=30 (<=75 if a HeapNumber may cross) single<=460 | Maglev eager (greedy small)<30 small<=27 single<100
+
+  despawn: before 1 match(es): 215
+  despawn: after  1 match(es): 215
+    215 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  despawn: SAME -- identical length multiset (215 | 215)
+  isAlive: before 1 match(es): 40
+  isAlive: after  1 match(es): 40
+    40 bytes: over TurboFan small (<=30), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  isAlive: SAME -- identical length multiset (40 | 40)
+  spawn: before 1 match(es): 93
+  spawn: after  1 match(es): 93
+    93 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  spawn: SAME -- identical length multiset (93 | 93)
+  setFlags: before 1 match(es): 48
+  setFlags: after  1 match(es): 48
+    48 bytes: over TurboFan small (<=30), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  setFlags: SAME -- identical length multiset (48 | 48)
+  hasFlags: before 1 match(es): 68
+  hasFlags: after  1 match(es): 68
+    68 bytes: over TurboFan small (<=30), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  hasFlags: SAME -- identical length multiset (68 | 68)
+  clearFlags: before 1 match(es): 50
+  clearFlags: after  1 match(es): 50
+    50 bytes: over TurboFan small (<=30), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  clearFlags: SAME -- identical length multiset (50 | 50)
+
+VERDICT SAME
+rc=0

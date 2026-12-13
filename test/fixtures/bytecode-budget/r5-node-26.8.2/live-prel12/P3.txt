@@ -1,0 +1,43 @@
+bytecode-budget  node v26.8.2  /opt/homebrew/Cellar/node/26.8.2/bin/node  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)
+before  /var/folders/92/l2sc1xx55mx1mt70vfw3pyg40000gp/T/l12-g5-t0.FfnKbcN3ZA/drv/lln-before/driver.mjs  sha256/8 d61c0338
+after   /var/folders/92/l2sc1xx55mx1mt70vfw3pyg40000gp/T/l12-g5-t0.FfnKbcN3ZA/drv/lln-after/driver.mjs  sha256/8 d61c0338
+mode    diff  runs 2  v8 flags --no-flush-bytecode --print-bytecode --print-bytecode-filter=<fn>
+limits  TurboFan small<=30 (<=75 if a HeapNumber may cross) single<=460 | Maglev eager (greedy small)<30 small<=27 single<100
+
+  has: before 1 match(es): 452
+  has: after  1 match(es): 452
+    452 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  has: SAME -- identical length multiset (452 | 452)
+  add: before 1 match(es): 838
+  add: after  1 match(es): 838
+    838 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), TurboFan single-inline (<=460), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  add: SAME -- identical length multiset (838 | 838)
+  delete: before 1 match(es): 899
+  delete: after  1 match(es): 899
+    899 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), TurboFan single-inline (<=460), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  delete: SAME -- identical length multiset (899 | 899)
+  min: before 1 match(es): 56
+  min: after  1 match(es): 56
+    56 bytes: over TurboFan small (<=30), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  min: SAME -- identical length multiset (56 | 56)
+  max: before 1 match(es): 56
+  max: after  1 match(es): 56
+    56 bytes: over TurboFan small (<=30), Maglev eager (greedy small) (<30), Maglev small (<=27)
+  max: SAME -- identical length multiset (56 | 56)
+  _bmpNextGEQ: before 1 match(es): 411
+  _bmpNextGEQ: after  1 match(es): 363
+    411 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+    363 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  _bmpNextGEQ: DIFF -- length multiset differs (before 411 | after 363)
+    before=0 after=1  363
+    before=1 after=0  411
+  _bmpPrevLEQ: before 1 match(es): 373
+  _bmpPrevLEQ: after  1 match(es): 332
+    373 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+    332 bytes: over TurboFan small (<=30), TurboFan small where a HeapNumber may cross the call (<=75), Maglev eager (greedy small) (<30), Maglev small (<=27), Maglev single-inline (<100)
+  _bmpPrevLEQ: DIFF -- length multiset differs (before 373 | after 332)
+    before=0 after=1  332
+    before=1 after=0  373
+
+VERDICT DIFF
+rc=1

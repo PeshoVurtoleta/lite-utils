@@ -1,0 +1,11 @@
+import { createRegistry } from "./Signal.js";
+const reg = createRegistry();
+const a = reg.signal(1);
+const c = reg.computed(() => a() + 1);
+const cb = reg.computedBox(() => a() + 2);
+let out = 0;
+const stop = reg.effect(() => { out += c(); });
+a.set(2);
+out += cb.get() + c.peek();
+stop();
+if (out === -999999999) console.log("unreachable");

@@ -1,0 +1,19 @@
+--- a/Signal.js
++++ b/Signal.js
+@@ -2030,6 +2030,7 @@
+ 
+                 for (let i = 0; i < toRun; i++) {
+                     const node = currentQueue[i];
++                    const g = node.gen;
+                     try {
+                         // F21: run only while QUEUED; a stale entry (disposed, recycled into an
+                         // un-queued resident, or period already served) -> skip
+@@ -2043,7 +2044,7 @@
+                         }
+                     } catch (err) {
+                         flushErrorBuffer[flushErrorCount++] = err;
+-                        if (node.evalVersion !== 0) node.flags &= ~FLAG_QUEUED;   // stranded QUEUED (no call: holds at the stack limit)
++                        if (node.gen === g && node.evalVersion !== 0) node.flags &= ~FLAG_QUEUED;   // stranded QUEUED (no call: holds at the stack limit)
+                     }
+                 }
+             }
