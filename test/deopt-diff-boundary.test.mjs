@@ -108,7 +108,7 @@ const STD = {
 // =====================================================================================================================
 const CYCLE = [
     // [label, before, after, exit, VERDICT, own line]
-    ['SAME', 'monoA', 'monoB', 0, 'VERDICT SAME', '  add: SAME -- identical deopt multiset (before 0 | after 0)'],
+    ['SAME', 'monoA', 'monoB', 0, 'VERDICT SAME', '  add: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))'],
     ['DIFF', 'monoA', 'deop', 1, 'VERDICT DIFF', '    before=0 after=1  [add@TURBOFAN_JS] deopt-eager (not a Smi)'],
     ['NO-VERDICT', 'rc3', 'monoB', 2, 'VERDICT NO-VERDICT', '  add: NO-VERDICT -- before: driver exited 3 in run 1'],
 ];

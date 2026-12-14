@@ -62,11 +62,11 @@ function live(script, before, after) {
 function lastLine(out) { const l = out.split('\n').filter((x) => x.trim() !== ''); return l[l.length - 1]; }
 
 const L1_LINES = [
-    '  add: DIFF -- deopt multiset differs (before 1 | after 0)',
+    '  add: DIFF -- deopt multiset differs (before 1 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))',
     '    before=1 after=0  [add@TURBOFAN_JS] deopt-eager (not a Smi)',
     'tier    add  before  ops until TURBOFAN_JS: after op 2, before op 3',
 ];
-const L2_LINES = ['  add: SAME -- identical deopt multiset (before 1 | after 1)'];
+const L2_LINES = ['  add: SAME -- identical deopt multiset (before 1 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))'];
 
 function checkL1(r) {
     assert.equal(r.status, 1, r.out + r.err);
@@ -114,7 +114,7 @@ test('Z1 mutant: D (deopt) record print removed -> L1 exits 0 (red)', { skip }, 
         const z1 = variant(d, 'z1', [['  print "D " fn "@" t "\\t" k " (" r ")"; next\n', '  next\n']]);
         const r = live(z1, DEOPT, MONO);
         assert.equal(r.status, 0, 'mutant should wrongly pass: ' + r.out + r.err);
-        if (EXACT) assert.ok(r.out.split('\n').includes('  add: SAME -- identical deopt multiset (before 0 | after 0)'), 'Z1 SAME line\n' + r.out);
+        if (EXACT) assert.ok(r.out.split('\n').includes('  add: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))'), 'Z1 SAME line\n' + r.out);
         assert.throws(() => checkL1(r), 'L1 assertion is red on the mutant');
         assert.doesNotThrow(() => checkL1(live(SCRIPT, DEOPT, MONO)), 'revert: clean run satisfies L1');
     } finally { rmSync(d, { recursive: true, force: true }); }

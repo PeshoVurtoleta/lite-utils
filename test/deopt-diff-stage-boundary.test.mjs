@@ -249,8 +249,8 @@ row('2 ref r1 | r2 --fn sub,add -> sub SAME (0 | 0), add DIFF (0 | 1): exit 1 DI
     args: (c) => refO(c, {}, 'sub,add'),
     check: (c, r) => {
         verdict(r, 1, 'DIFF');
-        assert.equal(has(r, '  sub: SAME -- identical deopt multiset (before 0 | after 0)'), 1, msg(r));
-        assert.equal(has(r, '  add: DIFF -- deopt multiset differs (before 0 | after 1)'), 1, msg(r));
+        assert.equal(has(r, '  sub: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))'), 1, msg(r));
+        assert.equal(has(r, '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))'), 1, msg(r));
         assert.equal(c.spawns(), 8);
     },
 });
@@ -258,7 +258,7 @@ row("2 ref r1 | r2 --fn add,nosuch -> add DIFF, nosuch NO-VERDICT (guard, both s
     args: (c) => refO(c, {}, 'add,nosuch'),
     check: (c, r) => {
         verdict(r, 2, 'NO-VERDICT');
-        assert.equal(has(r, '  add: DIFF -- deopt multiset differs (before 0 | after 1)'), 1, msg(r));
+        assert.equal(has(r, '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))'), 1, msg(r));
         assert.equal(lines(r.stdout).filter((l) => /^ {2}nosuch: NO-VERDICT -- (before|after): no optimized compile of 'nosuch' in run 1 \(/.test(l)).length, 2, msg(r));
     },
 });
@@ -267,8 +267,8 @@ row('2 adversarial: ref r1 | r1 --fn sub,add with an after-only deopt -> the wor
     env: (c) => ({ FAKE_AFTER_EXTRA: c.extra }),
     check: (c, r) => {
         verdict(r, 2, 'NO-VERDICT');
-        assert.equal(has(r, '  sub: SAME -- identical deopt multiset (before 0 | after 0)'), 1, msg(r));
-        assert.equal(has(r, '  add: DIFF -- deopt multiset differs (before 0 | after 1)'), 1, msg(r));
+        assert.equal(has(r, '  sub: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))'), 1, msg(r));
+        assert.equal(has(r, '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))'), 1, msg(r));
         assert.equal(has(r, '  NO-VERDICT -- before and after modules are byte-identical: the DIFF is run-to-run noise'), 1, msg(r));
     },
 });
@@ -298,7 +298,7 @@ row('3 file mode MD-16: frozen r1 | live r1 with an after-only deopt -> exit 2, 
     check: (c, r) => {
         verdict(r, 2, 'NO-VERDICT');
         assert.equal(has(r, NOTE), 1, msg(r));
-        const L = lines(r.stdout), a = L.indexOf('  add: DIFF -- deopt multiset differs (before 0 | after 1)'), b = L.indexOf(L_MD16);
+        const L = lines(r.stdout), a = L.indexOf('  add: DIFF -- deopt multiset differs (before 0 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))'), b = L.indexOf(L_MD16);
         assert.ok(a >= 0 && b > a, msg(r));
     },
 });

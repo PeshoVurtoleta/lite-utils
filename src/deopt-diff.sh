@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # deopt-diff.sh -- the DEOPTIMIZATIONS of NAMED functions, DRIVER_BEFORE vs DRIVER_AFTER, on one node binary:
-# per fn, the multiset of its deopt records (code tier, kind, reason) compared across the two drivers.
+# per fn, the multiset of its deopt and dependent-code invalidation records (code tier, kind, reason) compared across
+# the two drivers.
 # Ref / file mode: ONE module file per side (two git refs, or a frozen copy and the live file), each staged beside a
 # copy of ONE driver.
 #
@@ -106,28 +107,39 @@
 #   removed right after: a TMPDIR still full when the run ends fails that append, NO-VERDICT ("append exited <rc>").
 #   Known limits of that file: a disk or quota on TMPDIR that was full during the run and freed before that check can
 #   still cut it. Only a file-size limit was tested, no real full disk, so node's status there is unknown: if it still
-#   ends with status 0, a bailout line cut after its `[bailout (kind: ` reads as X (NO-VERDICT), but a cut at a line
-#   boundary, inside a bailout line's first 16 bytes or in a `[completed compiling ` line before its name loses that
-#   record and every one after it with no sign (a lost E record can only reach the guard or the null control, a lost
-#   D record can turn a DIFF into SAME). A driver that reopens
-#   /dev/stdout (Linux: a new file description at offset 0 on the regular file) can overwrite what was already printed
-#   there.
+#   ends with status 0, a bailout line cut after its `[bailout (kind: ` or a marking line cut after its
+#   `[marking dependent code` reads as X (NO-VERDICT), but a cut at a line boundary, inside a bailout line's first 16
+#   bytes or a marking line's first 23 bytes, or in a `[completed compiling ` line before its name loses that record and
+#   every one after it with no sign (a lost E record can only reach the guard or the null control, a lost D or I record
+#   can turn a DIFF into SAME). A driver that reopens /dev/stdout (Linux: a new file description at offset 0 on the
+#   regular file) can overwrite what was already printed there.
 # fn: a short V8 name, ^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$ (e.g. add, get value). Never
-#   qualified (Store.add). A repeated fn is refused. Matching is EXACT on the name between `<JSFunction ` and
-#   ` (sfi = `: add never matches addX, ad or Store.add, get never matches get value; node internals of other
-#   names are never counted.
-# Records (E / D only from trace lines that start with `[`; addresses, sfi, opt id, bytecode offset, deopt exit,
+#   qualified (Store.add). A repeated fn is refused. Matching is EXACT on the name between `<JSFunction ` and ` (sfi = `
+#   (a marking line: between `<SharedFunctionInfo ` and `>) (opt id `): add never matches addX, ad or Store.add, get
+#   never matches get value; node internals of other names are never counted.
+# Records (E / D / I only from trace lines that start with `[`; addresses, sfi, opt id, bytecode offset, deopt exit,
 #   deltas, pc, timings and paths are never part of a record):
 #   E <fn>@<tier>[-OSR]              one per `[completed compiling ... <JSFunction fn ...> (target T)[ OSR] - took`
 #   D <fn>@<tier><TAB><kind> (<reason>)   one per `[bailout (kind: K, reason: R): begin. deoptimizing ...
 #                                    <JSFunction fn ...>, ... <Code T>, ...]`, K ~ ^deopt-[a-z]+$, T ~ ^[A-Z_]+$,
 #                                    R non-empty, no tab, CR, `[` or `]`, cut at the first `): begin. deoptimizing `
+#   I <fn>@<KIND><TAB><reason>       one per `[marking dependent code 0x.. <Code KIND> (0x.. <SharedFunctionInfo
+#                                    fn>) (opt id N) for deoptimization, reason: R]`, KIND ~ ^[A-Z_]+$, R = the text
+#                                    after `, reason: ` up to the final `]`, non-empty, no tab, CR, `[` or `]`; an
+#                                    on-stack invalidation gives this I and a D `deopt-lazy ((unknown))`, both kept
+#                                    (MEASURED on V8 12.4 / 13.6 / 14.6 / 15.6)
 #   X <why>                          a line naming fn that cannot be read: a `[bailout` or `[completed compiling `
 #                                    line that does not parse (e.g. "bailout: empty reason or a tab"); a line
 #                                    starting `[completed compiling` with no space after it ("completed compiling:
 #                                    no space after the prefix"); `[bailout` / `[completed compiling` text after
 #                                    other output on the same line ("trace text not at line start"; a NUL byte
 #                                    counts as other output: `abc<NUL>[bailout` and `<NUL>[bailout` are X too).
+#                                    A line starting `[marking dependent code` that names fn and is not a whole
+#                                    I line ("marking: <why>", <why> = no space after the prefix, no code object,
+#                                    code kind, malformed function, function name, opt id, no for-deoptimization
+#                                    text, text after the reason, empty reason or a tab, CR or bracket in the
+#                                    reason); a whole marking line naming fn after other output ("trace text not
+#                                    at line start").
 #                                    For EVERY fn (the line does not say whose it is): a line starting `[bailout
 #                                    (kind: ` that names no fn and is not a whole bailout line (`[bailout (kind: ..):
 #                                    begin. deoptimizing 0x.. <JSFunction .. (sfi = 0x..)>, 0x.. <Code T>, ..]`) or
@@ -139,13 +151,22 @@
 #                                    `[compiling method ` line with `, mode: ConcurrencyMode::kConcurrent` ("background
 #                                    compile (--no-concurrent-recompilation overridden by a V8 flag implication)": a
 #                                    compile off the main thread makes the deopt trace a race)
+#                                    For EVERY fn: a line starting `[marking dependent code` that holds a
+#                                    second such head or names no fn and is not whole, and such a head after
+#                                    other output whose tail is not whole ("marking: torn trace line").
+#                                    A malformed line that names one fn reads "marking: torn trace line" for every other
+#                                    fn, unless only its reason or its function name is at fault. A torn marking line
+#                                    stays X for every fn when a glued WHOLE bailout line (above) is part of it.
 # Report lines (after "before  <abs path>  sha256/8 <x>" and "after   <abs path>  sha256/8 <x>"; ref / file mode: the
 #   head in Ref / file mode below; run 1):
-#   "  <fn>: before <e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s)" (the same for after; no [..] when e
-#   is 0; not printed for a side whose run 1 did not finish cleanly)
-#   "  <fn>: SAME -- identical deopt multiset (before <d> | after <d>)"
-#   "  <fn>: DIFF -- deopt multiset differs (before <d> | after <d>)", then per record whose count differs:
+#   "  <fn>: before <e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s), <i> invalidation(s)" (the same for after;
+#   no [..] when e is 0; not printed for a side whose run 1 did not finish cleanly)
+#   "  <fn>: SAME -- identical deopt multiset (before <d> deopt(s), <i> invalidation(s) | after <d> deopt(s), <i>
+#   invalidation(s))"
+#   "  <fn>: DIFF -- deopt multiset differs (before <d> deopt(s), <i> invalidation(s) | after <d> deopt(s), <i>
+#   invalidation(s))", then per record whose count differs:
 #     "    before=<n> after=<m>  [<fn>@<tier>] <kind> (<reason>)"
+#     "    before=<n> after=<m>  [<fn>@<KIND>] dep-invalidate (<reason>)"   for an I record
 #   "  <fn>: NO-VERDICT -- <before|after>: <reason>" (one line per side that has a reason below)
 # NO-VERDICT reasons (per side, first that applies; the first two are checked run by run, k = 1..N):
 #   cannot read driver output in run <k> (<mktemp|tee|tr|awk|append> exited <rc>)
@@ -156,7 +177,10 @@
 #   driver exited <rc> in run <k>
 #   unparseable trace line naming '<fn>' in run <k>: <why>      (<why> = the first X record)
 #   null control: run <k> differs from run 1 (<n> record(s) differ, first: run 1 x<a> | run <k> x<b>  [<unit>] <line>)
-#                                    (E and D records of runs 2..N each compared with run 1)
+#                                    (E, D and I records of runs 2..N each compared with run 1)
+#   invalidation of '<fn>' without an optimized compile in run 1
+#                                    (an I record and no E record: V8 marked code whose compile was not seen; run 1
+#                                    only, the null control has made runs 2..N equal)
 #   no optimized compile of '<fn>' in run 1 (no E and no D record: never optimized, inlined only, or no such name)
 # NO-VERDICT over every fn (ref / file mode; one line after the fn lines):
 #   "  NO-VERDICT -- before and after modules are byte-identical: the DIFF is run-to-run noise"
@@ -164,9 +188,11 @@
 #                                    the DIFF becomes NO-VERDICT, exit 2; SAME and NO-VERDICT stay as they are)
 # Then the tier section (below), a blank line and "VERDICT <SAME|DIFF|NO-VERDICT>".
 # Verdict, over every fn (NO-VERDICT > DIFF > SAME): exit 0 SAME, 1 DIFF, 2 NO-VERDICT. If both sides pass, the run-1
-#   D multisets are compared. Every refused argument exits 2 before any node is spawned and before anything is written
-#   to disk, except a --v8-flags allowlist refusal (lib/v8flags.sh): it exits 2 after the --version and --v8-options
-#   spawns, before anything is written. Spawns: one `node --version` (a failing one exits 2 before anything is
+#   D and I multisets are compared. A MAGLEV I record is dropped when the same run holds a TURBOFAN_JS (or TURBOFAN) I
+#   record with the same fn and reason (a full GC can remove the superseded code's line). Every refused argument exits 2
+#   before any node is spawned and before anything is written to disk, except a --v8-flags allowlist refusal
+#   (lib/v8flags.sh): it exits 2 after the --version and --v8-options spawns, before anything is written. Spawns: one
+#   `node --version` (a failing one exits 2 before anything is
 #   written), one `node --v8-options` (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS
 #   stripped; a failing one, or one that lists no V8 flag, exits 2 before anything is written), then 2 x runs driver
 #   runs: 2 + 2 x runs in all (8 at --runs 3).
@@ -199,11 +225,19 @@
 #   cannot read exits 2 before this check: "--repo is not a git work tree: DIR". A chain the kernel followed but the
 #   walk cannot finish (a race) exits 2 too: "--after: cannot resolve its symlink chain: FILE" (--after is a symlink)
 #   and "cannot resolve the directory of P (a link in the symlink chain of ARG)" (ARG = the --before value).
-# Not detected: a deopt of an inlined function counts only for the JSFunction named on the bailout line (its
-#   caller); a dependency invalidation of code that is not on the stack (`[marking dependent code ...]`, no
-#   bailout line) is not a deopt record; a driver that itself prints trace-like text (`[bailout` /
-#   `[completed compiling `) at line start is read as V8 trace output; a driver that closes fd 1 and fd 2 (or
-#   re-points them) before it deopts: V8's trace after that is lost and the run still exits 0.
+# Not detected: a deopt or a dependent-code invalidation of an inlined function counts only for the compiled function
+#   named on the trace line (its caller); on Node 22 every dependency group prints the same reason
+#   (`code dependencies`), so switching between two groups on the same code reads SAME; on Node 22 a full GC between
+#   tier-up and the invalidation can remove the only marking line, so a pair where only one side collects reads DIFF; a
+#   marking line cut inside its first 23 bytes, or with its head lost, leaves no sign; a driver that itself prints
+#   trace-like text (`[bailout` / `[completed compiling ` / `[marking dependent code`) at line start is read as V8 trace
+#   output, and one that prints `[marking dependent code` anywhere in a line can read NO-VERDICT for every fn; a driver
+#   that closes fd 1 and fd 2 (or re-points them) before it deopts or invalidates: V8's trace after that is lost and the
+#   run still exits 0.
+# Not an invalidation (MEASURED on V8 12.4 / 13.6 / 14.6 / 15.6, no marking line): a changed top-level `let` of an ES
+#   module read by optimized code; `sample[0] = 1.5` on an array literal the function returned; a second invalidation of
+#   code already marked (code optimized again is marked again, so one run can hold two). A field representation change
+#   of another instance is caught at the next call as `deopt-eager (wrong map)`, a D record.
 # Not detected (ref / file mode): a driver that reaches the live module by another path (an absolute path, or a
 #   package self-reference) instead of './NAME'; a hard link of --before to a tracked file that is not --after,
 #   <top>/Signal.js, <top>/<same name> or <top>/<--after's name> (a tracked hard link in --before's directory or
@@ -276,6 +310,9 @@
 #   `--fn add --v8-flags --allow-natives-syntax deopt.mjs mono.mjs` exits 1 DIFF and deopt.mjs against a
 #   byte-identical copy exits 0 SAME (npm test asserts the exit codes on every node, the exact lines on
 #   node v26.8.2 only).
+#   The invalidation pair is DETERMINISTIC on the same terms: DIR's l9-p5-proto.mjs and l9-p5-nomut.mjs,
+#   `--fn target --v8-flags --allow-natives-syntax l9-p5-proto.mjs l9-p5-nomut.mjs` exits 1 DIFF (a dependent-code
+#   invalidation only before) and l9-p5-proto.mjs against a byte-identical copy exits 0 SAME.
 # Tier (ref / file mode): STATISTICAL on the same terms (each staged side is a user driver; its null control stays),
 #   while the staging, the refusals and the byte-identical NO-VERDICT are DETERMINISTIC, gated in npm test by the
 #   --self-test ref / file rows (a temp git repo and a fake node; with no git on PATH they are one FAIL line and
@@ -509,23 +546,55 @@ KEEP_AWK+=' || index($0, "[marking dependent code") > 0'
 KEEP_AWK+=' || index($0, ";;; deoptimize at ") > 0 || index($0, "@@LITE-MARK") > 0'
 ST_RE='^@ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)$'
 
-# records -> the null-control multiset (E as "<unit><TAB>compiled", D as "<unit><TAB><kind> (<reason>)")
-nc_ms() { printf '%s\n' "$1" | awk '/^E /{ print substr($0, 3) "\tcompiled"; next } /^D /{ print substr($0, 3) }' | multiset; }
-# records -> the verdict multiset (D only), MSDIFF_AWK input
-d_ms() { printf '%s\n' "$1" | awk '/^D /{ print substr($0, 3) }' | multiset; }
-# records -> "<e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s)"
+# one run's records -> the same lines in order, less every `I <fn>@MAGLEV<TAB><reason>` whose run also holds an
+# `I <fn>@TURBOFAN_JS` (node 22: TURBOFAN) with the same fn and reason: a GC may free the replaced MAGLEV code before
+# the invalidation, so that record is there on one side only
+# shellcheck disable=SC2016
+ONESIDE_AWK='
+function parse(s,   t, a) {                       # 1 iff s is `I <fn>@<KIND><TAB><reason>`: sets FN KIND WHY
+  if (substr(s, 1, 2) != "I ") return 0
+  s = substr(s, 3); t = index(s, "\t"); if (t == 0) return 0
+  WHY = substr(s, t + 1); s = substr(s, 1, t - 1)
+  for (a = length(s); a > 0 && substr(s, a, 1) != "@"; a--) ;
+  if (a == 0) return 0
+  FN = substr(s, 1, a - 1); KIND = substr(s, a + 1); return 1
+}
+{ L[NR] = $0; if (parse($0) && (KIND == "TURBOFAN_JS" || KIND == "TURBOFAN")) TOP[FN SUBSEP WHY] = 1 }
+END {
+  for (n = 1; n <= NR; n++) {
+    if (parse(L[n]) && KIND == "MAGLEV" && ((FN SUBSEP WHY) in TOP)) continue
+    print L[n]
+  }
+}
+'
+# oneside RECORDS (one run): sets ONE, the records through ONESIDE_AWK. No I record -> the same text, nothing spawned.
+# Called as a plain command, never in a condition: a failing awk ends the script (set -e, NO-VERDICT)
+oneside() {
+  ONE=$1
+  if [[ "$1" != "I "* && "$1" != *$'\n'"I "* ]]; then return 0; fi
+  ONE=$(printf '%s\n' "$1" | awk "$ONESIDE_AWK")
+}
+# the one I render of nc_ms and d_ms: "<unit><TAB>dep-invalidate (<reason>)"
+# shellcheck disable=SC2016
+I_AWK='/^I /{ s = substr($0, 3); p = index(s, "\t"); print substr(s, 1, p) "dep-invalidate (" substr(s, p + 1) ")"; next }'
+# records -> the null-control multiset (E as "<unit><TAB>compiled", D as "<unit><TAB><kind> (<reason>)", I as I_AWK)
+nc_ms() { printf '%s\n' "$1" | awk "$I_AWK"' /^E /{ print substr($0, 3) "\tcompiled"; next } /^D /{ print substr($0, 3) }' | multiset; }
+# records -> the verdict multiset (D and I), MSDIFF_AWK input
+d_ms() { printf '%s\n' "$1" | awk "$I_AWK"' /^D /{ print substr($0, 3) }' | multiset; }
+# one run's records, after oneside -> "<e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s), <i> invalidation(s)"
 counts() {
-  local e d u
+  local e d n u
   e=$(printf '%s\n' "$1" | grep -c '^E ' || true); d=$(printf '%s\n' "$1" | grep -c '^D ' || true)
+  n=$(printf '%s\n' "$1" | grep -c '^I ' || true)
   u=$(printf '%s\n' "$1" | awk '/^E /{ print substr($0, 3) }' | multiset | awk '{ n = $1; sub(/^ *[0-9]+ /, ""); printf "%s%s x%d", (NR > 1 ? ", " : ""), $0, n }')
-  printf '%s optimized compile(s)%s, %s deopt(s)' "$e" "${u:+ [$u]}" "$d"
+  printf '%s optimized compile(s)%s, %s deopt(s), %s invalidation(s)' "$e" "${u:+ [$u]}" "$d" "$n"
 }
 
 # judge FN: one side. JRC[k-1] = the driver exit of run k (or "<mktemp|tee|tr|awk|append> <rc>" when that step
 # failed), JREC[k-1] = FN's DEOPT_AWK records of run k. Sets JV (OK NO-VERDICT) and JWHY (the reason). Order: driver output / exit run by
-# run, X record, null control (E+D), guard.
+# run, X record, null control (E+D+I), orphan (run 1 holds an I and no E), guard.
 judge() {
-  local fn="$1" n i x first nk dl
+  local fn="$1" n i x r first nk dl
   JV=NO-VERDICT; JWHY=""
   n=${#JRC[@]}
   for ((i = 0; i < n; i++)); do
@@ -550,22 +619,30 @@ judge() {
       JWHY="null control: run $((i + 1)) differs from run 1 ($dl)"; return 0
     fi
   done
+  # orphan, run 1 only: past the null control every run holds the E and I records of run 1
+  r=${JREC[0]}
+  if [[ "$r" == "I "* || "$r" == *$'\n'"I "* ]] && [[ "$r" != "E "* && "$r" != *$'\n'"E "* ]]; then
+    JWHY="invalidation of '$fn' without an optimized compile in run 1"; return 0
+  fi
   if [[ -z "$first" ]]; then JWHY="no optimized compile of '$fn' in run 1 (no E and no D record: never optimized, inlined only, or no such name)"; return 0; fi
   JV=OK
 }
 
 # diff_fn FN: one fn, from RCB/RCA (driver exits) and TXB/TXA (the kept lines of run k, KEEP_AWK, at index k-1): records per
-# run, judge() each side, then compare the run-1 D multisets. Prints the fn's lines, sets FV and folds it into VERDICT.
+# run (oneside), judge() each side, then compare the run-1 D and I multisets. Prints the fn's lines, sets FV and folds it into VERDICT.
 diff_fn() {
   local fn="$1" VB VA WB WA MSB MSA DB DA l i
   local -a RECB RECA
   for ((i = 0; i < ${#TXB[@]}; i++)); do
     RECB[$i]=$(printf '%s\n' "${TXB[$i]}" | awk -v fn="$fn" "$DEOPT_AWK")
     RECA[$i]=$(printf '%s\n' "${TXA[$i]}" | awk -v fn="$fn" "$DEOPT_AWK")
+    oneside "${RECB[$i]}"; RECB[i]=$ONE
+    oneside "${RECA[$i]}"; RECA[i]=$ONE
   done
   JRC=("${RCB[@]}"); JREC=("${RECB[@]}"); judge "$fn"; VB=$JV; WB=$JWHY
   JRC=("${RCA[@]}"); JREC=("${RECA[@]}"); judge "$fn"; VA=$JV; WA=$JWHY
-  DB=$(printf '%s\n' "${RECB[0]}" | grep -c '^D ' || true); DA=$(printf '%s\n' "${RECA[0]}" | grep -c '^D ' || true)
+  DB="$(printf '%s\n' "${RECB[0]}" | grep -c '^D ' || true) deopt(s), $(printf '%s\n' "${RECB[0]}" | grep -c '^I ' || true) invalidation(s)"
+  DA="$(printf '%s\n' "${RECA[0]}" | grep -c '^D ' || true) deopt(s), $(printf '%s\n' "${RECA[0]}" | grep -c '^I ' || true) invalidation(s)"
   if [[ "${RCB[0]}" == 0 ]]; then say "  $fn: before $(counts "${RECB[0]}")"; fi
   if [[ "${RCA[0]}" == 0 ]]; then say "  $fn: after  $(counts "${RECA[0]}")"; fi
   if [[ $VB == NO-VERDICT || $VA == NO-VERDICT ]]; then
@@ -608,7 +685,7 @@ tier_fn() {
 # ---------------------------------------------------------------------------------------------
 self_test() {
   local d old got x rc fails=0 oks=0 REPORT=/dev/null VERDICT FV JV JWHY
-  local T_DEOPT T_MONO DUMP E9 D10 P ED GE GD OSRC OSR LZM LZ MK22 MKM TM TM2 GM
+  local T_DEOPT T_MONO DUMP E9 D10 P ED GE GD OSRC OSR LZM LZ MK22 MKM TM TM2 GM MT MM MR EM ONE
   local -a RCB RCA TXB TXA JRC JREC
   d=$(mktemp -d) || { echo "FAIL self-test: mktemp -d"; echo; echo "self-test: 1 check(s) FAILED"; return 1; }
   # the temp dir goes on every exit path: this trap saves $?, turns set -e off FIRST (so neither a failing rm nor restoring
@@ -675,6 +752,8 @@ EOF
   MK22='[marking dependent code 0x01b0c16ca7f1 <Code TURBOFAN> (0x2e6b61031ed1 <SharedFunctionInfo target>) (opt id 0) for deoptimization, reason: code dependencies]'
   MKM='[marking dependent code 0x396764c82e29 <Code MAGLEV> (0x2a3fea7361f1 <SharedFunctionInfo target>) (opt id 2) for deoptimization, reason: dependent prototype chain changed]'
   TM="${LZM%%49055ca99*}"; TM2="[marking dependent code 0x1 <Code TURBOFAN_JS> (0x$LZM"
+  # add's marking lines: TURBOFAN_JS, MAGLEV, TURBOFAN_JS with another reason; add's MAGLEV compile line
+  MT="${LZM//lazyFn/add}"; MM="${MT/TURBOFAN_JS/MAGLEV}"; MR="${MT/dependent prototype chain/field type constness}"; EM="${E9/TURBOFAN_JS)/MAGLEV)}"
 
   # --- DEOPT_AWK: records ---
   check "records: trace-deopt fn=add -> exactly 'E add@TURBOFAN_JS' and 'D add@TURBOFAN_JS<TAB>deopt-eager (not a Smi)'" \
@@ -776,13 +855,36 @@ EOF
   check "judge: no E and no D in run 1 -> the guard" "$JV|$JWHY" \
     "NO-VERDICT|no optimized compile of 'add' in run 1 (no E and no D record: never optimized, inlined only, or no such name)"
 
+  # --- I records: oneside, then judge (orphan, null control) ---
+  recs() { rec "$1" "$2" | tr '|;' '\t\n'; }
+  one() { oneside "$(recs "$1" "$2")"; printf '%s\n' "$ONE" | tr '\t\n' '|;'; }
+  local R_I R_EI
+  R_I=$(recs add "$MT"); R_EI=$(recs add "$E9"$'\n'"$MT")
+  check "I1 oneside: a MAGLEV I goes only beside a TURBOFAN_JS / TURBOFAN I of the same reason; alone or beside another reason it stays; E, D, X and their order stay ('get value' and an '@' in a reason too)" \
+    "$(one add "$MM"$'\n'"$MT")#$(one add "$MM"$'\n'"$MM"$'\n'"$MT")#$(one add "$MM"$'\n'"${MT/TURBOFAN_JS/TURBOFAN}")#$(one add "$MM"$'\n'"$MR")#$(one add "$MM")#$(one add "$EM"$'\n'"$MM"$'\n'"$D10"$'\n'"${D10/deopt-eager/deopt-Eager}"$'\n'"$MT"$'\n'"$E9")#$(one 'get value' "$GE"$'\n'"${GM/TURBOFAN_JS/MAGLEV}"$'\n'"${GD/out of bounds/a @ b}"$'\n'"$GM")#$(one add "${MM/MAGLEV/MAGLEV_X}"$'\n'"$MT"$'\n'"$MM")#$(one add "$MM"$'\n'"${MT/TURBOFAN_JS/TURBOFAN_X}"$'\n'"${MT/ changed/ moved}")" \
+    "I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN|dependent prototype chain changed;#I add@MAGLEV|dependent prototype chain changed;I add@TURBOFAN_JS|field type constness changed;#I add@MAGLEV|dependent prototype chain changed;#E add@MAGLEV;D add@TURBOFAN_JS|deopt-eager (not a Smi);X bailout: kind 'deopt-Eager';I add@TURBOFAN_JS|dependent prototype chain changed;E add@TURBOFAN_JS;#E get value@TURBOFAN_JS;D get value@TURBOFAN_JS|deopt-eager (a @ b);I get value@TURBOFAN_JS|dependent prototype chain changed;#I add@MAGLEV_X|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain changed;#I add@MAGLEV|dependent prototype chain changed;I add@TURBOFAN_X|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain moved;"
+  JRC=(0 0); JREC=("$R_I" "$R_I"); judge add; got="$JV|$JWHY"
+  x=$(recs add "${D10/not a Smi/not E add}"$'\n'"$MT"); JREC=("$x" "$x"); judge add
+  check "I2 judge: an I and no E in run 1 (I alone; D + I) -> NO-VERDICT 'invalidation of 'add' without an optimized compile in run 1'" "$got#$JV|$JWHY" \
+    "NO-VERDICT|invalidation of 'add' without an optimized compile in run 1#NO-VERDICT|invalidation of 'add' without an optimized compile in run 1"
+  JREC=("$R_I"$'\n'"$R_X" "$R_I"$'\n'"$R_X"); judge add; got="$JV|$JWHY"
+  JREC=("$R_I" "$R_EI"); judge add; got="$got#$JV|$JWHY"
+  JREC=("$R_EI" "$R_EI"); judge add; got="$got#$JV|$JWHY"
+  x=$(recs add "$MT"$'\n'"$E9"); JREC=("$x" "$x"); judge add; got="$got#$JV|$JWHY"
+  x=$(recs add "${D10/not a Smi/not I add}"); JREC=("$x" "$x"); judge add
+  check "I3 judge: the orphan rule comes after X and the null control; E + I -> OK; a D alone whose reason holds 'I ' is no I record -> OK" "$got#$JV|$JWHY" \
+    "NO-VERDICT|unparseable trace line naming 'add' in run 1: bailout: kind 'deopt-Eager'#NO-VERDICT|null control: run 2 differs from run 1 (1 record(s) differ, first: run 1 x0 | run 2 x1  [add@TURBOFAN_JS] compiled)#OK|#OK|#OK|"
+  JREC=("$R_EI" "$R_E"); judge add
+  check "I4 judge: run 2 without the I record of run 1 -> null control (I is compared)" "$JV|$JWHY" \
+    "NO-VERDICT|null control: run 2 differs from run 1 (1 record(s) differ, first: run 1 x1 | run 2 x0  [add@TURBOFAN_JS] dep-invalidate (dependent prototype chain changed))"
+
   # --- diff_fn: both sides from RCB / RCA and TXB / TXA (the trace lines of run k), verdict folded into VERDICT ---
   djhas() { grep -c -F -x -e "$1" "$d/dj.out" || true; }
   RCB=(0 0 0); RCA=(0 0 0)
   TXB=("$T_DEOPT" "$T_DEOPT" "$T_DEOPT"); TXA=("$T_DEOPT"$'\n'"$D10" "$T_DEOPT"$'\n'"$D10" "$T_DEOPT"$'\n'"$D10")
   VERDICT=SAME; diff_fn add >"$d/dj.out"
   check "diff_fn: 1 deopt vs 2 identical deopts -> DIFF, 'before=1 after=2  [add@TURBOFAN_JS] deopt-eager (not a Smi)'" \
-    "$FV|$VERDICT|$(djhas '  add: DIFF -- deopt multiset differs (before 1 | after 2)')|$(djhas '    before=1 after=2  [add@TURBOFAN_JS] deopt-eager (not a Smi)')|$(djhas '  add: before 1 optimized compile(s) [add@TURBOFAN_JS x1], 1 deopt(s)')" \
+    "$FV|$VERDICT|$(djhas '  add: DIFF -- deopt multiset differs (before 1 deopt(s), 0 invalidation(s) | after 2 deopt(s), 0 invalidation(s))')|$(djhas '    before=1 after=2  [add@TURBOFAN_JS] deopt-eager (not a Smi)')|$(djhas '  add: before 1 optimized compile(s) [add@TURBOFAN_JS x1], 1 deopt(s), 0 invalidation(s)')" \
     "DIFF|DIFF|1|1|1"
   TXB=("$T_MONO" "$T_MONO" "$T_MONO"); TXA=("$T_DEOPT" "$T_DEOPT" "$T_DEOPT")
   VERDICT=SAME; diff_fn add >"$d/dj.out"
@@ -791,7 +893,7 @@ EOF
   TXA=("$T_MONO" "$T_MONO" "$T_MONO")
   VERDICT=SAME; diff_fn add >"$d/dj.out"
   check "diff_fn: mono vs mono -> SAME (empty deopt multisets past the guard)" \
-    "$FV|$VERDICT|$(djhas '  add: SAME -- identical deopt multiset (before 0 | after 0)')" "SAME|SAME|1"
+    "$FV|$VERDICT|$(djhas '  add: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))')" "SAME|SAME|1"
   TXB=("$T_DEOPT" "$T_DEOPT" "$T_DEOPT"); TXA=("$T_DEOPT" "$T_MONO" "$T_DEOPT")
   VERDICT=SAME; diff_fn add >"$d/dj.out"
   check "diff_fn: after run 2 lost the deopt -> NO-VERDICT naming after (no before line)" \
@@ -807,7 +909,7 @@ EOF
   ( judge() { JV=OK; JWHY=""; }
     VERDICT=SAME; diff_fn add >"$d/dj.out"; printf '%s|%s' "$FV" "$VERDICT" >"$d/s2" )
   check "diff_fn: the verdict multisets are read from run 1 (judge stubbed OK; run 2 has 0 | 2 deopts)" \
-    "$(cat "$d/s2" 2>/dev/null)|$(djhas '  add: SAME -- identical deopt multiset (before 1 | after 1)')" "SAME|SAME|1"
+    "$(cat "$d/s2" 2>/dev/null)|$(djhas '  add: SAME -- identical deopt multiset (before 1 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))')" "SAME|SAME|1"
   check "worst: NO-VERDICT > DIFF > SAME, both argument orders" \
     "$(worst NO-VERDICT DIFF) $(worst DIFF NO-VERDICT) $(worst DIFF SAME) $(worst SAME DIFF) $(worst SAME NO-VERDICT) $(worst SAME SAME)" \
     "NO-VERDICT NO-VERDICT DIFF DIFF NO-VERDICT SAME"
@@ -817,6 +919,33 @@ EOF
   done
   check "diff_fn: fns fold with worst() (NO-VERDICT then DIFF, DIFF then NO-VERDICT, DIFF then SAME, SAME then DIFF)" "$got" \
     " NO-VERDICT>NO-VERDICT DIFF>NO-VERDICT | DIFF>DIFF NO-VERDICT>NO-VERDICT | DIFF>DIFF SAME>DIFF | SAME>SAME DIFF>DIFF"
+
+  # --- diff_fn with I records: three equal runs per side; "FV|VERDICT|<n> before= line(s)" and the named lines ---
+  RCB=(0 0 0); RCA=(0 0 0)
+  dj3() { TXB=("$1" "$1" "$1"); TXA=("$2" "$2" "$2"); VERDICT=SAME; diff_fn add >"$d/dj.out"; got="$FV|$VERDICT|$(grep -c -e '^    before=' "$d/dj.out" || true)"; }
+  i5() { got="$got|$(djhas '  add: before 2 optimized compile(s) [add@MAGLEV x1, add@TURBOFAN_JS x1], 0 deopt(s), 1 invalidation(s)')|$(djhas '  add: after  2 optimized compile(s) [add@MAGLEV x1, add@TURBOFAN_JS x1], 0 deopt(s), 1 invalidation(s)')|$(djhas '  add: SAME -- identical deopt multiset (before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 1 invalidation(s))')"; }
+  dj3 "$EM"$'\n'"$E9"$'\n'"$MM"$'\n'"$MT" "$EM"$'\n'"$E9"$'\n'"$MT"; i5; x=$got
+  dj3 "$EM"$'\n'"$E9"$'\n'"$MT" "$EM"$'\n'"$E9"$'\n'"$MM"$'\n'"$MT"; i5
+  check "I5 diff_fn: a MAGLEV I beside its TURBOFAN_JS I on one side only (a GC freed the MAGLEV code on the other), both orders -> SAME" "$x#$got" "SAME|SAME|0|1|1|1#SAME|SAME|0|1|1|1"
+  dj3 "$EM"$'\n'"$MM" "$EM"
+  check "I6 diff_fn: a MAGLEV I with no TURBOFAN_JS I, before only -> DIFF, 'before=1 after=0  [add@MAGLEV] dep-invalidate (..)'" \
+    "$got|$(djhas '    before=1 after=0  [add@MAGLEV] dep-invalidate (dependent prototype chain changed)')|$(djhas '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 0 invalidation(s))')" "DIFF|DIFF|1|1|1"
+  dj3 "$T_MONO" "$T_MONO"$'\n'"$MT"
+  check "I7 diff_fn: an invalidation after only, no deopt on either side -> DIFF, 'before=0 after=1  [add@TURBOFAN_JS] dep-invalidate (..)'" \
+    "$got|$(djhas '    before=0 after=1  [add@TURBOFAN_JS] dep-invalidate (dependent prototype chain changed)')|$(djhas '  add: after  1 optimized compile(s) [add@TURBOFAN_JS x1], 0 deopt(s), 1 invalidation(s)')|$(djhas '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 1 invalidation(s))')" "DIFF|DIFF|1|1|1|1"
+  dj3 "$T_MONO"$'\n'"$MT" "$T_MONO"$'\n'"$MR"
+  check "I8 diff_fn: one invalidation per side, another reason -> DIFF, one line per reason" \
+    "$got|$(djhas '    before=1 after=0  [add@TURBOFAN_JS] dep-invalidate (dependent prototype chain changed)')|$(djhas '    before=0 after=1  [add@TURBOFAN_JS] dep-invalidate (field type constness changed)')" "DIFF|DIFF|2|1|1"
+  dj3 "$EM"$'\n'"$MM" "$T_MONO"$'\n'"$MT"
+  check "I9 diff_fn: one invalidation per side, same reason, another code kind -> DIFF, one line per kind" \
+    "$got|$(djhas '    before=1 after=0  [add@MAGLEV] dep-invalidate (dependent prototype chain changed)')|$(djhas '    before=0 after=1  [add@TURBOFAN_JS] dep-invalidate (dependent prototype chain changed)')" "DIFF|DIFF|2|1|1"
+  dj3 "$E9"$'\n'"$MT"$'\n'"$E9"$'\n'"$MT" "$T_MONO"$'\n'"$MT"; x=$(djhas '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 2 invalidation(s) | after 0 deopt(s), 1 invalidation(s))')
+  dj3 "$T_MONO"$'\n'"$MT" "$E9"$'\n'"$MT"$'\n'"$E9"$'\n'"$MT"
+  check "I10 diff_fn: one invalidation vs two identical ones -> DIFF, 'before=1 after=2  [add@TURBOFAN_JS] dep-invalidate (..)'" \
+    "$got|$(djhas '    before=1 after=2  [add@TURBOFAN_JS] dep-invalidate (dependent prototype chain changed)')|$(djhas '  add: after  2 optimized compile(s) [add@TURBOFAN_JS x2], 0 deopt(s), 2 invalidation(s)')|$(djhas '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 2 invalidation(s))')|$x" "DIFF|DIFF|1|1|1|1|1"
+  dj3 "$MT" "$T_MONO"
+  check "I11 diff_fn: an I and no E, before only -> NO-VERDICT naming before (no after line)" \
+    "$got|$(djhas "  add: NO-VERDICT -- before: invalidation of 'add' without an optimized compile in run 1")|$(grep -c -e ' -- after: ' "$d/dj.out" || true)|$(djhas '  add: before 0 optimized compile(s), 0 deopt(s), 1 invalidation(s)')" "NO-VERDICT|NO-VERDICT|0|1|0|1"
 
   # --- TIER_AWK (the REPORTED tier section; PLAN A1 / A2): canned text the run_side way (tr, KEEP_AWK), a fresh
   # DEOPT_AWK pass, then TIER_AWK as tier_fn runs it. tie FN TEXT [LINE] -> line LINE ($ = the last; all when none),
@@ -919,7 +1048,7 @@ EOF
   check "e2e: mono vs deopt -> exit 1 DIFF (before=0 after=1)" \
     "$(spawn - --fn add "$D1" "$D2")|$(has '    before=0 after=1  [add@TURBOFAN_JS] deopt-eager (not a Smi)')" "1|VERDICT DIFF|8|1"
   check "e2e: mono vs mono -> exit 0 SAME; without --out nothing is written (cwd and TMPDIR stay empty)" \
-    "$(spawn - --fn add "$D1" "$D1")|$(has '  add: SAME -- identical deopt multiset (before 0 | after 0)')|$(find "$d/cwd" "$d/tmp" -mindepth 1 | wc -l | tr -d ' ')" \
+    "$(spawn - --fn add "$D1" "$D1")|$(has '  add: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))')|$(find "$d/cwd" "$d/tmp" -mindepth 1 | wc -l | tr -d ' ')" \
     "0|VERDICT SAME|8|1|0"
   check "e2e: NODE_OPTIONS set in the environment never reaches node (mono vs mono still SAME)" \
     "$(spawn NODE_OPTIONS=--st-probe --fn add "$D1" "$D1")" "0|VERDICT SAME|8"
@@ -1068,7 +1197,7 @@ EOF
     "$(spawn - --fn add "$d/kc/driver.js" "$d/kco/driver.js")|$(has "  add: NO-VERDICT -- before: unparseable trace line naming 'add' in run 1: background compile (--no-concurrent-recompilation overridden by a V8 flag implication)")|$(has "  add: NO-VERDICT -- after: unparseable trace line naming 'add' in run 1: background compile (--no-concurrent-recompilation overridden by a V8 flag implication)")" \
     "2|VERDICT NO-VERDICT|8|1|1"
   check "R6 e2e: '[marking .. ConcurrencyMode::kConcurrent' + a kSynchronous compile line, both sides -> exit 0 SAME, 8 spawns (no over-refusal)" \
-    "$(spawn - --fn add "$d/ks/driver.js" "$d/ks/driver.js")|$(has '  add: SAME -- identical deopt multiset (before 0 | after 0)')" "0|VERDICT SAME|8|1"
+    "$(spawn - --fn add "$d/ks/driver.js" "$d/ks/driver.js")|$(has '  add: SAME -- identical deopt multiset (before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))')" "0|VERDICT SAME|8|1"
   got=""
   for x in --stress-concurrent-inlining --stress_concurrent_inlining_attach_code --no-stress-concurrent-inlining; do
     got="$got#$(spawn - --fn add --v8-flags "$x" "$D1" "$D2")|$(grep -c -F -e "deopt-diff: --v8-flags must not set $x: --stress-concurrent-inlining implies --concurrent-recompilation in V8, which overrides the script's --no-concurrent-recompilation (a background compile makes the deopt trace a race; every spelling of the flag is refused)" "$d/sp.out" || true)"
@@ -1127,7 +1256,7 @@ EOF
       "1|VERDICT DIFF|8|11|rewritten"
     printf '%s\n' "$T_DEOPT" >"$R/m/trace.txt"
     check "S4 ref mode (MD-16): --before-ref r1 --after-ref r1 plus an after-only deopt -> exit 2, the DIFF line, then the byte-identical NO-VERDICT line" \
-      "$(sspawn "FAKE_AFTER_EXTRA=$g/extra.txt" --out "$g/s4" --fn add --before-ref r1 --after-ref r1 "${RR[@]}")|$(has '  add: DIFF -- deopt multiset differs (before 0 | after 1)')|$(has '  NO-VERDICT -- before and after modules are byte-identical: the DIFF is run-to-run noise')" \
+      "$(sspawn "FAKE_AFTER_EXTRA=$g/extra.txt" --out "$g/s4" --fn add --before-ref r1 --after-ref r1 "${RR[@]}")|$(has '  add: DIFF -- deopt multiset differs (before 0 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))')|$(has '  NO-VERDICT -- before and after modules are byte-identical: the DIFF is run-to-run noise')" \
       "2|VERDICT NO-VERDICT|8|1|1"
     srf() { # LABEL DIE-TEXT OUT|- ENV|- args...: exit 2, 0 spawns, 'deopt-diff: DIE-TEXT' once and no other die line;
       # OUT not created (an OUT that exists before the run is left as it was); '-' (no --out): cwd stays empty
@@ -1296,10 +1425,10 @@ EOF
     for x in fxd fxd2 fxm; do : >"$d/$x/driver.js"; done
     fxt deopt >"$d/fxd/trace.txt"; fxt deopt >"$d/fxd2/trace.txt"; fxt mono >"$d/fxm/trace.txt"
     check "fixture F12 e2e (the fake node serving deopt.txt | mono.txt): --fn add -> exit 1 DIFF, 8 spawns, 'before=1 after=0  [add@TURBOFAN_JS] deopt-eager (not a Smi)'" \
-      "$(spawn - --fn add "$d/fxd/driver.js" "$d/fxm/driver.js")|$(has '  add: DIFF -- deopt multiset differs (before 1 | after 0)')|$(has '    before=1 after=0  [add@TURBOFAN_JS] deopt-eager (not a Smi)')" \
+      "$(spawn - --fn add "$d/fxd/driver.js" "$d/fxm/driver.js")|$(has '  add: DIFF -- deopt multiset differs (before 1 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s))')|$(has '    before=1 after=0  [add@TURBOFAN_JS] deopt-eager (not a Smi)')" \
       "1|VERDICT DIFF|8|1|1"
-    check "fixture F13 e2e (the fake node serving deopt.txt | a copy): --fn add -> exit 0 SAME (before 1 | after 1), 8 spawns" \
-      "$(spawn - --fn add "$d/fxd/driver.js" "$d/fxd2/driver.js")|$(has '  add: SAME -- identical deopt multiset (before 1 | after 1)')" "0|VERDICT SAME|8|1"
+    check "fixture F13 e2e (the fake node serving deopt.txt | a copy): --fn add -> exit 0 SAME (before 1 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s)), 8 spawns" \
+      "$(spawn - --fn add "$d/fxd/driver.js" "$d/fxd2/driver.js")|$(has '  add: SAME -- identical deopt multiset (before 1 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s))')" "0|VERDICT SAME|8|1"
     check "fixture F14 f-marks.txt tier lines: fn=add -> TURBOFAN_JS 1, 'cycles 0: TURBOFAN_JS', 'ops until TURBOFAN_JS: after op 50, before op 60'" \
       "$(tie add "$FXF")" \
       "compiles MAGLEV 0, MAGLEV-OSR 0, TURBOFAN_JS 1, TURBOFAN_JS-OSR 0;cycles 0: TURBOFAN_JS;ops until TURBOFAN_JS: after op 50, before op 60;"
