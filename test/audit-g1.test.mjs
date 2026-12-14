@@ -5,6 +5,7 @@
 // a missing commit SKIPS locally and FAILS under CI=true (histGate rule of audit-g0).
 //   A1  driver output goes to a per-probe regular file: 0 pipe lines (fake logs `[ -p /dev/stdout ]`); relative TMPDIR; TMPDIR = a file;
 //       real BB-opus-1 (3 of 3 OVER) + its old-code twin (REPORTED tier, skipped unless BB_G1_REAL_TWIN=1: Q-B72-G1FLAKE);
+//       the HOLD rows (ci-160): the driver's input is bounded on a regular file and unbounded on a pipe, with controls;
 //       the DETERMINISTIC pipe-drop model of it (FAKE_PIPEDROP, ruling Q-B95-G1TWIN): control, OVER, old-root WITHIN; mutant redirect-inside-cd
 //   A2  --no-flush-bytecode after every --v8-flags token and before --print-bytecode (3 of 3 argv lines + the mode line); real
 //       --stress-flush-code row; DIFF contract (one mid vs two copies); mutants M-len and token-before-flags
@@ -250,13 +251,21 @@ test('A1 TMPDIR = a regular file: exit 2, each fn "cannot read driver output in 
 
 // real BB-opus-1 (audit/2026-11-09-bytecode-budget/cross-fable/cross-repro.mjs): the driver holds its own stdout pipe full from a worker
 // while V8 prints the second `f`. Truth through a regular file: f lengths 3 and 50, so `--max f=10` is OVER.
+// ci-160 (CI run 49139077600, LEDGER #249): one attempt passed its 120 s cap on a macOS runner. Only a pipe has to be held full:
+// on a regular file (what the fixed tool gives the driver) nothing fills up, so main always wrote its whole 4 MiB and the worker
+// had no limit but main's progress, and the tool parses every byte. So on a regular file the driver writes at most HOLD_FILE
+// newlines (worker 256 blocks, main 16, of 4096); on a pipe it stays unbounded (the model of audit-g5 HOLD_DRIVER5). The HOLD
+// rows below pin both halves.
+const HOLD_FILE = (256 + 16) * 4096;
 const HOLD_DRIVER = [
     "import { Worker, isMainThread, workerData } from 'node:worker_threads';",
-    "import { writeSync } from 'node:fs';",
+    "import { writeSync, fstatSync } from 'node:fs';",
+    'const fifo = fstatSync(1).isFIFO();',
     'if (!isMainThread) {',
     '  const flag = new Int32Array(workerData);',
     '  const buf = Buffer.alloc(4096, 10);',
-    "  while (Atomics.load(flag, 0) === 0) { try { writeSync(1, buf); } catch (e) { if (e.code !== 'EAGAIN') throw e; } }",
+    '  let left = fifo ? Infinity : 256;',
+    "  while (Atomics.load(flag, 0) === 0 && left > 0) { try { writeSync(1, buf); left--; } catch (e) { if (e.code !== 'EAGAIN') throw e; } }",
     '} else {',
     '  function f(a) { return a; }',
     '  f(1);',
@@ -265,7 +274,8 @@ const HOLD_DRIVER = [
     '  const w = new Worker(new URL(import.meta.url), { workerData: sab });',
     "  await new Promise((r) => w.once('online', r));",
     '  const fill = Buffer.alloc(4096, 10);',
-    "  for (let i = 0; i < 1024; i++) { try { writeSync(1, fill); } catch (e) { if (e.code !== 'EAGAIN') throw e; break; } }",
+    '  const n = fifo ? 1024 : 16;',
+    "  for (let i = 0; i < n; i++) { try { writeSync(1, fill); } catch (e) { if (e.code !== 'EAGAIN') throw e; break; } }",
     '  const o = { f(x) { let s = 0; for (let i = 0; i < x; i++) { s += i * 3; if (s > 9) s -= 2; } return s; } };',
     '  o.f(3);',
     '  Atomics.store(flag, 0, 1);',
@@ -273,13 +283,34 @@ const HOLD_DRIVER = [
     '}',
     '',
 ].join('\n');
+// ci-160: the driver with the host's scheduling taken out: an edit makes main wait for a named event right before the second
+// `f`, so the worker gets all the time it can use (a main thread starved by the host). The truth run and the HOLD rows use it.
+const HOLD_AT = '  const o = { f(x)';
+function holdEdit(edits) {   // HOLD_DRIVER with count-checked edits (exactly one match each, else the row fails by name)
+    let t = HOLD_DRIVER;
+    for (const [from, to] of edits) {
+        assert.equal(t.split(from).length - 1, 1, `HOLD anchor must match exactly once: ${from}`);
+        t = t.split(from).join(to);
+    }
+    return t;
+}
+// regular file: main sleeps until the file passes HOLD_OVER = HOLD_FILE + 64 KiB (V8's own text is under 64 KiB), or holds all
+// of HOLD_FILE and `ms` more have passed (room for a write that should not come), or 30 s in all
+const HOLD_OVER = HOLD_FILE + 65536;
+const holdFileStarve = (ms) => [HOLD_AT, `  for (const t0 = Date.now(), at = { full: 0 }; Date.now() - t0 < 30000;) {\n`
+    + `    const n = fstatSync(1).size; if (n > ${HOLD_OVER}) break;\n`
+    + `    if (n >= ${HOLD_FILE}) { at.full ||= Date.now(); if (Date.now() - at.full >= ${ms}) break; }\n`
+    + `    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);\n  }\n${HOLD_AT}`];
+const holdErr = (s) => (/SyntaxError[^\n]*/.exec(s) || [squash(s).slice(-200)])[0];
 let HOLD = null;
+// the truth run waits for the worker's last block: else its newlines tore the second record on some node 26 legs (`3,`, CI run
+// 48830082562) and the real row below was skipped there. d.mjs, the driver of the attempts, has no such wait.
 function holdFix() {
     if (HOLD !== null) return HOLD;
-    const d = mk('hold'); writeFileSync(join(d, 'd.mjs'), HOLD_DRIVER);
+    const d = mk('hold'); writeFileSync(join(d, 'd.mjs'), HOLD_DRIVER); writeFileSync(join(d, 'truth.mjs'), holdEdit([holdFileStarve(50)]));
     const fd = openSync(join(d, 'truth.txt'), 'w');
     let t;
-    try { t = capSync(NODE_REAL, ['--print-bytecode', '--print-bytecode-filter=f', './d.mjs'], { cwd: d, env: cleanEnv(), stdio: ['ignore', fd, fd] }, 60000, 'BB-opus-1 truth run'); } finally { closeSync(fd); }
+    try { t = capSync(NODE_REAL, ['--print-bytecode', '--print-bytecode-filter=f', './truth.mjs'], { cwd: d, env: cleanEnv(), stdio: ['ignore', fd, fd] }, 60000, 'BB-opus-1 truth run'); } finally { closeSync(fd); }
     const lens = lines(rd(join(d, 'truth.txt'))).filter((l) => l.startsWith('Bytecode length: ')).map((l) => l.slice(17)).join(',');
     return (HOLD = { d, ok: t.status === 0 && lens === '3,50', lens, status: t.status });
 }
@@ -306,6 +337,60 @@ test('A1 real BB-opus-1 (a held-full stdout pipe): 3 of 3 attempts are exit 1 `V
         assert.ok(!a.within && a.status !== 0, `attempt ${i + 1} lost the record: ${msg(a.r)}`);
         assert.ok(a.over ? a.status === 1 : (a.status === 2 && HOLD_TORN.test(a.r.stdout)), `attempt ${i + 1}: ${msg(a.r)}`);
     });
+});
+
+// the HOLD rows: the two halves of the bound, each with a control that fails for its own reason
+function holdFile(edits) {   // null = bounded; else the reason, as text
+    const d = mk('holdfile'), out = join(d, 'out.txt'); writeFileSync(join(d, 'd.mjs'), holdEdit(edits));
+    const fd = openSync(out, 'w');
+    let r;
+    try { r = capSync(NODE_REAL, ['--print-bytecode', '--print-bytecode-filter=f', './d.mjs'], { cwd: d, env: cleanEnv(), stdio: ['ignore', fd, fd] }, 60000, 'HOLD file run'); } finally { closeSync(fd); }
+    const size = lstatSync(out).size;
+    if (r.status !== 0) return `driver exited ${r.status}: ${holdErr(rd(out))}`;
+    if (size < HOLD_FILE) return `short: ${size} bytes, want >= ${HOLD_FILE}`;
+    return size > HOLD_OVER ? `unbounded: ${size} bytes > ${HOLD_OVER}` : null;
+}
+test(`A1 HOLD bound: on a regular file a starved main thread still leaves at most ${HOLD_OVER} bytes, all 256 + 16 blocks written, and the truth run holds two whole lengths`, { skip }, () => {
+    assert.equal(holdFile([holdFileStarve(500)]), null);
+    const h = holdFix();   // 3,50 or (node 22 / 24) 3,48: a torn `3,` would skip the real row instead of failing it
+    assert.ok(h.status === 0 && /^\d+,\d+$/.test(h.lens), `truth run: exit ${h.status}, lengths "${h.lens}"`);
+});
+test('A1 HOLD bound controls: without the worker bound, or without the main bound, the row above reads `unbounded`; a driver with a syntax error reads `driver exited`, never `unbounded`', { skip }, () => {
+    assert.match(String(holdFile([["  let left = fifo ? Infinity : 256;", '  let left = Infinity;'], holdFileStarve(30000)])), /^unbounded: \d+ bytes > \d+$/);
+    assert.match(String(holdFile([["  const n = fifo ? 1024 : 16;", '  const n = 1024;'], holdFileStarve(30000)])), /^unbounded: \d+ bytes > \d+$/);
+    assert.match(String(holdFile([["  const n = fifo ? 1024 : 16;", '  const n = ;'], holdFileStarve(30000)])), /^driver exited 1: .*SyntaxError/);
+});
+// pipe: while main waits, the reader takes HOLD_READ bytes, more than main's own fill (1024 blocks at most) plus a bounded worker
+// can write, so only a worker that keeps refilling the pipe gets there; it says so (`drained`) and stops reading until the driver
+// is gone. Main then tops the pipe up to EAGAIN and V8 prints into a full pipe: the second `f` is lost, lengths `3` where a
+// regular file reads `3,50`. Every wait has a bound.
+const HOLD_READ = 1024 * 4096 + 2 * HOLD_OVER;
+const HOLD_PIPE_SH = [
+    `{ "$1" --print-bytecode --print-bytecode-filter=f ./d.mjs 2>err.txt; echo $? >rc.tmp; mv rc.tmp rc.txt; } | {`,
+    `  head -c ${HOLD_READ} >out1.txt; : >drained`,
+    `  i=0; while [ ! -e rc.txt ] && [ $i -lt 400 ]; do sleep 0.1; i=$((i + 1)); done`,
+    '  cat >out2.txt; }',
+].join('\n');
+const holdPipeStarve = (ms) => [HOLD_AT, `  const { existsSync } = await import('node:fs'); let full = false;\n`
+    + `  for (const end = Date.now() + ${ms}; !existsSync('drained') && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);\n`
+    + `  while (existsSync('drained') && !full) { try { writeSync(1, '\\n'); } catch (e) { if (e.code !== 'EAGAIN') throw e; full = true; } }\n${HOLD_AT}`];
+function holdPipe(edits) {   // null = the pipe was full at V8's second print; else the reason
+    const d = mk('holdpipe'); writeFileSync(join(d, 'd.mjs'), holdEdit(edits));
+    const r = spawn(BASH, ['-c', HOLD_PIPE_SH, 'hold', NODE_REAL], { cwd: d }, 'HOLD pipe run', 90000);
+    assert.equal(r.status, 0, msg(r));
+    const rc = rd(join(d, 'rc.txt')).trim(), n1 = lstatSync(join(d, 'out1.txt')).size;
+    if (rc !== '0') return `driver exited ${rc}: ${holdErr(rd(join(d, 'err.txt')))}`;
+    const why = n1 < HOLD_READ ? [`not refilled: the reader got ${n1} bytes, want ${HOLD_READ}`] : [];
+    const lens = pdLens(`${rd(join(d, 'out1.txt'))}\n${rd(join(d, 'out2.txt'))}`);
+    if (lens !== '3') why.push(`lengths ${lens}, want 3 (the second f lost)`);
+    return why.length === 0 ? null : why.join('; ');
+}
+test(`A1 HOLD pipe: on a pipe the worker is not bounded (a reader takes ${HOLD_READ} bytes while main is starved) and V8 prints the second \`f\` into a full pipe: length 3 only`, { skip: skip || holdSkip() }, () => {
+    assert.equal(holdPipe([holdPipeStarve(30000)]), null);
+});
+test('A1 HOLD pipe controls: the file bound applied to a pipe reads `not refilled` and lengths 3,50; a driver with a syntax error reads `driver exited`', { skip: skip || holdSkip() }, () => {
+    assert.match(String(holdPipe([["  let left = fifo ? Infinity : 256;", '  let left = 256;'], holdPipeStarve(3000)])), /^not refilled: the reader got \d+ bytes, want \d+; lengths 3,50, want 3 \(the second f lost\)$/);
+    assert.match(String(holdPipe([["  let left = fifo ? Infinity : 256;", '  let left = ;'], holdPipeStarve(3000)])), /^driver exited 1: .*SyntaxError/);
 });
 test(`A1 real BB-opus-1 twin: the ${OLD_SHA} root says WITHIN exit 0 in at least 1 of 3 attempts (local only; red-on-old pin of the row above)`, { skip: skip || REAL_TWIN || OLDSKIP || NODEPRE || (CI_STRICT ? 'local only: the old root pipe drop depends on the host' : false) || holdSkip() }, () => {
     const x = holdRuns(oldRoot());

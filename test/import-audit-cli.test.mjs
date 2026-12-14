@@ -60,6 +60,9 @@
 //      r1 map goes red naming each mismatch).
 //   ia-flake (CI run 48512601121): the T4 / T5 / VS collectors keep each failing row's full assertion text (rowWhy:
 //      rc, stdout, stderr, the diff; bounded), not its first line; [T5 why] pins that on M-ORD's V-22 / S-1 (+1 test).
+//   ci-160 (CI run 49139077600; Q-CI160-DRAINRERUN (a), LEDGER #214): runRow runs a row ONCE more when its stdout names
+//      a drain cat the watchdog killed at the 15s bound (a host stall, not the root's reading); a second hit is the
+//      reading. [DR *] pins it: one stall passes, two fail, another drain reason or another bound is never re-run.
 // Old code: HEAD before the port has no root import-audit.sh: every root row fails (bash exit 127), none skips.
 // Fake node (bash): appends one line per call (its arguments, NL / CR shown as `?`) to the case's spawn.log, answers
 // --version per row and --v8-options from the tracked fixture, else exits 0. Spawns only through capSync (C-S5). No
@@ -489,7 +492,20 @@ const ROWS = [
 const cannotRun = (row) => (row.perm && UID0) || !!row.skipWhy;
 
 // ---- one row: setup, tree, chmod, run, restore; the oracle's error is returned (never a swallowed spawn) ----
+// DRAIN15: the whole NO-VERDICT line (canary or run k) of a drain cat killed (137) at the 15s bound, nothing else
+const D15 = 'fd 1\\/3 held open by a descendant \\(drain cat exit (?:137\\/\\d+|\\d+\\/137), '
+    + 'killed at the 15s bound\\)';
+const DRAIN15 = new RegExp(
+    `^ {2}NO-VERDICT -- (?:protector liveness canary failed \\(${D15}\\)|${D15} in run \\d+)$`, 'm');
+const RERUNS = [];   // { id, e, out } of each first reading that was replaced: its error (or null) and its stdout
 function runRow(row, root) {
+    const a = runOnce(row, root);
+    if (!DRAIN15.test(a.r.stdout)) return a.e;
+    RERUNS.push({ id: row.id, e: a.e, out: a.r.stdout });
+    process.stderr.write(`import-audit-cli ${row.id}: drain cat killed at the 15s bound; re-running the row once\n`);
+    return runOnce(row, root).e;
+}
+function runOnce(row, root) {   // -> { r, e }: the run and the oracle's error (null = passed), in a fresh case dir
     const c = mkCase(row.ver, row.fake);
     if (row.setup) row.setup(c);
     const t0 = tree(c);
@@ -508,9 +524,9 @@ function runRow(row, root) {
     }
     try {
         ORACLE[row.kind](row, c, r, t0);
-        return null;
+        return { r, e: null };
     } catch (e) {
-        return e;
+        return { r, e };
     }
 }
 const tmpEmpty = (row, c) => assert.deepEqual(readdirSync(c.tmp), [], `${row.id}: the private TMPDIR is not empty`);
@@ -939,6 +955,74 @@ for (const [id, m] of Object.entries(STUB_MUTS)) {
 test(`[VS M-0] revert check: the unmutated private copy passes ${VS_IDS.join(' ')}`, { skip }, () => {
     const { failing, why } = vsFailing(mutRoot('M-0', STUB_MUTS));
     assert.deepEqual(failing, [], why);
+});
+
+// ---- DR (ci-160): the one re-run of a row whose drain cat the host stalled ----
+// A `cat` shim first on PATH acts only on a drain cat (stdin a FIFO), on one cat per case dir (an atomic mkdir named
+// after TMPDIR) and in the first `n` case dirs: `sleep` stalls it past the bound (the watchdog SIGKILLs it), `kill`
+// ends it at once by a signal (the reason reads `killed outside the watchdog`). cases() = the case dirs that ran.
+function drRow(id, n, act, args = mod2) {
+    const d = mk('dr'), led = join(d, 'led'), bin = join(d, 'bin');
+    mkdirSync(led); mkdirSync(bin);
+    const real = ['/bin/cat', '/usr/bin/cat'].find((x) => existsSync(x));
+    writeFileSync(join(bin, 'cat'), ['#!/bin/bash', `led=${shq(led)}`,
+        `if [[ -p /dev/fd/0 ]] && mkdir "$led/\${TMPDIR//\\//_}" 2>/dev/null; then`,
+        `  h=("$led"/*); if (( \${#h[@]} <= ${n} )); then ${act}; fi`,
+        'fi', `exec ${real} "$@"`, ''].join('\n'));
+    chmodSync(join(bin, 'cat'), 0o755);
+    const row = S(id, 'the clean stub under the cat shim', args, 2, 0, gClean,
+        { env: () => ({ IA_MODULE_PATH: undefined, PATH: `${bin}:${process.env.PATH}` }) });
+    return { row, cases: () => readdirSync(led).length };
+}
+const DR_STALL = 'exec sleep 60';
+function drRun(dr, root = ROOT) {   // { e, cases, re }: the reading, the case dirs, the first readings replaced
+    const k = RERUNS.length;
+    const e = runRow(dr.row, root);
+    return { e, cases: dr.cases(), re: RERUNS.slice(k) };
+}
+const drText = (e) => String(e instanceof Error ? e.message : e);
+// [DR once] runs a mutant leg's kind of root (a private copy), where both CI reds were; the other DR rows run ROOT.
+test('[DR once] one stall at the 15s bound: the row runs twice and passes; its first reading alone was red (rc 2)',
+    { skip }, () => {
+        const x = drRun(drRow('DR-once', 1, DR_STALL), mutRoot('M-0'));
+        assert.equal(x.e, null, drText(x.e));
+        assert.deepEqual([x.cases, x.re.length], [2, 1]);
+        assert.ok(x.re[0].e instanceof assert.AssertionError, 'without the re-run the row is red');
+        assert.match(drText(x.re[0].e), /^DR-once rc=2\n/);
+        assert.ok(drText(x.re[0].e).includes('killed at the 15s bound'), drText(x.re[0].e));
+        assert.match(x.re[0].out, DRAIN15);
+    });
+test('[DR twice] a stall in both runs is the reading: the row fails with the drain text, and there is no third run',
+    { skip }, () => {
+        const x = drRun(drRow('DR-twice', 9, DR_STALL));
+        assert.ok(x.e instanceof assert.AssertionError, 'a second stall passed');
+        assert.ok(drText(x.e).includes('killed at the 15s bound'), drText(x.e));
+        assert.deepEqual([x.cases, x.re.length], [2, 1]);
+    });
+for (const [id, why, act, args, text] of [
+    ['DR-sig', 'a drain cat killed by a signal, not by the watchdog', 'kill -KILL $$', mod2,
+        'killed outside the watchdog'],
+    ['DR-16s', 'a stall at another bound (--timeout 16)', DR_STALL,
+        (c) => ['--runs', '2', '--timeout', '16', c.mod], 'killed at the 16s bound'],
+]) {
+    test(`[${id}] no re-run: ${why} reads \`${text}\` and is the reading at once`, { skip }, () => {
+        const x = drRun(drRow(id, 1, act, args));
+        assert.ok(x.e instanceof assert.AssertionError, `${id}: the row passed`);
+        assert.ok(drText(x.e).includes(text), drText(x.e));
+        assert.deepEqual([x.cases, x.re.length], [1, 0]);
+    });
+}
+test('[DR text] DRAIN15 takes the canary and the run line with a 137, and no near miss', () => {
+    const H = '  NO-VERDICT -- ', C = `${H}protector liveness canary failed (`;
+    const D = (x, b = 'killed at the 15s bound') => `fd 1/3 held open by a descendant (drain cat exit ${x}, ${b})`;
+    const hit = (l) => DRAIN15.test(`head\n${l}\n\nVERDICT NO-VERDICT\n`);
+    for (const l of [`${C}${D('137/0')})`, `${C}${D('0/137')})`, `${H}${D('0/137')} in run 2`,
+        `${H}${D('137/137')} in run 11`]) assert.ok(hit(l), l);
+    for (const l of [`${C}${D('137/0', 'killed at the 60s bound')})`, `${C}${D('137/0', 'killed at the 115s bound')})`,
+        `${C}${D('137/0', 'killed outside the watchdog')})`, `${C}${D('143/0')})`, `${H}${D('0/137')}`,
+        `${C}${D('137/0')}) x`, `x${C}${D('137/0')})`, `module  ${C}${D('137/0')})`, `${C}timed out after 15s)`]) {
+        assert.ok(!hit(l), l);
+    }
 });
 
 // ---- DC (G2 B2): the DIE census of the root's CLI section (a text gate, no spawn) ----

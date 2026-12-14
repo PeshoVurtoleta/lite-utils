@@ -1123,6 +1123,22 @@ cat exit 137/0` = the canary fd-1 cat, so either cat can hang), 0 in 8 ubuntu le
 `.handoff/lanes-r3/C/ci-47614117063-failed.log`, `.handoff/lanes-r3/C/ci-47614119213-failed.log`,
 `.handoff/lanes-r3/C/probes/p5-drain-hang.sh`, `.handoff/lanes-r3/C/evidence/p5-big/`,
 `.handoff/lanes-r3/C/evidence/p5-big.log`, `.handoff/lanes-r3/C/RULINGS.md`, `.handoff/lanes-r3/C/f1/`.
+Note (2026-12-14, ci-160-tests): the same stall at the 15 s bound, in the CLI rows. Push run 49139077600 (e66cf61) went
+red on 2 macOS legs with one extra row each in a mutant leg of test/import-audit-cli.test.mjs: node 26.8.2, [T5 M-EF] +
+G-2; node 26, [T5 M-ORD] + G-1. The messages read `NO-VERDICT -- fd 1/3 held open by a descendant (drain cat exit 137/0,
+killed at the 15s bound) in run 2` (26.8.2) and the same `in run 1` (26), so a module run stalled, not the canary: the
+tool's default --timeout 15, where st_run's re-run (60 s self-test checks only) does not reach. Candidate cause for the
+extra SQ-2 of [T5 M-ORD] in run 48512601121: same row family; that log kept only the first line of the row's message, so
+SQ-2 itself is NOT proven. Ruled Q-CI160-DRAINRERUN (a) "Re-run once" (maintainer, 2026-12-13, ci-160-tests,
+AskUserQuestion); declined: leave it red. Fix (test only; import-audit.sh unchanged): runRow() of that file re-runs a
+row ONCE when a stdout line is exactly the canary or run-k NO-VERDICT line of a drain cat that exited 137 `, killed at
+the 15s bound`; a second hit is the reading; one note on stderr. Rows: [DR once] (one stall passes, its first reading
+alone is red), [DR twice] (the second stall is the reading, no third run), [DR-sig] (killed outside the watchdog) and
+[DR-16s] (another bound): never re-run; [DR text] (near misses). The rule above holds: only that exact named reading.
+[T4] of this file (the prototype's drain line names no killer) and other test files that run the tool at 15 s can read
+the same stall and have no re-run (list: `.handoff/ci-160-tests/OTHER-15S-READERS.md`). Tier: DETERMINISTIC rows; the
+occurrence count is REPORTED: 2 hits in the 4 macOS legs of that run, 0 in its 4 ubuntu legs. Evidence (local,
+untracked): `.handoff/rel-160/ci-49139077600/CI-FINDING.md`, `.handoff/ci-160-tests/RULINGS.md`.
 
 **#217 suite-run: an entry the `*/` glob does not take is silently not run (class 1; fixed in 1.5.0, Q-SR150-HIDDEN (a),
 Q-SR150-HIDDEN-ONLY (a)).** A dot-named pair directory (M1) and a dangling pair link (M2) under PKG_DIR/bench/lite were
@@ -2274,6 +2290,37 @@ requirements without a Q-id.
 Tier: the 47 mutants and their kills DETERMINISTIC (gated in `npm test`); the research counts REPORTED. Line numbers at
 e66cf61. Evidence (local, untracked): `.handoff/research/post-1.0/RECHECK-bytecode-context.md` (D-1, D-9),
 `.handoff/PROPOSAL-bytecode-context.md` (section 3), `.handoff/research/bytecode-context/STATE.md` (F-L12-3).
+
+**#249 audit-g1 "A1 real BB-opus-1": the row parsed a driver output with no bound, and one attempt passed its own 120 s
+cap on a macOS runner (no wrong verdict; input bounded; the size of the 2026-12-11 jump in its time is UNEXPLAINED).**
+Push run 49139077600 (e66cf61), macos-latest node 26: one of 3 attempts was killed at the cap. The driver keeps its own
+stdout full so that a tool that reads it through a pipe loses V8's second `f` record. The fixed tool hands the driver a
+regular file, where nothing can fill up: main still wrote its whole 4 MiB of newlines, the worker thread had no limit
+but main's progress, and the tool parses every byte (64 MB of newlines: 36 s locally). Not a tool regression:
+interleaved A/B of v1.5.2 and e66cf61, 3 rounds, equal (rel-160 CI-FINDING.md). Time of the row (3 attempts, REPORTED):
+macOS 13-40 s up to 8e33977, 44-286 s from 15771f8 on; ubuntu 12-17 s throughout. What is known of the jump: on macOS
+legs audit-g1 runs beside allocation-diff.test.mjs, which runs its mutant self-tests 6 at once. Row start against the
+start of that batch (estimated from file order and row durations, a few s of error): 33-43 s BEFORE it on the legs read
+up to 8e33977, so the row ran beside one self-test at a time; 5 s before to 15 s after it from 51185b6 on, so beside
+six. 51185b6 gave each self-test 16 more checks and put a new file, allocation-diff-s1.test.mjs, ahead of audit-g1 in
+the queue. That move is a candidate cause (UNVERIFIED); against it: 5942994 (node 26.8.2, 5 s before) has it too and
+took 16 s. On the eight node 26.8.2 legs read, the row's time rises with the length of the neighbour's first batch: 132
+s -> 16 s, 144 -> 22, 150 -> 22, 151 -> 44, 157 -> 76, 171 -> 87, 176 -> 89, 201 -> 141. That is a correlation; a slow
+runner would give it too. Host load can grow the input, but little here: under 48 busy loops on 12 cores 2 of 16 runs
+wrote 6.5 and 6.8 MB, the other 14 the usual 4.2 MB; a first probe (5 runs) none. Nothing local comes near the 7x of the
+runners: UNEXPLAINED. Ruled out: the runner image (20261130.0538.1 and 20261207.0551.1 both ran fast before and the
+first ran slow after), the row (file unchanged) and the tool (the A/B above). Fix (test only): on a regular file the
+driver writes at most 272 blocks of 4 KiB; on a pipe it stays unbounded (the isFIFO test audit-g5's A5 driver already
+had). The truth run waits for the worker's last block: before, its newlines could tear the second length (`3,`) and the
+row was then SKIPPED on that leg (5942994 node 26, e66cf61 ubuntu node 26). Gate: the four `A1 HOLD` rows, with the
+host's scheduling taken out (main waits for a named event): the file bound, the pipe still full at V8's second print
+(length 3 only), and controls that read `unbounded`, `not refilled` or, for a planted syntax error, `driver exited`. The
+ff6108b root still reads WITHIN (BB_G1_REAL_TWIN=1, 3 of 3 runs). Rule: a test input whose size depends on the host's
+scheduling needs a bound on the bytes, not a larger time cap; and keep the part that has to be unbounded behind a check
+of the case that needs it. Tier: DETERMINISTIC rows; every time and count above is REPORTED (CI logs; local runs on node
+v26.8.2, 12 cores, PRELIMINARY host). Line numbers: none cited. Evidence (local, untracked):
+`.handoff/ci-160-tests/evidence/ci-history/`, `.handoff/ci-160-tests/evidence/offset.out`,
+`.handoff/ci-160-tests/evidence/lane2.out`, `.handoff/ci-160-tests/evidence/u1/`, `.handoff/rel-160/ci-49139077600/`.
 
 ---
 
