@@ -25,6 +25,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { capSync } from './spawn-cap.mjs';
+import { fdKindSh } from './fd-kind.mjs';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync, symlinkSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -597,7 +598,7 @@ test('A2 R15: budget.turbo.tsv is byte-identical to the old root on all five fix
 // =====================================================================================================================
 // A3 R2: the bytecode probe reads a regular file, not a pipe
 // =====================================================================================================================
-const FAKE_PIPE = replaceOnce(FAKE, '*" --print-bytecode "*) printf', '*" --print-bytecode "*) if [ -p /dev/stdout ]; then k=pipe; else k=file; fi; echo $k >> "$h/pipe.log"; printf', 'fake-pipe');
+const FAKE_PIPE = replaceOnce(FAKE, '*" --print-bytecode "*) printf', '*" --print-bytecode "*) ' + `\n${fdKindSh(1).join('\n')}\n` + 'echo "$fk_k" >> "$h/pipe.log"; printf', 'fake-pipe');
 const BC = (c, out) => ['--tiers', 'turbo', '--runs', '2', '--fn', 'read.set', '--node', c.node, '--out', out, 'a.mjs', 'a2.mjs'];
 function mkPipeCase() { const c = mkCase(); writeFileSync(c.node, FAKE_PIPE); chmodSync(c.node, 0o755); c.pipes = () => wl(join(c.bin, 'pipe.log')); return c; }
 test('A3 R2: the probe\'s node stdout is a regular file: 2 file / 0 pipe for --fn read.set', { ...TD }, () => {
@@ -671,6 +672,8 @@ for (const lim of [false, true]) {
 // =====================================================================================================================
 // A5 real node, a held-full stdout pipe (model: audit-g1 BB-opus-1)
 // =====================================================================================================================
+// The `exit` listener is made right after `new Worker`, before the first await: on a regular file the worker is bounded and can end before a
+// late main reads `online`; node then emits both at once, and a listener made after that never fires (exit 13, CI run 49229389997, LEDGER #249).
 const HOLD_DRIVER5 = [
     "import { Worker, isMainThread, workerData } from 'node:worker_threads';",
     "import { writeSync, fstatSync } from 'node:fs';",
@@ -685,16 +688,42 @@ const HOLD_DRIVER5 = [
     "  process.stdout.write('');",
     '  const sab = new SharedArrayBuffer(4); const flag = new Int32Array(sab);',
     '  const w = new Worker(new URL(import.meta.url), { workerData: sab });',
+    "  const gone = new Promise((r) => w.once('exit', r));",
     "  await new Promise((r) => w.once('online', r));",
     '  const fill = Buffer.alloc(4096, 10);',
     "  for (let i = 0; i < 1024; i++) { try { writeSync(1, fill); } catch (e) { if (e.code !== 'EAGAIN') throw e; break; } }",
     '  const o = { f(x) { let s = 0; for (let i = 0; i < x; i++) { s += i * 3; if (s > 9) s -= 2; } return s; } };',
     '  o.f(3);',
     '  Atomics.store(flag, 0, 1);',
-    "  await new Promise((r) => w.once('exit', r));",
+    '  await gone;',
     '}',
     '',
 ].join('\n');
+// order rows (not races, no opt-in): main polls until the worker's 8 MiB are in the file (30 s at most), then sleeps `ms`, so the worker is gone before `online` is read
+const H5_ONLINE = "  await new Promise((r) => w.once('online', r));";
+const h5late = (ms) => `  for (const t0 = Date.now(); fstatSync(1).size < ${8 * 1024 * 1024} && Date.now() - t0 < 30000;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);\n  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});\n${H5_ONLINE}`;
+const H5_OLD = [["  const gone = new Promise((r) => w.once('exit', r));\n", ''], ['  await gone;', "  await new Promise((r) => w.once('exit', r));"]];
+function hold5Order(edits) {   // null = exit 0 and >= 12 MiB in the regular file; else the reason
+    let t = HOLD_DRIVER5;
+    for (const [from, to] of edits) { assert.equal(t.split(from).length - 1, 1, `A5 order anchor must match exactly once: ${from}`); t = t.split(from).join(to); }
+    const d = mk('hold5ord'), out = join(d, 'out.txt'); writeFileSync(join(d, 'd.mjs'), t);
+    const fd = openSync(out, 'w');
+    let r;
+    try { r = capSync(process.execPath, ['--print-bytecode', '--print-bytecode-filter=f', './d.mjs'], { cwd: d, env: cleanEnv(), stdio: ['ignore', fd, fd] }, 90000, 'A5 order run'); } finally { closeSync(fd); }
+    const txt = readFileSync(out, 'latin1'), size = statSync(out).size;
+    if (r.status !== 0) return `driver exited ${r.status}: ${(/SyntaxError[^\n]*|Detected unsettled top-level await[^\n]*/.exec(txt) || [txt.replace(/\s+/g, ' ').slice(-200)])[0]}`;
+    return size >= 12 * 1024 * 1024 ? null : `short: ${size} bytes, want >= ${12 * 1024 * 1024}`;
+}
+test('A5 HOLD order: main held past the worker\'s end, before it reads online: the driver still ends 0, with all 12 MiB written (worker 8, main 4)', { skip }, () => {
+    assert.equal(hold5Order([[H5_ONLINE, h5late(2000)]]), null);
+});
+test('A5 HOLD order control: the old order (exit listener after the work) with the same hold reads `driver exited 13` (unsettled top-level await); with a syntax error, `driver exited 1`', { skip }, () => {
+    // the hold escalates (2, 8, 20 s): a loaded host may need the longer one before the worker ends ahead of `online`
+    let r = null;
+    for (const ms of [2000, 8000, 20000]) { r = hold5Order([...H5_OLD, [H5_ONLINE, h5late(ms)]]); if (r !== null) break; }
+    assert.match(String(r), /^driver exited 13: .*unsettled top-level await/i);
+    assert.match(String(hold5Order([...H5_OLD, ['  for (let i = 0; i < 1024; i++)', '  for (let i = 0; i < ;'], [H5_ONLINE, h5late(2000)]])), /^driver exited 1: .*SyntaxError/);
+});
 let HOLD5 = null;
 function hold5() {
     if (HOLD5 !== null) return HOLD5;

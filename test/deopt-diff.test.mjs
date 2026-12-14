@@ -17,7 +17,7 @@ import { probeAwk, buildNulCutAwk, buildNulCleanAwk, nulTmpDir } from './nul-awk
 import { capSync, armCap, noTimeout, timeoutMsg } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'deopt-diff.sh');
-const CHECKS = 125;   // every `check` call in self_test(): 53 driver-mode rows + 21 ref/file rows (S1-S4, R1-R17) + 13 tier rows (T1-T13)
+const CHECKS = 140;   // every `check` call in self_test(): 53 driver-mode rows + 21 ref/file rows (S1-S4, R1-R17) + 13 tier rows (T1-T13)
                      // + 5 B-four dd refusal rows (checks 88-92: MD-36, MD-37, MD-39, MD-42, MD-44) + 3 MD-46 --v8-flags
                      // allowlist rows (checks 93-95: MD-50 accepted, MD-50 refused after the read, MD-56 a failing read;
                      // PLAN-md46 G2 TASK 3) + 2 G-ENV rows (checks 96-97: Q-ENV e2e, T14 D5; PLAN-b42-genv TASK 3) + 2 G-TRACKED
@@ -28,6 +28,7 @@ const CHECKS = 125;   // every `check` call in self_test(): 53 driver-mode rows 
                      // + 7 L9 G1 parser rows (N1, N2, N3, N4a, N4b, N5, N6; PLAN-G1 T3: 107 -> 114);
                      // + 11 L9 G2 judge rows (invalidation records in the null control and the verdict, the MAGLEV drop, the orphan rule;
                      // PLAN-G2 T3: 114 -> 125);
+                     // + 15 L9 U1 rows (names and events: Y1-Y9, O1-O6, T15, less the retired I1; PLAN l9-u1 T3: 125 -> 140);
                      // a new check moves this literal.
                      // The S-9 fixture rows F1-F17 (FIXTURE_ROWS below) run only under --self-test --fixtures DIR: not counted here
 // P3G4 T4: the node v26.8.2 real-trace fixture set; --self-test --fixtures FIX adds FIXTURE_ROWS "ok fixture F<n> ..." rows
@@ -222,6 +223,14 @@ const MUTANTS = [
     ['Re-tr-deletes-NUL', [[RS, 'tee "${3:-/dev/null}" | tr -d \'\\000\' | awk "$KEEP_AWK";']], [R.nul0]],
     ['Rf-tr-after-awk', [[RS, 'tee "${3:-/dev/null}" | awk "$KEEP_AWK" | tr \'\\000\' \'?\';']], [R.nul0]],
     ['Rn-glued-E-clause-dropped', [[GE_X, 'else if (index($0, "[bailout") > 0) x(']], [R.ge]],
+    // L9 U1 (PLAN l9-u1 MUTANTS m4, m10, m12), each red on EXACTLY its designed rows (4th field true): the MAGLEV drop run-wide
+    // again (a `[` line no longer ends an event), the rule on the five name-carrying compile lines never matches, a `[` line
+    // inside an open bailout record is read as usual
+    ['L9U1-m4-drop-run-wide', [[' && NH > 0 { flush() }', ' && 0 { flush() }']],
+        ['records: a lazy deopt keeps a reason with parens', 'O3 event: ', 'O4 event: ', 'O5 diff_fn: '], true],
+    ['L9U1-m10-name-rule-off', [['/^\\[(marking|manually marking|compiling method|completed compiling|disabled optimization for) 0x/ {', '0 {']],
+        ['Y1 names: ', 'Y2 names: ', 'Y3 names: ', 'Y4 names: ', 'Y9 names: '], true],
+    ['L9U1-m12-inside-rule-off', [['OPEN && substr($0, 1, 1) == "[" {', '0 {']], ['Y5 names: ', 'Y7 names: ', 'T15 '], true],
 ];
 // The REPORTED tier section's mutant table (P3G3 PLAN TASK 6 + A9 (4)): G1-G6, V1-V3 of ASSERTIONS A1-A3, TW1-TW7 =
 // A9's W1-W7 (renamed: this file's old table already holds W1 / W2). Designed row = the self-test's `T<n> ` row the
@@ -315,7 +324,7 @@ function assertKilled(name, r, rows, exact = false) {
     }
 }
 
-assert.equal(MUTANTS.length, 36, 'the mutant table holds the 29 + 7 rows of the plan');
+assert.equal(MUTANTS.length, 39, 'the mutant table holds the 29 + 7 rows of the plan + 3 of L9 U1');
 assert.equal(OUT_MUTANTS.length, 5, 'the B-four dd mutant table holds M36, M37, M40, M42, M44 (TASK 5)');
 assert.equal(TIER_MUTANTS.length, 17, 'the tier mutant table holds G1-G6, V1-V3, TW1-TW7 (P3G3 TASK 6 + A9 (4)), TW8 (b100 PLAN-GC TASK 4)');
 assert.equal(V8FL_MUTANTS.length, 2, 'the MD-46 G2 mutant table holds M-v8fl-off and M-v8fl-late (PLAN-md46 G2 TASK 4)');
@@ -366,8 +375,9 @@ const OKILLS = skip ? null : OUT_MUTANTS.map(([name, edits]) => { const p = laun
 const VKILLS = skip ? null : V8FL_MUTANTS.map(([name, edits]) => { const p = launch(name, edits); p.catch(() => {}); return p; });
 const GKILLS = skip ? null : GENV_MUTANTS.map(([name, edits]) => { const p = launch(name, edits); p.catch(() => {}); return p; });
 const SURV = skip ? null : CONTROLS.map(([name, edits]) => { const p = launch(name, edits); p.catch(() => {}); return p; });
-function killRows(table, kills, exact = false) { table.forEach(([name, , rows], i) => {
-    test(`deopt-diff --self-test MUST FAIL on mutant ${name}${exact ? ' (exactly its designed row)' : ''}`, { skip }, async (t) => {
+// a row's 4th field, when given, overrides the table's exact
+function killRows(table, kills, tableExact = false) { table.forEach(([name, , rows, exact = tableExact], i) => {
+    test(`deopt-diff --self-test MUST FAIL on mutant ${name}${exact ? ` (exactly its designed row${rows.length > 1 ? 's' : ''})` : ''}`, { skip }, async (t) => {
         const r = await kills[i];
         t.diagnostic(`${name} mutant run: ${r.ms} ms of its ${r.cap} ms cap`);   // the CI log then measures every mutant run
         assertKilled(name, r, rows, exact);
@@ -850,11 +860,13 @@ const DD = D10.slice(0, -1);
 const RS1 = 'bailout: CR or bracket in the reason';
 const RS2 = 'bailout: after code tier';
 const RS3 = 'completed compiling: after target';
+// L9 U1: one line that holds two ` (sfi = ` is refused by the name rule, which runs before the record's own parse (was RS3)
+const RS4 = 'compile: a second (sfi = in the line';
 const reasonD = (to) => `${E9}\n${D10.replace('not a Smi', to)}\n`;
 const A3_ROWS = [
     // [label, after trace, reason, [[variant name, edits], ...] each failing THIS row]
-    ['A3 E9 CR D10', `${E9}\r${D10}\n`, RS3, []],
-    ['A3 E9 space D10 (one space between, not glued)', `${E9} ${D10}\n`, RS3, []],
+    ['A3 E9 CR D10', `${E9}\r${D10}\n`, RS4, []],
+    ['A3 E9 space D10 (one space between, not glued)', `${E9} ${D10}\n`, RS4, []],
     ['A3 E9 minus ] then [x]', `${DE}[x]\n`, RS3, [['A3c-no-bracket-clause', [dropClause(CL3, TL3, 1)]]]],
     ['A3 E9 minus ] then CR x]', `${DE}\rx]\n`, RS3, [['A3c-no-CR-clause', [dropClause(CL3, TL3, 2)]]]],
     ['A3 E9 space x]', `${E9} x]\n`, RS3, [['A3c-no-close-clause', [dropClause(CL3, TL3, 0)]]]],

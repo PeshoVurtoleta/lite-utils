@@ -36,6 +36,7 @@
 // check itself proves the st_rm reset: a re-run that kept --out is refused ("raw is not empty") before any drain
 // starts, so the shim's stale run.2.fd3 probe cannot fire and its empty list proves nothing by itself.
 // Must-fail: F1-REPORT.md "Fix round 1".
+// FD0 gate: the shims learn their stdin kind from fd0GateSh (test/fd-kind.mjs): one that cannot tell fails the row FD0-UNREAD.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync, chmodSync, existsSync, statSync,
@@ -43,6 +44,7 @@ import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSyn
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
+import { fd0GateSh, fd0Check } from './fd-kind.mjs';
 import * as M from './ia-mutants-lib.mjs';
 import * as H from './import-audit-rows.mjs';
 
@@ -79,13 +81,14 @@ function realCat(path, bin) {
     throw new Error(`no executable cat on PATH ${path}`);
 }
 
-function shim(bin, real) {
+function shim(bin, real, o = {}) {
     for (const p of [bin, real]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
     mkdirSync(bin, { recursive: true });
     const f = join(bin, 'cat');
     writeFileSync(f, [
         '#!/bin/bash',
-        'if [[ "${IA_STUB_CANARY_NOEND:-}" == 1 && -n "${IA_TEST_B7_LEDGER:-}" && -p /dev/fd/0 ]]; then',
+        'fk_k=', 'if [[ "${IA_STUB_CANARY_NOEND:-}" == 1 && -n "${IA_TEST_B7_LEDGER:-}" ]]; then',
+        ...fd0GateSh('  ', 'IA_TEST_B7_LEDGER', o), 'fi', 'if [[ "$fk_k" == pipe ]]; then',
         ...H.fdNameSh('  ', 'IA_TEST_B7_LEDGER'),
         '  case "$ia_n" in',
         '    *.fd3)',
@@ -124,6 +127,7 @@ function selftest(name, text) {
     const r = capSync('/bin/bash', [copy, '--self-test'], { cwd: dir, env, encoding: 'latin1',
         stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, M.SELFTEST_CAP, `--self-test of ${copy}`);
     const wall = Date.now() - t0;
+    fd0Check(ledger);
     const lines = existsSync(ledger) ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '') : [];
     const pids = lines.map((l) => {
         const m = /^([1-9][0-9]*) (.+)$/.exec(l);
@@ -226,14 +230,15 @@ const lineCount = (t, l) => t.split('\n').filter((x) => x === l).length;
 
 // the A1 check's canary fd-3 drain cat (R-host: the drain cat `sfx` of the check whose IA_STUB_RECORD is `rec`) stalls
 // F1_STALL_S s (after its FIFO open) while the ledger has < N lines
-function f1Shim(bin, real, rec = 'G proto Array.map [changed]', sfx = '/run.canary.fd3') {
+function f1Shim(bin, real, rec = 'G proto Array.map [changed]', sfx = '/run.canary.fd3', o = {}) {
     for (const p of [bin, real]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
     mkdirSync(bin, { recursive: true });
     const f = join(bin, 'cat');
     writeFileSync(f, [
         '#!/bin/bash',
         `ia_r="${rec}"`,
-        'if [[ "${IA_STUB_RECORD:-}" == "$ia_r" && -n "${IA_TEST_F1_LEDGER:-}" && -p /dev/fd/0 ]]; then',
+        'fk_k=', 'if [[ "${IA_STUB_RECORD:-}" == "$ia_r" && -n "${IA_TEST_F1_LEDGER:-}" ]]; then',
+        ...fd0GateSh('  ', 'IA_TEST_F1_LEDGER', o), 'fi', 'if [[ "$fk_k" == pipe ]]; then',
         '  ia_c=0',
         '  if [[ -f "$IA_TEST_F1_LEDGER" ]]; then',
         '    while IFS= read -r _; do ia_c=$((ia_c + 1)); done < "$IA_TEST_F1_LEDGER"',
@@ -280,6 +285,7 @@ function f1Selftest(name, text, n, shimFn = f1Shim) {
     const r = capSync('/bin/bash', [copy, '--self-test'], { cwd: dir, env, encoding: 'latin1',
         stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }, M.SELFTEST_CAP, `--self-test of ${copy}`);
     const wall = Date.now() - t0;
+    fd0Check(ledger);
     const lines = existsSync(ledger) ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '') : [];
     const pids = lines.map((l) => {
         const m = /^([1-9][0-9]*) (.+)$/.exec(l);
@@ -591,7 +597,7 @@ const OUT_ANCHOR = 'IA_STUB_RECORD="G added foo" /bin/bash "$SELF" --node "$stub
 const NUL_ANCHOR = 'IA_STUB_DRIFT_RUN=3 /bin/bash "$SELF" --node "$stub" --timeout 60';
 const RESET_SFX = ['/run.1.fd3', '/run.2.fd3', '/run.canary.out'];
 
-function resetShim(bin, real) {
+function resetShim(bin, real, o = {}) {
     for (const p of [bin, real]) if (p.includes("'")) throw new TypeError(`a ' in a path: ${p}`);
     mkdirSync(bin, { recursive: true });
     const f = join(bin, 'cat');
@@ -601,7 +607,8 @@ function resetShim(bin, real) {
         'if [[ "${IA_STUB_VER:-}" == v26.0.0 ]]; then ia_k=v; fi',
         'if [[ "${IA_STUB_RECORD:-}" == "G added foo" ]]; then ia_k=o; fi',
         'if [[ "${IA_STUB_DRIFT_RUN:-}" == 3 ]]; then ia_k=n; fi',
-        'if [[ -n "$ia_k" && -n "${IA_TEST_F1_LEDGER:-}" && -p /dev/fd/0 ]]; then',
+        'fk_k=', 'if [[ -n "$ia_k" && -n "${IA_TEST_F1_LEDGER:-}" ]]; then',
+        ...fd0GateSh('  ', 'IA_TEST_F1_LEDGER', o), 'fi', 'if [[ "$fk_k" == pipe ]]; then',
         ...H.fdNameSh('  ', 'IA_TEST_F1_LEDGER'),
         '  ia_v=0; ia_o=0; ia_c=0',
         '  if [[ -f "$IA_TEST_F1_LEDGER" ]]; then',
@@ -661,4 +668,34 @@ test('F1 R-reset: NF-v26 run.1.fd3, C1 --out run.2.fd3, nullctl canary fd-1 stal
     assert.deepEqual(c.left, [], `ledger PIDs alive after the self-test: ${c.left.join(' ')}`);
     assert.deepEqual(c.tmp, []);
     assert.ok(c.wall >= 30000 && c.wall < M.SELFTEST_CAP, `wall ${c.wall} ms`);
+});
+
+// the stdin gate of the three shims above (fd0GateSh, LEDGER #250), each run by hand on a pipe: with the real path it reads its fd-1
+// name and logs no FD0-UNREAD line; with every stdin reading wrong it acts as a plain cat and says so
+test('FD0 gate: each of the three cat shims acts on a pipe; one that cannot tell logs FD0-UNREAD and passes its input on', () => {
+    const real = realCat(process.env.PATH, join(TOP, 'fd0'));
+    for (const [id, mk, env, v] of [
+        ['b7', (b, o) => shim(b, real, o), { IA_STUB_CANARY_NOEND: '1' }, 'IA_TEST_B7_LEDGER'],
+        ['f1', (b, o) => f1Shim(b, real, 'R', '/none', o), { IA_STUB_RECORD: 'R', IA_TEST_F1_N: '1' }, 'IA_TEST_F1_LEDGER'],
+        ['reset', (b, o) => resetShim(b, real, o), { IA_STUB_VER: 'v26.0.0' }, 'IA_TEST_F1_LEDGER'],
+    ]) {
+        for (const fd0 of [undefined, '/nonexistent/fd/0']) {
+            const dir = join(TOP, 'fd0', `${id}-${fd0 === undefined ? 'live' : 'bad'}`);
+            const led = join(dir, 'ledger');
+            mk(join(dir, 'bin'), { fd0 });
+            const r = capSync('/bin/bash', ['-c', 'echo x | "$1" > "$2"', 'fd0', join(dir, 'bin', 'cat'), join(dir, 'out')],
+                { env: H.rowEnv(dir, { ...env, [v]: led }), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 30000,
+                `fd0 ${id}`);
+            assert.deepEqual([r.status, r.stderr, readFileSync(join(dir, 'out'), 'utf8')], [0, '', 'x\n'], `${id} ${fd0}`);
+            assert.equal(H.nameReads(led).length, fd0 === undefined ? 1 : 0, `${id} ${fd0}: fd-1 name reads`);
+            if (fd0 === undefined) fd0Check(led);
+            else assert.throws(() => fd0Check(led), { name: 'AssertionError', message: /^FD0-UNREAD: 1 cat shim/ }, id);
+        }
+        const dir = join(TOP, 'fd0', `${id}-null`), led = join(dir, 'ledger');   // a stdin that is no FIFO: the shim stays silent
+        mk(join(dir, 'bin'), {});
+        const r = capSync('/bin/bash', ['-c', '"$1" </dev/null', 'fd0', join(dir, 'bin', 'cat')],
+            { env: H.rowEnv(dir, { ...env, [v]: led }), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 30000, `fd0 ${id} null`);
+        assert.deepEqual([r.status, r.stdout, r.stderr, readdirSync(dir)], [0, '', '', ['bin']], `${id}: acted on /dev/null`);
+    }
+    assert.equal(count(readFileSync(new URL(import.meta.url), 'latin1'), '\n    fd0Check(ledger);\n'), 2, 'selftest and f1Selftest call fd0Check');
 });

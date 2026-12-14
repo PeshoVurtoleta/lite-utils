@@ -14,11 +14,14 @@
 // Every path ends in `exec -a cat <real cat>`, so argv and PID are unchanged. Every name read is also logged to
 // `<ledger>.names` (H.fdNameSh): a row whose ledger is empty fails `NK-NAME: ...` with the reads, so a name the shim
 // could not read is told apart from a cat that never started (the ia-census R4 red: `ledger=[]`, cause unproven).
-// 7 rows: R1 bound (canary fd-1 stall, --timeout 2), R2 outside (canary fd-1 self-kill, --timeout 60), R3 run chain
+// A shim that cannot tell whether its stdin is a FIFO logs that to `<ledger>.fd0` (fd0GateSh): the row fails
+// `FD0-UNREAD: ...`.
+// 11 rows: R1 bound (canary fd-1 stall, --timeout 2), R2 outside (canary fd-1 self-kill, --timeout 60), R3 run chain
 // (run 1 fd-3 stall, --timeout 2), R4 control (shim on, mode none -> CLEAN), R5 parity + revert: R1 / R2 / R3
 // against the pre-fix root `git show c315b02:import-audit.sh` (reachable, on origin/main) read the old text and fail
 // the new pins, R6 forge (tflag present, cat exit 143 -> outside the watchdog: the bound arm needs a 137, not any
-// signal; kills the `== 137` -> `> 128` mutant), R7 must-fail control of NK-NAME (R4 with both name sources dead).
+// signal; kills the `== 137` -> `> 128` mutant), R7 must-fail control of NK-NAME (R4 with both name sources dead), R8 must-fail
+// control of FD0-UNREAD (R4, no readable stdin kind), FD1-FD3 the fd kind read itself (test/fd-kind.mjs).
 // Stall rows are ordering-exact (FILLER B-1): their --node starts a fd-less sentinel in node's process group on every
 // audit.mjs run n (canary = 1, run k = k + 1), and a PATH `sleep` shim holds the watchdog's `sleep <--timeout>` (one
 // argument equal to the --timeout value; every other sleep execs /bin/sleep unchanged) after the real sleep until the
@@ -34,6 +37,7 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, chmodSync,
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
+import { fdKindSh, fd0GateSh, fd0Check } from './fd-kind.mjs';
 import * as M from './ia-mutants-lib.mjs';
 import * as H from './import-audit-rows.mjs';
 
@@ -88,7 +92,8 @@ function shim(bin, real, names) {
     const f = join(bin, 'cat');
     writeFileSync(f, [
         '#!/bin/bash',
-        'if [[ -n "${IA_TEST_NK_MATCH:-}" && -n "${IA_TEST_NK_LEDGER:-}" && -p /dev/fd/0 ]]; then',
+        'fk_k=', 'if [[ -n "${IA_TEST_NK_MATCH:-}" && -n "${IA_TEST_NK_LEDGER:-}" ]]; then',
+        ...fd0GateSh('  ', 'IA_TEST_NK_LEDGER', names), 'fi', 'if [[ "$fk_k" == pipe ]]; then',
         ...H.fdNameSh('  ', 'IA_TEST_NK_LEDGER', names),
         '  case "$ia_n" in',
         '    *"$IA_TEST_NK_MATCH")',
@@ -213,6 +218,7 @@ function audit(name, text, to, mode, match, names = {}) {
         String(to), '--runs', '2', mod], { cwd: dir, env, encoding: 'latin1', stdio: ['ignore', 'pipe', 'pipe'],
         maxBuffer: 1 << 24 }, RUN_CAP, `audit ${name}`);
     const wall = Date.now() - t0;
+    fd0Check(ledger);
     const lines = existsSync(ledger) ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '') : [];
     const pids = lines.map((l) => {
         const m = /^([1-9][0-9]*) (stall|kill|none|forge) (.+)$/.exec(l);
@@ -336,4 +342,60 @@ test('R7 must-fail control: R4 with a shim that cannot read its fd-1 name -> fai
     assert.equal(c.reads.length, 6, `3 runs x 2 drain cats, reads=[${c.reads.join(' | ')}]`);
     assert.throws(() => check(c, { rc: 0, last: 'VERDICT CLEAN', mruns: 2, ledger: '/run.canary.out', mode: 'none' }),
         { name: 'AssertionError', message: /^NK-NAME: .*: fd-1 name unread in 6 of 6 shim reads \[[0-9]+ lsof 1 / });
+});
+
+// R8: R4 with a shim whose every stdin reading is wrong (one such reading fits the CI 49229389997 R7 red: 5 name reads, want 6)
+test('R8 must-fail control: R4 with a shim that cannot tell its stdin is a FIFO -> FD0-UNREAD, a line for each of the 6 drain cats', () => {
+    // 7: with the path forced, the stub node's own cat (its run counter, read once, in run 2) cannot tell either
+    let e = null;
+    try { audit('r8', LIVE, 60, 'none', '/run.canary.out', { fd0: '/nonexistent/fd/0' }); } catch (x) { e = x; }
+    assert.match(String(e && e.message), /^FD0-UNREAD: 7 cat shim\(s\) .* \[([1-9][0-9]* unread( \| |\])){7}/);
+    assert.ok(!existsSync(join(TOP, 'r8', 'ledger')), 'the shim acted on a stdin it could not read');
+    assert.equal(readFileSync(join(TOP, 'r8', 'srun'), 'latin1').trim(), '2', 'the audit itself ran both module runs');
+});
+
+// FD rows (LEDGER #250): fdKindSh (test/fd-kind.mjs), the stdin / stdout kind read of every cat shim here, in b7stall and in cli, and of
+// the fake nodes of audit-g1 / g2 / g5. macOS can misread /dev/fd/<n> while another process reads the same number; the rows need no race:
+// a bash function named `[` gives the wrong answers.
+const FD_DIR = join(TOP, 'fdkind');
+mkdirSync(FD_DIR);
+capSync('mkfifo', [join(FD_DIR, 'p')], { stdio: 'ignore' }, 30000, 'mkfifo fdkind');
+writeFileSync(join(FD_DIR, 'f'), 'x\n');
+// `head` + the fragment for fd `fd` in shell `sh`, with the redirection `redir` -> "<kind> <readings>"
+function fdKind(fd, redir, { sh = '/bin/bash', head = '', path } = {}) {
+    const text = [head, ...fdKindSh(fd, { path }), 'echo "$fk_k $fk_i" >&2'].join('\n');
+    const r = capSync('/bin/bash', ['-c', `cd "$1" && exec ${sh} -c "$2" ${redir}`, 'fd', FD_DIR, text],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 30000, `fdKind ${sh} ${redir}`);
+    assert.equal(r.status, 0, `rc ${r.status}: ${r.stderr}`);
+    return r.stderr.trim();
+}
+// the first `k` file-type tests answer false; with `sock`, `-S` answers true as long as they do (a file read as 10 | 04 = 14)
+const fdWrong = (k, sock = false) => 'fk_w=0\nfunction [ { case "$1" in -[pfcdSb]) fk_w=$((fk_w + 1)); '
+    + `if (( fk_w <= ${k} )); then ${sock ? '[[ "$1" == -S ]]; return $?' : 'return 1'}; fi ;; esac; builtin [ "$@"; }`;
+// kind + a lower bound on the readings: on macOS a real misreading can add one (an exact count would flake on the race itself)
+const fdFrom = (got, kind, n) => {
+    const [k, i] = got.split(' ');
+    assert.ok(k === kind && Number(i) >= n, `got "${got}", want ${kind} after >= ${n} readings`);
+};
+test('FD1 fdKindSh in sh and bash: a FIFO, a pipe, a file, /dev/null, a directory, a closed fd and a socket are each named', () => {
+    for (const sh of ['/bin/sh', '/bin/bash']) {
+        for (const [fd, redir, want] of [[0, '<>p', 'pipe'], [0, '<f', 'file'], [0, '</dev/null', 'chr'], [0, '<.', 'dir'],
+            [0, '<&-', 'closed'], [1, '>o', 'file'], [1, '>/dev/null', 'chr'], [1, '1<>p', 'pipe'], [1, '>&-', 'closed'], [1, '', 'other']]) {
+            assert.equal(fdKind(fd, redir, { sh }).split(' ')[0], want, `${sh} fd ${fd} ${redir}`);
+        }
+    }
+});
+test('FD2 fdKindSh: 60 wrong readings in a row are read again (FIFO -> pipe, file -> file, also when it reads as a socket)', () => {
+    fdFrom(fdKind(0, '<>p', { head: fdWrong(360) }), 'pipe', 61);
+    fdFrom(fdKind(0, '<f', { head: fdWrong(360) }), 'file', 61);
+    fdFrom(fdKind(0, '<f', { head: fdWrong(150, true) }), 'file', 31);
+});
+test('FD3 control: the one-shot `[ -p ]` takes one wrong reading of a FIFO as "not a pipe"; fdKindSh with no answer at all says unread', () => {
+    const old = capSync('/bin/bash', ['-c', `cd "$1" && exec /bin/bash -c "$2" <>p`, 'fd', FD_DIR,
+        `${fdWrong(1)}\nif [ -p /dev/fd/0 ]; then echo pipe; else echo not; fi`],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }, 30000, 'FD3 one-shot');
+    assert.equal(old.stdout, 'not\n', old.stderr);
+    fdFrom(fdKind(0, '<>p', { head: fdWrong(1) }), 'pipe', 2);
+    assert.equal(fdKind(0, '<>p', { head: fdWrong(6000) }), 'unread 1000');
+    assert.equal(fdKind(0, '<>p', { path: '/nonexistent/fd/0' }), 'unread 1000');
 });

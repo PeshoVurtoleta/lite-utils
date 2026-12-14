@@ -124,6 +124,17 @@
 #   counts as not followed (bad), never as a length.
 #   Two shapes count under "not followed by" too, one more in both <count> and <bad>, for any name: a header found after
 #   column 1 of a line, and a "Bytecode length:" line with no header line right above it. A NUL byte reads as '?' first.
+#   Three more lines count there too, one more in both <count> and <bad>, for any name. A listing runs from its
+#   header line to its "Handler Table (size = N)" line. (1) In a listing, a function name that V8 does not close on
+#   its own line: V8 prints a name raw, as "<SharedFunctionInfo NAME>" in the constant pool and, from V8 14.6 on, as
+#   "<SharedFunctionInfo NAME>], .." in an operand. (2) A header while the listing above it has not reached its
+#   "Handler Table" line. (3) A "Handler Table (size = N)" line with no listing open. Input that ends inside a
+#   listing is not refused for that. So a fn whose body holds a function with a line break in its name (for a
+#   function with no name: in the name V8 infers from its assignment, o['a\nb'].f = function ..) reads NO-VERDICT:
+#   rename that function or property. A name V8 prints in the constant pool only (V8 12.4 / 13.6: every name; from
+#   V8 14.6 on: one in code V8 drops as unreachable) whose first line ends in '>' is judged by (2) and (3) alone.
+#   Known limit: such a name is not excluded when its lines keep that order (a "Handler Table" line, then a header
+#   and its length line; with --context the rest of a listing too): it adds a match that does not exist.
 #   driver output is trusted: a driver that prints V8 header text can forge a result.
 #   Another thread that writes to stdout while V8 prints a record (a Worker's writeSync, or the main thread while a
 #   Worker compiles) can land between V8's separate writes of that record: a matched header without its length, or a
@@ -158,6 +169,12 @@
 #   creates (0: none). nocell: its NoCell context store instructions; distinct: their distinct (depth, slot) targets.
 #   reg: Register count. frame: Frame size. star16: its Star rN instructions with N >= 16 (Star0 .. Star15 are the
 #   1-byte forms).
+#   distinct: depth is counted from the context current at that instruction (PushContext / PopContext move it),
+#   so two contexts can share one depth:slot label and count once. nocell counts every store.
+#   A record ends at its listing's "Handler Table" line: text a driver prints after that line is not read, except a
+#   header, a "Bytecode length:" line and a "Handler Table" line (they count as under "Per fn and run").
+#   A sloppy direct eval(..) makes its own context in the eval'd script, not in the caller: that caller is counted,
+#   not refused. Only a CreateEvalContext in the body itself is refused.
 #   nocell=- (never 0) when this node has no NoCell opcodes or its V8 <major>.<minor> is not in the census; one NOTE
 #   line in the head says which. Limits:
 #   ctx counts the function context only: the size of a block context is not in the bytecode.
@@ -203,8 +220,9 @@
 #   null control: run <k> differs from run 1 (run <k>: <line> | run 1: <line>)
 #   no function named '<fn>' in run 1 (not compiled: never called / lazy, or no such name)
 #   <b> of <n> matched header(s) not followed by 'Bytecode length: N' in run 1 (unknown format)
-#     (N of 1..9 digits: a length of 10 or more digits is counted here; so are a header after column 1 of a line and
-#     a length line with no header line right above it)
+#     (N of 1..9 digits: a length of 10 or more digits is counted here; so are a header after column 1 of a line, a
+#     length line with no header line right above it, a function name not closed on its line, a header inside an
+#     open listing and a "Handler Table" line with no listing open: see "Per fn and run")
 #   cannot list the functions node compiles itself (<why>): its lengths cannot be told from the driver's
 #     (<why>, the first that applies: mktemp exited <rc>, cannot read its exit status (got '<s>'), awk exited <rc>,
 #     tr exited <rc>, append exited <rc>, node exited <rc>, it listed no function)
@@ -343,27 +361,40 @@ unset CDPATH   # before the prologue: SELF, every cd and every "cd X && pwd" joi
 # Two rules count one more bad match, whatever the name: a header found after column 1 of a line (the glued rule, first,
 # so it also sees a second header glued onto a column-1 header line), and a "Bytecode length:" line with no header line
 # right above it (the orphan rule). Either hides a length from the gate, so neither is ever read as a length.
+# Three more follow from the listing state op (1 from a column-1 header to its "Handler Table (size = N)" line): a
+# function name that does not close on its own line (V8 prints names raw, so a line break in one can forge a header),
+# a header while op is 1, a "Handler Table" line while op is 0. Closed = the line ends ">" in the constant pool, and
+# ">]" or ">], <one token>, #<flags>" in an operand: no text satisfies both, so from V8 14.6 on a name printed in
+# both places is refused even if its first line looks closed (one in unreachable code is in the pool only).
 # shellcheck disable=SC2016
 COUNT_AWK='
 index(substr($0, 2), "[generated bytecode for function: ") { n++; want = 0; hdr = 1; next }
 /^\[generated bytecode for function: / {
+  if (op) n++
+  op = 1
   s = $0; sub(/^\[generated bytecode for function: /, "", s); sub(/ \(0x.*$/, "", s)
   want = (s == fn); n += want; hdr = 1; next
 }
 want && /^Bytecode length: [0-9]+$/ && length($3) <= 9 { good++; out = out (out == "" ? "" : ",") ($3 + 0) }
 !hdr && /^Bytecode length:/ { n++ }
+op && /^ *[0-9]+: 0x[0-9a-f]+ <SharedFunctionInfo/ && !/>$/ { n++ }
+op && /\[[0-9]+:0x[0-9a-f]+ <SharedFunctionInfo/ && !/>\](, [^ ]+, #[0-9a-f]+)?$/ { n++ }
+/^Handler Table \(size = [0-9]+\)$/ { if (!op) n++; op = 0 }
 { want = 0; hdr = 0 }
 END { bad = n - good; print n + 0, bad + 0, (out == "" ? "-" : out) }
 '
 
 # --context parse core (L12 G1): ctx_probe and ctx_scan (report and diff mode with --context) and --self-test run it.
 # Without --context a run never calls any of it.
-# CTX_AWK: --print-bytecode output -> one line per header COUNT_AWK counts, in input order (so the line count is
-# COUNT_AWK's n). A header named EXACTLY fn whose next line is a length of 1..9 digits opens a record that runs to the
-# next header, glued header or orphan length line (or EOF), and prints
+# CTX_AWK: --print-bytecode output -> one line per header or line COUNT_AWK counts, in input order (so the line count
+# is COUNT_AWK's n). A header named EXACTLY fn whose next line is a length of 1..9 digits opens a record that runs to
+# its listing's "Handler Table (size = N)" line (what follows is not read) or, without one, to the next header, glued
+# header or orphan length line (or EOF), and prints
 #   R <len> <ctx> <nocell> <distinct> <reg> <frame> <star16> <slots>
 # or B <code> [detail]. A glued header prints B glued, a length line with no header line right above it B orphan, a
-# fn header not followed by its length line B nolen. The first code a record hits wins: reg-missing / reg-dup /
+# fn header not followed by its length line B nolen; by COUNT_AWK's listing state, a name not closed on its line prints
+# B unclosed, a header inside an open listing B early, a "Handler Table" line with none open B stray. The first code a
+# record hits wins: reg-missing / reg-dup /
 # reg-bad and frame-missing / frame-dup / frame-bad (Register count, Frame size: once each, 1..9 digits, ahead of the
 # first instruction), gap (instruction offsets chain from 0; a line whose source position marker is not one V8
 # prints, `<n>` and S>, E>, s> or e>, is not read, so the chain breaks), opcode (the token after the pairs is not
@@ -470,9 +501,14 @@ scan == 1 { if (cx_tok($0) == 1 && CN ~ /NoCell$/) sv = 1; next }
 index(tl, HD) { cx_close(); print "B glued"; ah = 1; next }
 substr($0, 1, HL) == HD {
   cx_close(); ah = 1; nm = substr($0, HL + 1); p = index(nm, " (0x"); if (p) nm = substr(nm, 1, p - 1)
+  if (op) print "B early"
+  op = 1
   if (nm == fn) cx_open()
   next
 }
+op && /^ *[0-9]+: 0x[0-9a-f]+ <SharedFunctionInfo/ && !/>$/ { print "B unclosed" }
+op && /\[[0-9]+:0x[0-9a-f]+ <SharedFunctionInfo/ && !/>\](, [^ ]+, #[0-9a-f]+)?$/ { print "B unclosed" }
+/^Handler Table \(size = [0-9]+\)$/ { cx_close(); if (!op) print "B stray"; op = 0; ah = 0; next }
 st == 1 {
   ah = 0; st = 0; v = substr($0, LL + 2)
   if (substr($0, 1, LL + 1) == LS && v ~ /^[0-9]+$/ && length(v) < 10) { st = 2; ln = v + 0 } else { print "B nolen" }
@@ -487,24 +523,29 @@ END { if (scan == 1) print "S " (sv + 0); else cx_close() }
 # Context-op lists per censused V8 major (Q-L12-OPSET (a)): the bytecode names of V8's src/interpreter/bytecodes.h
 # (BYTECODE_LIST), cited by name, never copied, that hold "context" and were seen on that major: the R0 census
 # (.handoff/research/bytecode-context/ci/CAPTURE.md) UNION the L12 T0 census (CreateCatchContext seen on 13.6; the
-# eval-lookup and script-context ops), sorted. CreateEvalContext / CreateWithContext are never listed (S-5 refuses
-# them first). Only 14.6 / 15.6 have the NoCell store family. Adding a major is a capture plus a list edit.
+# eval-lookup and script-context ops) UNION the 2026-12-14 captures (.handoff/bb-u2/evidence/ops: the script-context
+# ops with a depth, and a sloppy eval's lookups of a script-scope let), sorted. CreateEvalContext / CreateWithContext
+# are never listed (S-5 refuses them first). Only 14.6 / 15.6 have the NoCell store family. Adding a major is a
+# capture plus a list edit.
 CTX_OPS_12_4="CreateBlockContext CreateCatchContext CreateFunctionContext LdaContextSlot LdaCurrentContextSlot"
 CTX_OPS_12_4="$CTX_OPS_12_4 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlot"
 CTX_OPS_12_4="$CTX_OPS_12_4 LdaLookupContextSlotInsideTypeof PopContext PushContext StaContextSlot"
-CTX_OPS_12_4="$CTX_OPS_12_4 StaCurrentContextSlot StaCurrentScriptContextSlot"
+CTX_OPS_12_4="$CTX_OPS_12_4 StaCurrentContextSlot StaCurrentScriptContextSlot StaScriptContextSlot"
 CTX_OPS_13_6="CreateBlockContext CreateCatchContext CreateFunctionContext LdaContextSlot LdaCurrentContextSlot"
 CTX_OPS_13_6="$CTX_OPS_13_6 LdaCurrentScriptContextSlot LdaImmutableContextSlot LdaImmutableCurrentContextSlot"
-CTX_OPS_13_6="$CTX_OPS_13_6 LdaLookupContextSlot LdaLookupContextSlotInsideTypeof PopContext PushContext StaContextSlot"
-CTX_OPS_13_6="$CTX_OPS_13_6 StaCurrentContextSlot StaCurrentScriptContextSlot"
+CTX_OPS_13_6="$CTX_OPS_13_6 LdaLookupContextSlot LdaLookupContextSlotInsideTypeof LdaLookupScriptContextSlot"
+CTX_OPS_13_6="$CTX_OPS_13_6 LdaLookupScriptContextSlotInsideTypeof LdaScriptContextSlot PopContext PushContext"
+CTX_OPS_13_6="$CTX_OPS_13_6 StaContextSlot StaCurrentContextSlot StaCurrentScriptContextSlot StaScriptContextSlot"
 CTX_OPS_14_6="CreateBlockContext CreateCatchContext CreateFunctionContext CreateFunctionContextWithCells LdaContextSlot"
 CTX_OPS_14_6="$CTX_OPS_14_6 LdaContextSlotNoCell LdaCurrentContextSlot LdaCurrentContextSlotNoCell"
-CTX_OPS_14_6="$CTX_OPS_14_6 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlotNoCell"
+CTX_OPS_14_6="$CTX_OPS_14_6 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlot"
+CTX_OPS_14_6="$CTX_OPS_14_6 LdaLookupContextSlotInsideTypeof LdaLookupContextSlotNoCell"
 CTX_OPS_14_6="$CTX_OPS_14_6 LdaLookupContextSlotNoCellInsideTypeof PopContext PushContext StaContextSlot"
 CTX_OPS_14_6="$CTX_OPS_14_6 StaContextSlotNoCell StaCurrentContextSlot StaCurrentContextSlotNoCell"
 CTX_OPS_15_6="CreateBlockContext CreateCatchContext CreateFunctionContext CreateFunctionContextWithCells LdaContextSlot"
 CTX_OPS_15_6="$CTX_OPS_15_6 LdaContextSlotNoCell LdaCurrentContextSlot LdaCurrentContextSlotNoCell"
-CTX_OPS_15_6="$CTX_OPS_15_6 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlotNoCell"
+CTX_OPS_15_6="$CTX_OPS_15_6 LdaImmutableContextSlot LdaImmutableCurrentContextSlot LdaLookupContextSlot"
+CTX_OPS_15_6="$CTX_OPS_15_6 LdaLookupContextSlotInsideTypeof LdaLookupContextSlotNoCell"
 CTX_OPS_15_6="$CTX_OPS_15_6 LdaLookupContextSlotNoCellInsideTypeof PopContext PushContext StaContextSlot"
 CTX_OPS_15_6="$CTX_OPS_15_6 StaContextSlotNoCell StaCurrentContextSlot StaCurrentContextSlotNoCell"
 
@@ -612,6 +653,9 @@ ctx_why() {
     glued) echo "a bytecode header after column 1 of a line" ;;
     orphan) echo "a 'Bytecode length:' line with no header line right above it" ;;
     nolen) echo "a header not followed by 'Bytecode length: N'" ;;
+    unclosed) echo "a function name that does not close on its line" ;;
+    early) echo "a header ahead of the 'Handler Table' line of the listing above it" ;;
+    stray) echo "a 'Handler Table' line with no listing open" ;;
     reg-missing) echo "no 'Register count' line ahead of the first instruction" ;;
     reg-dup) echo "a second 'Register count' line" ;;
     reg-bad) echo "an unreadable 'Register count' line" ;;
@@ -797,24 +841,26 @@ self_test() {
   local fails=0 oks=0 REPORT=/dev/null
   check() { if [[ "$2" == "$3" ]]; then oks=$((oks + 1)); echo "ok   $1"; else echo "FAIL $1"; echo "     want: $3"; echo "     got:  $2"; fails=$((fails + 1)); fi; }
   hdr() { printf '[generated bytecode for function: %s (0x%s <SharedFunctionInfo %s>)]\n' "$1" "$2" "$1"; }
+  ht() { echo 'Handler Table (size = 0)'; }   # the line that ends a listing
   { hdr add 0a1b2c3d4e5f; printf '%s\n' 'Bytecode length: 6' 'Parameter count 3'; } >"$d/add"
   check "count: one header -> count 1, bad 0, its length" "$(awk -v fn=add "$COUNT_AWK" "$d/add")" "1 0 6"
-  { hdr read.set 1; echo 'Bytecode length: 285'; hdr reader 2; echo 'Bytecode length: 40'
-    hdr read 3; echo 'Bytecode length: 106'; hdr rea 4; echo 'Bytecode length: 9'; } >"$d/names"
+  { hdr read.set 1; echo 'Bytecode length: 285'; ht; hdr reader 2; echo 'Bytecode length: 40'; ht
+    hdr read 3; echo 'Bytecode length: 106'; ht; hdr rea 4; echo 'Bytecode length: 9'; } >"$d/names"
   check "count: exact name (read never matches read.set, reader; rea never matches read)" \
     "$(awk -v fn=read "$COUNT_AWK" "$d/names")|$(awk -v fn=rea "$COUNT_AWK" "$d/names")" "1 0 106|1 0 9"
-  { hdr f 1; echo 'Bytecode length: 106'; hdr f 2; echo 'Bytecode length: 35'
-    hdr g 5; echo 'Bytecode length: 7'; hdr f 3; echo 'Bytecode length: 210'; hdr f 4; echo 'Bytecode length: 106'
-    hdr f 6; hdr g 7; echo 'Bytecode length: 7'; hdr f 8; } >"$d/dups"
+  { hdr f 1; echo 'Bytecode length: 106'; ht; hdr f 2; echo 'Bytecode length: 35'; ht
+    hdr g 5; echo 'Bytecode length: 7'; ht; hdr f 3; echo 'Bytecode length: 210'; ht
+    hdr f 4; echo 'Bytecode length: 106'; ht
+    hdr f 6; ht; hdr g 7; echo 'Bytecode length: 7'; ht; hdr f 8; } >"$d/dups"
   check "count: same-name functions keep every length in input order (duplicates kept)" \
     "$(awk -v fn=f "$COUNT_AWK" "$d/dups")" "6 2 106,35,210,106"
-  { hdr f 1; echo 'Parameter count 3'; hdr f 2; echo 'Bytecode length: 6'; hdr f 3; } >"$d/bad"
+  { hdr f 1; echo 'Parameter count 3'; ht; hdr f 2; echo 'Bytecode length: 6'; ht; hdr f 3; } >"$d/bad"
   check "count: a matched header not followed by 'Bytecode length: N' is counted bad (also at EOF)" \
     "$(awk -v fn=f "$COUNT_AWK" "$d/bad")" "3 2 6"
-  { hdr f 1; echo 'Bytecode length: 999999999'; hdr f 2; echo 'Bytecode length: 1000000000'
-    hdr f 3; echo 'Bytecode length: 9007199254740993'; hdr f 4; echo 'Bytecode length: 0000000006'; } >"$d/cap"
+  { hdr f 1; echo 'Bytecode length: 999999999'; ht; hdr f 2; echo 'Bytecode length: 1000000000'; ht
+    hdr f 3; echo 'Bytecode length: 9007199254740993'; ht; hdr f 4; echo 'Bytecode length: 0000000006'; } >"$d/cap"
   check "count: a length has 1..9 digits (999999999 is one; 10+ digits, leading zeros included, count bad)" "$(awk -v fn=f "$COUNT_AWK" "$d/cap")" "4 3 999999999"
-  { printf '[generated bytecode for function:  (0x1 <SharedFunctionInfo>)]\n'; echo 'Bytecode length: 400'
+  { printf '[generated bytecode for function:  (0x1 <SharedFunctionInfo>)]\n'; echo 'Bytecode length: 400'; ht
     hdr 'get value' 2; echo 'Bytecode length: 8'; } >"$d/anon"
   check "count: getter name with a space, anonymous (empty) name" \
     "$(awk -v fn='get value' "$COUNT_AWK" "$d/anon")|$(awk -v fn= "$COUNT_AWK" "$d/anon")" "1 0 8|1 0 400"
@@ -912,9 +958,9 @@ self_test() {
   cp "$d/add" "$fk/add.txt"; : >"$fk/lazy.txt"
   { hdr __base 1; echo 'Bytecode length: 1'; } >"$fk/*.txt"   # the baseline spawn (filter '*'): one name, not a fn any row asks for
   { hdr mid 1; echo 'Bytecode length: 211'; } >"$fk/mid.txt"
-  { hdr dup 1; echo 'Bytecode length: 6'; hdr dup 2; echo 'Bytecode length: 19'; } >"$fk/dup.txt"
-  { hdr read 1; echo 'Bytecode length: 6'; hdr read 2; echo 'Bytecode length: 5'
-    hdr read 3; echo 'Bytecode length: 6'; hdr read 4; echo 'Bytecode length: 6'; } >"$fk/read.txt"
+  { hdr dup 1; echo 'Bytecode length: 6'; ht; hdr dup 2; echo 'Bytecode length: 19'; } >"$fk/dup.txt"
+  { hdr read 1; echo 'Bytecode length: 6'; ht; hdr read 2; echo 'Bytecode length: 5'; ht
+    hdr read 3; echo 'Bytecode length: 6'; ht; hdr read 4; echo 'Bytecode length: 6'; } >"$fk/read.txt"
   spawn() { # ENV|- args... -> "rc|VERDICT line|node spawns"; output in $d/sp.out
     local -a e=()
     [[ "$1" == - ]] || e=("$1")
@@ -969,8 +1015,8 @@ self_test() {
   local drva="$d/drva/driver.mjs"
   mkdir -p "$d/drva"; : >"$drva"
   { hdr mid 1; echo 'Bytecode length: 212'; } >"$d/drva/mid.txt"
-  { hdr dup 1; echo 'Bytecode length: 19'; hdr dup 2; echo 'Bytecode length: 6'; } >"$d/drva/dup.txt"
-  { hdr add 1; echo 'Bytecode length: 6'; hdr add 2; echo 'Bytecode length: 6'; } >"$d/drva/add.txt"
+  { hdr dup 1; echo 'Bytecode length: 19'; ht; hdr dup 2; echo 'Bytecode length: 6'; } >"$d/drva/dup.txt"
+  { hdr add 1; echo 'Bytecode length: 6'; ht; hdr add 2; echo 'Bytecode length: 6'; } >"$d/drva/add.txt"
   : >"$d/drva/read.txt"
   check "diff (fake node): one DRIVER on both sides -> exit 0 SAME; 8 spawns (--version, 2 x --v8-options, the baseline, 1 fn x 2 runs x 2 sides); nothing left on disk" \
     "$(spawn - --diff --fn mid "$drv" "$drv")|$(has '^  mid: SAME -- identical length multiset (211 | 211)$')|$(find "$d/tmp" "$d/cwd" -mindepth 1 | wc -l | tr -d ' ')" \
@@ -1198,7 +1244,8 @@ EOF
   cx() {
     awk -v fn="$2" -v cap="$3" -v show="$4" -v slots="$5" -v ops="${6-$CTX_OPS_14_6}" "$CTX_AWK" "$1" | paste -sd'|' -
   }
-  # cb NAME REG FRAME HEX:OP ..: one record (REG / FRAME - = no such line), offsets chained from 0, length = its bytes
+  # cb NAME REG FRAME HEX:OP ..: one record (REG / FRAME - = no such line), offsets chained from 0, length = its bytes,
+  # its 'Handler Table' line last
   cb() {
     local n=$1 r=$2 f=$3 o=0 x h; shift 3
     for x in "$@"; do h=${x%%:*}; o=$((o + (${#h} + 1) / 3)); done
@@ -1207,9 +1254,10 @@ EOF
     if [[ $f != - ]]; then echo "Frame size $f"; fi
     o=0
     for x in "$@"; do h=${x%%:*}; echo "         0x1 @ $o : $h    ${x#*:}"; o=$((o + (${#h} + 1) / 3)); done
+    ht
   }
-  # ci LEN LINE..: a record of f with Register count 1, Frame size 8 and these raw body lines
-  ci() { local n=$1; shift; hdr f 1; printf '%s\n' "Bytecode length: $n" 'Register count 1' 'Frame size 8' "$@"; }
+  # ci LEN LINE..: a record of f with Register count 1, Frame size 8, these raw body lines and the 'Handler Table' line
+  ci() { local n=$1; shift; hdr f 1; printf '%s\n' "Bytecode length: $n" 'Register count 1' 'Frame size 8' "$@"; ht; }
   # cr SEEN TAB VER: ctx_resolve as "CAP SHOW LIST [NOTE] [BAD]" (a marked copy of the 15.6 list tells it from 14.6)
   cr() {
     local CTX_OPS_15_6="$CTX_OPS_15_6 =" l=none
@@ -1262,17 +1310,17 @@ EOF
   { cb '' 1 8 'b7:Return'; cb 'get size' 1 8 '0c:LdaZero' 'b7:Return'; } >"$d/cxanon"
   check "ctx: S-1 the anonymous (empty) name and a getter name with a space" \
     "$(cx "$d/cxanon" '' 1 1 1)#$(cx "$d/cxanon" 'get size' 1 1 1)" 'R 1 0 0 0 1 8 0 -#R 2 0 0 0 1 8 0 -'
-  { cb f 1 8 'b7:Return'; printf 'step '; hdr f 2; echo 'Bytecode length: 1'; } >"$d/cxglued"
+  { cb f 1 8 'b7:Return' | sed '$d'; printf 'step '; hdr f 2; echo 'Bytecode length: 1'; } >"$d/cxglued"
   check "ctx: S-1 a glued header -> B glued (it ends the open record; also one glued onto a column-1 header)" \
     "$(cx "$d/cxglued" f 1 1 1)#$(cx "$d/gluedcr" f 1 1 1)" 'R 1 0 0 0 1 8 0 -|B glued#B glued'
-  { cb f 1 8 'b7:Return'; echo 'Bytecode length: 9'; } >"$d/cxorphan"
+  { cb f 1 8 'b7:Return' | sed '$d'; echo 'Bytecode length: 9'; } >"$d/cxorphan"
   check "ctx: S-1 a length line with no header line right above it -> B orphan (it ends the open record)" \
     "$(cx "$d/cxorphan" f 1 1 1)" 'R 1 0 0 0 1 8 0 -|B orphan'
-  { hdr f 1; echo 'Parameter count 1'; cb f 1 8 'b7:Return'; hdr f 3; } >"$d/cxnolen"
+  { hdr f 1; echo 'Parameter count 1'; ht; cb f 1 8 'b7:Return'; hdr f 3; } >"$d/cxnolen"
   check "ctx: S-1 a fn header not followed by its length line -> B nolen (mid-stream and at EOF)" \
     "$(cx "$d/cxnolen" f 1 1 1)" 'B nolen|R 1 0 0 0 1 8 0 -|B nolen'
-  { hdr f 1; echo 'Bytecode length: 1234567890'; hdr f 2; echo 'Bytecode length: 0000000001'; hdr f 3
-    echo 'Bytecode length: 1 '; hdr f 4
+  { hdr f 1; echo 'Bytecode length: 1234567890'; ht; hdr f 2; echo 'Bytecode length: 0000000001'; ht; hdr f 3
+    echo 'Bytecode length: 1 '; ht; hdr f 4
     printf '%s\n' 'Bytecode length: 000000001' 'Register count 1' 'Frame size 8' '         0x1 @ 0 : b7    Return'
   } >"$d/cxcap"
   check "ctx: S-1 a length has 1..9 digits (10 digits, leading zeros included, or a trailing space -> B nolen)" \
@@ -1394,8 +1442,8 @@ EOF
     else cxv="${cxv}n"; fi
   done
   if [[ "$CTX_OPS_14_6" == "$CTX_OPS_15_6" ]]; then cxo="$cxo same"; fi
-  check "ctx: S-7 lists: 12.4 / 13.6 / 14.6 / 15.6 hold 14 / 15 / 18 / 18 sorted ops, 14.6 == 15.6, no Eval / With" \
-    "$cxo" ' 14/sorted 15/sorted 18/sorted 18/sorted same'
+  check "ctx: S-7 lists: 12.4 / 13.6 / 14.6 / 15.6 hold 15 / 19 / 20 / 20 sorted ops, 14.6 == 15.6, no Eval / With" \
+    "$cxo" ' 15/sorted 19/sorted 20/sorted 20/sorted same'
   check "ctx: S-7 lists: only 14.6 / 15.6 hold the NoCell store family (both stores)" "$cxv" nnyy
   cxt0=$'\nexpose-gc bool\nfunction-context-cells-max-size int\n'
   cxtf=$'\nexpose-gc bool\nfunction-context-cells bool\n'
@@ -1471,6 +1519,61 @@ EOF
     >"$d/cxmarkx"
   check "ctx: S-3 a capital that is not S or E (X>) is an unknown position marker: not read -> B gap" \
     "$(cx "$d/cxmarkx" f 1 1 1)" 'B gap'
+  # --- the listing state and raw function names (after the rows above: the parity test reads an older stdout as a prefix) ---
+  # sf OPERAND POOL: a whole listing of f, 5 bytes, one closure; the raw text after "<SharedFunctionInfo" in each place
+  sf() {
+    ci 5 "         0x1 @ 0 : 8b 02 00 02    CreateClosure [2:0x2 <SharedFunctionInfo$1" '         0x5 @ 4 : b7    Return' \
+      'Constant pool (size = 1)' "           2: 0x2 <SharedFunctionInfo$2"
+  }
+  cn() { awk -v fn=f "$COUNT_AWK" "$d/$1"; }                                    # COUNT_AWK's line for f
+  cxr() { awk -v fn=f -v cap=1 -v ops="$CTX_OPS_14_6" "$CTX_AWK" "$d/$1" | sed 's/^R .*/R/' | paste -sd'|' -; }
+  sf $' a\nb>], FBV[0], #2' ' g>' >"$d/nmop"; sf ' g>], FBV[0], #2' $' a\nb>' >"$d/nmpool"
+  check "count: a function name not closed on its line counts bad (in an operand | in the constant pool)" \
+    "$(cn nmop)|$(cn nmpool)" '2 1 5|2 1 5'
+  sf $' a>], x, y>\nb>], FBV[0], #2' ' g>' >"$d/nmop2"; sf ' g>], FBV[0], #2' $' a>], FBV[0], #2\nb>' >"$d/nmpool2"
+  check "count: a first line that only looks closed counts bad (a> in an operand | a>], FBV[0], #2 in the pool)" \
+    "$(cn nmop2)|$(cn nmpool2)" '2 1 5|2 1 5'
+  { sf '>], FBV[0], #2' '>'; sf ' a > b>], FBV[0], #2' ' a > b>'; sf ' g>], [0], #2' ' g>'
+    sf ' g>]' ' g>' | sed 's/(size = 0)$/(size = 16)/'
+    ci 5 '         0x1 @ 0 : 13 00    LdaConstant [0:0x2 <String[21]: #<SharedFunctionInfo a>]' \
+      '         0x3 @ 2 : b8 01    ThrowReferenceErrorIfHole [1:"<SharedFunctionInfo a"]' '         0x5 @ 4 : b7    Return' \
+      'Constant pool (size = 2)' '           0: 0x2 <String[21]: #<SharedFunctionInfo a>' '           1: 0x3 <String[3]: #a <SharedFunctionInfo'
+    ci 8 '         0x1 @ 0 : 00 8b 2d 01 00 00 02 CreateClosure.Wide [301:0x2 <SharedFunctionInfo g>], FBV[0], #1a' \
+      '         0x8 @ 7 : b7    Return'; } >"$d/nmok"
+  check "count: names that close stay readable (none, 'a > b', [0] for FBV[0], an operand that ends '>]', strings holding the words, .Wide)" \
+    "$(cn nmok)" '6 0 5,5,5,5,5,8'
+  { sf ' g>]' ' g>' | sed '$d'; sf ' g>]' ' g>'; } >"$d/nmff"
+  { sf ' g>]' ' g>' | sed '$d'; hdr g 2; echo 'Bytecode length: 7'; ht; } >"$d/nmfg"
+  { hdr f 1; hdr g 2; echo 'Bytecode length: 7'; ht; } >"$d/nmfh"   # no line between: g's length is never read as f's
+  check "count: a header inside an open listing (no 'Handler Table' line yet) counts bad, whatever its name (f f | f g | f g, no length)" \
+    "$(cn nmff)|$(cn nmfg)|$(cn nmfh)" '3 1 5,5|2 1 5|2 2 -'
+  { sf ' g>]' ' g>'; ht; } >"$d/nmst"
+  check "count: a 'Handler Table' line with no listing open counts bad" "$(cn nmst)" '2 1 5'
+  check "ctx: S-1 a function name not closed on its line -> B unclosed (in an operand; in the constant pool)" \
+    "$(cxr nmop)#$(cxr nmpool)" 'B unclosed|R#B unclosed|R'
+  check "ctx: S-1 a header inside an open listing -> B early (it ends the open record)" "$(cxr nmfg)" 'R|B early'
+  check "ctx: S-1 a 'Handler Table' line with no listing open -> B stray" "$(cxr nmst)" 'R|B stray'
+  { sf ' g>]' ' g>'; echo '         0x6 @ 5 : 90 f7 02    CreateWithContext r2, [2]'
+    sf ' g>]' ' g>'; echo 'Register count 1'; sf ' g>]' ' g>'; echo 'Frame size 8'; } >"$d/nmtail"
+  check "ctx: S-1 a record ends at its 'Handler Table' line (an instruction, Register count, Frame size after it: not read)" \
+    "$(cxr nmtail)" 'R|R|R'
+  cxo=""
+  for x in nmop nmpool nmop2 nmpool2 nmok nmff nmfg nmfh nmst nmtail; do
+    cxv=$(awk -v fn=f -v cap=1 -v ops="$CTX_OPS_14_6" "$CTX_AWK" "$d/$x" | wc -l); cxn=$(cn "$x"); cxo="$cxo ${cxn%% *}=${cxv// /}"
+  done
+  check "ctx: S-1 COUNT_AWK's n = the line count, on the raw-name and listing-state inputs" \
+    "$cxo" ' 2=2 2=2 2=2 2=2 6=6 3=3 2=2 2=2 2=2 3=3'
+  cxo=""
+  for x in '12_4:StaScriptContextSlot <context>, [3], [1]' '13_6:LdaScriptContextSlot <context>, [3], [1]' \
+    '13_6:StaScriptContextSlot <context>, [3], [1]' '13_6:LdaLookupScriptContextSlot [2], [3], [1]' \
+    '13_6:LdaLookupScriptContextSlotInsideTypeof [2], [3], [1]' '14_6:LdaLookupContextSlot [2:"top1"], [2], [1]' \
+    '14_6:LdaLookupContextSlotInsideTypeof [2:"top1"], [2], [1]' '15_6:LdaLookupContextSlot [2:"top1"], [2], [1]' \
+    '15_6:LdaLookupContextSlotInsideTypeof [2:"top1"], [2], [1]'; do
+    cb f 1 8 "2c 02 03 01:${x#*:}" 'b7:Return' >"$d/cxd6"; cxv=1; if [[ $x == 12_4:* || $x == 13_6:* ]]; then cxv=0; fi
+    cxn="CTX_OPS_${x%%:*}"; cxo="$cxo$(cx "$d/cxd6" f $cxv $cxv $cxv "${!cxn}" | cut -d' ' -f1,3-5)#"
+  done
+  check "ctx: S-7 the depth script-context ops and the eval lookups are listed per major and move no column (ctx nocell distinct)" \
+    "$cxo" 'R 0 - -#R 0 - -#R 0 - -#R 0 - -#R 0 - -#R 0 0 0#R 0 0 0#R 0 0 0#R 0 0 0#'
   rm -rf "$d"; echo
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1

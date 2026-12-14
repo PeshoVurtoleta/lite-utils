@@ -22,7 +22,7 @@ export const E2E_CAP = 120000;                            // ms, the cap of byte
 export const E2E_WHAT = 'bytecode-budget.sh ctx row on';  // its spawn label (no run of this table has an `off` leg)
 const SYNTAX_CAP = 20000;
 
-// The 54 `check "ctx: ..."` titles of --self-test by place: the title starts `ctx: ` + the text here.
+// The 60 `check "ctx: ..."` titles of --self-test by place: the title starts `ctx: ` + the text here.
 export const TITLES = {
     1: 'S-1 / S-6 golden', 2: 'S-8 show=0', 3: 'S-6 slots=0', 4: 'S-8 a NoCell store with cap=0',
     5: 'S-1 exact name', 6: 'S-1 same-name records', 7: 'S-1 the anonymous', 8: 'S-1 a glued header',
@@ -43,6 +43,9 @@ export const TITLES = {
     48: 'S-10 resolve: a V8 version', 49: 'S-10 resolve: an empty flag table', 50: 'S-10 resolve is pure bash',
     51: 'S-3 a line with the position marker', 52: 'S-9 scan=1 behind the position marker',
     53: 'S-3 a malformed position marker', 54: 'S-3 a capital that is not S or E',
+    55: 'S-1 a function name not closed on its line', 56: 'S-1 a header inside an open listing',
+    57: "S-1 a 'Handler Table' line with no listing open", 58: "S-1 a record ends at its 'Handler Table' line",
+    59: "S-1 COUNT_AWK's n = the line count", 60: 'S-7 the depth script-context ops',
 };
 
 export const FAMILIES = {
@@ -114,7 +117,7 @@ const OFFLINE = [
         'index($0, HD) > 1 { cx_close(); print "B glued"'),
     off('FRM-ORPHAN', 'FRAME', 'alt-orphan-outside-only', [9, 12], '!ah && substr($0, 1, LL) == LT {',
         '!ah && st == 0 && substr($0, 1, LL) == LT {'),
-    off('FRM-RESET', 'FRAME', 'NEW', [5, 6, 7], 'cx_close(); ah = 1; nm = substr',
+    off('FRM-RESET', 'FRAME', 'NEW', [56], 'cx_close(); ah = 1; nm = substr',
         'if (index($0, HD fn " (0x") == 1) cx_close(); ah = 1; nm = substr'),
     off('R2-NOINS', 'R2', 'noins-off', [16], 'if (cd == "" && !ni) cd = "noins"',
         'if (cd == "" && ni < 0) cd = "noins"'),

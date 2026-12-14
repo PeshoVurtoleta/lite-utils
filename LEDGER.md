@@ -1239,6 +1239,76 @@ SIGKILL of the self-test between st_reap's two passes leaves STOPped orphans (no
 Evidence (local, untracked): `.handoff/sr-150-ci/` (SPEC-j04.md, REVIEW-b-r1.md, REVIEW-b-r2.md, RULED-in-burst.md),
 `.handoff/rel-150/ci/aa213aa-48209155884.txt`.
 
+**#251 bytecode-budget: a function name that holds a line break could stand in for V8's own lines (Q-N1214-NAMES (a);
+fixed, in releases up to 1.6.0).** V8 prints a name raw as `<SharedFunctionInfo NAME>`: in the constant pool on every
+node, and from V8 14.6 on also in the CreateClosure operand. A crafted method name could so add a header with a length
+(all five nodes: `38,9` / `38,9,9` for a function of 38 bytes, without `--context`), or instruction lines that keep the
+offset chain whole and change ctx, hide NoCell stores or hide a `with` context (node 26 and later; on node 22 / 24 those
+ended NO-VERDICT). Found by an outside audit (BB-1, BB-2, BB-5), re-derived and widened (N4) on 2026-12-14. Fix, in
+COUNT_AWK and CTX_AWK: a listing runs from its column-1 header to its `Handler Table (size = N)` line, and three shapes
+count one more bad: a name not closed on its line, a header inside an open listing, a `Handler Table` line with none
+open. "Closed" is two forms on purpose: a pool line ends `>`, an operand ends `>]` or `>], <token>, #<flags>`; no text
+satisfies both, so on V8 14.6 and later a name printed in both places is refused even if its first line looks closed
+(`a>`). #112 is NOT reopened: the Parameter-count rule it declined judged a bare number line a driver can print next to
+a real header; these rules judge the text V8 prints between a header and the end of its listing. They share the cost
+#112 was declined for: a length can be refused when a Worker writes to stdout while V8 prints (2026-12-14, node 26.8.2,
+one capture per Worker text, 600 functions with one closure each: of the listings 1.6.0 reads, 26 of 199 and 35 of 166
+are now refused; #112: 591 of 4008). It fails closed, and the maintainer accepted that cost for these rules on
+2026-12-14 (Q-BBU2-TEAR); #112 stays declined. #72 stands: driver output is trusted, and a driver that prints V8 header
+text can still forge a result. Declined inside the unit: (a) stop reading the context record at the body's last byte
+(the research prototype). It made self-test rows S-2, S-3 and S-4 fail, and S-3 was a real regression: a length shorter
+than its body read as good. The record is read to the `Handler Table` line instead; all three rows pass unchanged, and
+text a driver prints after the dump is still not read (BB-6). (b) An operand form that names `FBV[..]`: V8 versions
+between the censused ones may print another token there, and every function that creates a closure would be refused.
+Known limits (in -h): a name V8 prints in the constant pool only (V8 12.4 / 13.6: every name; V8 14.6 and later: one in
+code V8 drops as unreachable, found by the engine review) is not excluded when its first line ends in `>` and its lines
+keep the order `Handler Table` line, header, length line: it adds a match that does not exist (`39,9` for a function of
+39 bytes, all five nodes). It cannot hide or change the real match. A line break in a name, or in the name V8 infers for
+a function with none, makes the enclosing function NO-VERDICT. Input that ends inside a listing is not refused. Not in
+-h: a string constant, or a function name on one line, that holds the whole operand prefix `[1:0x2 <SharedFunctionInfo
+a` is refused although no line break is involved (fails closed; an anchor on the first quote would close the string form
+only, not taken here). Rule: a parser of a tool's dump must know where the text it does not control starts and ends, and
+a rule that shortens what is read needs the existing "too short" rows green unchanged. Tier: DETERMINISTIC
+(`--self-test`, test/bytecode-budget-names.test.mjs). Evidence (local, untracked): `.handoff/bb-u2/`,
+`.handoff/neon-1214/verify/`.
+
+**#252 deopt-diff: the one-side drop matched a name and a reason, so it dropped another function's invalidation (false
+SAME; unreleased; fixed before L9 shipped, Q-N1214-ONESIDE (a)).** Found by an outside audit (DD-1, DD-2) and re-derived
+by an Opus verify session. Three shapes read SAME on root c8729e69 on every Maglev node (v24.22.3, v26.8.2, v26.13.1,
+v27 alpha): two classes with a same-named method; one function whose Maglev code died in one event and whose TurboFan
+code died in the next; a driver that varies from run to run (the drop hid the difference from the null control).
+Matching the sfi address as well, the first fix idea, repairs only the first and third: one function has one address in
+both events. Rule now: drop a MAGLEV record only if the same unbroken group of marking lines holds a TURBOFAN(_JS) line
+with the same sfi, the same reason and a higher opt id. "Superseded" is a statement about one moment, so the test has to
+be made inside that moment; addresses are compared only there, so a GC between events cannot break it. Open by nature:
+two closures of one source function in one event (same sfi, the trace has nothing else), said in -h. Lesson: a rule that
+removes records is judged by what else it can remove. Review r1 found three fail-open mutants that 139 green rows had
+missed, all of them state kept from one group to the next (the group table not cleared, a stale flag on a queued X line,
+last instead of highest id). Rule: when a filter gets state, every state variable needs a row where the value left by
+the previous group would change the answer. The must-fail proof is live (two same-named methods, two events, the flaky
+run: SAME on c8729e69, DIFF / NO-VERDICT now, on four Maglev nodes) plus self-test O5 / O6; the canned awk rows in
+test/deopt-diff-names.test.mjs are not, the old drop ran in a second awk program they do not see. Evidence:
+`.handoff/neon-1214/verify/PROPOSAL.md` section 2, `.handoff/l9-u1/review/REVIEW-r1.md`, `.handoff/l9-u1/parity/`.
+
+**#253 deopt-diff: V8 prints names raw, so a name can forge a trace line (wrong verdicts in released 1.6.0; fixed,
+Q-N1214-NAMES (a)).** "Driver output is trusted" (#72) covers what the driver prints, not what V8 prints about it. Three
+print sites matter: the compile lines, the frame dump inside a bailout (a function that never runs, only passed as a
+value, forged four deopts), and the script name after `;;; deoptimize at <`. The two literal rules of the proposal (a
+whole compile line, no `[` line inside a bailout record) left one wrong DIFF on five nodes: a name that closes the
+record early with its own `[bailout end.` line. V8's real end line is then left without a begin, and refusing that
+closes it. A fifth line kind, `[disabled optimization for`, was missing from the proposal's list too: V8 prints it for a
+function it may never compile. A whole-line pattern needs EVERY ending V8 has: `--always-turbofan` on V8 12.4 / 13.6
+ends the marking line as `for optimized recompilation because --always-turbofan`, and the first version refused each
+such run (found by one run per allowed boolean flag, not by 313 recorded traces, none of which used it). Rule: a
+false-refusal census covers the traces someone recorded; add one run per allowed flag. Not excluded by proof: a balanced
+forged pair, and a name that brings the whole end of the only line V8 prints it in (-h). inlining-budget-diff and
+shape-diff have the same class open (Q-N1214-SIBLINGS (a): after the L9 release). Also: a computed key (`{ [k]: function
+() {} }`) does not put the name into V8's trace, a literal key does; a forge test written with a computed key passes on
+every build and proves nothing. Same trap, second form: a forging function that also deopts itself prints a torn head of
+its own, which every build refuses. Four live drivers were red on c8729e69 only by reason text until that deopt was
+removed. Rule: a must-fail case is checked by the old VERDICT, not by `the old build is red`. Evidence:
+`.handoff/l9-u1/probe/run1.txt`, `.handoff/l9-u1/review/`, `.handoff/neon-1214/verify/logs/run5.txt`.
+
 ---
 
 ## C. CI / platform lessons
@@ -1593,6 +1663,35 @@ left out; the reviewer read test/deopt-diff-stage.test.mjs: not exposed). Line n
 untracked): `.handoff/l12-g2a/evidence/ci-maint/` (mac-new.log has the trace lines; vm-old/, vm-new/, vm-summary.txt,
 run.sh, vm.sh), `.handoff/l12-g2a/evidence/ci-maint-r2/` (mac.log, mut.log, vm/, vm.log, sha.txt, run.sh),
 `.handoff/l12-g2a/reviews/HANDBACK-CI-MAINT-helper.md`.
+
+**#250 macOS: stat(2) of `/dev/fd/<n>` can be wrong while another process stats the same number, so a one-shot `[ -p
+/dev/fd/0 ]` can call a FIFO "not a pipe" (mechanism CONFIRMED by probe; that it caused the CI red is LIKELY, not
+proven).** Push run 49229389997 (b798610), macos-latest node 26.8.2: import-audit-namekill R7 read 5 fd-1 names, want 6,
+while the tool's own reading was right (rc 0, CLEAN). The PATH `cat` shim acted only if one `[[ -p /dev/fd/0 ]]` was
+true; a first probe saw that test false in 12 of 7813 rounds of two shims at once, stdin always a FIFO (output not kept;
+script `.handoff/l9-g2/ci-49229389997/probe/run2.sh`). Beside a process that stats /dev/fd/0 in a loop the old shim
+turns R7 or R4 red in 4 of 4 runs (the new one: 4 of 4 green): R7 reads too few names (2 of 6 in the one log kept), R4
+has the empty ledger of the 2026-12-11 red. That shows the mechanism can make such reds, not that it made those two.
+Probes (C, stat beside fstat; macOS 27.2.1 arm64; REPORTED): one reader alone, whether the writer was open, closed or
+anonymous: 0 wrong. Two processes on the same fd number, in a loop: EBADF on an open fd (longest run 57), or a mode that
+holds BOTH processes' type bits OR'd together: a FIFO (01) beside a regular file (10) reads 11, neither `-p` nor `-f`,
+in 20 % of 1.5 M readings. /dev/stdin and /dev/stdout (links to /dev/fd/0 and 1) and fd 3 behave alike; readers of
+different fd numbers do not disturb each other. It is not about FIFOs, and the two processes need no relation. open(2)
+and access(2) of the same path were never wrong (860 K opens, 4.7 M access calls), nor were 1200 process substitutions.
+Why the kernel does it was not looked up (UNKNOWN). In every reading that gave a type, the own type bits were in it, so
+`-p`, `-c`, `-d` and `-f` (one bit each) can be believed when true, and a "no" only when another of them is true. Fix
+(test only): test/fd-kind.mjs `fdKindSh` reads again until one of these is true, at most 1000 times, and says `unread`
+else; used by the five cat shims (namekill, b7stall x3, cli), where a shim without an answer makes the row fail
+`FD0-UNREAD: ...`, and by the fake nodes of audit-g1 / g2 / g5, where the false "not a pipe" could have hidden a pipe.
+Gate: namekill R8 and FD1-FD3 (a bash function named `[` gives the wrong answers, so no race is needed), b7stall `FD0
+gate`, import-audit-cli `[DR fd0]`, audit-g1 `A1 FD1-KIND control`. Open (Q-CI1214-SELFTEST-FD): three one-shot tests
+inside two shipped --self-tests, and one `[ -e /dev/fd/3 ]` each in the fake nodes of test/env-strip.test.mjs and
+test/ext-audit-alloc.test.mjs (a wrong reading there drops the fake's guard count, a false red; ext-audit-alloc's B4B-ok
+flake, `no guard count in run 2`, has that shape: UNVERIFIED). Rule: on macOS never take one false `-p` / `-f` / `-e` of
+a /dev/fd path as an answer; a probe or shim that gives up must say so by name. Tier: DETERMINISTIC rows; every count
+above is REPORTED. Line numbers: none cited. Evidence (local, untracked): `.handoff/ci-1214/probe/`,
+`.handoff/ci-1214/evidence/t2/`, `.handoff/ci-1214/review/r2-rlog/`, `.handoff/ci-1214/PROPOSAL-SELFTEST-FD.md`,
+`.handoff/l9-g2/ci-49229389997/`, `.handoff/ia-census/evidence/FINDING-namekill-R4.md`.
 
 ---
 
@@ -2249,6 +2348,8 @@ minor is DETERMINISTIC (canned rows with mutant Mr). Evidence (local, untracked)
 evidence/SHA256-drivers.txt, evidence/SHA256-probe.txt),
 `.handoff/research/post-1.0/neon-l9-verify/evidence/R3-gc-probe.tsv`,
 `.handoff/research/post-1.0/neon-l9-verify/VERIFY-neon-l9.md`, `.handoff/PROPOSAL-deopt-dependent.md`. Unit l9-rung.
+(2026-12-14, l9-u1) Q-L9-ONESIDE-GC (a) is REPLACED by Q-N1214-ONESIDE (a), the same-event rule: see #252. The GC
+mechanism above stands.
 
 **#245 suite-run --self-test: the `--timeout 1` rows (P01-P03, S12) die when the host stalls the fake ~1 s, and a
 gate lost the failing line (narrowed in 1.5.1, Q-SRJ04-FIX option 1).** Gate ia152f (88fcde6 content, darwin, node
@@ -2321,6 +2422,20 @@ of the case that needs it. Tier: DETERMINISTIC rows; every time and count above 
 v26.8.2, 12 cores, PRELIMINARY host). Line numbers: none cited. Evidence (local, untracked):
 `.handoff/ci-160-tests/evidence/ci-history/`, `.handoff/ci-160-tests/evidence/offset.out`,
 `.handoff/ci-160-tests/evidence/lane2.out`, `.handoff/ci-160-tests/evidence/u1/`, `.handoff/rel-160/ci-49139077600/`.
+Note (2026-12-14, ci-1214): the bound itself made an ordering race. Push run 49229389997 (b798610), macos-latest node 26
+(v26.15.0): attempt 1 read `f: NO-VERDICT -- driver exited 13 in run 2`. A bounded worker can end before a late main
+thread has read `online`; node then emits `online` and `exit` in one go, main made its `exit` listener only after the
+work, and its top-level await never settled (exit 13). CONFIRMED by a probe with main held 1.5 s before that await: 5 of
+5 runs exit 13, the plain driver 5 of 5 exit 0 (v26.8.2; output not kept, the control rows below are the lasting proof).
+Fix (test only): the `exit` promise is made right after `new Worker`, in this driver and in audit-g5's HOLD_DRIVER5
+(same order, also bounded on a file). The other drivers that start a Worker (audit-g2 RPIPE, audit-g3, allocation-diff)
+listen in time or have a worker that cannot end first. The real row still does not accept exit 13. Gate: the rows `A1
+HOLD order` and `A5 HOLD order` (main held until every worker block is in the file, then 2 s more) and their controls:
+the old order with the same hold (2 s, then 8 and 20 s if that shows no red) reads `driver exited 13` with node's
+`unsettled top-level await` text, a planted syntax error `driver exited 1`. Rule: when a bound lets a helper thread or
+process end by itself, every listener for its end must exist before the first wait. Tier: DETERMINISTIC rows; the probe
+counts are REPORTED. Evidence (local, untracked): `.handoff/l9-g2/ci-49229389997/`, `.handoff/ci-1214/evidence/t1/`,
+`.handoff/ci-1214/review/`.
 
 ---
 

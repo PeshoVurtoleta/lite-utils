@@ -71,6 +71,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { fd0GateSh, fd0Check } from './fd-kind.mjs';
 import { IA_MAJOR, iaRefusal, iaShim, iaLive } from './ia-live.mjs';
 import {
     mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync, symlinkSync,
@@ -961,18 +962,18 @@ test(`[VS M-0] revert check: the unmutated private copy passes ${VS_IDS.join(' '
 // A `cat` shim first on PATH acts only on a drain cat (stdin a FIFO), on one cat per case dir (an atomic mkdir named
 // after TMPDIR) and in the first `n` case dirs: `sleep` stalls it past the bound (the watchdog SIGKILLs it), `kill`
 // ends it at once by a signal (the reason reads `killed outside the watchdog`). cases() = the case dirs that ran.
-function drRow(id, n, act, args = mod2) {
+function drRow(id, n, act, args = mod2, o = {}) {
     const d = mk('dr'), led = join(d, 'led'), bin = join(d, 'bin');
     mkdirSync(led); mkdirSync(bin);
     const real = ['/bin/cat', '/usr/bin/cat'].find((x) => existsSync(x));
-    writeFileSync(join(bin, 'cat'), ['#!/bin/bash', `led=${shq(led)}`,
-        `if [[ -p /dev/fd/0 ]] && mkdir "$led/\${TMPDIR//\\//_}" 2>/dev/null; then`,
+    writeFileSync(join(bin, 'cat'), ['#!/bin/bash', `led=${shq(led)}`, ...fd0GateSh('', 'led', o),
+        `if [[ "$fk_k" == pipe ]] && mkdir "$led/\${TMPDIR//\\//_}" 2>/dev/null; then`,
         `  h=("$led"/*); if (( \${#h[@]} <= ${n} )); then ${act}; fi`,
         'fi', `exec ${real} "$@"`, ''].join('\n'));
     chmodSync(join(bin, 'cat'), 0o755);
     const row = S(id, 'the clean stub under the cat shim', args, 2, 0, gClean,
         { env: () => ({ IA_MODULE_PATH: undefined, PATH: `${bin}:${process.env.PATH}` }) });
-    return { row, cases: () => readdirSync(led).length };
+    return { row, cases: () => { fd0Check(led); return readdirSync(led).length; } };
 }
 const DR_STALL = 'exec sleep 60';
 function drRun(dr, root = ROOT) {   // { e, cases, re }: the reading, the case dirs, the first readings replaced
@@ -1012,6 +1013,14 @@ for (const [id, why, act, args, text] of [
         assert.deepEqual([x.cases, x.re.length], [1, 0]);
     });
 }
+test('[DR fd0] control: a shim that cannot tell its stdin is a FIFO stalls no cat, and the row fails by that name (FD0-UNREAD)',
+    { skip }, () => {
+        const dr = drRow('DR-fd0', 9, DR_STALL, mod2, { fd0: '/nonexistent/fd/0' }), k = RERUNS.length;
+        assert.equal(runRow(dr.row, ROOT), null, 'a cat was stalled: the row did not pass');
+        assert.equal(RERUNS.length, k, 'a cat was stalled: the row was run again');
+        assert.throws(() => dr.cases(), { name: 'AssertionError',
+            message: /^FD0-UNREAD: [1-9][0-9]* cat shim\(s\) could not tell whether their stdin is a FIFO \[[1-9][0-9]* unread/ });
+    });
 test('[DR text] DRAIN15 takes the canary and the run line with a 137, and no near miss', () => {
     const H = '  NO-VERDICT -- ', C = `${H}protector liveness canary failed (`;
     const D = (x, b = 'killed at the 15s bound') => `fd 1/3 held open by a descendant (drain cat exit ${x}, ${b})`;

@@ -32,6 +32,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as spawnAsync } from 'node:child_process';
 import { capSync, armGroup, noTimeout } from './spawn-cap.mjs';
+import { fdKindSh } from './fd-kind.mjs';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -120,7 +121,7 @@ const R_TORN = "  add: NO-VERDICT -- before: unparseable trace line naming 'add'
 const R_BG = 'background compile (--no-concurrent-recompilation overridden by a V8 flag implication)';
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The fake node: one file per case dir. Logs argv per call (argv.log) and `[ -p /dev/stdout ]` per driver run (pipe.log), each
+// The fake node: one file per case dir. Logs argv per call (argv.log) and what its stdout is (fdKindSh) per driver run (pipe.log), each
 // driver run to runs.log; --version -> v26.8.2, --v8-options -> a small canned list. A driver run cats ./trace.txt from its
 // cwd, then exits with ./rc (else 0). FAKE_SLEEP_AT=n: the n-th driver run (counted over both sides) writes $D/third and
 // sleeps 30 s.
@@ -135,7 +136,7 @@ function fakeText(D_) {
         '  --version) echo v26.8.2; exit 0 ;;',
         "  --v8-options) printf '%s\\n' '  --allow-natives-syntax (allow natives syntax)' '        type: bool  default: --no-allow-natives-syntax' '  --lazy-feedback-allocation (Allocate feedback vectors lazily)' '        type: bool  default: --lazy-feedback-allocation'; exit 0 ;;",
         'esac',
-        'if [ -p /dev/stdout ]; then echo pipe >> "$D/pipe.log"; else echo file >> "$D/pipe.log"; fi',
+        ...fdKindSh(1), 'echo "$fk_k" >> "$D/pipe.log"',
         'echo run >> "$D/runs.log"',
         'n=$(wc -l < "$D/runs.log" | tr -d " ")',
         'if [ -n "${FAKE_SLEEP_AT:-}" ] && [ "$n" -eq "$FAKE_SLEEP_AT" ]; then : > "$D/third"; sleep 30; fi',
@@ -166,7 +167,11 @@ function mkCase(opts = {}) {
     };
     c.side('b', MONO); c.side('a', MONO);
     c.argv = () => wl(join(dir, 'argv.log'));
-    c.pipes = () => { const l = wl(join(dir, 'pipe.log')); return { pipe: l.filter((x) => x === 'pipe').length, file: l.filter((x) => x === 'file').length }; };
+    c.pipes = () => {   // any other line (fdKindSh: a socket, a closed fd, or `unread`) fails by name, never reads as "no pipe"
+        const l = wl(join(dir, 'pipe.log')), odd = l.filter((x) => x !== 'pipe' && x !== 'file');
+        assert.deepEqual(odd, [], `FD1-KIND: the fake node's stdout read as [${odd.join(' ')}], want pipe or file`);
+        return { pipe: l.filter((x) => x === 'pipe').length, file: l.filter((x) => x === 'file').length };
+    };
     c.mktemps = () => wl(join(dir, 'mktemp.log'));
     return c;
 }
@@ -365,7 +370,7 @@ test('A4 torn bailout head (E + head / w / w / tail) vs mono: exit 2, "bailout: 
 });
 // regression pin: these three lines are whole / unrelated and stay SAME (old and new code)
 test('A4 controls (regression pin): whole bailout of other, anonymous <JSFunction (sfi = 0x1)>, "[bailout end. w" -> SAME exit 0', { skip }, () => {
-    for (const [name, line] of [['other', DOTHER], ['anon', DANON], ['end', '[bailout end. w']]) {
+    for (const [name, line] of [['other', DOTHER], ['anon', DANON], ['end', `${DOTHER}\n[bailout end. w`]]) {
         const c = mkCase(); c.side('b', MONO); c.side('a', T(E, line));
         const r = run(TOOL, c, base(c));
         code(r, 0, `control ${name}`); assert.equal(verdict(r), 'SAME', `control ${name}\n${msg(r)}`);
@@ -373,7 +378,7 @@ test('A4 controls (regression pin): whole bailout of other, anonymous <JSFunctio
 });
 test('A4 mutant (drop the "[bailout (kind: " guard): "[bailout end. w" turns NO-VERDICT', { skip }, () => {
     const m = mutant('a4-noguard', [[A_BGUARD, '']]);
-    const c = mkCase(); c.side('b', MONO); c.side('a', T(E, '[bailout end. w'));
+    const c = mkCase(); c.side('b', MONO); c.side('a', T(E, DOTHER, '[bailout end. w'));
     const r = run(m, c, base(c));
     code(r, 2, 'mutant'); assert.match(r.stdout, /torn trace line/, msg(r));
 });
@@ -545,7 +550,7 @@ test('A11 mutant (drop the glue rule): the glued torn head is SAME exit 0', { sk
 const OTHER_TAIL = '0x7 <JSFunction other (sfi = 0x8)>, 0x9 <Code TURBOFAN_JS>, opt id 3, bytecode offset 2, deopt exit 0, FP to SP delta 32, caller SP 0x00016eeed198, pc 0x00011f64]';
 const GREEDY = `[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing [bailout (kind: deopt-soft, reason: Insufficient type feedback for call): begin. deoptimizing ${OTHER_TAIL}`;
 // (b) a torn head glued after a real node 26.8.2 `[bailout end.` prefix (the line ends in "deoptimizing ", trailing space)
-const ENDGLUE = '[bailout end. code_invalidation: invalid[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing ';
+const ENDGLUE = `${DOTHER}\n[bailout end. code_invalidation: invalid[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing `;
 const ADDTAIL = `0x1b92d2fb5b79 <JSFunction add (sfi = 0xf7e008dc999)>${TAILD}`;
 // the two halves of the ADDENDUM A2 item 1 fix, and the r1 glue conjunct it removed
 const A_T22HALF = ' || index(substr($0, 17), "[bailout (kind: ") > 0';

@@ -41,7 +41,8 @@
 #                      except log / trace / print / prof / perf / dump / snapshot / file flags. Refused, exit 2 at
 #                      the latest after one --v8-options read and before any measured run: every node option (--run,
 #                      --test, --watch, --check, --inspect, --cpu-prof, --snapshot-blob, ...), every string-valued V8
-#                      flag, and the tool's own flags above.
+#                      flag, and the tool's own flags above. On V8 15.6 (node 27 alpha) --opt is refused (not in
+#                      that list): use --turbofan.
 #   --out DIR          keep DIR/report.txt and DIR/raw/before/run.<k>.txt, DIR/raw/after/run.<k>.txt (the raw
 #                      output of run k, addresses kept). DIR/raw must be absent or an empty, readable and writable
 #                      directory that is not a symlink; DIR/report.txt must not be a symlink or a file with another
@@ -109,10 +110,10 @@
 #   still cut it. Only a file-size limit was tested, no real full disk, so node's status there is unknown: if it still
 #   ends with status 0, a bailout line cut after its `[bailout (kind: ` or a marking line cut after its
 #   `[marking dependent code` reads as X (NO-VERDICT), but a cut at a line boundary, inside a bailout line's first 16
-#   bytes or a marking line's first 23 bytes, or in a `[completed compiling ` line before its name loses that record and
-#   every one after it with no sign (a lost E record can only reach the guard or the null control, a lost D or I record
-#   can turn a DIFF into SAME). A driver that reopens /dev/stdout (Linux: a new file description at offset 0 on the
-#   regular file) can overwrite what was already printed there.
+#   bytes or a marking line's first 23 bytes, or in a `[completed compiling ` line's first 23 bytes loses that record
+#   and every one after it with no sign (a lost E record can only reach the guard or the null control, a lost D or I
+#   record can turn a DIFF into SAME). A driver that reopens /dev/stdout (Linux: a new file description at offset 0 on
+#   the regular file) can overwrite what was already printed there.
 # fn: a short V8 name, ^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$ (e.g. add, get value). Never
 #   qualified (Store.add). A repeated fn is refused. Matching is EXACT on the name between `<JSFunction ` and ` (sfi = `
 #   (a marking line: between `<SharedFunctionInfo ` and `>) (opt id `): add never matches addX, ad or Store.add, get
@@ -155,8 +156,20 @@
 #                                    second such head or names no fn and is not whole, and such a head after
 #                                    other output whose tail is not whole ("marking: torn trace line").
 #                                    A malformed line that names one fn reads "marking: torn trace line" for every other
-#                                    fn, unless only its reason or its function name is at fault. A torn marking line
-#                                    stays X for every fn when a glued WHOLE bailout line (above) is part of it.
+#                                    fn, unless only its reason or its function name is at fault. A line torn by these
+#                                    rules stays X for every fn when a glued WHOLE bailout line (above) is part of it.
+#                                    For EVERY fn (V8 prints a function name raw, line breaks included, so a name can
+#                                    hold text that looks like trace lines): a line starting `[marking 0x`,
+#                                    `[manually marking 0x`, `[compiling method 0x`, `[completed compiling 0x` or
+#                                    `[disabled optimization for 0x` that holds ` (sfi = ` more than once
+#                                    ("compile: a second (sfi = in the line") or is not whole: cut by a line break, or
+#                                    not ending as V8 ends that kind of line ("compile: torn trace line"; a
+#                                    `[completed compiling ` line naming fn keeps its own <why>). One bailout record
+#                                    runs from its `[bailout (kind: ` text, at line start or glued after other output,
+#                                    to the next line starting `[bailout end.`: any other line starting with `[` in
+#                                    between is X ("bailout: trace line inside a bailout record"), and so is a
+#                                    `[bailout end.` line with no open record
+#                                    ("bailout: end line without a begin line").
 # Report lines (after "before  <abs path>  sha256/8 <x>" and "after   <abs path>  sha256/8 <x>"; ref / file mode: the
 #   head in Ref / file mode below; run 1):
 #   "  <fn>: before <e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s), <i> invalidation(s)" (the same for after;
@@ -188,14 +201,15 @@
 #                                    the DIFF becomes NO-VERDICT, exit 2; SAME and NO-VERDICT stay as they are)
 # Then the tier section (below), a blank line and "VERDICT <SAME|DIFF|NO-VERDICT>".
 # Verdict, over every fn (NO-VERDICT > DIFF > SAME): exit 0 SAME, 1 DIFF, 2 NO-VERDICT. If both sides pass, the run-1
-#   D and I multisets are compared. A MAGLEV I record is dropped when the same run holds a TURBOFAN_JS (or TURBOFAN) I
-#   record with the same fn and reason (a full GC can remove the superseded code's line). Every refused argument exits 2
+#   D and I multisets are compared. A MAGLEV I record is dropped only when the same event (one unbroken group of
+#   `[marking dependent code` lines, no other line starting with `[` between them) also holds a TURBOFAN_JS (or
+#   TURBOFAN) line with the same sfi address, the same reason and a higher opt id: that newer code had replaced it,
+#   and a full GC can remove its line. Addresses are compared only inside one group. Every refused argument exits 2
 #   before any node is spawned and before anything is written to disk, except a --v8-flags allowlist refusal
 #   (lib/v8flags.sh): it exits 2 after the --version and --v8-options spawns, before anything is written. Spawns: one
-#   `node --version` (a failing one exits 2 before anything is
-#   written), one `node --v8-options` (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS
-#   stripped; a failing one, or one that lists no V8 flag, exits 2 before anything is written), then 2 x runs driver
-#   runs: 2 + 2 x runs in all (8 at --runs 3).
+#   `node --version` (a failing one exits 2 before anything is written), one `node --v8-options` (NODE_OPTIONS,
+#   NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped; a failing one, or one that lists no V8
+#   flag, exits 2 before anything is written), then 2 x runs driver runs: 2 + 2 x runs in all (8 at --runs 3).
 # Ref / file mode: --out DIR is required; DIR/stage must be absent or an empty directory (a DIR/stage that is not a
 #   directory exits 2 "--out: DIR/stage exists and is not a directory"). After the --version and --v8-options spawns,
 #   DIR/stage/before and DIR/stage/after each get that side's module as NAME (ref mode: `git cat-file blob <sha>:REL`,
@@ -228,12 +242,19 @@
 # Not detected: a deopt or a dependent-code invalidation of an inlined function counts only for the compiled function
 #   named on the trace line (its caller); on Node 22 every dependency group prints the same reason
 #   (`code dependencies`), so switching between two groups on the same code reads SAME; on Node 22 a full GC between
-#   tier-up and the invalidation can remove the only marking line, so a pair where only one side collects reads DIFF; a
-#   marking line cut inside its first 23 bytes, or with its head lost, leaves no sign; a driver that itself prints
-#   trace-like text (`[bailout` / `[completed compiling ` / `[marking dependent code`) at line start is read as V8 trace
-#   output, and one that prints `[marking dependent code` anywhere in a line can read NO-VERDICT for every fn; a driver
-#   that closes fd 1 and fd 2 (or re-points them) before it deopts or invalidates: V8's trace after that is lost and the
-#   run still exits 0.
+#   tier-up and the invalidation can remove the only marking line, so a pair where only one side collects reads DIFF;
+#   a marking line cut inside its first 23 bytes, or with its head lost, leaves no sign; a driver that itself prints
+#   trace-like text (`[bailout` / `[completed compiling ` / `[marking dependent code`) at line start is read as V8
+#   trace output, and one that prints `[marking dependent code` anywhere in a line can read NO-VERDICT for every fn; a
+#   driver that closes fd 1 and fd 2 (or re-points them) before it deopts or invalidates: V8's trace after that is
+#   lost and the run still exits 0; two closures of one source function, one on MAGLEV and one on TURBOFAN_JS code,
+#   invalidated by one event: the trace does not tell them apart, the MAGLEV record is dropped and the pair can read
+#   SAME; a worker_threads Worker: its records count as the main thread's (the trace has no thread id), and a Worker's
+#   line inside another thread's bailout record is refused; a name that completes V8's own text: a function name, or a
+#   script name (V8 prints a `vm` filename raw after `;;; deoptimize at <`), that forges a complete, balanced begin /
+#   end pair inside a bailout record, or a function name that brings the whole end of the only kind of line V8 prints
+#   it in (a function marked but never compiled, or `[disabled optimization for`), is not excluded and can forge a
+#   record.
 # Not an invalidation (MEASURED on V8 12.4 / 13.6 / 14.6 / 15.6, no marking line): a changed top-level `let` of an ES
 #   module read by optimized code; `sample[0] = 1.5` on an array literal the function returned; a second invalidation of
 #   code already marked (code optimized again is marked again, so one run can hold two). A field representation change
@@ -352,10 +373,43 @@ function snames(s) { return index(s, "<SharedFunctionInfo " fn ">) (opt id ") > 
 function whole(s) {                               # 1 iff s is one whole marking line, of any function
   return s ~ /^\[marking dependent code 0x[0-9a-fA-F]+ <Code [A-Z_]+> \(0x[0-9a-fA-F]+ <SharedFunctionInfo.*>\) \(opt id [0-9]+\) for deoptimization, reason: .*\]$/ && index(substr(s, 24), "[marking dependent code") == 0
 }
-function x(why) { print "X " why }
+function cwhole(s) {                              # 1 iff s is one whole compile line: the exact end V8 gives its kind
+  if (s ~ /^\[(manually )?marking 0x/) return s ~ /^\[(manually )?marking 0x[0-9a-fA-F]+ <JSFunction.* \(sfi = 0x[0-9a-fA-F]+\)> for (optimization to [A-Z_]+, ConcurrencyMode::k[A-Za-z]+(, reason: .*)?|optimized recompilation because --always-turbofan)\]$/
+  if (s ~ /^\[compiling/) return s ~ /^\[compiling method 0x[0-9a-fA-F]+ <JSFunction.* \(sfi = 0x[0-9a-fA-F]+\)> \(target [A-Z_]+\)( OSR)?, mode: ConcurrencyMode::k[A-Za-z]+\]$/
+  if (s ~ /^\[disabled/) return s ~ /^\[disabled optimization for 0x[0-9a-fA-F]+ <SharedFunctionInfo.*>, reason: .*\]$/
+  return s ~ /^\[completed compiling 0x[0-9a-fA-F]+ <JSFunction.* \(sfi = 0x[0-9a-fA-F]+\)> \(target [A-Z_]+\)( OSR)? - took .*\]$/
+}
+# the I records of one event (an unbroken group of marking lines) are held: H = the record, HM = 1 iff MAGLEV, HO =
+# its opt id, HK = its sfi and reason; TOP[HK] = the highest opt id of a TURBOFAN_JS (node 22: TURBOFAN) line of the
+# group. An X met while records are held waits with them, so the records keep the order of their lines
+function x(why) { if (NH > 0) { H[++NH] = "X " why; HM[NH] = 0 } else print "X " why }
+function flush(   i) {                            # the event is over: print it, less each MAGLEV I that newer code replaced
+  for (i = 1; i <= NH; i++) {
+    if (HM[i] && (HK[i] in TOP) && TOP[HK[i]] > HO[i]) continue
+    print H[i]
+  }
+  NH = 0; split("", TOP)
+}
+# V8 marks all code that depends on one change in one go, so any other trace line ends the event. Output that does not
+# start with `[` (a marker, a `;;;` line, glued text) does not. Two events with no `[` line between them read as one:
+# no compile lies between them, so the newer code was already there at the first one and the drop is right
+substr($0, 1, 1) == "[" && substr($0, 1, 23) != "[marking dependent code" && NH > 0 { flush() }
+# one bailout record: from its head (at line start or glued) to the next line starting `[bailout end.`. V8 prints
+# function names raw in between, so a `[` line in there can be the text of a name: refused for every fn
+substr($0, 1, 13) == "[bailout end." { if (!OPEN) { x("bailout: end line without a begin line"); next } OPEN = 0 }
+OPEN && substr($0, 1, 1) == "[" { x("bailout: trace line inside a bailout record"); next }
+/\[bailout \(kind: / { OPEN = 1 }
 # run evidence, not a flag name (V8 implications can override --no-concurrent-recompilation): a compile job V8 ran off the
 # main thread makes the deopt trace a race. Only the compile line: V8 prints `[marking ...` with kConcurrent on every run
 substr($0, 1, 18) == "[compiling method " && index($0, ", mode: ConcurrencyMode::kConcurrent") > 0 { x("background compile (--no-concurrent-recompilation overridden by a V8 flag implication)"); next }
+# a compile line whose function name holds a line break or a second ` (sfi = ` can have forged lines around it:
+# refused for every fn. A cut `[completed compiling ` line naming fn falls through: the rule at the end names what is
+# wrong with it
+/^\[(marking|manually marking|compiling method|completed compiling|disabled optimization for) 0x/ {
+  p = index($0, " (sfi = ")
+  if (p > 0 && index(substr($0, p + 8), " (sfi = ") > 0) { x("compile: a second (sfi = in the line"); next }
+  if (!cwhole($0) && !(substr($0, 1, 21) == "[completed compiling " && names($0))) { x("compile: torn trace line"); next }
+}
 # a torn `[bailout (kind: ` head glued after other output (Q-B61-DD-GLUE; a `[bailout end. ..` prefix counts, and a second
 # head after it is torn too, Q-B61-DD-TORN2): it names no fn, so it is refused for every fn; a glued WHOLE bailout line
 # falls through to the rule below (names fn: "trace text not at line start"; else dropped)
@@ -376,18 +430,20 @@ p == 1 && snames($0) {
   if (p == 0 || t !~ /^[A-Z_]+$/) { x("marking: code kind"); next }
   s = substr(s, p + 1)
   if (!match(s, /^ \(0x[0-9a-fA-F]+ <SharedFunctionInfo /)) { x("marking: malformed function"); next }
-  s = substr(s, RLENGTH + 1)
+  a = substr(s, 3, RLENGTH - 23); s = substr(s, RLENGTH + 1)
   if (index(s, fn ">) (opt id ") != 1) { x("marking: function name"); next }
   s = substr(s, length(fn) + 12)
   if (!match(s, /^[0-9]+\)/)) { x("marking: opt id"); next }
-  s = substr(s, RLENGTH + 1)
+  o = substr(s, 1, RLENGTH - 1) + 0; s = substr(s, RLENGTH + 1)
   if (index(s, " for deoptimization, reason: ") != 1) { x("marking: no for-deoptimization text"); next }
   r = substr(s, 30)
   if (substr(r, length(r)) != "]") { x("marking: text after the reason"); next }
   r = substr(r, 1, length(r) - 1)
   if (r == "" || index(r, "\t") > 0) { x("marking: empty reason or a tab"); next }
   if (index(r, "\r") > 0 || index(r, "[") > 0 || index(r, "]") > 0) { x("marking: CR or bracket in the reason"); next }
-  print "I " fn "@" t "\t" r; next
+  H[++NH] = "I " fn "@" t "\t" r; HM[NH] = (t == "MAGLEV"); HO[NH] = o; HK[NH] = a SUBSEP r
+  if ((t == "TURBOFAN_JS" || t == "TURBOFAN") && (!(HK[NH] in TOP) || o > TOP[HK[NH]])) TOP[HK[NH]] = o
+  next
 }
 # a line naming fn that is not a line-start `[completed compiling ` / `[bailout` line: X when it carries such text
 substr($0, 1, 21) != "[completed compiling " && substr($0, 1, 8) != "[bailout" {
@@ -431,6 +487,7 @@ substr($0, 1, 21) == "[completed compiling " {
   else if (r !~ /^ - took .*\]$/) { x("completed compiling: after target"); next }
   print "E " fn "@" t; next
 }
+END { flush() }
 '
 
 # cold path, REPORTED tier (run 1 of one side, after the verdict lines; never part of the verdict): -v fn side,
@@ -540,40 +597,13 @@ KEEP_AWK='/^\[/ || index($0, "[bailout") > 0 || index($0, "[completed compiling"
 # shellcheck disable=SC2016
 KEEP_AWK+=' || index($0, "[marking dependent code") > 0'
 # ... and, for the REPORTED tier section only (TIER_AWK), a `;;; deoptimize at` line and a @@LITE-MARK line. A line
-# kept only by this clause neither starts with `[` nor holds trace text: DEOPT_AWK prints nothing for it (and keeps no
-# state across lines), so the records of every run are the same as without the clause
+# kept only by this clause neither starts with `[` nor holds trace text: DEOPT_AWK prints nothing for it, and it
+# neither ends an event nor opens or closes a bailout record, so the records of every run are the same as without the
+# clause
 # shellcheck disable=SC2016
 KEEP_AWK+=' || index($0, ";;; deoptimize at ") > 0 || index($0, "@@LITE-MARK") > 0'
 ST_RE='^@ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)$'
 
-# one run's records -> the same lines in order, less every `I <fn>@MAGLEV<TAB><reason>` whose run also holds an
-# `I <fn>@TURBOFAN_JS` (node 22: TURBOFAN) with the same fn and reason: a GC may free the replaced MAGLEV code before
-# the invalidation, so that record is there on one side only
-# shellcheck disable=SC2016
-ONESIDE_AWK='
-function parse(s,   t, a) {                       # 1 iff s is `I <fn>@<KIND><TAB><reason>`: sets FN KIND WHY
-  if (substr(s, 1, 2) != "I ") return 0
-  s = substr(s, 3); t = index(s, "\t"); if (t == 0) return 0
-  WHY = substr(s, t + 1); s = substr(s, 1, t - 1)
-  for (a = length(s); a > 0 && substr(s, a, 1) != "@"; a--) ;
-  if (a == 0) return 0
-  FN = substr(s, 1, a - 1); KIND = substr(s, a + 1); return 1
-}
-{ L[NR] = $0; if (parse($0) && (KIND == "TURBOFAN_JS" || KIND == "TURBOFAN")) TOP[FN SUBSEP WHY] = 1 }
-END {
-  for (n = 1; n <= NR; n++) {
-    if (parse(L[n]) && KIND == "MAGLEV" && ((FN SUBSEP WHY) in TOP)) continue
-    print L[n]
-  }
-}
-'
-# oneside RECORDS (one run): sets ONE, the records through ONESIDE_AWK. No I record -> the same text, nothing spawned.
-# Called as a plain command, never in a condition: a failing awk ends the script (set -e, NO-VERDICT)
-oneside() {
-  ONE=$1
-  if [[ "$1" != "I "* && "$1" != *$'\n'"I "* ]]; then return 0; fi
-  ONE=$(printf '%s\n' "$1" | awk "$ONESIDE_AWK")
-}
 # the one I render of nc_ms and d_ms: "<unit><TAB>dep-invalidate (<reason>)"
 # shellcheck disable=SC2016
 I_AWK='/^I /{ s = substr($0, 3); p = index(s, "\t"); print substr(s, 1, p) "dep-invalidate (" substr(s, p + 1) ")"; next }'
@@ -581,7 +611,7 @@ I_AWK='/^I /{ s = substr($0, 3); p = index(s, "\t"); print substr(s, 1, p) "dep-
 nc_ms() { printf '%s\n' "$1" | awk "$I_AWK"' /^E /{ print substr($0, 3) "\tcompiled"; next } /^D /{ print substr($0, 3) }' | multiset; }
 # records -> the verdict multiset (D and I), MSDIFF_AWK input
 d_ms() { printf '%s\n' "$1" | awk "$I_AWK"' /^D /{ print substr($0, 3) }' | multiset; }
-# one run's records, after oneside -> "<e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s), <i> invalidation(s)"
+# one run's records -> "<e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s), <i> invalidation(s)"
 counts() {
   local e d n u
   e=$(printf '%s\n' "$1" | grep -c '^E ' || true); d=$(printf '%s\n' "$1" | grep -c '^D ' || true)
@@ -628,16 +658,15 @@ judge() {
   JV=OK
 }
 
-# diff_fn FN: one fn, from RCB/RCA (driver exits) and TXB/TXA (the kept lines of run k, KEEP_AWK, at index k-1): records per
-# run (oneside), judge() each side, then compare the run-1 D and I multisets. Prints the fn's lines, sets FV and folds it into VERDICT.
+# diff_fn FN: one fn, from RCB/RCA (driver exits) and TXB/TXA (the kept lines of run k, KEEP_AWK, at index k-1):
+# records per run, judge() each side, then compare the run-1 D and I multisets. Prints the fn's lines, sets FV and
+# folds it into VERDICT.
 diff_fn() {
   local fn="$1" VB VA WB WA MSB MSA DB DA l i
   local -a RECB RECA
   for ((i = 0; i < ${#TXB[@]}; i++)); do
     RECB[$i]=$(printf '%s\n' "${TXB[$i]}" | awk -v fn="$fn" "$DEOPT_AWK")
     RECA[$i]=$(printf '%s\n' "${TXA[$i]}" | awk -v fn="$fn" "$DEOPT_AWK")
-    oneside "${RECB[$i]}"; RECB[i]=$ONE
-    oneside "${RECA[$i]}"; RECA[i]=$ONE
   done
   JRC=("${RCB[@]}"); JREC=("${RECB[@]}"); judge "$fn"; VB=$JV; WB=$JWHY
   JRC=("${RCA[@]}"); JREC=("${RECA[@]}"); judge "$fn"; VA=$JV; WA=$JWHY
@@ -685,7 +714,7 @@ tier_fn() {
 # ---------------------------------------------------------------------------------------------
 self_test() {
   local d old got x rc fails=0 oks=0 REPORT=/dev/null VERDICT FV JV JWHY
-  local T_DEOPT T_MONO DUMP E9 D10 P ED GE GD OSRC OSR LZM LZ MK22 MKM TM TM2 GM MT MM MR EM ONE
+  local T_DEOPT T_MONO DUMP E9 D10 P ED BEND DO GE GD OSRC OSR LZM LZ MK22 MKM TM TM2 GM MT MM MR EM
   local -a RCB RCA TXB TXA JRC JREC
   d=$(mktemp -d) || { echo "FAIL self-test: mktemp -d"; echo; echo "self-test: 1 check(s) FAILED"; return 1; }
   # the temp dir goes on every exit path: this trap saves $?, turns set -e off FIRST (so neither a failing rm nor restoring
@@ -741,6 +770,8 @@ EOF
   T_DEOPT=${T_DEOPT%$'\n'}
   E9=$(printf '%s\n' "$T_DEOPT" | sed -n 9p); D10=$(printf '%s\n' "$T_DEOPT" | sed -n 10p)
   T_MONO=$(printf '%s\n' "$T_DEOPT" | sed -n 1,9p); DUMP=$(printf '%s\n' "$T_DEOPT" | sed -n 11,33p); ED="$E9"$'\n'"$D10"
+  BEND="${T_DEOPT##*$'\n'}"; DO="${D10//JSFunction add /JSFunction other }"   # the end line of a bailout record; a bailout of other
+  jn() { local IFS=$'\n'; printf '%s' "$*"; }     # LINE.. -> the lines joined
   GE='[completed compiling 0x1d9b12236109 <JSFunction get value (sfi = 0x120d8965ca39)> (target TURBOFAN_JS) - took 0.009, 0.330, 0.004 ms]'
   GD='[bailout (kind: deopt-eager, reason: out of bounds): begin. deoptimizing 0x1d9b12236109 <JSFunction get value (sfi = 0x120d8965ca39)>, 0x129b68535e01 <Code TURBOFAN_JS>, opt id 2, bytecode offset 0, deopt exit 3, FP to SP delta 32, caller SP 0x00016d1ad0b8, pc 0x000117b02608]'
   OSRC='[compiling method 0x173a526b5be1 <JSFunction loopFn (sfi = 0x3a0106c9c9b1)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]'
@@ -752,8 +783,11 @@ EOF
   MK22='[marking dependent code 0x01b0c16ca7f1 <Code TURBOFAN> (0x2e6b61031ed1 <SharedFunctionInfo target>) (opt id 0) for deoptimization, reason: code dependencies]'
   MKM='[marking dependent code 0x396764c82e29 <Code MAGLEV> (0x2a3fea7361f1 <SharedFunctionInfo target>) (opt id 2) for deoptimization, reason: dependent prototype chain changed]'
   TM="${LZM%%49055ca99*}"; TM2="[marking dependent code 0x1 <Code TURBOFAN_JS> (0x$LZM"
-  # add's marking lines: TURBOFAN_JS, MAGLEV, TURBOFAN_JS with another reason; add's MAGLEV compile line
-  MT="${LZM//lazyFn/add}"; MM="${MT/TURBOFAN_JS/MAGLEV}"; MR="${MT/dependent prototype chain/field type constness}"; EM="${E9/TURBOFAN_JS)/MAGLEV)}"
+  # one event of node v26.8.2 (a function on MAGLEV, then on TURBOFAN_JS code; renamed add): MT (opt id 3), then MM
+  # (opt id 2). MR: MT with another reason. EM: add's MAGLEV compile line
+  MT='[marking dependent code 0x1544922b5f39 <Code TURBOFAN_JS> (0x2e9f7fd5c6c1 <SharedFunctionInfo add>) (opt id 3) for deoptimization, reason: dependent prototype chain changed]'
+  MM='[marking dependent code 0x1544922b5d29 <Code MAGLEV> (0x2e9f7fd5c6c1 <SharedFunctionInfo add>) (opt id 2) for deoptimization, reason: dependent prototype chain changed]'
+  MR="${MT/dependent prototype chain/field type constness}"; EM="${E9/TURBOFAN_JS)/MAGLEV)}"
 
   # --- DEOPT_AWK: records ---
   check "records: trace-deopt fn=add -> exactly 'E add@TURBOFAN_JS' and 'D add@TURBOFAN_JS<TAB>deopt-eager (not a Smi)'" \
@@ -776,13 +810,13 @@ EOF
     "$(rec 'get value' "$GE"$'\n'"$GD")" "E get value@TURBOFAN_JS;D get value@TURBOFAN_JS|deopt-eager (out of bounds);"
   check "records: an OSR compile -> 'E loopFn@MAGLEV-OSR' (the compiling-method line gives none)" "$(rec loopFn "$OSRC"$'\n'"$OSR")" "E loopFn@MAGLEV-OSR;"
   check "records: a lazy deopt keeps a reason with parens; the marking-dependent-code line gives its I (records in line order, both orders)" \
-    "$(rec lazyFn "$LZM"$'\n'"$LZ")#$(rec lazyFn "$LZ"$'\n'"$LZM")" \
+    "$(rec lazyFn "$LZM"$'\n'"$LZ")#$(rec lazyFn "$LZ"$'\n'"$BEND"$'\n'"$LZM")" \
     "I lazyFn@TURBOFAN_JS|dependent prototype chain changed;D lazyFn@TURBOFAN_JS|deopt-lazy ((unknown));#D lazyFn@TURBOFAN_JS|deopt-lazy ((unknown));I lazyFn@TURBOFAN_JS|dependent prototype chain changed;"
   check "records: trace text glued after driver output, naming fn -> X 'trace text not at line start' (not naming fn -> none)" \
-    "$(rec add "....$D10"$'\n'"[progress]$E9")#$(rec add "....${D10//JSFunction add /JSFunction addX }")" \
+    "$(rec add "....$D10"$'\n'"$BEND"$'\n'"[progress]$E9")#$(rec add "....${D10//JSFunction add /JSFunction addX }")" \
     "X trace text not at line start;X trace text not at line start;#"
   check "records: a bailout with an empty reason or a tab in it -> X 'bailout: empty reason or a tab'" \
-    "$(rec add "${D10/not a Smi/}"$'\n'"${D10/not a Smi/not$'\t'a Smi}")" "X bailout: empty reason or a tab;X bailout: empty reason or a tab;"
+    "$(rec add "${D10/not a Smi/}"$'\n'"$BEND"$'\n'"${D10/not a Smi/not$'\t'a Smi}")" "X bailout: empty reason or a tab;X bailout: empty reason or a tab;"
   check "records: a line starting '[completed compilingX' (no space) naming fn -> X 'completed compiling: no space after the prefix'" \
     "$(rec add "[completed compilingX${E9#'[completed compiling'}")" "X completed compiling: no space after the prefix;"
   check "records: an unparseable bailout naming fn (kind deopt-Eager) -> X naming the kind" \
@@ -790,7 +824,7 @@ EOF
   # a torn bailout (another thread wrote into the line after `deoptimizing `) names no fn: X for every fn. Controls: a
   # whole bailout of another fn, an anonymous whole bailout and `[bailout end.` give none
   check "records: a torn line-start bailout head ('... begin. deoptimizing w') -> X 'bailout: torn trace line'; whole other / anonymous bailouts and '[bailout end. w' -> none" \
-    "$(rec add "$E9"$'\n''[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing w')#$(rec add "${D10//JSFunction add /JSFunction other }"$'\n''[bailout (kind: deopt-eager, reason: x): begin. deoptimizing 0x1 <JSFunction (sfi = 0x1)>, 0x2 <Code TURBOFAN_JS>, opt id 1]'$'\n''[bailout end. w')" \
+    "$(rec add "$E9"$'\n''[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing w')#$(rec add "$DO"$'\n'"$BEND"$'\n''[bailout (kind: deopt-eager, reason: x): begin. deoptimizing 0x1 <JSFunction (sfi = 0x1)>, 0x2 <Code TURBOFAN_JS>, opt id 1]'$'\n''[bailout end. w')" \
     "E add@TURBOFAN_JS;X bailout: torn trace line;#"
   check "records: a torn bailout head glued after driver text ('w[bailout (kind: ... deoptimizing w') -> X 'bailout: torn trace line'; a glued WHOLE bailout of another fn -> none" \
     "$(rec add "$E9"$'\n''w[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing w')#$(rec add "w${D10//JSFunction add /JSFunction other }")" \
@@ -803,7 +837,7 @@ EOF
     "$(rec add "$E9"$'\n'"$TG"$'\n'"$TT")#$(rec add "$E9"$'\n'"w$TG"$'\n'"$TT")" \
     "E add@TURBOFAN_JS;X bailout: torn trace line;#E add@TURBOFAN_JS;X bailout: torn trace line;"
   check "records: a torn bailout head glued after '[bailout end. code_invalidation: invalid', then the fn's tail line -> X 'bailout: torn trace line'; a glued WHOLE bailout of another fn there -> none" \
-    "$(rec add "$E9"$'\n''[bailout end. code_invalidation: invalid[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing '$'\n'"$TT")#$(rec add "[bailout end. code_invalidation: invalid${D10//JSFunction add /JSFunction other }")" \
+    "$(rec add "$E9"$'\n'"$DO"$'\n''[bailout end. code_invalidation: invalid[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing '$'\n'"$TT")#$(rec add "$DO"$'\n'"[bailout end. code_invalidation: invalid$DO")" \
     "E add@TURBOFAN_JS;X bailout: torn trace line;#"
 
   # --- DEOPT_AWK: `[marking dependent code` lines -> I records ---
@@ -823,7 +857,7 @@ EOF
   check "N4b marking: a malformed line naming fn -> X: opt id, no for-deoptimization text, text after the reason (' x', CR), empty reason or a tab, CR or bracket in the reason (CR, '[', ']')" \
     "$(rec lazyFn "${LZM/opt id 2/opt id x}"$'\n'"${LZM/for deoptimization/for optimization}"$'\n'"$LZM x"$'\n'"$LZM"$'\r')$(rec lazyFn "${LZM/dependent prototype chain changed/}"$'\n'"${LZM/chain changed/chain$'\t'changed}"$'\n'"${LZM/chain changed/chain$'\r'changed}"$'\n'"${LZM/chain changed/chain [changed}"$'\n'"${LZM/chain changed/chain ]changed}")" \
     "X marking: opt id;X marking: no for-deoptimization text;X marking: text after the reason;X marking: text after the reason;X marking: empty reason or a tab;X marking: empty reason or a tab;X marking: CR or bracket in the reason;X marking: CR or bracket in the reason;X marking: CR or bracket in the reason;"
-  x="$TM"$'\n'"$TM2"$'\n'"w$TM"$'\n'"[bailout end. code_invalidation: invalid$TM"$'\n'"${LZM%%zyFn>*}"$'\n'"w${LZM%%zyFn>*}${LZM/lazyFn/other}"
+  x="$TM"$'\n'"$TM2"$'\n'"w$TM"$'\n'"${DO/other/third}"$'\n'"[bailout end. code_invalidation: invalid$TM"$'\n'"${LZM%%zyFn>*}"$'\n'"w${LZM%%zyFn>*}${LZM/lazyFn/other}"
   check "N5 marking: a torn line (cut short, before a second head, glued after 'w' and after '[bailout end. ..', cut inside the name, that cut glued before a whole line of other) -> X 'marking: torn trace line' for fn and for any other fn; a malformed line of fn -> the same X for any other fn" \
     "$(rec lazyFn "$x")#$(rec other "$x")#$(rec other "$LZM x")" \
     "X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;#X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;X marking: torn trace line;#X marking: torn trace line;"
@@ -831,10 +865,57 @@ EOF
     "$(rec lazyFn "....$LZM")#$(rec other "....$LZM")#$(krec lazyFn "....$LZM"$'\n'$'\r'"$LZM")#$({ printf '\000'; printf '%s\n' "$LZM"; } | tr '\000' '?' | awk "$KEEP_AWK" | awk -v fn=lazyFn "$DEOPT_AWK" | tr '\t\n' '|;')#$(rec add "${LZM%]}$D10]")" \
     "X trace text not at line start;##X trace text not at line start;X trace text not at line start;#X trace text not at line start;#X trace text not at line start;"
 
+  # --- DEOPT_AWK: function names that hold line breaks or trace text (V8 prints a name raw) ---
+  local A1='0x187fe4ab2b61' N='line one'$'\n''line two (sfi = 0x1f360b4f6469)' Z MC MN CM CC DIS y
+  # node v26.8.2 compile lines of a function named "line one<LF>line two"; Z: a plain name; MC marking, MN manually
+  # marking, CM compiling, CC completed compiling, DIS disabled optimization, each with the name text N in it
+  Z='zed (sfi = 0x1f360b4f6469)'
+  MC="[marking $A1 <JSFunction $N> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]"
+  MN="[manually marking $A1 <JSFunction $N> for optimization to TURBOFAN_JS, ConcurrencyMode::kSynchronous]"
+  CM="[compiling method $A1 <JSFunction $N> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]"
+  CC="[completed compiling $A1 <JSFunction $N> (target TURBOFAN_JS) - took 0.000, 0.083, 0.000 ms]"
+  DIS='[disabled optimization for 0x3cf763a5c749 <SharedFunctionInfo poke>, reason: Optimization is always disabled]'
+  got=""; for x in "$MC" "$MN" "$CM" "$CC"; do got="$got$(rec add "$x")$(rec zz "$x")#$(rec add "${x/"$N"/$Z}")#"; done
+  check "Y1 names: a line break in the name cuts a marking / manually marking / compiling / completed compiling line -> X 'compile: torn trace line' for every fn; the same lines with a plain name -> none" "$got" \
+    "X compile: torn trace line;X compile: torn trace line;##X compile: torn trace line;X compile: torn trace line;##X compile: torn trace line;X compile: torn trace line;##X compile: torn trace line;X compile: torn trace line;##"
+  got=""; for x in "$MC" "$MN" "$CM" "$CC"; do got="$got$(rec add "${x/"$N"/a (sfi = 0x1)> $Z}")"; done
+  check "Y2 names: a second ' (sfi = ' in a whole compile line -> X 'compile: a second (sfi = in the line' (the four kinds; also a completed compiling line naming fn); fn's whole line -> its E" \
+    "$got#$(rec add "${E9/add (/add (sfi = 0x1)> b (}")#$(rec add "$E9")" \
+    "X compile: a second (sfi = in the line;X compile: a second (sfi = in the line;X compile: a second (sfi = in the line;X compile: a second (sfi = in the line;#X compile: a second (sfi = in the line;#E add@TURBOFAN_JS;"
+  # a name that brings the whole end of a compiling line, a line break and a forged line of add
+  x="zed (sfi = 0x1)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]"$'\n'"$MT"$'\n'"b (sfi = 0x2)"
+  check "Y3 names: a name ending as a compiling line ends passes there and is X 'compile: torn trace line' in its completed compiling and marking lines" \
+    "$(rec add "${CM/"$N"/$x}")#$(rec add "${CC/"$N"/$x}")#$(rec add "${MN/"$N"/$x}")" \
+    "I add@TURBOFAN_JS|dependent prototype chain changed;#X compile: torn trace line;I add@TURBOFAN_JS|dependent prototype chain changed;#X compile: torn trace line;I add@TURBOFAN_JS|dependent prototype chain changed;"
+  x="${E9/(target TURBOFAN_JS)/(target turbofan)}"
+  check "Y4 names: a completed compiling line that is not whole -> its own X for the fn it names ('completed compiling: target'), 'compile: torn trace line' for any other" \
+    "$(rec add "$x")#$(rec zz "$x")" "X completed compiling: target;#X compile: torn trace line;"
+  got=""; for x in "$D10" "$MT" "$E9" "[generalizing]x"; do got="$got$(rec add "$(jn "$DO" "$x")")"; done
+  got="$got#"; for x in "$D10" "$MT" "$E9" "[generalizing]x"; do got="$got$(rec add "$(jn "$DO" "$BEND" "$x")")"; done
+  check "Y5 names: a bailout, marking, completed compiling or other '[' line inside the bailout record of other -> X 'bailout: trace line inside a bailout record'; after its end line -> fn's D, I, E, none" "$got" \
+    "X bailout: trace line inside a bailout record;X bailout: trace line inside a bailout record;X bailout: trace line inside a bailout record;X bailout: trace line inside a bailout record;#D add@TURBOFAN_JS|deopt-eager (not a Smi);I add@TURBOFAN_JS|dependent prototype chain changed;E add@TURBOFAN_JS;"
+  # the name of a value in the frame dump of other forges an end line and a marking line: the real end line is
+  # unpaired
+  x=$(jn "$DO" "      2: 0x1 ; x2 0x1 <JSFunction a" "[bailout end. x, took 1 ms]" "$MT" "b (sfi = 0x2)>" "$BEND")
+  check "Y6 names: a '[bailout end.' line with no open record -> X 'bailout: end line without a begin line' (alone; a forged end line inside a record); three runs' output in one, driver lines between -> none" \
+    "$(rec add "$BEND")#$(rec add "$x")#$(rec other "$(jn "$T_DEOPT" "out 1" "out 2" "$T_DEOPT" "$T_MONO" "$T_DEOPT")")#$(rec add "$(jn "$T_DEOPT" "out 1" "out 2" "$T_MONO" "$T_DEOPT")")" \
+    "X bailout: end line without a begin line;#I add@TURBOFAN_JS|dependent prototype chain changed;X bailout: end line without a begin line;##E add@TURBOFAN_JS;D add@TURBOFAN_JS|deopt-eager (not a Smi);E add@TURBOFAN_JS;E add@TURBOFAN_JS;D add@TURBOFAN_JS|deopt-eager (not a Smi);"
+  # text before the end line: V8 prints a record in one go, so only another thread can put it there
+  check "Y7 names: a whole head glued after driver text, or after an end line, opens a record -> X for fn's line inside it; closed first -> fn's E; text glued before the end line leaves the record open -> X" \
+    "$(rec add "$(jn "....$DO" "$MT")")#$(rec add "$(jn "$DO" "$BEND$DO" "$MT")")#$(rec add "$(jn "....$DO" "$DUMP" "$BEND" "$E9")")#$(rec add "$(jn "$DO" "....$BEND" "$E9")")" \
+    "X bailout: trace line inside a bailout record;#X bailout: trace line inside a bailout record;#E add@TURBOFAN_JS;#X bailout: trace line inside a bailout record;"
+  got=""; for x in 'ul > li ' 'a [b] c ' '[Symbol.iterator] ' ''; do got="$got$(rec add "$(for y in "$MC" "${MC/ for optimization to MAGLEV*/ for optimized recompilation because --always-turbofan]}" "$MN" "$CM" "$CC" "${CM/), mode/) OSR, mode}" "${CC/) - took/) OSR - took}" "${DO/other /$x}" "$BEND"; do printf '%s\n' "${y/"$N"/$x(sfi = 0x1f360b4f6469)}"; done)")"; done
+  check "Y8 names: no X for functions named 'ul > li', 'a [b] c', '[Symbol.iterator]' or nothing: their marking, compiling, completed compiling (OSR too), bailout and end lines -> none; fn's E after them" \
+    "$got$(rec add "$E9")" "E add@TURBOFAN_JS;"
+  # V8 may never compile such a function: no other line shows the line break in its name
+  check "Y9 names: a line break in the name of a '[disabled optimization for' line, then a forged compile line of add -> X 'compile: torn trace line' for every fn; a whole line -> none" \
+    "$(rec add "${DIS/poke/a$'\n'$E9$'\n'b}")#$(rec zz "${DIS/poke/a$'\n'$E9$'\n'b}")#$(rec add "$DIS")" \
+    "X compile: torn trace line;E add@TURBOFAN_JS;#X compile: torn trace line;#"
+
   # --- judge: one side, from JRC (driver exits) and JREC (records per run) ---
   local R_ED R_E R_X R_E2 R_D2
   R_ED=$(rec add "$ED" | tr '|;' '\t\n'); R_E=$(rec add "$E9" | tr '|;' '\t\n'); R_X=$(rec add "${D10/deopt-eager/deopt-Eager}" | tr '|;' '\t\n')
-  R_E2=$(rec add "$ED"$'\n'"${E9/TURBOFAN_JS)/MAGLEV)}" | tr '|;' '\t\n'); R_D2=$(rec add "$E9"$'\n'"${D10/not a Smi/wrong map}" | tr '|;' '\t\n')
+  R_E2=$(rec add "$ED"$'\n'"$BEND"$'\n'"${E9/TURBOFAN_JS)/MAGLEV)}" | tr '|;' '\t\n'); R_D2=$(rec add "$E9"$'\n'"${D10/not a Smi/wrong map}" | tr '|;' '\t\n')
   JRC=(0 0 0); JREC=("$R_ED" "$R_ED" "$R_ED"); judge add
   check "judge: 3 identical runs with E + D -> OK" "$JV|$JWHY" "OK|"
   JRC=(0 3 0); judge add
@@ -855,16 +936,29 @@ EOF
   check "judge: no E and no D in run 1 -> the guard" "$JV|$JWHY" \
     "NO-VERDICT|no optimized compile of 'add' in run 1 (no E and no D record: never optimized, inlined only, or no such name)"
 
-  # --- I records: oneside, then judge (orphan, null control) ---
+  # --- I records: the same-event drop, then judge (orphan, null control) ---
   recs() { rec "$1" "$2" | tr '|;' '\t\n'; }
-  one() { oneside "$(recs "$1" "$2")"; printf '%s\n' "$ONE" | tr '\t\n' '|;'; }
   local R_I R_EI
   R_I=$(recs add "$MT"); R_EI=$(recs add "$E9"$'\n'"$MT")
-  check "I1 oneside: a MAGLEV I goes only beside a TURBOFAN_JS / TURBOFAN I of the same reason; alone or beside another reason it stays; E, D, X and their order stay ('get value' and an '@' in a reason too)" \
-    "$(one add "$MM"$'\n'"$MT")#$(one add "$MM"$'\n'"$MM"$'\n'"$MT")#$(one add "$MM"$'\n'"${MT/TURBOFAN_JS/TURBOFAN}")#$(one add "$MM"$'\n'"$MR")#$(one add "$MM")#$(one add "$EM"$'\n'"$MM"$'\n'"$D10"$'\n'"${D10/deopt-eager/deopt-Eager}"$'\n'"$MT"$'\n'"$E9")#$(one 'get value' "$GE"$'\n'"${GM/TURBOFAN_JS/MAGLEV}"$'\n'"${GD/out of bounds/a @ b}"$'\n'"$GM")#$(one add "${MM/MAGLEV/MAGLEV_X}"$'\n'"$MT"$'\n'"$MM")#$(one add "$MM"$'\n'"${MT/TURBOFAN_JS/TURBOFAN_X}"$'\n'"${MT/ changed/ moved}")" \
-    "I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN|dependent prototype chain changed;#I add@MAGLEV|dependent prototype chain changed;I add@TURBOFAN_JS|field type constness changed;#I add@MAGLEV|dependent prototype chain changed;#E add@MAGLEV;D add@TURBOFAN_JS|deopt-eager (not a Smi);X bailout: kind 'deopt-Eager';I add@TURBOFAN_JS|dependent prototype chain changed;E add@TURBOFAN_JS;#E get value@TURBOFAN_JS;D get value@TURBOFAN_JS|deopt-eager (a @ b);I get value@TURBOFAN_JS|dependent prototype chain changed;#I add@MAGLEV_X|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain changed;#I add@MAGLEV|dependent prototype chain changed;I add@TURBOFAN_X|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain moved;"
+  # V8 puts the newest code first; the other order is here so that the rule cannot depend on it
+  got=$(rec add "$(jn "$MT" "$MM")")$(rec add "$(jn "$MM" "$MT")")$(rec add "$(jn "$MT" "$MM" "${MM/opt id 2/opt id 1}")")
+  got="$got#$(rec add "$(jn "${MT/TURBOFAN_JS/TURBOFAN}" "$MM")")$(rec 'get value' "$(jn "${MT/add/get value}" "${MM/add/get value}")")"
+  got="$got#$(rec add "$(jn "${MT/chain changed/@ x}" "${MM/chain changed/@ x}")")$(rec add "$(jn "${MT/opt id 3/opt id 10}" "${MM/opt id 2/opt id 9}")")#$(rec add "$(jn "$MT" "${MT/opt id 3/opt id 1}" "$MM")")"
+  check "O1 event: a MAGLEV I goes when its marking group holds a TURBOFAN_JS / TURBOFAN line of the same sfi and reason with a higher opt id (both orders, two MAGLEV lines, 'get value', an '@' in the reason, 10 above 9)" "$got" \
+    "I add@TURBOFAN_JS|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN|dependent prototype chain changed;I get value@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype @ x;I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;I add@TURBOFAN_JS|dependent prototype chain changed;"
+  got=""; for x in "${MT/opt id 3/opt id 2}" "${MT/opt id 3/opt id 1}" "${MT/5c6c1/5c751}" "$MR" "${MT/TURBOFAN_JS/TURBOFAN_X}"; do got="$got#$(rec add "$(jn "$x" "$MM")" | tr ';' '\n' | cut -d'|' -f1 | tr '\n' ';')"; done
+  check "O2 event: a MAGLEV I stays beside a TURBOFAN_JS line of an equal or lower opt id, another sfi or another reason, beside TURBOFAN_X, and alone; a MAGLEV_X I stays" \
+    "$got#$(rec add "$MM")#$(rec add "$(jn "$MT" "${MM/MAGLEV/MAGLEV_X}")")" \
+    "#I add@TURBOFAN_JS;I add@MAGLEV;#I add@TURBOFAN_JS;I add@MAGLEV;#I add@TURBOFAN_JS;I add@MAGLEV;#I add@TURBOFAN_JS;I add@MAGLEV;#I add@TURBOFAN_X;I add@MAGLEV;#I add@MAGLEV|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;I add@MAGLEV_X|dependent prototype chain changed;"
+  got="$(rec zz "$(jn "${MM/add/zz}" "$(printf '%s\n' "$T_DEOPT" | sed -n 7,9p)" "${MT/add/zz}")")#$(rec zz "$(jn "${MM/add/zz}" "$DO" "$BEND" "${MT/add/zz}")")"
+  got="$got#$(rec add "$(jn "$MT" "${MT/add/other}" "$MM")")#$(rec add "$(jn "$MT" "@@LITE-MARK op 1" "            ;;; deoptimize at <file:///a.js:1:1>" "w" "$MM")")#$(rec add "$(jn "$MT" "$DO" "$BEND" "$MM")")"
+  check "O3 event: the compile lines of any fn, or a whole bailout, end a marking group (two events: both I stay); another fn's marking line, a marker, a ';;;' line or driver text does not" "$got" \
+    "I zz@MAGLEV|dependent prototype chain changed;I zz@TURBOFAN_JS|dependent prototype chain changed;#I zz@MAGLEV|dependent prototype chain changed;I zz@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;#I add@TURBOFAN_JS|dependent prototype chain changed;I add@MAGLEV|dependent prototype chain changed;"
+  check "O4 event: the records keep the order of their lines (E, I, an X between two I, I, D, I, E, I at the end of the output)" \
+    "$(rec add "$(jn "$EM" "$MM" "$MT x" "w$E9" "$MR" "$D10" "$BEND" "$MM" "$E9" "$MT")" | tr ';' '\n' | cut -d'|' -f1 | tr '\n' ';')#$(rec add "$(jn "$MT" "$MM" "$E9" "$MT" "$MT x")" | tr ';' '\n' | cut -d'|' -f1 | tr '\n' ';')" \
+    "E add@MAGLEV;I add@MAGLEV;X marking: text after the reason;X trace text not at line start;I add@TURBOFAN_JS;D add@TURBOFAN_JS;I add@MAGLEV;E add@TURBOFAN_JS;I add@TURBOFAN_JS;#I add@TURBOFAN_JS;E add@TURBOFAN_JS;I add@TURBOFAN_JS;X marking: text after the reason;"
   JRC=(0 0); JREC=("$R_I" "$R_I"); judge add; got="$JV|$JWHY"
-  x=$(recs add "${D10/not a Smi/not E add}"$'\n'"$MT"); JREC=("$x" "$x"); judge add
+  x=$(recs add "${D10/not a Smi/not E add}"$'\n'"$BEND"$'\n'"$MT"); JREC=("$x" "$x"); judge add
   check "I2 judge: an I and no E in run 1 (I alone; D + I) -> NO-VERDICT 'invalidation of 'add' without an optimized compile in run 1'" "$got#$JV|$JWHY" \
     "NO-VERDICT|invalidation of 'add' without an optimized compile in run 1#NO-VERDICT|invalidation of 'add' without an optimized compile in run 1"
   JREC=("$R_I"$'\n'"$R_X" "$R_I"$'\n'"$R_X"); judge add; got="$JV|$JWHY"
@@ -905,7 +999,7 @@ EOF
     "$FV|$VERDICT|$(grep -c -e '^  add: NO-VERDICT -- before: null control: run 3 differs from run 1 ' "$d/dj.out" || true)|$(grep -c -e ' -- after: ' "$d/dj.out" || true)" \
     "NO-VERDICT|NO-VERDICT|1|0"
   # judge stubbed OK (in a subshell): runs 2 differ from runs 1, so only a verdict read from run 1 says SAME 1 | 1
-  RCB=(0 0); RCA=(0 0); TXB=("$ED" "$E9"); TXA=("$ED" "$ED"$'\n'"$D10")
+  RCB=(0 0); RCA=(0 0); TXB=("$ED" "$E9"); TXA=("$ED" "$ED"$'\n'"$BEND"$'\n'"$D10")
   ( judge() { JV=OK; JWHY=""; }
     VERDICT=SAME; diff_fn add >"$d/dj.out"; printf '%s|%s' "$FV" "$VERDICT" >"$d/s2" )
   check "diff_fn: the verdict multisets are read from run 1 (judge stubbed OK; run 2 has 0 | 2 deopts)" \
@@ -925,7 +1019,7 @@ EOF
   dj3() { TXB=("$1" "$1" "$1"); TXA=("$2" "$2" "$2"); VERDICT=SAME; diff_fn add >"$d/dj.out"; got="$FV|$VERDICT|$(grep -c -e '^    before=' "$d/dj.out" || true)"; }
   i5() { got="$got|$(djhas '  add: before 2 optimized compile(s) [add@MAGLEV x1, add@TURBOFAN_JS x1], 0 deopt(s), 1 invalidation(s)')|$(djhas '  add: after  2 optimized compile(s) [add@MAGLEV x1, add@TURBOFAN_JS x1], 0 deopt(s), 1 invalidation(s)')|$(djhas '  add: SAME -- identical deopt multiset (before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 1 invalidation(s))')"; }
   dj3 "$EM"$'\n'"$E9"$'\n'"$MM"$'\n'"$MT" "$EM"$'\n'"$E9"$'\n'"$MT"; i5; x=$got
-  dj3 "$EM"$'\n'"$E9"$'\n'"$MT" "$EM"$'\n'"$E9"$'\n'"$MM"$'\n'"$MT"; i5
+  dj3 "$EM"$'\n'"$E9"$'\n'"$MT" "$EM"$'\n'"$E9"$'\n'"$MT"$'\n'"$MM"; i5
   check "I5 diff_fn: a MAGLEV I beside its TURBOFAN_JS I on one side only (a GC freed the MAGLEV code on the other), both orders -> SAME" "$x#$got" "SAME|SAME|0|1|1|1#SAME|SAME|0|1|1|1"
   dj3 "$EM"$'\n'"$MM" "$EM"
   check "I6 diff_fn: a MAGLEV I with no TURBOFAN_JS I, before only -> DIFF, 'before=1 after=0  [add@MAGLEV] dep-invalidate (..)'" \
@@ -947,12 +1041,22 @@ EOF
   check "I11 diff_fn: an I and no E, before only -> NO-VERDICT naming before (no after line)" \
     "$got|$(djhas "  add: NO-VERDICT -- before: invalidation of 'add' without an optimized compile in run 1")|$(grep -c -e ' -- after: ' "$d/dj.out" || true)|$(djhas '  add: before 0 optimized compile(s), 0 deopt(s), 1 invalidation(s)')" "NO-VERDICT|NO-VERDICT|0|1|0|1"
 
+  # two functions named add, one on MAGLEV and one on TURBOFAN_JS code (two sfi addresses); one function, two events
+  x="${MT/5c6c1/5c751}"; dj3 "$(jn "$EM" "$E9" "$x" "$MM")" "$(jn "$EM" "$E9" "$x")"
+  got="$got|$(djhas '    before=1 after=0  [add@MAGLEV] dep-invalidate (dependent prototype chain changed)')"; x=$got
+  dj3 "$(jn "$EM" "$E9" "$MT")" "$(jn "$EM" "$MM" "$E9" "$MT")"
+  check "O5 diff_fn: one side only holds the MAGLEV I of another function of that name, or of an earlier event -> DIFF, one '[add@MAGLEV] dep-invalidate (..)' line" \
+    "$x#$got|$(djhas '    before=0 after=1  [add@MAGLEV] dep-invalidate (dependent prototype chain changed)')" "DIFF|DIFF|1|1#DIFF|DIFF|1|1"
+  x="${MT/5c6c1/5c751}"; x=$(jn "$EM" "$E9" "$x"); TXB=("$x" "$x"$'\n'"$MM" "$x"); TXA=("$x" "$x" "$x"); VERDICT=SAME; diff_fn add >"$d/dj.out"
+  check "O6 diff_fn: the MAGLEV I of another function of that name in run 2 only -> NO-VERDICT, null control" \
+    "$FV|$VERDICT|$(djhas '  add: NO-VERDICT -- before: null control: run 2 differs from run 1 (1 record(s) differ, first: run 1 x0 | run 2 x1  [add@MAGLEV] dep-invalidate (dependent prototype chain changed))')" "NO-VERDICT|NO-VERDICT|1"
+
   # --- TIER_AWK (the REPORTED tier section; PLAN A1 / A2): canned text the run_side way (tr, KEEP_AWK), a fresh
   # DEOPT_AWK pass, then TIER_AWK as tier_fn runs it. tie FN TEXT [LINE] -> line LINE ($ = the last; all when none),
   # "tier    FN  s  " cut, ";" per line ---
-  local SEMI INL LZE BEND XB PRE
+  local SEMI INL LZE XB PRE
   SEMI=$(printf '%s\n' "$T_DEOPT" | sed -n 11p); INL='            ;;; deoptimize at <file:///a/inner.js:2:33> inlined at <file:///b/drv.js:3:31>'
-  LZE="${E9//JSFunction add /JSFunction lazyFn }"; BEND="${T_DEOPT##*$'\n'}"; XB="${D10/deopt-eager/deopt-Eager}"
+  LZE="${E9//JSFunction add /JSFunction lazyFn }"; XB="${D10/deopt-eager/deopt-Eager}"
   PRE=$(printf '%s\n' "$T_DEOPT" | sed -n 1,6p)
   mko() { printf '@@LITE-MARK op %s\n' "$@"; }
   tie() {
@@ -1384,6 +1488,8 @@ EOF
   check "T14 D5 ops window on node 22's '(target TURBOFAN)' and '(target TURBOFAN) OSR': 1 2 TF 3 -> 'after op 2, before op 3'; the control '(target TURBOFANX)' -> 'not compiled in run 1'" \
     "$(tie add "$PRE"$'\n'"$(mko 1 2)"$'\n'"${E9/(target TURBOFAN_JS)/(target TURBOFAN)}"$'\n'"$(mko 3)" '$')$(tie add "$PRE"$'\n'"$(mko 1 2)"$'\n'"${E9/(target TURBOFAN_JS)/(target TURBOFAN) OSR}"$'\n'"$(mko 3)" '$')$(tie add "$PRE"$'\n'"$(mko 1 2)"$'\n'"${E9/(target TURBOFAN_JS)/(target TURBOFANX)}"$'\n'"$(mko 3)" '$')" \
     "ops until TURBOFAN_JS: after op 2, before op 3;ops until TURBOFAN_JS: after op 2, before op 3;ops until TURBOFAN_JS: not compiled in run 1 (last marker op 3);"
+  check "T15 a bailout of fn inside the record of other (X, no D) -> 'deopts unreadable (1 bailout line(s), 0 D record(s))'" \
+    "$(tie add "$(jn "$E9" "$DO" "$D10" "$BEND")" 3)" "deopts unreadable (1 bailout line(s), 0 D record(s));"
 
   # --- S-9 real-trace fixtures (--fixtures DIR, the node v26.8.2 set in test/fixtures/deopt-diff/node-26.8.2): F1-F17.
   # Expected values are that README's grep census; trace lines are picked by fn name (never by counting or indexing

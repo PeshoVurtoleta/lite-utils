@@ -49,7 +49,8 @@ const sha8 = (s) => createHash('sha256').update(s).digest('hex').slice(0, 8);
 const E = '[completed compiling 0x060e65bf5b89 <JSFunction add (sfi = 0xf7e008dc999)> (target TURBOFAN_JS) - took 0.009, 0.245, 0.003 ms]';
 const D = '[bailout (kind: deopt-eager, reason: not a Smi): begin. deoptimizing 0x060e65bf5b89 <JSFunction add (sfi = 0xf7e008dc999)>, 0x140083075c49 <Code TURBOFAN_JS>, opt id 2, bytecode offset 2, deopt exit 0, FP to SP delta 32, caller SP 0x00016eeed198, pc 0x00011f64]';
 const ES = '[completed compiling 0x0a1 <JSFunction sub (sfi = 0x0b2)> (target MAGLEV) - took 0.1, 0.2, 0.3 ms]';
-const T_R1 = `${E}\n${ES}\n`, T_R2 = `${E}\n${D}\n${ES}\n`;
+const DEND = '[bailout end. code_invalidation: invalidated, took 0.353 ms]';   // V8's end line of D's record, before any other `[` line
+const T_R1 = `${E}\n${ES}\n`, T_R2 = `${E}\n${D}\n${DEND}\n${ES}\n`;
 const TRACE = '--trace-deopt-verbose --trace-opt --no-concurrent-recompilation';
 
 // section 9's /bin/bash probe, run before ROOT exists (it reads nothing from ROOT): a load-time throw leaves no ddsb-root-*
