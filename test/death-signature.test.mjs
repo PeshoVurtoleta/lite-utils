@@ -104,8 +104,11 @@ const SYNC_FILES = ['ext-audit.test.mjs', 'build.test.mjs', 'bytecode-budget.tes
   'ext-audit-alloc.test.mjs', 'deopt-diff-live.test.mjs', 'bytecode-budget-order.test.mjs', 'env-strip.test.mjs',
   'tracked.test.mjs', 'final-trap.test.mjs', 'judge-drain.test.mjs',
   // 1.2.0 (Q-B103-DEATHROW (a)): the two shape-diff files their owners declare await-free (0 `await`, b107 census)
-  'shape-diff.test.mjs', 'shape-diff-live.test.mjs'];
+  'shape-diff.test.mjs', 'shape-diff-live.test.mjs',
+  // the heap-count-diff minor: the two files that tool's owners declare await-free (0 `await`)
+  'heap-count-diff-cli.test.mjs', 'heap-count-diff-counter.test.mjs'];
 const SD_FILES = ['shape-diff.test.mjs', 'shape-diff-live.test.mjs'];
+const HCD_FILES = ['heap-count-diff-cli.test.mjs', 'heap-count-diff-counter.test.mjs'];
 
 // one file's check: the hook line exactly once, beforeEach imported from node:test
 function hookCheck(f, src) {
@@ -114,14 +117,16 @@ function hookCheck(f, src) {
 }
 
 test('hook row: every all-sync test file and every death fixture has the beforeEach flush hook exactly once', () => {
-  assert.equal(SYNC_FILES.length, 16, 'SYNC_FILES: 14 + the 2 shape-diff files');
+  assert.equal(SYNC_FILES.length, 18, 'SYNC_FILES: 14 + the 2 shape-diff files + the 2 heap-count-diff files');
   const files = SYNC_FILES.map((f) => 'test/' + f).concat(readdirSync(join(ROOT, FIX)).sort().map((f) => FIX + f));
   assert.ok(files.length >= SYNC_FILES.length + 4, 'fixtures listed: ' + files.join(' '));
   for (const f of files) hookCheck(f, readFileSync(join(ROOT, f), 'utf8'));
 });
 
-test('hook row control: each shape-diff file with its hook line stripped (a private in-memory copy) fails the check /exactly once/', () => {
-  for (const f of SD_FILES) {
+// the control's body, shared by the shape-diff and the heap-count-diff rows: each file with its hook line stripped
+function stripControl(files) {
+  assert.equal(files.length, 2, 'stripControl: two files');
+  for (const f of files) {
     assert.ok(SYNC_FILES.includes(f), f + ' is in SYNC_FILES');
     const src = readFileSync(join(ROOT, 'test', f), 'utf8');
     const lines = src.split('\n');
@@ -130,4 +135,12 @@ test('hook row control: each shape-diff file with its hook line stripped (a priv
     assert.equal(stripped.length, src.length - HOOK.length - 1, f + ': exactly the hook line and its newline removed');
     assert.throws(() => hookCheck('test/' + f, stripped), (e) => e instanceof assert.AssertionError && /: the hook line exactly once/.test(e.message));
   }
+}
+
+test('hook row control: each shape-diff file with its hook line stripped (a private in-memory copy) fails the check /exactly once/', () => {
+  stripControl(SD_FILES);
+});
+
+test('hook row control: each heap-count-diff file with its hook line stripped (a private in-memory copy) fails the check /exactly once/', () => {
+  stripControl(HCD_FILES);
 });

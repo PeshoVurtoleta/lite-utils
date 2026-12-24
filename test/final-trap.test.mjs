@@ -1,10 +1,10 @@
-// test/final-trap.test.mjs -- G-FINAL (Q-F2a) rows for the lib/prologue.sh EXIT trap in the 8 built roots: an exit
+// test/final-trap.test.mjs -- G-FINAL (Q-F2a) rows for the lib/prologue.sh EXIT trap in the 9 built roots: an exit
 // without FINAL=1 (a planned verdict sets it first) leaves as 2 NO-VERDICT, rc 0 included (a bash 3.2 `set -u` abort
 // exits 0), and stays 2 with stderr closed.
 // Oracle: .handoff/PLAN-b45-gfinal.md ASSERTIONS A1, A2, A3, A5 + addendum A1 (the stderr-closed row) -- never what a
 // script printed. Expected values are hand-derived: the trap text, the census (bb 3 / ibd 2 / dd 2 / alloc 2 / ic 2 /
-// sd 2 / csd 3 / ia 2 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts
-// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 14).
+// sd 2 / csd 3 / ia 2 / hcd 2 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts
+// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 14 / 7).
 // 1.2.0 (PLAN-SD-X2 tasks 1-2, b107): shape-diff (sd) is the 6th root (census by hand at shape-diff.sh edecd742: sites
 // :1503 `if self_test; then FINAL=1; exit 0;` and :1670 the verdict case; raw 7 = comment :18, quoted :1278 / :1300,
 // FAKE_EOF heredoc :1199 / :1208, code :1503 / :1670). Its old twin for A0 is the prototype eb7c1b65 (Q-B103-SDTWIN (a)):
@@ -23,9 +23,14 @@
 // the prologue trap :168 (P:38), the chained EXIT trap ia_exit_chain
 // (P:47)). No A0 twin: its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every
 // root.
+// The heap-count-diff minor: heap-count-diff (hcd) is the 9th root (census by hand at heap-count-diff.sh bb82a7ae:
+// sites :796 `if self_test; then FINAL=1; exit 0;` (the inline form, not OWN_PASS) and :958 the verdict case; raw 7 =
+// comment 0, quoted :639 / :710 (check titles), FAKE_NODE heredoc :544 / :553 / :562, code :796 / :958). No A0 twin:
+// its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every root.
 // Teeth: every A1 / A2 / stderr-closed row has a must-fail twin = the same mutant of a copy of the live root with the
 // literal pre-G-FINAL trap line put back (exact-once, count-checked); the twin must turn the row's check red. The A3
 // scanner has exact-once mutants that must add exactly the violation they name.
+// The injected line's own message is read too: a broken injected line that only looks like the planned failure is red.
 // b70 G-SIG-1 (PLAN-b67-gsig.md TASK 5, ASSERTIONS A4 / A5): the trap now stays silent only when $DIED is set (die, the
 // -h exit), not on any rc 2: NEW_TRAP is that line; the A4 row injects a non-die rc-2 abort (must print), the A5 row a
 // signal after FINAL=1 (the planned rc 1 stands). Their twin = the live copy with the 465881b trap line put back and the
@@ -71,6 +76,7 @@ const TOOLS = {
     // ia-140 G2 B2 census (header), re-derived in ia-152 IA-B2f by the A3 scanner: sites :1761 / :2064; comment :23;
     // quoted :1062-:1067; heredoc (STUBEOF) :1287 :1292 :1325 :1329 :1350 (root bb3b528b)
     'import-audit': [2, 14, { comment: 1, quoted: 6, heredoc: 5, code: 2 }],
+    'heap-count-diff': [2, 7, { comment: 0, quoted: 2, heredoc: 3, code: 2 }],   // the hcd census (header)
 };
 // the G-SIG-1 trap line (b70), the 465881b one (G-FINAL, silent on any rc 2) and the literal pre-G-FINAL one (each root
 // carries its own name for @SCRIPT@)
@@ -166,6 +172,7 @@ function checkHost(t, c, r) {   // any bash: rc 2 and the trap's message (exit <
     assert.equal(r.status, 2, msg(r));
     assert.equal(r.stdout, '', msg(r));
     assert.match(r.stderr, new RegExp(`^${t}: unexpected error \\(exit \\d+\\)\\nVERDICT NO-VERDICT\\n$`, 'm'), msg(r));
+    assert.match(r.stderr, /: G_FINAL_UNSET: unbound variable\n/, msg(r));
     assert.equal(c.spawns(), 0, 'a node spawn');
 }
 function checkA4(t, c, r) {   // b70 A4: a non-die rc-2 abort is an unexpected error, never a silent 2
@@ -244,6 +251,7 @@ for (const t of Object.keys(TOOLS)) {
         const c = mkCase();
         const r = run(c, 'bash', mutant(t, 'exit0', true).p);
         assert.equal(r.status, 0, msg(r));
+        assert.equal(r.stderr, '', msg(r));   // silent: bash 3.2 also ends a parse error with rc 0 here
         assert.throws(() => checkA1(t, c, r), assert.AssertionError);
     });
 
@@ -279,6 +287,7 @@ for (const t of Object.keys(TOOLS)) {
         const c = mkCase(), m = mutant(t, 'unset', true);
         const r = run(c, '/bin/bash', m.p);
         assert.equal(r.status, 0, msg(r));
+        assert.equal(r.stderr, `${m.p}: line ${m.line}: G_FINAL_UNSET: unbound variable\n`, msg(r));
         assert.throws(() => checkA2(t, m, c, r), assert.AssertionError);
     });
     test(`A2 host ${t}: the same mutant on the host bash -> rc 2, stderr "${t}: unexpected error (exit <n>)" + NO-VERDICT`, { skip }, (tt) => {
@@ -292,17 +301,23 @@ for (const t of Object.keys(TOOLS)) {
     test(`A1 stderr-closed ${t}: an injected set -e failure (false) with 2>&- -> rc 2, empty stdout, 0 spawns`, { skip }, () => {
         const c = mkCase();
         checkClosed(c, run(c, 'bash', mutant(t, 'fail').p, true));
+        const o = run(c, 'bash', mutant(t, 'fail').p);   // stderr open: the injected line is what failed (rc 1)
+        assert.equal(o.stderr, UNEXP(t, 1), msg(o));
     });
     test(`A1 stderr-closed twin ${t}: the pre-G-FINAL trap with 2>&- -> rc 1 (fail-open to DIFF) and the check is red`, { skip }, () => {
         const c = mkCase();
         const r = run(c, 'bash', mutant(t, 'fail', true).p, true);
         assert.equal(r.status, 1, msg(r));
         assert.throws(() => checkClosed(c, r), assert.AssertionError);
+        const o = run(c, 'bash', mutant(t, 'fail', true).p);   // stderr open: as in the live row
+        assert.equal(o.stderr, UNEXP(t, 1), msg(o));
     });
     test(`A1 stderr-closed ${t}: an injected exit 0 with 2>&- -> rc 2 (pre-G-FINAL trap: rc 0)`, { skip }, () => {
         const c = mkCase();
         const r = run(c, 'bash', mutant(t, 'exit0').p, true);
         checkClosed(c, r);
+        const o = run(c, 'bash', mutant(t, 'exit0').p);   // stderr open: the injected exit 0 is what ended the run
+        assert.equal(o.stderr, UNEXP(t, 0), msg(o));
         const c2 = mkCase();
         const r2 = run(c2, 'bash', mutant(t, 'exit0', true).p, true);
         assert.equal(r2.status, 0, msg(r2));
@@ -471,7 +486,7 @@ test('A3 scanner control: the alloc FAKE_NODE heredoc exit 0 lines are heredoc, 
 // =====================================================================================================================
 // A5: 20 cycles of the A1 / A2 mutants over every root: 0 node spawns, 0 entries left in a private TMPDIR / cwd
 // =====================================================================================================================
-test('A5: 20 cycles x 8 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node spawns, TMPDIR and cwd stay empty', { skip }, () => {
+test('A5: 20 cycles x 9 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node spawns, TMPDIR and cwd stay empty', { skip }, () => {
     const c = mkCase();
     let runs = 0;
     for (let k = 0; k < 20; k++) {
@@ -479,11 +494,13 @@ test('A5: 20 cycles x 8 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node 
             for (const inj of ['exit0', 'unset']) {
                 const r = run(c, 'bash', mutant(t, inj).p);
                 assert.equal(r.status, 2, `cycle ${k} ${t} ${inj}: ${msg(r)}`);
+                if (inj === 'exit0') assert.equal(r.stderr, UNEXP(t, 0), `cycle ${k} ${t} ${inj}: ${msg(r)}`);
+                else assert.match(r.stderr, /: G_FINAL_UNSET: unbound variable\n/, `cycle ${k} ${t} ${inj}: ${msg(r)}`);
                 runs++;
             }
         }
     }
-    assert.equal(runs, 320);
+    assert.equal(runs, 360);
     assert.equal(c.spawns(), 0, 'a node spawn');
     assert.deepEqual(readdirSync(c.tmp), [], 'TMPDIR entries left');
     assert.deepEqual(readdirSync(c.cwd), [], 'cwd entries left');

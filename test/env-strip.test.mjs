@@ -12,6 +12,8 @@
 // sd spawns 8 = 1 --version + 1 --v8-options + 2 drivers x 3 runs (default --runs 3, shape-diff.sh:1476).
 // Every row works in its own mkdtemp dir, removed in finally; E7 checks the dirs are gone. Every spawn is capSync.
 // b118 (Q-B117-NL (a)): E5sd asserts the compile-cache dir only when a same-run probe (ccHonored) shows this node creates NODE_COMPILE_CACHE; else the positive check is off and the dir must be absent.
+// heap-count-diff minor (G2b): rows E3hcd (live root, real node behind the wrapper, Foo counted once per side, 6 spawns)
+// and E5hcd (control: the Q-ENV unset line -> `:`), placed after E5ia; the root has no PROBE_ENV, only the unset line.
 // ia-140 G3 B3 (PLAN-G3-rows, the env-strip join G2 left NOT JOINED): import-audit rows E3ia (live root, real node
 // behind the wrapper; built on iaLive: a refusal leg expects the exact refusal) and E5ia (control: a 2-edit mutant).
 import { test, beforeEach } from 'node:test';
@@ -245,8 +247,9 @@ function rootOf(tool, which, d) {
 // (hosted macOS spread across legs of one run: 72 s vs > 120 s for sd, 19 s vs 58 s for E3 ic). SD_REAL_FLOOR = 2 x 120 s
 // (the slowest observation, 120.1 s, rounded down): the N1 row fails a cap that leaves less than one doubling of headroom. Every other tool row stays
 // under 8 s. All-hang bound of the 20 tool runs: 4 x 600 s (E3 ic, E5 ic, E3 sd, E5sd) + 16 x 120 s = 72 min; with the
-// non-tool caps (2 git cat-file x 30 s, 14 E1 spawns x 60 s, 13 git show x 60 s = 28 min) 100 min, inside the 7200 s
-// per-file limit (package.json --test-timeout=7200000) and the job cap (ci.yml / nightly.yml timeout-minutes: 180 min
+// non-tool caps (2 git cat-file x 30 s, 14 E1 spawns x 60 s, 13 git show x 60 s = 28 min) 100 min. The ia and heap-count-diff
+// rows add 4 x 600 s (E3 / E5 each), so the all-hang bound of the file is about 140 min: over the 7200 s
+// per-file limit (package.json --test-timeout=7200000), so a hang there ends red by the file limit; inside the job cap (ci.yml / nightly.yml timeout-minutes: 180 min
 // ubuntu, 240 min macOS; Q-S20-CITIME / SPEC A31)
 // (Q-B73-CITIME; was 120). SIGKILL because
 // SIGTERM cannot bound a hung foreground step: ic-diff traps TERM and bash runs the trap only after that step ends (with the
@@ -548,6 +551,92 @@ test('E5ia import-audit real node (control, mutant: Q-ENV unset line deleted + P
     assert.throws(() => checkIa(x), assert.AssertionError);
 });
 
+// ---- E3hcd / E5hcd (the heap-count-diff minor): the live root on THIS node through the logging wrapper ----
+// Two identical driver files in two dirs, each ending with one live `class Foo {}` instance (a constructor with no
+// object on either side is NO-VERDICT, not SAME). Driver line 1 is WARN, so a leaked NODE_REDIRECT_WARNINGS really
+// writes the warn file. The logger writes `$1` + the set names: a driver run logs as `--no-concurrent-recompilation`
+// (the first arg of the root's driver command; --require comes later and is not logged). At the default --runs 2 the
+// root spawns 6 nodes in this order: --version, --v8-options (its v8fl_read strips NODE_OPTIONS and NODE_COMPILE_CACHE
+// itself), 4 driver runs.
+// E3hcd: rc 0, VERDICT SAME, Foo counted once on each side, exactly those 6 spawns, the 4 names in none, no cov / cc /
+// warn file. E5hcd (control): a private copy of the live root with the Q-ENV unset line replaced by `:` (exact-once):
+// the names reach --version and every driver run, --v8-options keeps the two names v8fl_read leaves, a coverage entry
+// and the warn file appear, the compile cache appears when this node creates one (ccHonored / ccCheck, as E5sd), and
+// E3hcd's checks throw on the leak message first.
+const HCD_MUT = [['\nunset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS   # Q-ENV: no node spawn sees one\n', '\n:\n']];
+const HCD_DRV = '--no-concurrent-recompilation';   // $1 of every driver run (the root's v8 flags are empty here)
+const HCD_ALL = NAMES.map((n) => ' +' + n).join('');
+// one run is 6 real node starts (a heap snapshot per driver run); the cap is IA_REAL_CAP's (about 5x a slow
+// hosted-macOS real run): no heap-count-diff CI observation exists yet
+const HCD_REAL_CAP = 600000;
+function runHcd(which) {
+    const d = mkdtempSync(join(tmpdir(), 'es-'));
+    MADE.push(d);
+    try {
+        for (const n of ['fk', 'tmp', 'drv', 'cwd']) mkdirSync(join(d, n));
+        let root = join(ROOT, 'heap-count-diff.sh');
+        if (which === 'mut') {
+            let s = readFileSync(root, 'utf8');
+            for (const [from, to] of HCD_MUT) {
+                assert.equal(s.split(from).length - 1, 1, `E5hcd mutant anchor must match exactly once: ${from.slice(0, 60)}`);
+                s = s.split(from).join(to);
+            }
+            root = join(d, 'drv', 'heap-count-diff.e5hcd.sh');
+            writeFileSync(root, s);
+        }
+        const drv = (n) => put(join(d, 'drv', n), { 'driver.mjs': `${WARN}globalThis.keep = new (class Foo {})();\n` });
+        const a = join(drv('a'), 'driver.mjs');
+        const b = join(drv('b'), 'driver.mjs');
+        const r = capSync('bash', [root, '--node', wrapper(d), '--ctor', 'Foo', a, b],
+            { encoding: 'utf8', cwd: join(d, 'cwd'), killSignal: 'SIGKILL', env: probeEnv(d, '--trace-warnings') },
+            HCD_REAL_CAP, `env-strip heap-count-diff real ${which}`);
+        const out = (r.stdout || '') + (r.stderr || '');
+        const logf = join(d, 'fk', 'env.log');
+        const log = existsSync(logf) ? readFileSync(logf, 'utf8').split('\n').filter(Boolean) : [];
+        if (which === 'new') assert.deepEqual(readdirSync(join(d, 'tmp')), [], 'heap-count-diff: TMPDIR holds entries after the run');
+        const v = /^VERDICT (\S+)/m.exec(out);
+        return {
+            status: r.status, out, log, verdict: v ? v[1] : '',
+            covN: existsSync(join(d, 'cov')) ? readdirSync(join(d, 'cov')).length : -1,
+            ccMade: existsSync(join(d, 'cc')),
+            warn: existsSync(join(d, 'warn.txt')) ? readFileSync(join(d, 'warn.txt'), 'utf8') : null,
+        };
+    } finally { rmSync(d, { recursive: true, force: true }); }
+}
+function checkHcd(x) {   // E3hcd's checks (E5hcd asserts they throw on its mutant); the leak first: nothing else may mask it
+    assert.deepEqual(leaks(x), [], `hcd: a node spawn saw one of the 4 names${tail(x)}`);
+    assert.equal(x.status, 0, `hcd rc${tail(x)}`);
+    assert.equal(x.verdict, 'SAME', `hcd VERDICT${tail(x)}`);
+    assert.match(x.out, /^ {2}Foo: before 1 \| after 1 live object\(s\) at exit/m, `hcd: Foo is not counted once on each side${tail(x)}`);
+    assert.equal(x.log.length, 6, `hcd: node spawns${tail(x)}`);
+    assert.equal(x.log[0], '--version', `hcd: spawn 1 is not the --version read${tail(x)}`);
+    assert.equal(x.log[1], '--v8-options', `hcd: spawn 2 is not the --v8-options read${tail(x)}`);
+    for (const l of x.log.slice(2)) assert.equal(l, HCD_DRV, `hcd: spawns 3-6 are not driver runs${tail(x)}`);
+    assert.equal(x.covN, -1, `hcd: NODE_V8_COVERAGE dir was created (${x.covN} entries)`);
+    assert.equal(x.ccMade, false, 'hcd: NODE_COMPILE_CACHE dir was created');
+    assert.equal(x.warn, null, 'hcd: NODE_REDIRECT_WARNINGS file was written');
+}
+test('E3hcd heap-count-diff real node (live root): rc 0 / SAME / Foo 1 vs 1 / exactly 6 spawns, the 4 names in none, no cov / cc / '
+    + 'warn file', { skip }, () => {
+    checkHcd(runHcd('new'));
+});
+test('E5hcd heap-count-diff real node (control, mutant: Q-ENV unset line -> `:`): the names reach --version and every driver run, '
+    + '--v8-options keeps 2, coverage entry, warn file, and E3hcd\'s checks throw', { skip }, (t) => {
+    const honored = ccHonored();
+    const x = runHcd('mut');
+    // the mutant root itself must run clean: a shell error on its replaced line (a plant) is not a control
+    assert.ok(!/command not found|syntax error/.test(x.out), `hcd mutant: the mutant root printed a shell error${tail(x)}`);
+    assert.equal(x.log.length, 6, `hcd mutant: node spawns${tail(x)}`);
+    assert.equal(x.log[0], '--version' + HCD_ALL, `hcd mutant: --version line${tail(x)}`);
+    assert.equal(x.log[1], '--v8-options +NODE_V8_COVERAGE +NODE_REDIRECT_WARNINGS', `hcd mutant: --v8-options line${tail(x)}`);
+    for (const l of x.log.slice(2)) assert.equal(l, HCD_DRV + HCD_ALL, `hcd mutant: a driver run line${tail(x)}`);
+    assert.ok(x.covN >= 1, `hcd mutant: no coverage entry (${x.covN})${tail(x)}`);
+    t.diagnostic(`E5hcd: compile-cache probe honored=${honored} on ${process.version}`);
+    ccCheck(honored, x.ccMade, ' (heap-count-diff mutant)' + tail(x));
+    assert.ok(x.warn !== null && x.warn.includes('env-strip'), `hcd mutant: warn file lacks the warning (${JSON.stringify(x.warn)})${tail(x)}`);
+    assert.throws(() => checkHcd(x), (e) => e instanceof assert.AssertionError && /hcd: a node spawn saw one of the 4 names/.test(e.message));
+});
+
 // ---- E6: the pin row (one spelling with the other history rows) ----
 test(`E6 pin: the ${PIN} history is reachable and holds the 4 control roots (skips when 0560272 is unreachable, FAILS under CI=true)`, { skip: skip || histSkip(hasPin) }, () => {
     histGate(hasPin);
@@ -565,9 +654,9 @@ test(`E6 pin: the ${PIN} history is reachable and holds the 4 control roots (ski
 
 // ---- E7: retention (the per-run TMPDIR check is in runTool; this row runs last) ----
 test('E7 retention: every es- dir this file created is gone', { skip }, () => {
-    // E1 + 10 live-root rows + E5sd (its tool run + the cc probe) + E3ia + E5ia; + 8 control rows + E6 when the
-    // 0560272 pin is reachable; + E4sd when the 4dc6a53 pin is reachable
-    const floor = 15 + (hasPin === true ? 9 : 0) + (hasProto === true ? 1 : 0);
+    // E1 + 10 live-root rows + E5sd (its tool run + the cc probe) + E3ia + E5ia + E3hcd + E5hcd;
+    // + 8 control rows + E6 when the 0560272 pin is reachable; + E4sd when the 4dc6a53 pin is reachable
+    const floor = 17 + (hasPin === true ? 9 : 0) + (hasProto === true ? 1 : 0);
     assert.ok(MADE.length >= floor, `coverage floor: ${MADE.length} dirs made, want >= ${floor}`);
     const left = MADE.filter((p) => existsSync(p));
     assert.deepEqual(left, [], 'a row left its temp dir behind');
