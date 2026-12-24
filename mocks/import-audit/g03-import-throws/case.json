@@ -20,7 +20,7 @@
     "verdict": "NO-VERDICT",
     "text": [
       [
-        "  NO-VERDICT -- fd-3 check failed in run 1: missing or duplicate R ok ("
+        "  NO-VERDICT -- fd-3 check failed in run 1: missing or duplicate R ok (0)"
       ]
     ],
     "forbid": [

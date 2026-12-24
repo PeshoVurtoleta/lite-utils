@@ -31,8 +31,14 @@
     "forbid": [
       "VERDICT CLEAN",
       "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "markers:",
       "timed out after",
-      "protector liveness canary failed"
+      "driver exited",
+      "fd-3 check failed",
+      "null control"
     ]
   },
   "expect_by_major": {

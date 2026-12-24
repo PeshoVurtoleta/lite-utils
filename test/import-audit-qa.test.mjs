@@ -102,13 +102,15 @@ const ND = 'Not detected (known limits):';
 const NV = '2 NO-VERDICT';
 const H_ROWS = [
     ['h-ciai2-i4', ND, 'C-IA-2 I4 residual (A27 verbatim)', 'global lexical bindings made by a classic script '
-        + '(vm.runInThisContext or vm.Script: const / let / class at its top level) are not globalThis keys and are not '
+        + '(vm.runInThisContext or vm.Script: const / let / class at its top level) '
+        + 'are not globalThis keys and are not '
         + 'seen when the name is new (one that shadows an existing own global reads `G changed <key> [lexical]`)'],
     ['h-ciai2-codegen', NV, 'C-IA-2 disallow-codegen cause', 'or `--v8-flags --disallow-code-generation-from-strings` '
         + '(the lexical probe cannot run, so the protector liveness canary fails: "protector liveness canary failed '
         + '(driver exited 1)"),'],
     ['h-ciai3-pending', ND, 'C-IA-3 pending sentences', 'work a module starts at import whose callback needs a later '
-        + 'event-loop turn (crypto, zlib; on node 26 / 27 also fs callbacks and fs/promises) is not seen: node lists no '
+        + 'event-loop turn (crypto, zlib; on node 26 / 27 also fs callbacks and fs/promises) is not seen: '
+        + 'node lists no '
         + 'active resource for it; the same fs.readFile module reads DIRTY (`H FSReqCallback`) on node 24 and CLEAN on '
         + '26 / 27;'],
     ['h-ciai5-limit+a40-1', ND, 'C-IA-5 Known limit, A40 (1) right after it', 'a write larger than the pipe buffer '
@@ -137,11 +139,12 @@ for (const [id, start, what, want] of H_ROWS) {
     });
 }
 
-// ---- README / llms.txt copies of the -h run-loop / EAGAIN causes + identity sentences (C-IA-7, A40 (2), C-IA-9) --------
+// ---- README / llms.txt copies of the -h run-loop / EAGAIN causes + identity sentences (C-IA-7, A40 (2), C-IA-9) -----
 const docFlat = (f) => flat(readFileSync(join(PKG, f), 'utf8').split('`').join(''));
 const DOC_WANT = [
     ['C-IA-7', 'a run loop that ran a different number of audits than --runs (e.g. a missing or failing seq)'],
-    ['A40 (2)', 'an EAGAIN at the end-marker write (fd 1 pipe full at the end marker (EAGAIN): trace lines may be lost)'],
+    ['A40 (2)', 'an EAGAIN at the end-marker write (fd 1 pipe full at the end marker (EAGAIN): '
+        + 'trace lines may be lost)'],
     ['C-IA-9 :27', 'Buffer / process also by identity; plain-identifier globals also by lexical shadow'],
     ['C-IA-9 :77', 'once before the baseline and once after import (an identity check)'],
 ];

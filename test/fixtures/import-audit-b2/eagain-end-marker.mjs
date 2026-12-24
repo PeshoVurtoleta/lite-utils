@@ -19,7 +19,12 @@ import { Worker } from "node:worker_threads";
 
 const DRAIN_AFTER_MS = 300;
 const DRAIN_FOR_MS = 4000;
-const loud = (m) => { writeSync(2, "eagain-end-marker fixture: " + m + "\n"); process.exit(97); };
+const loud = (m) => {
+  writeSync(2, "eagain-end-marker fixture: " + m + "\n");
+  try { unlinkSync(fifo); } catch { /* absent */ }
+  try { rmdirSync(dir); } catch { /* absent */ }
+  process.exit(97);
+};
 const dir = mkdtempSync(join(tmpdir(), "ia-eagain-"));
 const fifo = join(dir, "fd1.fifo");
 const mk = spawnSync("/usr/bin/mkfifo", [fifo], { stdio: "ignore" });

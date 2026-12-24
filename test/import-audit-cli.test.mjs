@@ -56,7 +56,8 @@
 //      the section, and one site deleted, each turn the census red. A shape pin: the two `cd` sites' lines run
 //      `cd -- "$NODE_DIR"` / `cd -- "$MOD_DIR"`, the `executable file` site and MODULE #2 hold `-ef` (control: the two
 //      MODULE lines swapped). REACH: each mapped refuse row's msg matches its site's die template (`$VAR` / `${..}` =
-//      .+, `$( )` = .*, the rest literal, whole message); the 2 UNVERIFIED `cd` sites are exempt by name (control: the
+//      .+, `$( )` = .*, `$a` = the site's case arm, the rest literal, whole message; a mapped site but usage /
+//      self_test with 0 refuse rows is red); the 2 UNVERIFIED `cd` sites are exempt by name (control: the
 //      r1 map goes red naming each mismatch).
 //   ia-flake (CI run 48512601121): the T4 / T5 / VS collectors keep each failing row's full assertion text (rowWhy:
 //      rc, stdout, stderr, the diff; bounded), not its first line; [T5 why] pins that on M-ORD's V-22 / S-1 (+1 test).
@@ -114,7 +115,8 @@ function cleanEnv(extra = {}) {
     for (const k of Object.keys(e)) if (k.startsWith('GIT_')) e[k] = undefined;
     for (const k of ['NODE', 'NODE_OPTIONS', 'NODE_V8_COVERAGE', 'EDITOR', 'VISUAL', 'GIT_EDITOR',
         'GIT_SEQUENCE_EDITOR', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS', 'NODE_TEST_CONTEXT', 'TMPDIR', 'OUTDIR',
-        'ME', 'OUT_NAMES', 'REPORT', 'POSIXLY_CORRECT', 'SHELLOPTS', 'BASHOPTS', 'BASH_ENV', 'ENV', 'CDPATH']) {
+        'ME', 'OUT_NAMES', 'REPORT', 'POSIXLY_CORRECT', 'SHELLOPTS', 'BASHOPTS', 'BASH_ENV', 'ENV', 'CDPATH',
+        'GREP_OPTIONS']) {
         e[k] = undefined;   // never a bare delete: npm test exports NODE and the root reads $NODE
     }
     e.GIT_CONFIG_GLOBAL = '/dev/null';
@@ -1108,7 +1110,7 @@ const DIE_MAP = {
 };
 // the full die argument (a `$( ... )` with its own quotes kept whole); the site key keeps the short form
 const DIE_FULL = /\bdie "((?:[^"\\$]|\\.|\$\((?:[^()]|\([^()]*\))*\)|\$)*)"/g;
-function dieSites(src) {   // -> [{ k, line, tpl }] per site of the CLI section (fails closed on a moved bound)
+function dieSites(src) {   // -> [{ k, arm, line, tpl }] per site of the CLI section (fails closed on a moved bound)
     const ls = src.split('\n');
     const a = ls.filter((l) => /^# CLI PARSING & VALIDATION/.test(l));
     const b = ls.filter((l) => /^TMP_DIR=\$\(mktemp /.test(l));
@@ -1120,7 +1122,7 @@ function dieSites(src) {   // -> [{ k, line, tpl }] per site of the CLI section 
         const k0 = arm ? `${arm}) ${what}` : what;
         const n = (seen.get(k0) ?? 0) + 1;
         seen.set(k0, n);
-        sites.push({ k: n === 1 ? k0 : `${k0} #${n}`, line, tpl });
+        sites.push({ k: n === 1 ? k0 : `${k0} #${n}`, arm, line, tpl });
     };
     for (const line of sec) {
         if (/^\s*#/.test(line)) continue;
@@ -1196,9 +1198,11 @@ test('[DC-2] DIE census controls: a synthetic die line, one site deleted, the 2 
 
 // ---- DC REACH (Q-S3-DCREACH (b)): a mapped refuse row's msg matches its site's die template ----
 // Template: `$VAR` / `${...}` = .+, `$( ... )` = .* (a hint may print nothing), `\x` = x, the rest literal; whole
-// message. A call site (need / rep_refuse / v8fl_check) takes the die templates of that function's body; nl_refuse /
-// nl_dir <label> take nl_refuse's with `$l` = the label (nl_dir must hand its label to nl_refuse). Pinned exempt list:
-// EXACTLY the 2 UNVERIFIED `cd` sites (their rows pin the earlier refusal); never widened to pass a row.
+// message. `$a` is bound to the site's case arm (`--a|--b` = either, `-*` = -.+, `*` or no arm = .+). Every mapped
+// site but usage / self_test has >= 1 refuse row. A call site (need / rep_refuse / v8fl_check) takes the die templates
+// of that function's body; nl_refuse / nl_dir <label> take nl_refuse's with `$l` = the label (nl_dir must hand its
+// label to nl_refuse). Pinned exempt list: EXACTLY the 2 UNVERIFIED `cd` sites (their rows pin the earlier refusal);
+// never widened to pass a row.
 const REACH_EXEMPT = ['node binary: cannot resolve directory of $NODE_RES', 'MODULE: cannot resolve directory of $MOD'];
 const SYN = (() => {   // a synthetic case for the msg functions (no file is made)
     const dir = '/ia140/c';
@@ -1206,13 +1210,16 @@ const SYN = (() => {   // a synthetic case for the msg functions (no file is mad
         node: `${dir}/bin/node`, mod: `${dir}/m/Mod.mjs`, log: `${dir}/spawn.log` };
 })();
 const reEsc = (ch) => ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-function tplRe(t) {
+const armRe = (arm) => (arm === '' || arm === '*' ? '.+' : arm === '-*' ? '-.+'
+    : `(?:${arm.split('|').map((x) => x.split('').map(reEsc).join('')).join('|')})`);
+function tplRe(t, arm) {
     let s = '';
     for (let i = 0; i < t.length;) {
         const r = /^(?:\\.|\$\((?:[^()]|\([^()]*\))*\)|\$\{[^}]*\}|\$(?:[A-Za-z_]\w*|[0-9#?@*$!-]))/.exec(t.slice(i));
         if (r) {
             const x = r[0];
-            s += x[0] === '\\' ? reEsc(x[1]) : x[1] === '(' ? '.*' : '.+';
+            s += x === '$a' || x === '${a}' ? armRe(arm)
+                : x[0] === '\\' ? reEsc(x[1]) : x[1] === '(' ? '.*' : '.+';
             i += x.length;
         } else {
             s += reEsc(t[i]);
@@ -1243,8 +1250,11 @@ function reachProblems(src, map = DIE_MAP) {
     for (const [k, v] of Object.entries(map)) {
         const s = sites.find((x) => x.k === k);
         if (REACH_EXEMPT.includes(k) || !s) continue;   // a key with no site is the census's finding
-        const res = siteTpls(src, s).map(tplRe);
+        const res = siteTpls(src, s).map((t) => tplRe(t, s.arm));
         const rows = v.map((id) => ROWS.find((r) => r.id === id)).filter((r) => r && r.kind === 'refuse');
+        if (!rows.length && !['usage', 'self_test'].includes(s.tpl.fn)) {
+            p.push(`REACH: site ${JSON.stringify(k)} has 0 refuse rows`);
+        }
         if (rows.length && !res.length) p.push(`REACH: site ${JSON.stringify(k)} has no die template`);
         for (const r of rows) {
             const m = r.msg(SYN);
@@ -1262,7 +1272,8 @@ test('[DC-3] DIE census REACH: every mapped refuse row matches its site\'s die t
     }
     assert.deepEqual(reachProblems(rd(ROOT)), []);
 });
-test('[DC-4] DIE census REACH control: the r1 map (N-12 / M-10 / M-6 + C-1 on the 3 reached sites) goes red', () => {
+test('[DC-4] DIE census REACH controls: the r1 map (N-12 / M-10 / M-6 + C-1 on the 3 reached sites), a row of another '
+    + 'arm on a `$a` template (die / need), a site with 0 refuse rows: each red', () => {
     const src = rd(ROOT);
     const r1 = { ...DIE_MAP, 'node binary is not an executable file: $NODE_RES': ['N-12'],
         'MODULE: cannot resolve directory of $MOD #2': ['M-10'], 'nl_refuse MODULE (resolved)': ['M-6', 'C-1'] };
@@ -1277,4 +1288,11 @@ test('[DC-4] DIE census REACH control: the r1 map (N-12 / M-10 / M-6 + C-1 on th
     ]);
     assert.deepEqual(censusProblems(src, r1).p,
         ['refuse row M-11 maps to no site', 'refuse row M-12 maps to no site', 'refuse row N-13 maps to no site']);
+    // `$a` is the arm's own option (shared templates), and a site with no refuse row is red
+    const one = (k, id) => reachProblems(src, { ...DIE_MAP, [k]: [id] });
+    const no = (id, msg, k) => [`REACH: row ${id} ${JSON.stringify(msg)} does not match site ${JSON.stringify(k)}`];
+    const empty = '--runs) $a must not be empty';
+    assert.deepEqual(one(empty, 'N-11'), no('N-11', '--node must not be empty', empty));
+    assert.deepEqual(one('--runs) need', 'U-6'), no('U-6', '--node needs a value', '--runs) need'));
+    assert.deepEqual(one('--runs) need', 'H-1'), ['REACH: site "--runs) need" has 0 refuse rows']);
 });

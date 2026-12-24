@@ -26,7 +26,14 @@
     "forbid": [
       "VERDICT CLEAN",
       "VERDICT DIRTY",
+      "protector liveness canary failed",
+      "watchdog failed",
+      "spent before the window",
+      "held open by a descendant",
+      "markers:",
+      "timed out after",
       "driver exited",
+      "null control",
       "  L "
     ]
   },

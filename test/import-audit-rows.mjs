@@ -14,16 +14,17 @@
 //   ROW_FILE     Map id -> frozen array of row-file names (lane 0 + 2 -> probes-core, 1 -> probes-premise, 3 + 4 ->
 //                probes-merged, atk -> attacks, asrt -> assert; PORT_NEW_ROWS add their own). G4 resolves killing ids
 //                here.
-// IA_ROW=<id> runs exactly that row (exact match); iaRowCheck() throws on an IA_ROW no row file declares.
+// IA_ROW=<id> runs exactly that row (exact match); iaRowCheck() throws on an IA_ROW no row file declares (an AU-* id
+// of the awk-unit file, auIds(), is declared: no row of a row file runs).
 // Matchers (pure, ports of run-probes.sh / run-attacks.sh): verifyOutput, recsOf, readingHead, mergedMatch, lanesOk,
 // judgeAttack, ereAll. Runs: toolRun (the built root through a /bin/bash -c wrapper; refusal legs through G2's
 // iaLive), premiseRun (capSync group:true), premFails (the twin check), inject (split / join, exactly one match),
 // runRow(root, id) -> { res, reading } for the data kinds, bespokeRow(root, id) -> { res, reading } for the 8
 // mutant-killing bespoke rows (C-G4BESPOKE: ANCHORS, psRows, ppid1Mine; C-PPID1SCOPE: pidShim, ledgerRows; A16:
 // GATE_POLLS, the gated pidShim), watchdogRow(root, { ledgerTo }) -> { res, reading } for NB-watchdog-no-orphan
-// (own-ledger `sleep 37` count; ledgerTo: a copy of that ledger, ia-census A1), metaRow(id, modPath) for the 12
-// lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) -> { pass, detail } for the 7 runner-teeth rows
-// (TEETH_IDS, DELTA-B3 R1; the PC rows count via ppid1Hang(dirs)).
+// (own37 count: exec-ed or pre-exec shim; ledgerTo: a copy of that ledger, ia-census A1), metaRow(id, modPath)
+// for the 12 lane-0 rows and the 4 R-attacks teeth, teethRow(id, modPath) -> { pass, detail } for the 7 runner-teeth
+// rows (TEETH_IDS, DELTA-B3 R1; the PC rows count via ppid1Hang(dirs)).
 import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync, accessSync, statSync, existsSync,
     readdirSync, symlinkSync, realpathSync, lstatSync, constants } from 'node:fs';
 import { join, dirname, isAbsolute } from 'node:path';
@@ -100,16 +101,27 @@ export const declaredFor = (file) => [...ROW_FILE].filter(([, a]) => a.includes(
 
 // ---- IA_ROW (exact match) ---------------------------------------------------------------------------------------
 export const IA_ROW = process.env.IA_ROW;
+// the AU-* ids, read as text on demand only (this helper is also copied alone: no read at import)
+export function auIds() {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'import-audit-awk-units.test.mjs'), 'utf8');
+    const m = /^const DECLARED = Object\.freeze\(\[([^\]]*)\]\);/m.exec(src);
+    const ids = m === null ? [] : [...m[1].matchAll(/'(AU-[^']+)'/g)].map((x) => x[1]);
+    if (ids.length === 0) throw new Error('auIds: no DECLARED AU- list in import-audit-awk-units.test.mjs');
+    return ids;
+}
+const isAu = (id) => id.startsWith('AU-') && auIds().includes(id);
 export function iaRowCheck(rowFile = ROW_FILE) {
     if (IA_ROW === undefined) return null;
-    if (!rowFile.has(IA_ROW)) throw new Error(`IA_ROW=${JSON.stringify(IA_ROW)}: no row file declares that id`);
+    if (!rowFile.has(IA_ROW) && !isAu(IA_ROW)) {
+        throw new Error(`IA_ROW=${JSON.stringify(IA_ROW)}: no row file declares that id`);
+    }
     return IA_ROW;
 }
 export const iaWant = (id) => IA_ROW === undefined || IA_ROW === id;
 // a row file's closing lanes test: executed == declared and 0 FAIL; under IA_ROW exactly the one row ran and passed
 // (0 rows when IA_ROW names a row of another file). ran / failed: arrays of the ids this file executed / failed.
 export function lanesVerdict(file, ran, failed) {
-    if (IA_ROW !== undefined && !ROW_FILE.has(IA_ROW)) return { ok: false,
+    if (IA_ROW !== undefined && !ROW_FILE.has(IA_ROW) && !isAu(IA_ROW)) return { ok: false,
         why: `${file}: IA_ROW=${JSON.stringify(IA_ROW)} names no declared row` };
     const want = IA_ROW === undefined ? declaredFor(file)
         : (ROW_FILE.get(IA_ROW) || []).includes(file) ? [IA_ROW] : [];
@@ -473,8 +485,8 @@ export function pidShim(dir, path, o = {}) {
     if (typeof dir !== 'string' || !isAbsolute(dir)) throw new TypeError(`pidShim: dir must be absolute: ${dir}`);
     if (typeof path !== 'string') throw new TypeError(`pidShim: path must be a string, got ${typeof path}`);
     for (const k of Object.keys(o)) if (k !== 'gate') throw new TypeError(`pidShim: unknown option ${k} (gate)`);
-    const gate = o.gate;
-    if ('gate' in o && !(Number.isSafeInteger(gate) && gate > 0)) {
+    const gate = Object.hasOwn(o, 'gate') ? o.gate : undefined;
+    if (Object.hasOwn(o, 'gate') && !(Number.isSafeInteger(gate) && gate > 0)) {
         throw new TypeError(`pidShim: gate must be a positive integer poll count, got ${String(gate)}`);
     }
     const bin = join(dir, 'bin');
@@ -682,13 +694,19 @@ export function bespokeRow(root, id, o = {}) {
         try { if (s !== null) killMine(mineRows(s.ledger)); } finally { w.done(); }
     }
 }
+// own37(ledger, bin, rows) -> the ps rows of the ledger's own `sleep 37`: exec-ed, or a shim still before its exec
+export function own37(ledger, bin, rows = psRows()) {
+    const pids = new Set(ledgerRows(ledger).filter((x) => x.name === 'sleep').map((x) => String(x.pid)));
+    return rows.filter((f) => pids.has(f[0]) && ((f[2] === 'sleep' && f[3] === '37')
+        || (f[2] === '/bin/bash' && f.slice(3).join(' ') === `${join(bin, 'sleep')} 37`)));
+}
 // watchdogRow(root, { node, major, ledgerTo }) -> { res: 'pass' | 'fail' | 'refused', reading } (bespokeRow's shape
 // and checks: options node / major / ledgerTo only, root an absolute path to a file). NB-watchdog-no-orphan behind
 // the own-pid ledger (C-PPID1SCOPE A16): the root runs `--runs 2 --timeout 37 empty.mjs` behind the GATED pidShim
-// (the canary's watchdog sleep always logs). Pass iff CLEAN rc 0, >= 1 ledger `sleep` line, and 0 live `sleep 37`
-// rows of a ledger sleep pid (any PPID). The finally SIGKILLs by PID only own PPID-1 `sleep 37` rows; a sleep still
-// parented by its watchdog subshell is left alone (killing it would wake the subshell into kill-by-PID lines on stale
-// pids).
+// (the canary's watchdog sleep always logs). Pass iff CLEAN rc 0, >= 1 ledger `sleep` line, and 0 live own37 rows (a
+// ledger sleep pid, exec-ed as `sleep 37` or still its shim before the exec; any PPID). The finally SIGKILLs by PID
+// only the PPID-1 own37 rows; a sleep still parented by its watchdog subshell is left alone (killing it would wake the
+// subshell into kill-by-PID lines on stale pids).
 // ledgerTo (ia-census A1): an absolute path; after that PPID-1 kill and before the work dir goes, the finally copies
 // the row's own (inner) ledger there when it exists. A missing inner ledger copies nothing: the caller fails closed on
 // a missing copy. Omitted = no copy (the 950fcda behavior). A path that already exists (a dangling link too) is refused
@@ -716,21 +734,17 @@ export function watchdogRow(root, o = {}) {
     const ro = { what: `[${id}]`, node: o.node || process.execPath, major: o.major === undefined ? IA_MAJOR : o.major };
     const w = workDir();
     let s = null;
-    const own37 = (ledger) => {
-        const own = new Set(ledgerRows(ledger).filter((x) => x.name === 'sleep').map((x) => `${x.pid} ${x.name}`));
-        return psRows().filter((f) => own.has(`${f[0]} ${f[2]}`) && f[2] === 'sleep' && f[3] === '37');
-    };
     try {
         s = pidShim(join(w.dir, 'pidbin'), rowEnv(w.tmp).PATH, { gate: GATE_POLLS });
         const t = toolRun(root, { ...ro, args: ['--runs', '2', '--timeout', '37', join(FIX, 'empty.mjs')], work: w,
             env: { PATH: `${s.bin}:${rowEnv(w.tmp).PATH}` } });
         if (t.refused) return B_REFUSED;
         const sleeps = ledgerRows(s.ledger).filter((x) => x.name === 'sleep').length;
-        const left = own37(s.ledger).length;
+        const left = own37(s.ledger, s.bin).length;
         return verifyOutput(t.rc, 0, t.out, 'CLEAN', ['']) && sleeps >= 1 && left === 0 ? B_PASS
             : bFail(id, `rc=${t.rc} sleep_left=${left} ledger_sleeps=${sleeps}`, t.out);
     } finally {
-        try { if (s !== null) killMine(own37(s.ledger).filter((f) => f[1] === '1')); } finally {
+        try { if (s !== null) killMine(own37(s.ledger, s.bin).filter((f) => f[1] === '1')); } finally {
             try {
                 if (s !== null && ledgerTo !== undefined && existsSync(s.ledger)) {
                     copyFileSync(s.ledger, ledgerTo, constants.COPYFILE_EXCL);

@@ -19,12 +19,13 @@
 import test, { describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, rmSync, cpSync, writeFileSync, chmodSync,
-    existsSync, symlinkSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, mkdtempSync, mkdirSync, rmSync, rmdirSync, cpSync, writeFileSync,
+    chmodSync, existsSync, symlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import * as H from './import-audit-rows.mjs';
+import { parseTable } from './ia-mutants-lib.mjs';
 import { capSync } from './spawn-cap.mjs';
 import { iaRefusal, IA_MAJOR } from './ia-live.mjs';
 
@@ -582,12 +583,28 @@ describe('helper self rows', () => {
         assert.equal(H.lanesVerdict(H.FILES.attacks, ids, []).ok, true);
         assert.equal(H.lanesVerdict(H.FILES.attacks, ids.slice(1), []).ok, false);
         assert.equal(H.lanesVerdict(H.FILES.attacks, ids, [ids[0]]).ok, false);
-        process.env.IA_ROW = 'no-such-row';
+        // an AU-* id is declared (auIds = the awk-unit file's own row() calls) and wants 0 rows here
+        const au = [...readFileSync(join(HERE, 'import-audit-awk-units.test.mjs'), 'utf8')
+            .matchAll(/^row\('(AU-[^']+)'/gm)].map((x) => x[1]);
+        assert.deepEqual(H.auIds(), au);
+        const saved = process.env.IA_ROW;
+        const load = (v, q) => {
+            process.env.IA_ROW = v;
+            return import(`${pathToFileURL(join(HERE, 'import-audit-rows.mjs')).href}?${q}`);
+        };
         try {
-            const m = await import(`${pathToFileURL(join(HERE, 'import-audit-rows.mjs')).href}?h6`);
-            assert.throws(() => m.iaRowCheck(), /no row file declares/);
-            assert.equal(m.lanesVerdict(m.FILES.core, [], []).ok, false);
-        } finally { delete process.env.IA_ROW; }
+            for (const [v, q] of [['no-such-row', 'h6'], ['AU-nosuch', 'h6no']]) {
+                const m = await load(v, q);
+                assert.throws(() => m.iaRowCheck(), /no row file declares/);
+                assert.equal(m.lanesVerdict(m.FILES.core, [], []).ok, false);
+            }
+            const a = await load(au[0], 'h6au');
+            assert.equal(a.iaRowCheck(), au[0]);
+            assert.equal(a.lanesVerdict(a.FILES.core, [], []).ok, true);
+        } finally {
+            if (saved === undefined) delete process.env.IA_ROW;
+            else process.env.IA_ROW = saved;
+        }
     });
     test('[H8] matchers: ereAll per-line RegExp, verifyOutput rc, recsOf whole line', () => {
         assert.equal(H.ereAll('  G added foo x10', '^  G added foo x1$'), false);
@@ -787,6 +804,10 @@ describe('helper self rows', () => {
             assert.ok(r2.stdout === input, `(ii) stdout ${r2.stdout.length} B != the ${input.length} B input`);
             assert.ok(l2.length === 2 && / sleep$/.test(l2[0]) && /^[1-9][0-9]* cat$/.test(l2[1]),
                 `(ii) ledger [${l2}]`);
+            // an inherited gate is no option: only an own `gate` writes the wait loop
+            const p = H.pidShim(join(d, 'P'), process.env.PATH, Object.create({ gate: 3 }));
+            const waits = (x) => readFileSync(join(x.bin, 'sleep'), 'latin1').includes('ia_n=');
+            assert.deepEqual([waits(p), waits(s)], [false, true], 'wait loop: inherited gate / own gate');
         } finally {
             rmSync(d, { recursive: true, force: true });
         }
@@ -798,6 +819,13 @@ describe('helper self rows', () => {
         const pf = join(d, 'nbw.pids');
         try {
             assert.ok(!pf.includes("'"), `a ' in ${pf}`);
+            // own37 on planted ps rows: 101 exec-ed, 102 still the shim; a cat pid, an unlogged pid, 38, another bin no
+            const led = join(d, 'own37.ledger');
+            writeFileSync(led, '101 sleep\n102 sleep\n103 cat\n');
+            const sh = (pid, bin, t) => [pid, '1', '/bin/bash', join(bin, 'sleep'), t];
+            const ps = [['101', '1', 'sleep', '37'], sh('102', '/x/bin', '37'), sh('103', '/x/bin', '37'),
+                sh('104', '/x/bin', '37'), sh('102', '/x/bin', '38'), sh('102', '/y/bin', '37')];
+            assert.deepEqual(H.own37(led, '/x/bin', ps), ps.slice(0, 2), 'own37 on the planted rows');
             const rm = '  rm -f "$p1" "$p3"\n';
             const dst = rootCopy(d, 'nbw-own.sh', rm,
                 `${rm}  ( exec </dev/null >/dev/null 2>&1; sleep "$TIMEOUT" & echo $! >> '${pf}' )\n`);
@@ -912,6 +940,17 @@ describe('helper self rows', () => {
     // reads as left over (the check takes the union, not the outer pids only).
     const nbwPid = (x) => x.split(' ')[0];
     const nbwLeft = (inner, outer, ms = 5000) => livePlants(stamp([...new Set([...inner, ...outer].map(nbwPid))]), ms);
+    // the per-run ledger checks of [NBW-retention] (its controls: a live inner pid, a live outer-only pid)
+    const nbwRun = (k, li, lo, ms) => {
+        assert.ok(li.some((x) => / sleep$/.test(x)) && li.some((x) => / cat$/.test(x)),
+            `run ${k}: the inner ledger copy holds no sleep / cat line [${li}] (vacuous)`);
+        assert.ok(lo.some((x) => / cat$/.test(x)),
+            `run ${k}: the outer ledger saw no cat line [${lo}] (vacuous)`);
+        const innerCats = new Set(li.filter((x) => / cat$/.test(x)).map(nbwPid));
+        const stray = lo.filter((x) => / cat$/.test(x)).map(nbwPid).filter((p) => !innerCats.has(p));
+        assert.deepEqual(stray, [], `run ${k}: outer cat pids not in the inner copy [${li}]`);
+        assert.deepEqual(nbwLeft(li, lo, ms), [], `run ${k}: own ledger pids alive`);
+    };
     test('[NBW-retention] three watchdogRow(ROOT) runs each leave 0 own ledger pids alive', () => {
         const d = mkdtempSync(join(tmpdir(), 'ia-census-'));
         const sv = process.env.PATH;
@@ -920,6 +959,13 @@ describe('helper self rows', () => {
             const ctl = nbwLeft([`${process.pid} sleep`], [], 0);
             assert.ok(ctl.length === 1 && ctl[0].startsWith(`${process.pid} `),
                 `control: a live pid in the inner lines must read as left over, got [${ctl}]`);
+            const dead = String(capSync('/bin/bash', ['-c', 'echo $$'], { encoding: 'utf8' }, 30000, 'a pid that ends')
+                .stdout).trim();
+            assert.match(dead, /^[1-9][0-9]*$/);
+            assert.throws(() => nbwRun(0, [`${process.pid} sleep`, `${dead} cat`], [`${dead} cat`], 0),
+                /own ledger pids alive/);
+            assert.throws(() => nbwRun(0, [`${dead} sleep`, `${dead} cat`], [`${dead} cat`, `${process.pid} sleep`], 0),
+                /own ledger pids alive/);
             for (const v of ['rel/ledger', 7, null, undefined]) {
                 assert.throws(() => H.watchdogRow(ROOT, { ledgerTo: v }),
                     { name: 'TypeError', message: `watchdogRow: ledgerTo must be an absolute path: ${String(v)}` });
@@ -951,14 +997,7 @@ describe('helper self rows', () => {
                 assert.ok(existsSync(inner), `run ${k}: no inner ledger copy at ${inner} (vacuous)`);
                 const li = rawLedger(inner);
                 const lo = rawLedger(o.ledger);
-                assert.ok(li.some((x) => / sleep$/.test(x)) && li.some((x) => / cat$/.test(x)),
-                    `run ${k}: the inner ledger copy holds no sleep / cat line [${li}] (vacuous)`);
-                assert.ok(lo.some((x) => / cat$/.test(x)),
-                    `run ${k}: the outer ledger saw no cat line [${lo}] (vacuous)`);
-                const innerCats = new Set(li.filter((x) => / cat$/.test(x)).map(nbwPid));
-                const stray = lo.filter((x) => / cat$/.test(x)).map(nbwPid).filter((p) => !innerCats.has(p));
-                assert.deepEqual(stray, [], `run ${k}: outer cat pids not in the inner copy [${li}]`);
-                assert.deepEqual(nbwLeft(li, lo), [], `run ${k}: own ledger pids alive`);
+                nbwRun(k, li, lo);
                 assert.ok(b.res === 'pass', `run ${k}: want res pass, got res=${b.res} reading=${b.reading}`);
             }
         } finally {
@@ -975,12 +1014,21 @@ describe('helper self rows', () => {
         assert.deepEqual([...H.TEETH_IDS], ['NB-runner-no-node', 'merged-premise-teeth', 'pty-unavailable-fails',
             'pty-not-in-effect-fails', 'premise-broken-control', 'PC-cap-inner', 'PC-cap-outer']);
         assert.ok(Object.isFrozen(H.TEETH_IDS));
-        const tokens = ['checkNode(node) threw [node not executable: node]', 'the root ran after a failed premise',
-            'the pty row passed with no script binary', 'the pty row passed with no terminal',
-            'the twin check accepted a POSITIVE module: rc=0',
-            'premise cp timed out after 13000 ms (killed by SIGKILL)',
-            'premise ap timed out after 13000 ms (killed by SIGKILL)', 'check-premises.mjs: the outer cap never fired',
-            'assert/premises.mjs: the outer cap never fired'];
+        // the tokens are runner.tsv's own, one per mutant whose killing row is a teeth row
+        const teethTokens = (text) => {
+            const rows = parseTable(text);
+            return H.TEETH_IDS.flatMap((id) => {
+                const t = rows.filter((r) => r.row === id).map((r) => r.token);
+                if (t.length === 0) throw new Error(`runner.tsv: no token for [${id}]`);
+                return t;
+            });
+        };
+        const tsv = readFileSync(join(HERE, 'fixtures', 'ia-mutants', 'runner.tsv'), 'latin1');
+        const tokens = teethTokens(tsv);
+        assert.equal(tokens.length, 9);
+        const nbTok = parseTable(tsv).find((r) => r.row === 'NB-runner-no-node').token;
+        assert.throws(() => teethTokens(''), { message: 'runner.tsv: no token for [NB-runner-no-node]' });
+        assert.throws(() => teethTokens('x'), { message: 'parseTable: line 1: 1 columns, want 6' });
         const env0 = [process.env.IA_PREM_RUNNER_CAP_S, process.env.TMPDIR];
         for (const id of H.TEETH_IDS) {
             assert.ok(!H.META_IDS.includes(id), `${id} is a META_IDS id`);
@@ -1022,7 +1070,7 @@ describe('helper self rows', () => {
             assert.deepEqual(await H.metaRow('statics-floor-reject', m),
                 { pass: false, detail: 'verify_output accepted statics=0' });
             const nb = await H.teethRow('NB-runner-no-node', m);
-            assert.ok(nb.pass === false && nb.detail.includes(tokens[0]), JSON.stringify(nb));
+            assert.ok(nb.pass === false && nb.detail.includes(nbTok), JSON.stringify(nb));
         } finally {
             rmSync(d, { recursive: true, force: true });
         }
@@ -1118,10 +1166,17 @@ describe('helper self rows', () => {
         }
         assert.deepEqual(livePlants(recs), [], `(d) the plant ${pid} alive after the kill by PID`);
     });
-    test('[H7] retention: no ia-row- / ia-census- entry left in TMPDIR; every PLANTED pid is gone', () => {
+    test('[H7] retention: nothing left in the census TMPDIR; every PLANTED pid is gone', () => {
         assert.equal(tmpdir(), CENSUS_TMP, 'the census TMPDIR redirect is live');
-        const left = readdirSync(CENSUS_TMP).filter((n) => n.startsWith('ia-row-') || n.startsWith('ia-census-'));
+        const censusLeft = () => readdirSync(CENSUS_TMP).sort();
+        const left = censusLeft();
         assert.deepEqual(left, []);
+        // control: an entry of any other prefix is seen
+        const st = join(CENSUS_TMP, 'ia-st.x');
+        mkdirSync(st);
+        assert.deepEqual(censusLeft(), ['ia-st.x']);
+        rmdirSync(st);
+        assert.deepEqual(censusLeft(), []);
         const pids = PLANTED.map((x) => x.pid);
         assert.ok(PLANTED.every((x) => /^[1-9][0-9]*$/.test(x.pid) && Number.isInteger(x.by)),
             `PLANTED ${JSON.stringify(PLANTED)}`);

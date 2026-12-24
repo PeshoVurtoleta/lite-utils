@@ -282,7 +282,8 @@ test('103 pin: root.tsv 80 + runner.tsv 23 = 103 unique ids, parity, killers, ea
     const all = [...tbl().rows, ...M.readTable(RUNNER_TABLE).rows].map((r) => r.id);
     assert.equal(new Set(all).size, N_ALL);
 });
-test('103 pin controls: a 22-row copy, a runner id equal to a root id (MB2), id M-22, killer `throws` read red by name',
+test('103 pin controls: 22-row copy, runner id = root id (MB2), id M-22, killer `throws`, column 3 / 4 change, '
+    + 'moved SOURCE line, backslash in the old text: red by name',
     () => {
         const text = runText();
         const rootRows = tbl().rows;
