@@ -1,0 +1,211 @@
+v22.23.5	callee-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	callee-a	K	1	JSCall [JS:js-call:r1s2i6f1] target=ha
+v22.23.5	callee-a	K	2	DeoptimizeIf [negated]
+v22.23.5	callee-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	callee-b	K	1	JSCall [JS:js-call:r1s2i6f1] target=hb
+v22.23.5	callee-b	K	2	DeoptimizeIf [negated]
+v22.23.5	ea-esc-prop	K	1	AllocCall AllocateInYoungGeneration size=40
+v22.23.5	ea-esc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	ea-esc-prop	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v22.23.5	ea-esc-prop	K	2	DeoptimizeIf [negated]
+v22.23.5	ea-esc-prop	W	1	StoreWB [tagged base, TaggedPointer, PointerWriteBarrier, offset: 24]
+v22.23.5	ea-noesc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	ea-noesc-prop	K	2	DeoptimizeIf [negated]
+v22.23.5	fold-1	K	1	AllocCall AllocateInYoungGeneration size=32
+v22.23.5	fold-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	fold-1	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v22.23.5	fold-1	K	2	DeoptimizeIf [negated]
+v22.23.5	fold-1	W	1	StoreWB [tagged base, TaggedPointer, PointerWriteBarrier, offset: 24]
+v22.23.5	fold-arr	K	1	AllocCall AllocateInYoungGeneration size=64
+v22.23.5	fold-arr	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	fold-arr	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v22.23.5	fold-arr	K	2	DeoptimizeIf [negated]
+v22.23.5	fold-arr	W	1	StoreWB [tagged base, TaggedPointer, PointerWriteBarrier, offset: 24]
+v22.23.5	guard-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	guard-a	K	2	DeoptimizeIf [negated]
+v22.23.5	guard-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	guard-b	K	1	DeoptimizeIf [plain]
+v22.23.5	guard-b	K	2	DeoptimizeIf [negated]
+v22.23.5	nest-1	K	1	AllocCall AllocateInYoungGeneration size=40
+v22.23.5	nest-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	nest-1	K	2	DeoptimizeIf [negated]
+v22.23.5	wb-obj	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	wb-obj	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v22.23.5	wb-obj	K	2	DeoptimizeIf [negated]
+v22.23.5	wb-obj	K	2	DeoptimizeIf [plain]
+v22.23.5	wb-obj	W	1	StoreWB [tagged base, TaggedPointer, PointerWriteBarrier, offset: 24]
+v22.23.5	wb-smi	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v22.23.5	wb-smi	K	1	DeoptimizeIf [plain]
+v22.23.5	wb-smi	K	2	DeoptimizeIf [negated]
+v24.22.3	callee-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	callee-a	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	callee-a	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v24.22.3	callee-a	K	1	JSCall [JS:js-call:r1s2i6f1] target=ha
+v24.22.3	callee-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	callee-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	callee-b	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v24.22.3	callee-b	K	1	JSCall [JS:js-call:r1s2i6f1] target=hb
+v24.22.3	ea-esc-prop	K	1	AllocCall AllocateInYoungGeneration size=40
+v24.22.3	ea-esc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	ea-esc-prop	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v24.22.3	ea-esc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	ea-esc-prop	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v24.22.3	ea-noesc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	ea-noesc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	fold-1	K	1	AllocCall AllocateInYoungGeneration size=32
+v24.22.3	fold-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	fold-1	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v24.22.3	fold-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	fold-1	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v24.22.3	fold-arr	K	1	AllocCall AllocateInYoungGeneration size=64
+v24.22.3	fold-arr	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	fold-arr	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v24.22.3	fold-arr	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	fold-arr	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v24.22.3	guard-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	guard-a	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	guard-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	guard-b	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v24.22.3	guard-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	guard-b	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v24.22.3	nest-1	K	1	AllocCall AllocateInYoungGeneration size=40
+v24.22.3	nest-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	nest-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	wb-obj	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	wb-obj	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v24.22.3	wb-obj	K	2	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v24.22.3	wb-obj	K	2	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v24.22.3	wb-obj	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v24.22.3	wb-smi	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v24.22.3	wb-smi	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v24.22.3	wb-smi	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v24.22.3	wb-smi	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.13.1	callee-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	callee-a	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	callee-a	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v26.13.1	callee-a	K	1	JSCall [JS:js-call:r1s2i6f1] target=ha
+v26.13.1	callee-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	callee-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	callee-b	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v26.13.1	callee-b	K	1	JSCall [JS:js-call:r1s2i6f1] target=hb
+v26.13.1	ea-esc-prop	K	1	AllocCall AllocateInYoungGeneration size=40
+v26.13.1	ea-esc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	ea-esc-prop	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.13.1	ea-esc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	ea-esc-prop	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.13.1	ea-noesc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	ea-noesc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	fold-1	K	1	AllocCall AllocateInYoungGeneration size=32
+v26.13.1	fold-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	fold-1	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.13.1	fold-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	fold-1	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.13.1	fold-arr	K	1	AllocCall AllocateInYoungGeneration size=64
+v26.13.1	fold-arr	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	fold-arr	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.13.1	fold-arr	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	fold-arr	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.13.1	guard-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	guard-a	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	guard-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	guard-b	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.13.1	guard-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	guard-b	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.13.1	nest-1	K	1	AllocCall AllocateInYoungGeneration size=40
+v26.13.1	nest-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	nest-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	wb-obj	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	wb-obj	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.13.1	wb-obj	K	2	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.13.1	wb-obj	K	2	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.13.1	wb-obj	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.13.1	wb-smi	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.13.1	wb-smi	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.13.1	wb-smi	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.13.1	wb-smi	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.3.1	callee-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	callee-a	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	callee-a	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v26.3.1	callee-a	K	1	JSCall [JS:js-call:r1s2i6f1] target=ha
+v26.3.1	callee-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	callee-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	callee-b	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v26.3.1	callee-b	K	1	JSCall [JS:js-call:r1s2i6f1] target=hb
+v26.3.1	ea-esc-prop	K	1	AllocCall AllocateInYoungGeneration size=40
+v26.3.1	ea-esc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	ea-esc-prop	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.3.1	ea-esc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	ea-esc-prop	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.3.1	ea-noesc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	ea-noesc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	fold-1	K	1	AllocCall AllocateInYoungGeneration size=32
+v26.3.1	fold-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	fold-1	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.3.1	fold-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	fold-1	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.3.1	fold-arr	K	1	AllocCall AllocateInYoungGeneration size=64
+v26.3.1	fold-arr	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	fold-arr	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.3.1	fold-arr	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	fold-arr	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.3.1	guard-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	guard-a	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	guard-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	guard-b	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.3.1	guard-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	guard-b	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.3.1	nest-1	K	1	AllocCall AllocateInYoungGeneration size=40
+v26.3.1	nest-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	nest-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	wb-obj	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	wb-obj	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.3.1	wb-obj	K	2	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.3.1	wb-obj	K	2	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.3.1	wb-obj	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.3.1	wb-smi	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.3.1	wb-smi	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.3.1	wb-smi	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.3.1	wb-smi	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.8.2	callee-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	callee-a	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	callee-a	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v26.8.2	callee-a	K	1	JSCall [JS:js-call:r1s2i6f1] target=ha
+v26.8.2	callee-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	callee-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	callee-b	K	1	DeoptimizeIf [negated, WrongCallTarget, FeedbackSource(INVALID)]
+v26.8.2	callee-b	K	1	JSCall [JS:js-call:r1s2i6f1] target=hb
+v26.8.2	ea-esc-prop	K	1	AllocCall AllocateInYoungGeneration size=40
+v26.8.2	ea-esc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	ea-esc-prop	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.8.2	ea-esc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	ea-esc-prop	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.8.2	ea-noesc-prop	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	ea-noesc-prop	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	fold-1	K	1	AllocCall AllocateInYoungGeneration size=32
+v26.8.2	fold-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	fold-1	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.8.2	fold-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	fold-1	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.8.2	fold-arr	K	1	AllocCall AllocateInYoungGeneration size=64
+v26.8.2	fold-arr	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	fold-arr	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.8.2	fold-arr	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	fold-arr	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.8.2	guard-a	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	guard-a	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	guard-b	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	guard-b	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.8.2	guard-b	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	guard-b	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.8.2	nest-1	K	1	AllocCall AllocateInYoungGeneration size=40
+v26.8.2	nest-1	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	nest-1	K	2	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	wb-obj	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	wb-obj	K	1	StoreWB TaggedPointer, PointerWriteBarrier
+v26.8.2	wb-obj	K	2	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.8.2	wb-obj	K	2	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]
+v26.8.2	wb-obj	W	1	StoreWB [raw, TaggedPointer, PointerWriteBarrier]
+v26.8.2	wb-smi	K	1	Call [Code:StackGuardWithGap:r1s1i5f1]
+v26.8.2	wb-smi	K	1	DeoptimizeIf [Smi, FeedbackSource(INVALID)]
+v26.8.2	wb-smi	K	1	DeoptimizeIf [negated, NotASmi, FeedbackSource(INVALID)]
+v26.8.2	wb-smi	K	1	DeoptimizeIf [negated, WrongMap, FeedbackSource(INVALID)]

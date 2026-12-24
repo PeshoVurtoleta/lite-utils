@@ -1,0 +1,139 @@
+# research-capture-l8.yml -- DISPATCH-ONLY research capture for the planned tool ir-diff (L8 G4; rulings Q-L8G4-XARCH (a) and
+# Q-L8G4-LEGS (a), 2026-12-11). NOT part of CI: no push / pull_request / schedule trigger, nothing in `npm test` reads it, it gates
+# no release. Tier REPORTED (hosted CI). It is not a run of ir-diff: it asks whether what the arm64 evidence (L8 G0) showed about
+# node's --trace-turbo-graph output also holds on linux-x64: one TurboFan unit per run of the recipe driver, one key set per cell,
+# five known changes that must read DIFF, a forged trace that must be caught, and no dependence on the driver's path length.
+# The rules that read its output are pre-registered in .handoff/w1223/l8-g4/INTAKE-g4.md (gitignored; frozen by sha before landing).
+#
+# LANDING (maintainer; MAINTAINER-STEPS.md has the exact commands and shas): this file and research/l8-capture/ land together.
+# DISPATCH, once:
+#   gh workflow run research-capture-l8.yml --ref main
+#   gh run list --workflow research-capture-l8.yml --limit 1     # note the run id
+# DOWNLOAD:
+#   gh run download <run-id> --dir .handoff/w1223/l8-g4/artifact
+#
+# Legs (8, all ubuntu-latest, x64): the 5 exact node versions of the arm64 evidence, and the 22 / 24 / 26 that
+# setup-node resolves, as in ci.yml.
+# node 27 alpha is not attempted: setup-node has no release build of it.
+# Per leg (research/l8-capture/): plan.tsv = 101 node runs: A1 25, natural-loop control 5, A2 30, forge controls 6, A4 30, OSR 5.
+#   ident.sh       host, node version and probe shas (fails the leg)
+#   capture-l8.sh  the 101 runs, stored raw; nothing is judged there
+#   lane-l8.sh     the same awk programs under gawk and under mawk; the two outputs must be byte-identical
+#   read-g4.sh     X0..X5 and the leg's verdict; the offline read runs the same file
+# The capture step and both lane steps `exec` cap.sh, so a step killed by its timeout leaves "started" in its .rc file, which the reader calls INCOMPLETE.
+# The verdict step fails the leg only when it is NOT READABLE (NO-VERDICT). KEEP and REOPEN are both green: read the last line, not the
+# colour. A red leg is a finding: report it, never re-dispatch it for a green. A leg that never got a runner is NOT-RUN, not a result.
+# Budget (NOMINAL): 101 short node runs per leg, about 5-10 min per leg with setup, 8 legs. Step caps 5 + 10 + 40 + 10 + 10 + 10 + 5 = 90 min
+# under a 120 min job cap, so the upload and the verdict still run when every capped step hangs.
+# Artifact per leg: research-capture-l8-node-<node> = one tar.gz of the leg's output dir (retention 30 days), uploaded even when a step failed.
+# Pins: action SHAs reused verbatim from research-capture.yml (resolved 2026-11-15); not re-resolved.
+
+name: research-capture-l8
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  capture:
+    name: l8 capture (ubuntu-latest, node ${{ matrix.node }}, ${{ matrix.kind }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: '22.23.5', kind: exact }
+          - { node: '24.22.3', kind: exact }
+          - { node: '26.3.1', kind: exact }
+          - { node: '26.8.2', kind: exact }
+          - { node: '26.13.1', kind: exact }
+          - { node: '22', kind: latest }
+          - { node: '24', kind: latest }
+          - { node: '26', kind: latest }
+    env:
+      P: ${{ github.workspace }}/research/l8-capture
+      LEG_NODE: ${{ matrix.node }}
+      LEG_KIND: ${{ matrix.kind }}
+    steps:
+      - name: out dir
+        run: |
+          mkdir -p "$RUNNER_TEMP/l8g4-out"
+          echo "OUT=$RUNNER_TEMP/l8g4-out" >> "$GITHUB_ENV"
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (= tag v7)
+        with:
+          persist-credentials: false
+      - name: setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (= tag v7)
+        with:
+          node-version: ${{ matrix.node }}
+      - name: node version, host and probe shas
+        id: nodechk
+        run: |
+          [ -f "$P/ident.sh" ] || { echo "FAIL: no $P/ident.sh (probes not landed)"; exit 1; }
+          CAP_NODE="$(command -v node)"; export CAP_NODE
+          echo "CAP_NODE=$CAP_NODE" >> "$GITHUB_ENV"
+          bash "$P/ident.sh" "$LEG_KIND" "$LEG_NODE"
+      - name: gawk and mawk (one install attempt if the image lacks one)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          for a in gawk mawk; do
+            command -v "$a" >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y "$a"; } || true
+            b="$(command -v "$a" || echo "/absent/$a")"
+            if [ "$a" = gawk ]; then echo "GAWK=$b" >> "$GITHUB_ENV"; else echo "MAWK=$b" >> "$GITHUB_ENV"; fi
+            echo "$a: $b"
+          done
+      - name: record provenance
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          bash "$P/prov.sh" > "$OUT/provenance.txt" 2>&1
+          cat "$OUT/provenance.txt"
+      - name: capture (101 node runs)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 40
+        run: exec bash "$P/cap.sh" capture bash "$P/capture-l8.sh"
+      - name: lane gawk
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 10
+        run: exec bash "$P/cap.sh" lane-gawk bash "$P/lane-l8.sh" gawk "$GAWK"
+      - name: lane mawk
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 10
+        run: exec bash "$P/cap.sh" lane-mawk bash "$P/lane-l8.sh" mawk "$MAWK"
+      - name: read (X0..X5)
+        if: always()
+        timeout-minutes: 10
+        run: |
+          rc=0
+          bash "$P/read-g4.sh" "$OUT" "$LEG_NODE" > "$OUT/read-g4.txt" 2>&1 || rc=$?
+          echo "$rc" > "$OUT/read-g4.rc"
+          cat "$OUT/read-g4.txt"
+      - name: pack
+        if: always()
+        timeout-minutes: 5
+        run: |
+          tar -czf "$RUNNER_TEMP/l8g4-node-$LEG_NODE.tar.gz" -C "$RUNNER_TEMP" l8g4-out
+          ls -l "$RUNNER_TEMP/l8g4-node-$LEG_NODE.tar.gz"
+      - name: upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (= tag v7)
+        with:
+          name: research-capture-l8-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/l8g4-node-${{ matrix.node }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: verdict (red = NO-VERDICT, never a finding about x64)
+        if: always()
+        run: |
+          grep -E '^(X[0-5]|G4 LEG) ' "$OUT/read-g4.txt" 2>/dev/null || echo "no reader output"
+          rc="$(head -n 1 "$OUT/read-g4.rc" 2>/dev/null || echo missing)"
+          [ "$rc" = 0 ] || { echo "NO-VERDICT leg (reader exit [$rc]): a finding, never a re-run"; exit 1; }
