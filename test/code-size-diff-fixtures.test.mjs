@@ -1,13 +1,14 @@
 // test/code-size-diff-fixtures.test.mjs -- the S-9 real-trace fixtures (csd-130h G4-B2; PLAN G4 TASK 5, ASSERTIONS 6-8).
-// The 18 run logs of test/fixtures/code-size-diff/node-26.8.2/ are REAL node v26.8.2 --log-code traces. Here they are
-// replayed through the BUILT root ../code-size-diff.sh with `--node test/fixtures/code-size-diff/replay-node.sh`: no real
-// node spawn. The replay node answers exactly the root's spawns (the 3-field -p probe, --v8-options, the trace runs).
+// The 18 run logs of test/fixtures/code-size-diff/node-26.8.2/ are excerpts of REAL node v26.8.2 --log-code traces (the
+// excerpt rule: README.md there; the script source text and the position fields are emptied). Here they are replayed through
+// the BUILT root ../code-size-diff.sh with `--node test/fixtures/code-size-diff/replay-node.sh`: no real node
+// spawn. The replay node answers exactly the root's spawns (the 3-field -p probe, --v8-options, the trace runs).
 // A staged side dir holds drv.mjs, run.<k>.log (the log of the k-th trace run) and run.<k>.src (the fixture name the log
 // came from: the replay node reads that fixture's own capdir from PROVENANCE.txt and rewrites it to `pwd -P`).
 // ORACLE: a JS parse of the fixture logs (independent of the tool's awk) -- the natFn / medFn code-creation records with
 // the `'` stripped from the tier marker -- gives every size asserted here (S_c, S_d, the ignition sizes). The reason /
 // line TEXTS are copied from src/code-size-diff.sh (the frozen G2-B2 texts), each with its src line, never from output.
-// Rows: A6 identity (+ one-byte twin), oracle, A7 (a)..(g) (+ extras c2, e2), A8 (spawn count, env leak, fail-closed
+// Rows: A6 identity (+ one-byte twin), oracle, A7 (a)..(h) (+ extras c2, e2), A8 (spawn count, env leak, fail-closed
 // replay node, replay --version / exit-8 arms / --v8-options + NODE_V8_COVERAGE / empty-capdir awk refusal (FILLER
 // 194 + 208), PROBE_ENV mutant, retention), M3 oracle (the captured location-less records) and M3 (NO-VERDICT on
 // them). Every must-fail row has a twin: an edited log, or a mutated copy of the root (or of the replay node:
@@ -225,7 +226,7 @@ test('A7 (c): BEFORE runs [ctrl1, diff1, ctrl1] -> exit 2, the null-control reas
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
   // src side_check: `null control: run $k differs from run 1 ($b: run 1 $sz1 | run $k $szk; $n record(s) differ, first: ...)$tail`;
   // none of natFn's selected tiers (turbo,maglev) repeats here (maglev is not reached): the tail is `; no selected tier repeated`
-  // (src line 474); the `first:` record is the lowest sort -k3 line: run 1 x1 | run 2 x0  turbo  <S_c>B  <npath>:<l:c>
+  // (src line 530); the `first:` record is the lowest sort -k3 line: run 1 x1 | run 2 x0  turbo  <S_c>B  <npath>:<l:c>
   assert.deepEqual(lineOf(r.out, /NO-VERDICT --/), [
     `  natFn: NO-VERDICT -- before: null control: run 2 differs from run 1 (turbo: run 1 ${S_c}B | run 2 ${S_d}B; 2 record(s) differ, first: run 1 x1 | run 2 x0  turbo  ${S_c}B  <driver>:${LOC}); no selected tier repeated`,
   ]);
@@ -243,7 +244,7 @@ test('A7 (c2): one turbo size drifts, sparkplug and maglev repeat -> the reason 
   assert.equal(r.status, 2, r.out + r.err);
   const sp = recordsOf(logBuf('sp-ctrl.run1.log').toString('latin1'), 'medFn');
   const loc = sp.find((x) => x.tier === 'turbo').loc;
-  // src line 473: `tiers that repeated: $rep (try --tiers $rep)`, $rep in --tiers order (turbo drifts, so maglev,sparkplug)
+  // src line 530: `tiers that repeated: $rep (try --tiers $rep)`, $rep in --tiers order (turbo drifts, so maglev,sparkplug)
   assert.deepEqual(lineOf(r.out, /NO-VERDICT --/), [
     `  medFn: NO-VERDICT -- before: null control: run 2 differs from run 1 (turbo: run 1 ${S_t[0]}B | run 2 ${S_t[0] + 1}B; 2 record(s) differ, first: run 1 x1 | run 2 x0  turbo  ${S_t[0]}B  <driver>:${loc}); tiers that repeated: maglev,sparkplug (try --tiers maglev,sparkplug)`,
   ]);
@@ -257,7 +258,7 @@ test('A7 (d): natFn *\' record edited to +\' (marker only, $3 kept) once in one 
   const r = runRoot(d, [...TF, a, b], 'A7d');
   assert.equal(r.status, 2, r.out + r.err);
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
-  // src side_check: `unreadable code log in run $k: $x`; the awk failx text (src line 248) `tier-marker/CodeKind conflict: $bt seen
+  // src side_check: `unreadable code log in run $k: $x`; the awk failx text (src line 303) `tier-marker/CodeKind conflict: $bt seen
   // with kinds $old and $knum` at the edited record's log line (XL = NR): the log already holds real maglev records (kind
   // K_mg, oracle: the first +/+' record of the log), the edited record keeps its turbo kind in $3
   const kmg = firstKind(logBuf('tf-ctrl.run2.log'), ['+', "+'"]);
@@ -323,6 +324,27 @@ test('A7 (g): sp pair, --tiers sparkplug -> ctrl vs diff exit 1, A/A (rotated) e
   assert.deepEqual(verdicts(r2.out), ['VERDICT SAME']);
 }));
 
+// A7 (h) (icsd-names C5): V8 writes a code-source-info row right after every JS code-creation row. Without those rows no target
+// record can be tied to its script. Oracle: the first natFn row of the edited run 1 log (JS); src failx MISS names the row after it.
+test('A7 (h): every code-source-info row dropped from the 3 AFTER logs of the A/A pair -> exit 2, the reason names the row after the first natFn record', () => withTmp((d) => {
+  const es = [1, 2, 3].map((k) => {
+    const all = logBuf(`tf-ctrl.run${k}.log`).toString('latin1').split('\n');
+    const kept = all.filter((l) => !l.startsWith('code-source-info,'));
+    assert.ok(all.length - kept.length > 0, `run ${k}: code-source-info rows dropped`);
+    return kept;
+  });
+  const L = recordsOf(es[0].join('\n'), 'natFn')[0].line;
+  assert.match(es[0][L], /^code-creation,/, 'the premise: the row after the first natFn record is a code-creation row');
+  const a = stage(d, 'a', 'tf-ctrl', runs('tf-ctrl', [1, 2, 3]));
+  const b = stage(d, 'b', 'tf-ctrl', es.map((ls, i) => ({ name: `tf-ctrl.run${i + 1}.log`, buf: Buffer.from(ls.join('\n'), 'latin1') })));
+  const r = runRoot(d, [...TF, a, b], 'A7h');
+  assert.equal(r.status, 2, r.out + r.err);
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
+  const nat = lineOf(r.out, /NO-VERDICT --/);
+  assert.equal(nat.length, 1, r.out);
+  assert.match(nat[0], new RegExp(`^  natFn: NO-VERDICT -- after: unreadable code log in run 1: no code-source-info row for a code-creation of a target at log line ${L + 1}( \\(\\+[0-9]+ more X line\\(s\\)\\))?$`));
+}));
+
 // ---- A8 -------------------------------------------------------------------------------------------------------------
 const callKinds = (txt) => {
   const ls = txt.split('\n').filter(Boolean);
@@ -363,7 +385,7 @@ test('A8 env leak: the replay node exits 7 on a leaked NODE_OPTIONS / NODE_COMPI
 
 test('A8 replay node fails closed (exit 9) on every form it must not answer, each by its own named stderr line', () => {
   const P = 'process.version + " " + process.versions.v8 + " " + process.platform + "-" + process.arch';
-  const TRACE = ['--log-code', '--no-concurrent-recompilation', '--no-concurrent-sparkplug', '--no-node-snapshot']; // PROVENANCE flags=
+  const TRACE = ['--log-code', '--log-source-code', '--no-concurrent-recompilation', '--no-concurrent-sparkplug', '--no-node-snapshot']; // PROVENANCE flags=
   // a trace argv the root sends: <lane flags> TRACE --logfile=<abs> ./drv.mjs
   const trace = (d) => ['--allow-natives-syntax', ...TRACE, `--logfile=${d}/run.log`, './drv.mjs'];
   const call = (d, args) => capSync(REPLAY, args, { cwd: d, env: cleanEnv({ TMPDIR: d }), encoding: 'utf8' }, 60000, 'A8 closed ' + args.join(' '));
@@ -379,8 +401,8 @@ test('A8 replay node fails closed (exit 9) on every form it must not answer, eac
       ['--v8-options with a second argument', ['--v8-options', 'x'], /--v8-options takes no other/],
       ['trace run with a relative --logfile', ['--logfile=run.log', './drv.mjs'], /absolute --logfile/],
       ['trace run whose last argument is an option', [`--logfile=${d}/run.log`, '--log-code'], /bad option/],
-      ['trace run without the 4 trace flags', [`--logfile=${d}/run.log`, './drv.mjs'], /not the root's trace argv/],
-      ['trace run with only 3 of the 4 trace flags', [...TRACE.slice(1), `--logfile=${d}/run.log`, './drv.mjs'], /not the root's trace argv/],
+      ['trace run without the 5 trace flags', [`--logfile=${d}/run.log`, './drv.mjs'], /not the root's trace argv/],
+      ['trace run with only 4 of the 5 trace flags', [...TRACE.slice(1), `--logfile=${d}/run.log`, './drv.mjs'], /not the root's trace argv/],
       ['trace run with a driver argument without ./', [...TRACE, `--logfile=${d}/run.log`, 'drv.mjs'], /not the root's trace argv/],
       ['trace run with no lane flags', trace(d).slice(1), /not a PROVENANCE lane-flags= value/],
       ['trace run with no staged log', trace(d), /no staged log/],
@@ -412,7 +434,7 @@ test('A8 replay node fails closed (exit 9) on every form it must not answer, eac
 // group (SIGKILL to the group on the cap), so a spinning awk cannot outlive the row or hang the file.
 const RCAP = 20000;
 const V8OPT_FX = join(HERE, 'fixtures', 'v8flags', 'v8-options.v26.8.2.txt');
-const R_TRACE = (logfile) => ['--allow-natives-syntax', '--log-code', '--no-concurrent-recompilation',
+const R_TRACE = (logfile) => ['--allow-natives-syntax', '--log-code', '--log-source-code', '--no-concurrent-recompilation',
   '--no-concurrent-sparkplug', '--no-node-snapshot', `--logfile=${logfile}`, './drv.mjs'];
 // R_TRACE = <lane flags> <the PROVENANCE flags= value> --logfile=<abs> ./drv.mjs (the root's trace argv)
 function rcall(script, cwd, args, what, extraEnv) {
@@ -521,7 +543,7 @@ test('A8 replay empty capdir (FILLER 208 (a)): a replay copy with its [ -n "$old
   assert.match(c.err, /^replay-node: no file=tf-ctrl\.run1\.log line with a capdir in PROVENANCE\.txt$/m);
 }));
 
-// the built root's PROBE_ENV (root line 824) strips NODE_OPTIONS from every probe / trace spawn
+// the built root's PROBE_ENV (root line 880) strips NODE_OPTIONS from every probe / trace spawn
 function leakOutcome(d, root) {
   const a = stage(d, 'a', 'tf-ctrl', runs('tf-ctrl', [1, 2, 3]));
   const r = runRoot(d, ['--report', ...TF, a], 'A8 PROBE_ENV leak', { NODE_OPTIONS: '--no-warnings' }, root);
@@ -529,7 +551,7 @@ function leakOutcome(d, root) {
 }
 const leakGreen = (o) => o.status === 0 && o.verdicts.length === 1 && o.verdicts[0] === 'VERDICT OK';
 
-test('A8 env leak through the root: the root strips NODE_OPTIONS twice (startup unset, line 59, and PROBE_ENV, line 824); a copy that strips neither is read red', () => withTmp((d) => {
+test('A8 env leak through the root: the root strips NODE_OPTIONS twice (startup unset, line 66, and PROBE_ENV, line 880); a copy that strips neither is read red', () => withTmp((d) => {
   const real = leakOutcome(d, ROOT);
   assert.ok(leakGreen(real), `the root with NODE_OPTIONS in the env: ${JSON.stringify(real)}`);
   const src = readFileSync(ROOT, 'utf8');

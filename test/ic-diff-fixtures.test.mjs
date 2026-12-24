@@ -1,5 +1,6 @@
 // test/ic-diff-fixtures.test.mjs -- the S-9 real-trace fixtures of ic-diff (neon-1209 U3a; ROADMAP S-9).
-// The 6 logs of test/fixtures/ic-diff/node-26.8.2/ are REAL node v26.8.2 --log-ic logs (excerpts: see its README.md).
+// The 6 logs of test/fixtures/ic-diff/node-26.8.2/ are REAL node v26.8.2 --log-ic --log-source-code logs (excerpts:
+// every line kept, the source text and the positions emptied; see its README.md).
 // Here they are replayed through the BUILT root ../ic-diff.sh with `--node test/fixtures/ic-diff/replay-node.sh`: no
 // real node spawn. The replay node answers exactly the root's spawns (one --version, two --v8-options, the trace runs)
 // and fails closed on any other argv. A staged side dir holds driver.js and run.<k>.log (the log of the k-th trace run
@@ -8,7 +9,8 @@
 // code-creation entry whose [start, start+size) holds its pc gives the IC sites of `get` and their final state. The
 // texts the rows match are copied from src/ic-diff.sh, each with its src line, never from output.
 // TEETH: every verdict row has a twin -- an edited log (one IC state changed) flips the verdict; the replay node's
-// fail-closed arms are rows of their own, and one reaches the root (a missing staged log reads NO-VERDICT).
+// fail-closed arms are rows of their own, and one reaches the root (a missing staged log reads NO-VERDICT). Two twins
+// take source-info rows away from the real logs: the root then reads NO-VERDICT, never SAME or DIFF.
 // ICDF_ROOT=<path> points the rows at another root (revert checks).
 // Spawns: capSync only, TOOL_CAP per root run. cwd and TMPDIR are private `icdf-` dirs, removed in `finally`.
 // Env: NODE, NODE_OPTIONS, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and the editor variables are dropped;
@@ -130,7 +132,7 @@ function runRoot(dir, args, what, extraEnv) {
 }
 const verdicts = (out) => out.split('\n').filter((l) => /^VERDICT /.test(l));
 const has = (out, line) => out.split('\n').includes(line);
-// src/ic-diff.sh:317 / :319 (the SAME / DIFF lines), header :131 (`  before=<a> after=<b>  <V>`), :138-139 (NO-VERDICT form)
+// src/ic-diff.sh:372 / :374 (the SAME / DIFF lines), header :149 (`  before=<a> after=<b>  <V>`), :155-156 (NO-VERDICT form)
 const SAME_LINE = '  get: SAME -- identical IC multiset (before 1 | after 1 site(s))';
 const DIFF_LINE = '  get: DIFF -- IC multiset differs (before 1 | after 1 site(s))';
 const V_MONO = `get${TB}LoadIC${TB}x${TB}1`;
@@ -156,18 +158,57 @@ test('identity: each fixture log equals its PROVENANCE sha256 + line count, both
   });
 });
 
-test('oracle (JS, independent of the tool awk): get has ONE LoadIC site, key x, final 1 (mono) / P (poly) in all 3 runs; the excerpt holds no script-source / code-source-info / code-move line', () => {
+// Source rows (src/ic-diff.sh rules C1 to C3): each 9-field JS / Eval / Script code-creation row is followed by its
+// code-source-info row (same start address), with only script-source or heap (new / delete) rows between, and the
+// script-source url of that script id ends the code-creation name before its :line:col.
+const CARRIES = /^(script-source,|(new|delete),[A-Za-z]+,0x[0-9a-fA-F]+(,[0-9]+)?$)/;
+function sourceRows(text) {
+  const lines = text.split('\n');
+  const url = new Map(); // script id -> url
+  const out = { pairs: [], scripts: 0, infos: 0, problems: [] };
+  for (let i = 0; i < lines.length; i++) {
+    const f = lines[i].split(',');
+    if (f[0] === 'script-source') {
+      out.scripts++;
+      if (f.length !== 4 || f[3] !== '') out.problems.push(`line ${i + 1}: script-source field 4 not empty`);
+      url.set(f[1], f[2]);
+    } else if (f[0] === 'code-source-info') {
+      out.infos++;
+      if (f.length !== 8 || f[5] !== '' || f[6] !== '' || f[7] !== '') out.problems.push(`line ${i + 1}: code-source-info fields 6 to 8 not empty`);
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const f = lines[i].split(',');
+    if (f[0] !== 'code-creation' || f.length !== 9 || !['JS', 'Eval', 'Script'].includes(f[1])) continue;
+    let j = i + 1;
+    while (j < lines.length && CARRIES.test(lines[j])) j++;
+    const g = (lines[j] || '').split(',');
+    if (g[0] !== 'code-source-info' || g[1] !== f[4]) { out.problems.push(`line ${i + 1}: no code-source-info row`); continue; }
+    const m = /^(.*):\d+:\d+$/.exec(f[6]);
+    const u = url.get(g[2]);
+    if (u === undefined || m === null || !m[1].endsWith(' ' + (u === '<unknown>' ? '' : u))) { out.problems.push(`line ${i + 1}: script url`); continue; }
+    out.pairs.push({ create: i, info: j, name: f[6] });
+  }
+  return out;
+}
+const isGet = (p) => p.name.startsWith('get /') && p.name.includes('/driver.js:');
+
+test('oracle (JS, independent of the tool awk): get has ONE LoadIC site, key x, final 1 (mono) / P (poly) in all 3 runs; each JS / Eval / Script row has its source-info row, source text and positions empty, no code-move line', () => {
   for (const k of [1, 2, 3]) {
     assert.deepEqual(finals(`mono.run${k}.log`), ['LoadIC|x|1'], `mono run ${k}`);
     assert.deepEqual(finals(`poly.run${k}.log`), ['LoadIC|x|P'], `poly run ${k}`);
     for (const n of [`mono.run${k}.log`, `poly.run${k}.log`]) {
       const t = logBuf(n).toString('latin1');
-      assert.equal(/^(script-source|code-source-info|code-move),/m.test(t), false, n);
+      const s = sourceRows(t);
+      assert.deepEqual(s.problems, [], n);
+      assert.ok(s.scripts > 0 && s.infos > 0 && s.pairs.length > 0, n + ': source rows present');
+      assert.ok(s.pairs.some(isGet), n + ': get has its source-info row');
+      assert.equal(/^code-move,/m.test(t), false, n);
       assert.equal(t.split('\n').filter((l) => l.startsWith('v8-version,')).length, 1, n + ': one v8-version line');
       assert.ok(t.endsWith('\n'), n + ': final newline');
     }
   }
-  assert.equal(PROV.flags, '--log-ic --no-concurrent-recompilation --no-node-snapshot', 'the trace flags the replay node checks');
+  assert.equal(PROV.flags, '--log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot', 'the trace flags the replay node checks');
 });
 
 test('SAME: mono A/A, AFTER staged in rotated order run2, run3, run1 -> exit 0, the SAME line, one VERDICT SAME', () => withTmp((d) => {
@@ -197,7 +238,7 @@ test('DIFF: mono vs poly -> exit 1, the DIFF line and the two before= / after= l
   assert.ok(has(r.out, `  before=1 after=0  ${V_MONO}`), r.out);
   assert.ok(has(r.out, `  before=0 after=1  ${V_POLY}`), r.out);
   assert.deepEqual(verdicts(r.out), ['VERDICT DIFF']);
-  // header :132 `ic-diff  node <ver>  <abs node>  (...)`
+  // header :150 `ic-diff  node <ver>  <abs node>  (...)`
   assert.ok(r.out.split('\n')[0].startsWith(`ic-diff  node ${PROV.node}  ${REPLAY}  (`), r.out.split('\n')[0]);
 }));
 
@@ -209,17 +250,17 @@ test('DIFF twin: the 3 poly logs with the get site final state P -> 1 -> mono vs
   assert.deepEqual(verdicts(r.out), ['VERDICT SAME']);
 }));
 
-test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:295)', () => withTmp((d) => {
+test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:350)', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'nosuch', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [1, 2, 3]))], 'icdf-nosuch');
   assert.equal(r.status, 2, r.out + r.err);
   const why = "no IC site of 'nosuch' in run 1 (no such name, never called, or no feedback vector yet: try --v8-flags=--no-lazy-feedback-allocation)";
-  // header :117 "per side, the first that applies": both sides name it
+  // header :135 "per side, the first that applies": both sides name it
   assert.ok(has(r.out, `  nosuch: NO-VERDICT -- before: ${why}`), r.out);
   assert.ok(has(r.out, `  nosuch: NO-VERDICT -- after: ${why}`), r.out);
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 
-test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:290); before passes', () => withTmp((d) => {
+test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:345); before passes', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', ['mono.run1.log', 'poly.run1.log', 'mono.run2.log'])], 'icdf-nc');
   assert.equal(r.status, 2, r.out + r.err);
   assert.ok(r.out.split('\n').some((l) => l.startsWith('  get: NO-VERDICT -- after: null control: run 2 differs from run 1 (')), r.out);
@@ -235,6 +276,52 @@ test('spawn count: a --runs 3 diff = 9 replay calls -- --version, --v8-options, 
   assert.equal(c.length, 9, c.join('\n'));
   assert.deepEqual(c.slice(0, 3), ['--version', '--v8-options', '--v8-options']);
   for (const l of c.slice(3)) assert.match(l, new RegExp(`^${PROV.flags} --logfile=/\\S+/run\\.log \\./driver\\.js$`), l);
+}));
+
+// ---- source rows taken away ---------------------------------------------------------------------------------------
+// The texts: src/ic-diff.sh header, the X lines 'no code-source-info row for a code-creation of a target' (C5) and
+// 'no code-source-info row in the log' (C6). A log with neither row kind has both faults for `get`: the gap comes first
+// (it is met at the row after the code-creation), C6 is counted behind it. With --fn nosuch no row is a maybe target,
+// so C6 stands alone. The old root (v1.6.0) reads exit 1 DIFF and 'no IC site of' on these same stripped logs.
+const stripped = (name) => Buffer.from(logBuf(name).toString('latin1').split('\n')
+  .filter((l) => !/^(script-source|code-source-info),/.test(l)).join('\n'), 'latin1');
+
+test('NO-VERDICT: script-source and code-source-info rows stripped from all 6 logs -> exit 2, never a verdict; --fn get reads the gap text first, --fn nosuch the no-row-in-the-log text', () => withTmp((d) => {
+  const a = stage(d, 'a', 'mono', runs('mono', [1, 2, 3]).map(stripped));
+  const b = stage(d, 'b', 'poly', runs('poly', [1, 2, 3]).map(stripped));
+  const r = runRoot(d, ['--fn', 'get', a, b], 'icdf-strip');
+  assert.equal(r.status, 2, r.out + r.err);
+  for (const side of ['before', 'after']) {
+    const head = `  get: NO-VERDICT -- ${side}: unreadable IC log in run 1: no code-source-info row for a code-creation of a target at log line `;
+    assert.ok(r.out.split('\n').some((l) => l.startsWith(head) && /^\d+ \(\+\d+ more X line\(s\)\)$/.test(l.slice(head.length))), side + '\n' + r.out);
+  }
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
+  rmSync(join(d, 'a', '.n')); rmSync(join(d, 'b', '.n'));
+  const t = runRoot(d, ['--fn', 'nosuch', a, b], 'icdf-strip-c6');
+  assert.equal(t.status, 2, t.out + t.err);
+  for (const [side, name] of [['before', 'mono.run1.log'], ['after', 'poly.run1.log']]) {
+    const last = stripped(name).toString('latin1').split('\n').length - 1; // C6 names the last log line
+    assert.ok(has(t.out, `  nosuch: NO-VERDICT -- ${side}: unreadable IC log in run 1: no code-source-info row in the log at log line ${last}`), t.out);
+  }
+  assert.deepEqual(verdicts(t.out), ['VERDICT NO-VERDICT']);
+}));
+
+test('NO-VERDICT twin: ONE code-source-info row of get removed from one AFTER log, every other row kept -> exit 2, the gap text at the row found there', () => withTmp((d) => {
+  const text = logBuf('mono.run1.log').toString('latin1');
+  const gets = sourceRows(text).pairs.filter(isGet);
+  assert.ok(gets.length > 0, 'get has a source-info row');
+  const lines = text.split('\n');
+  lines.splice(gets[0].info, 1);
+  // the gap is named at the first row after the code-creation that does not carry it (src/ic-diff.sh, gap())
+  let j = gets[0].create + 1;
+  while (CARRIES.test(lines[j])) j++;
+  const a = stage(d, 'a', 'mono', runs('mono', [1, 2, 3]));
+  const b = stage(d, 'b', 'mono', [Buffer.from(lines.join('\n'), 'latin1'), 'mono.run2.log', 'mono.run3.log']);
+  const r = runRoot(d, ['--fn', 'get', a, b], 'icdf-onerow');
+  assert.equal(r.status, 2, r.out + r.err);
+  assert.ok(has(r.out, `  get: NO-VERDICT -- after: unreadable IC log in run 1: no code-source-info row for a code-creation of a target at log line ${j + 1}`), `line ${j + 1}\n${r.out}`);
+  assert.equal(r.out.includes(' -- before: '), false, r.out);
+  assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 
 // ---- the replay node fails closed -----------------------------------------------------------------------------------
@@ -259,6 +346,7 @@ test('replay node: exit 9 with a named stderr line on every argv it must not ans
     [[...fl, '--logfile=rel/run.log', './driver.js'], /^replay-node: trace run needs an absolute --logfile/],
     [[...fl, lf, 'driver.js'], /^replay-node: the driver is not \.\/<file>/],
     [['--run', 'x'], /^replay-node: not the root's trace argv/],
+    [['--log-ic', '--no-concurrent-recompilation', '--no-node-snapshot', lf, './driver.js'], /^replay-node: not the root's trace argv/], // the v1.6.0 argv
   ];
   for (const [args, re] of rows) {
     const r = replay(side, args);
@@ -282,7 +370,7 @@ test('replay node: exit 9 with a named stderr line on every argv it must not ans
 test('replay fail-closed through the root: AFTER staged with only run.1.log -> the replay exits 9 on run 2, the root reads NO-VERDICT (driver exited 9 in run 2), never a verdict', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', runs('mono', [1]))], 'icdf-missing');
   assert.equal(r.status, 2, r.out + r.err);
-  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:275
+  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:330
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 

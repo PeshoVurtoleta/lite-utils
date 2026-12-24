@@ -1347,10 +1347,11 @@ both builds refuse those). Trap in the probe: V8 lists five flags twice in `--v8
 and tore it; sort -u the flag list. Unproven: a garbage collection in exactly that place could write map-move / sfi-move
 rows there; never seen; such a run would read NO-VERDICT. Not excluded (-h): names inside a WebAssembly module (not
 tested); a name that completes V8's lines on both sides of its line break and that the log does not show (none found).
-Open elsewhere: ic-diff and code-size-diff parse the same raw code-creation rows (not tested here). Two old self-test
-rows (CWN7, CWN8) feed the row order L5 forbids: NO-VERDICT before and after, their expected text gained the second
-reason (Q-SDN-OLDROWS, yes). Tier: DETERMINISTIC (`--self-test` 315-319, test/shape-diff-names.test.mjs); the live file
-test/shape-diff-names-live.test.mjs holds the old exit codes. Evidence (local, untracked): `.handoff/w1223/sd-names/`.
+Same class elsewhere: ic-diff and code-size-diff parse the same raw code-creation rows (closed by #261). Two old
+self-test rows (CWN7, CWN8) feed the row order L5 forbids: NO-VERDICT before and after, their expected text gained the
+second reason (Q-SDN-OLDROWS, yes). Tier: DETERMINISTIC (`--self-test` 315-319, test/shape-diff-names.test.mjs); the
+live file test/shape-diff-names-live.test.mjs holds the old exit codes. Evidence (local, untracked):
+`.handoff/w1223/sd-names/`.
 
 **#259 inlining-budget-diff: a function name could forge a compile record or an inlining decision (wrong verdicts in
 releases up to 1.7.0; fixed, Q-N1214-SIBLINGS (a), Q-N1214-NAMES (a)).** Same class as #251 and #253: V8 prints names
@@ -1391,6 +1392,27 @@ changed and reads SAME. Rule: "accepted" needs an oracle that asks the node whet
 the same input as the code proves the code, not the claim. Evidence (local, untracked):
 `.handoff/w1223/l3-g1/evidence/A6-range/`, `evidence/A10-alias/`, `evidence/REVIEW-B1a/`, `evidence/REVIEW-B1a-r2/`,
 `reviews/`.
+
+**#261 ic-diff and code-size-diff judged a function by the START of V8's log text (wrong verdicts in releases up to
+1.7.0 on ordinary code; fixed, Q-NR-SLASH2 (a), Q-NR-ROWS (a)).** Same class as #251 / #253, but no crafted name is
+needed: `{ 'get /users': (p) => p.b }` was read as `get`, because a code-creation row holds `<name>
+<script>:<line>:<col>` with no mark between name and script. False DIFF, false SAME, a size for a function that does not
+exist. Splitting at the LAST separator was ruled first and withdrawn: it still read `get /users` from `new Function` as
+`get`, and made a new false SAME for a CommonJS script in a folder whose name ends in a space. Rule now: the script's
+url is KNOWN, from the `script-source` row whose id the `code-source-info` row names; a row is a target only if its text
+is exactly `<fn> <url>:<line>:<col>`. Trust in that url comes from order: a source row must directly follow its own code
+row (same start address), only whole `script-source` and whole heap rows (`new` / `delete`) between. A name can write
+rows, but it cannot know the address of the row it stands in. Trap found by the prototype: letting ANY row that starts
+with `script-source,` stand between is open; the name `get <own url>:9:1,0x1,~<line break>script-source,7,z` then makes
+its own row read as the target (measured: DIFF, exit 1). The row must have 4 fields and a decimal id, which V8's own
+tail behind the name always breaks. No source row for a possible target, or none in the log: NO-VERDICT, never "no
+forgery". What was believed and is wrong: "with the tools' own flags V8 writes no source rows". --log-ic and --log-code
+imply --log-source-code on v22.23.5, v24.22.3, v26.8.2, v26.13.1 and v27.0.0-alpha.0.1.0; the fixture logs had been
+excerpted. Rule: before you say what V8 does not write, look at a raw log, not at a fixture. Census: 847 stored logs,
+530,676 code rows, 0 source rows out of order (1,361 code rows, Wasm code and its wrappers, have none), 0 duplicate
+script ids, 0 texts that do not end in their url. Not covered: a garbage collection exactly between the two rows could
+write a move row there (never seen; NO-VERDICT). Two functions with the SAME name are still one target in ic-diff. Tier:
+DETERMINISTIC. Evidence (local, untracked): `.handoff/w1224/icsd-names/`.
 
 ## C. CI / platform lessons
 

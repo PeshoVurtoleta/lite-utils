@@ -163,6 +163,8 @@ functions change?
   there (#128).
 - Tier: the verdict on a user driver is STATISTICAL; `--self-test` is
   DETERMINISTIC.
+- Function names: fn matches a whole name whose script is a file (`get /users` is not `get`); a comma or line feed in
+  any function name of the program is NO-VERDICT for every --fn (#261).
 
 ### inlining-budget-diff (inlining-budget-diff.sh)
 
@@ -316,6 +318,8 @@ Question: how many bytes of native code did V8 compile for each NAMED function, 
   the script path relative to the driver's directory). Refused, exit 2, before any spawn: an empty entry, a bad suffix,
   an exact duplicate, a name given both bare and as `name@suffix`. `name@s1,name@s2` are two targets. A bare name
   compiled in >1 script is NO-VERDICT "ambiguous function name".
+- Function names: fn matches a whole name whose script is a file (`hot /x` is not `hot`); a comma, a TAB or a line
+  feed in any function name of the program is NO-VERDICT for every --fn (#261).
 - `--tiers LIST`: subset of turbo,maglev,sparkplug,ignition (default turbo,maglev where Maglev is on by default, else
   turbo, e.g. node 22; an unreadable default exits 2). OSR keys ride with their base tier. A LISTED tier reached on
   neither side is NO-VERDICT; an unlisted default tier reached on neither side is a sub-line `<t> not reached on either
@@ -739,12 +743,11 @@ above) and only the ic-diff one has an id.
 - Driver output is trusted (#72 B1b, #92 b): a driver can write lines that look like trace or marker output.
 - V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget, deopt-diff,
   inlining-budget-diff (not with `--concurrent`) and shape-diff refuse such names, with the limits `-h` names (#251,
-  #253, #258, #259).
+  #253, #258, #259); ic-diff and code-size-diff refuse them too, and names with a comma (code-size-diff: a TAB too)
+  (#261).
 - `shape-diff` names: a property key, function or script name in V8's own trace form reads `NO-VERDICT` for every
   function; not detected: names inside a WebAssembly module, text the driver itself prints in V8's form (`-h`, Names;
   #258).
-- ic-diff and code-size-diff also count a function whose name starts with the --fn name, a space and a slash: with
-  `--fn get`, a route handler named `get /users` is read as `get`, so the verdict or the size can be wrong.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)
 - Not a security boundary: the argument refusals are fail-closed hygiene, not a sandbox.

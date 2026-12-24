@@ -74,10 +74,10 @@ for a in "$@"; do
 done
 case "$drv" in ""|-*) echo "replay-node: bad option (the last argument is not a driver path): $drv" >&2; exit 9 ;; esac
 case "$lf" in /*) ;; *) echo "replay-node: trace run needs an absolute --logfile: $*" >&2; exit 9 ;; esac
-# the root's exact trace argv: <lane flags> <the 4 PROVENANCE flags=> --logfile=<abs> ./<drv>
+# the root's exact trace argv: <lane flags> <the 5 PROVENANCE flags=> --logfile=<abs> ./<drv>
 want=$(prov_get flags) || exit 8
-[ "$#" -ge 6 ] && [ "$(printf '%s ' "${@:$#-5:4}")" = "$want " ] && case "${@:$#-1:1}" in --logfile=/*) true ;; *) false ;; esac && case "$drv" in ./?*) true ;; *) false ;; esac || { echo "replay-node: not the root's trace argv (<lane flags> $want --logfile=<abs> ./<drv>): $*" >&2; exit 9; }
-case "$(printf '%s ' "${@:1:$#-6}")" in "$(prov_get lane-flags.tf || echo @) "|"$(prov_get lane-flags.sp || echo @) ") ;; *) echo "replay-node: the lane flags are not a PROVENANCE lane-flags= value: $*" >&2; exit 9 ;; esac
+[ "$#" -ge 7 ] && [ "$(printf '%s ' "${@:$#-6:5}")" = "$want " ] && case "${@:$#-1:1}" in --logfile=/*) true ;; *) false ;; esac && case "$drv" in ./?*) true ;; *) false ;; esac || { echo "replay-node: not the root's trace argv (<lane flags> $want --logfile=<abs> ./<drv>): $*" >&2; exit 9; }
+case "$(printf '%s ' "${@:1:$#-7}")" in "$(prov_get lane-flags.tf || echo @) "|"$(prov_get lane-flags.sp || echo @) ") ;; *) echo "replay-node: the lane flags are not a PROVENANCE lane-flags= value: $*" >&2; exit 9 ;; esac
 lf="${lf//%%/@P@}"; lf="${lf//%p/$$}"; lf="${lf//@P@/%}"
 # the per-dir counter: n = 1, 2, 3 ... (cwd = the side dir)
 n=0; [ ! -f ./.n ] || n=$(cat ./.n)

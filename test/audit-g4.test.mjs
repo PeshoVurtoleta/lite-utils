@@ -89,8 +89,10 @@ const V8V = 'v8-version,14,6,202,34,-node.28,0';
 const CC_GET = 'code-creation,JS,10,98536,0x3bcd762b6930,5,get file:///w/drv.js:2:13,0x29a78805a970,~';
 const L01 = 'LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,';
 const L1P = 'LoadIC,0x3bcd762b6930,98560,3,12,1,P,0x29a78805c261,x,,';
-const MONO = [V8V, CC_GET, L01, ''].join('\n');
-const POLY = [V8V, CC_GET, L01, L1P, ''].join('\n');
+// icsd-names (C3 / C6): after the 9-field code-creation row, the script-source and code-source-info rows V8 writes
+const SRC_ROWS = ['script-source,101,file:///w/drv.js,x', 'code-source-info,0x3bcd762b6930,101,0,9,C0O0,,'];
+const MONO = [V8V, CC_GET, ...SRC_ROWS, L01, ''].join('\n');
+const POLY = [V8V, CC_GET, ...SRC_ROWS, L01, L1P, ''].join('\n');
 const SYNOPSIS = '';
 
 function fakeText(D_) {
@@ -369,7 +371,12 @@ for (const [a, b, rc, v] of [['mono', 'mono2', 0, 'SAME'], ['mono', 'poly', 1, '
                     const o = join(c.dir, 'out');
                     const r = run(root, c, ['--node', c.node, '--runs', String(runs), ...(withOut ? ['--out', o] : []), '--fn', 'get', c.D[a], c.D[b]]);
                     code(r, rc, `A5 ${root}`); assert.equal(verdict(r), v, msg(r));
-                    res.push({ rc: r.status, out: norm(c, r.stdout), err: norm(c, r.stderr), rep: withOut ? norm(c, rd(join(o, 'report.txt'))) : '', argv: norm(c, c.argv().join('\n')), n: c.argv().length });
+                    // icsd-names C8: the live root adds --log-source-code (argv, `mode` line, report.txt). Taken out of its side only,
+                    // and asserted to be there once in every trace argv
+                    const live = root === TOOL;
+                    if (live) for (const t of c.traces()) assert.equal(t.split(' ').filter((w) => w === '--log-source-code').length, 1, t);
+                    const nf = (s) => (live ? norm(c, s).split(' --log-source-code').join('') : norm(c, s));
+                    res.push({ rc: r.status, out: nf(r.stdout), err: nf(r.stderr), rep: withOut ? nf(rd(join(o, 'report.txt'))) : '', argv: nf(c.argv().join('\n')), n: c.argv().length });
                 }
                 assert.equal(res[0].n, 3 + 2 * runs, 'spawn count (1 --version, 2 --v8-options, 2 x runs)');
                 assert.deepEqual(res[1], res[0]);

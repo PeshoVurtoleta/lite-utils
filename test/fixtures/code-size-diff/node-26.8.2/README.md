@@ -1,18 +1,17 @@
 # code-size-diff real-trace fixtures (node v26.8.2)
 
 S-9 captures: real V8 `--log-code` traces of the six S-8 live drivers, replayed by the node:test file through
-the BUILT root (a replay node stands in for `node`). Every `.log` here is an EXCERPT of a real capture (rule
-below); nothing in an excerpted line was edited.
+the BUILT root (a replay node stands in for `node`). Every `.log` here is an EXCERPT of a real capture: four kinds
+of row are kept, and in two of them fields the tool does not read are emptied (rule below).
 
 - Node: v26.8.2 (`node --version`), V8 14.6.202.34-node.28, `/opt/homebrew/bin/node` (Homebrew)
 - Host: Darwin arm64 (`uname -sm`), platform-arch `darwin-arm64`
-- Date: 2026-11-28
-- Capture dirs (private `mktemp -d`, characters `[A-Za-z0-9/._-]` only, so no home path enters a trace):
-  tf-* and mg-* in `/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/`; sp-* (recaptured for PLAN A6, the sp drivers
-  without `%NeverOptimizeFunction`) in `/private/tmp/csd-fx-node-26.8.2.rtlu0roK/`. `PROVENANCE.txt` names the
-  capture dir of every file. Each driver was staged ALONE as `./drv.mjs`, the name the tool runs, so every target
-  record reads `natFn file:///<capture dir>/drv.mjs:L:C` (or `medFn ...`). A replay rewrites that capture dir to
-  the side dir it runs in.
+- Date: 2026-12-24 (recorded again: the tool now also reads the rows that name each script)
+- Capture dir (a private `mktemp -d`, characters `[A-Za-z0-9/._-]` only, so no home path enters a trace):
+  `/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/` for all 18 logs; `PROVENANCE.txt` names it on every file line. Each
+  driver was staged ALONE as `./drv.mjs`, the name the tool runs, so every target record reads
+  `natFn file:///<capture dir>/drv.mjs:L:C` (or `medFn ...`). A replay rewrites that capture dir to the side dir it
+  runs in.
 - Drivers: `../live/<drv>.mjs` (see `../live/README.md`), for drv = tf-ctrl, tf-diff, mg-ctrl, mg-diff, sp-ctrl,
   sp-diff; 3 runs each, files `<drv>.run1.log` .. `<drv>.run3.log` (18 logs).
 
@@ -20,22 +19,32 @@ below); nothing in an excerpted line was edited.
 
     env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR \
       -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE \
-      /opt/homebrew/bin/node <lane flags> --log-code --no-concurrent-recompilation --no-concurrent-sparkplug \
-      --no-node-snapshot --logfile=<capture dir>/run.log ./drv.mjs
+      /opt/homebrew/bin/node <lane flags> --log-code --log-source-code --no-concurrent-recompilation \
+      --no-concurrent-sparkplug --no-node-snapshot --logfile=<capture dir>/run.log ./drv.mjs
 
 Lane flags: tf-* and mg-* `--allow-natives-syntax`; sp-* `--allow-natives-syntax --no-baseline-batch-compilation`.
 The argv order is the tool's (V8 extra flags, then the trace flags, then `--logfile`, then the driver). Every
 run exited 0, printed `done` as its last stdout line, printed 0 `PREMISE:` lines, and wrote exactly one
 `isolate-0x*-*-run.log`.
 
-## Excerpt rule (PLAN A7)
+## Excerpt rule
 
-Each full log was 2176240 .. 2182800 bytes (over the 512 KB verbatim limit), so each committed file is the
-`v8-version` line plus every `code-creation` line, in log order (`grep -a -E '^(v8-version|code-creation),'`):
-2945 .. 2965 lines, 234106 .. 237256 bytes. The full logs stay in `.handoff/csd-130/evidence/g4-cap/full/`.
-Replayed through the frozen prototype (`8f6d0b4 / 45375555`), every pair (tf A/A, tf diff, tf `--report`, mg A/A,
-mg diff with `--tiers maglev`, sp A/A, sp diff with `--tiers sparkplug`) gives whole output BYTE-equal from the
-excerpts and from the full logs (the staging dir masked).
+Each full log was 2176555 .. 2182847 bytes, over the 512 KB limit for a verbatim log. Each committed file keeps these
+rows of its full log, in log order, and no other row:
+
+| row | kept |
+|---|---|
+| `v8-version` | every byte |
+| `code-creation` | every byte |
+| `script-source` | field 4, the source text of the script, is emptied |
+| `code-source-info` | fields 6 to 8, the position tables, are emptied |
+
+The emptied fields hold mostly node's own source and are most of the size. The tool counts the fields of these rows but
+does not read the emptied ones. Result: 3805 .. 3845 lines, 274985 .. 279001 bytes per file.
+
+Checked at recording time: ten runs (tf, mg and sp: A/A, ctrl against diff, and `--report`; tf also diff against diff)
+through `code-size-diff.sh` gave the same exit code and byte-equal output from the excerpts and from the full logs (the
+staging dir masked).
 
 ## Target records (identical in all 3 runs of each driver)
 

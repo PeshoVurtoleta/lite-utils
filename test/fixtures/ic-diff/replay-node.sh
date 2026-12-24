@@ -7,8 +7,8 @@
 # What it answers:
 #   --version    -> the `node=` line of node-26.8.2/PROVENANCE.txt (only a bare --version).
 #   --v8-options -> test/fixtures/v8flags/v8-options.v26.8.2.txt verbatim (only a bare --v8-options).
-#   a trace run, the root's run_side argv exactly: `--log-ic --no-concurrent-recompilation --no-node-snapshot
-#       --logfile=<abs>/run.log ./<drv>` (the 3 flags = the PROVENANCE `flags=` value; NO extra V8 flags: the fixtures
+#   a trace run, the root's run_side argv exactly: `--log-ic --log-source-code --no-concurrent-recompilation
+#       --no-node-snapshot --logfile=<abs>/run.log ./<drv>` (the 4 flags = the PROVENANCE `flags=` value; NO extra V8 flags: the fixtures
 #       were captured without --v8-flags). cwd = the side dir the root cd's into. A per-dir counter ./.n gives
 #       n = 1, 2, 3 ...; the staged ./run.<n>.log is copied VERBATIM to
 #       <dir of --logfile>/isolate-0x7508000000-<pid>-<basename of --logfile> (%% -> %, %p -> pid as V8 expands it).
@@ -53,8 +53,8 @@ for a in "$@"; do
   esac
 done
 want=$(prov_get flags) || exit 8
-lf="${4#--logfile=}"; drv="${5:-}"
-if [ "$#" -ne 5 ] || [ "$1 $2 $3" != "$want" ] || [ "$lf" = "${4:-}" ]; then
+lf="${5#--logfile=}"; drv="${6:-}"
+if [ "$#" -ne 6 ] || [ "$1 $2 $3 $4" != "$want" ] || [ "$lf" = "${5:-}" ]; then
   echo "replay-node: not the root's trace argv ($want --logfile=<abs> ./<drv>): $*" >&2; exit 9
 fi
 case "$lf" in /*) ;; *) echo "replay-node: trace run needs an absolute --logfile: $*" >&2; exit 9 ;; esac

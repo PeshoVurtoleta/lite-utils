@@ -1,19 +1,19 @@
-# ic-diff S-9 real-trace fixtures: provenance (neon-1209 U3a). key=value; one file= line per log.
+# ic-diff S-9 real-trace fixtures: provenance (w1224 icsd-names). key=value; one file= line per log.
 node=v26.8.2
 v8=14.6.202.34-node.28
 platform-arch=darwin-arm64
 bin=/opt/homebrew/bin/node
-date=2026-12-09T17:40:39Z
-load=1.62 (load1, quiet-lock run line)
-capdir=/private/tmp/icd-fx-node-26.8.2.kXdBDtXC/
-flags=--log-ic --no-concurrent-recompilation --no-node-snapshot
+date=2026-12-24T08:32:47Z
+load=5.23 (load1, sysctl vm.loadavg at the start of the capture, inside one quiet-lock hold)
+capdir=/private/tmp/ic-diff-fx-node-26.8.2.qy9PGz3k/
+flags=--log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot
 command=cd <capdir> && env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE TMPDIR=<capdir> /bin/bash <repo>/ic-diff.sh --node <capdir>/rec-node --runs 3 --out <capdir>/O --fn get ./mono/driver.js ./poly/driver.js (rec-node: a bash wrapper that logs cwd + argv and runs /opt/homebrew/bin/node with the same argv; before = mono, after = poly; that run printed VERDICT DIFF, exit 1)
-trace-argv=cwd <capdir>/<drv>: /opt/homebrew/bin/node --log-ic --no-concurrent-recompilation --no-node-snapshot --logfile=<capdir>/O/raw/<side>/run.log ./driver.js
+trace-argv=cwd <capdir>/<drv>: /opt/homebrew/bin/node --log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot --logfile=<capdir>/O/raw/<side>/run.log ./driver.js
 drivers=mono.driver.js was <capdir>/mono/driver.js, poly.driver.js was <capdir>/poly/driver.js
-excerpt=every file: the full --out log O/raw/<side>/run.<k>.log minus its script-source and code-source-info lines (LC_ALL=C grep -a -v -E '^(script-source|code-source-info),'); full logs 1838164..1841240 bytes
-file=mono.run1.log lines=4932 sha256=5a1caae4872b9b07f2c7a679e46feaa963105186cce2c3b74cf95494058398dd
-file=mono.run2.log lines=4932 sha256=b457f203775f5413262ba066430117f35bc32e1020787164a80ebfc54eb8dcbf
-file=mono.run3.log lines=4934 sha256=2d25cac21c119e7e631e8120ff36e638b273815127e3e2d6f57540b7e5edcada
-file=poly.run1.log lines=4934 sha256=bee459d4e9776f52697eef52a1262f0b5948e827769be4211906636310341b3d
-file=poly.run2.log lines=4934 sha256=711da896b6ad5f776694d9ea6b68d43547159b2a5a114dc37507e86caf43ada4
-file=poly.run3.log lines=4934 sha256=c2a3d6598f35fbb57b72a46d021a9921307cf17bb78fbd0567174d8263918c21
+excerpt=every file: the full --out log O/raw/<side>/run.<k>.log, every line kept, with script-source field 4 (the source text) and code-source-info fields 6 to 8 (positions) emptied; full logs 1838543..1841165 bytes
+file=mono.run1.log lines=5561 sha256=f5043af3b19714d8e89be04c29c6908b8d7002eb7182922640fc3523ed60baa0
+file=mono.run2.log lines=5559 sha256=c3ab81e5d981f9165cd87ac988057d7c41d06b6837d6b4534278d658b73b8bfc
+file=mono.run3.log lines=5559 sha256=2f1d7f97c841298ea575b420cd09fcf9286c373db8fc69cbf206c5907e3c22ea
+file=poly.run1.log lines=5563 sha256=a8525e1fee294b3016f440c1013c2d6b5af4a6ab6139941df07a154abfa3968d
+file=poly.run2.log lines=5561 sha256=235c460bf772f10d40d6887fa3330b6ee6779298644203242ca2bf4cf957c81f
+file=poly.run3.log lines=5561 sha256=adafb134f0280ece4ee3d743f60fb2db9e427adf1fac6a8801f79b5ce7f1c5d7

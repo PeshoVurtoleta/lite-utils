@@ -310,6 +310,11 @@ ic-diff.sh --self-test
   design, never a wrong verdict (LEDGER #83). V8 15.6 (node 27 alpha) shares the V8 14.x code-kind numbering (the
   CODE_KIND_LIST of V8 `src/objects/code-kind.h` is identical at 14.6.202.34 and 15.6.75.25), so the tool gives
   verdicts there; only the nightly exercises prerelease nodes, the CI matrix does not (LEDGER #128).
+- **Function names.** A function is the asked one only when its whole name is the `--fn` name and V8 logs a file as its
+  script (`/...` or `file:///...`): a route handler named `get /users` is not `get`. In releases up to 1.7.0 it was read
+  as `get`, which could give a wrong `SAME` or `DIFF` (LEDGER #261). V8 writes function names into its log as they
+  are, so a comma or a line break in the name of ANY function of the program ends in `NO-VERDICT` for every `--fn`:
+  rename that function or leave it out of the driver.
 
 ---
 
@@ -503,6 +508,9 @@ calls the function `hot` enough times to compile it (name the functions to compa
   two. Refused with exit 2 before any node spawn (C-2, C-3): an empty entry (stray comma), a bad suffix, an exact
   duplicate, and a name given both bare and as `name@suffix`; `name@s1,name@s2` are two targets. A bare name compiled
   in more than one script reads `NO-VERDICT` `ambiguous function name`, naming the scripts.
+  The whole name counts, and V8 must log a file as the function's script: a function named `hot /x` is not `hot`. A
+  comma, a TAB or a line break in the name of ANY function of the program ends in `NO-VERDICT` for every `--fn` (LEDGER
+  #261).
 - **`--tiers LIST`.** A subset of `turbo,maglev,sparkplug,ignition`; an empty, duplicate or trailing-comma list is
   refused. The default is `turbo,maglev` when this node's `--v8-options` shows `--maglev` on by default, else `turbo`
   (node 22: Maglev off); an unreadable default exits 2 before any trace run. The OSR keys `maglev-osr` / `turbo-osr`
@@ -514,13 +522,14 @@ calls the function `hot` enough times to compile it (name the functions to compa
   before any spawn or write, so a refused run never truncates an older `DIR/report.txt`: it keeps its old `VERDICT`
   line) and `--self-test` (canned, stub-node and CLI-refusal checks; takes no other argument) are as in the other tools.
 - **`--v8-flags`.** The same runtime allowlist as the other tools, plus a code-size set of refusals: the tool pins its
-  trace flags (`--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot`), so every
+  trace flags (`--log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug
+  --no-node-snapshot`), so every
   `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag is refused, and so are
   `--turbolev`, `--turbolev-future` and `--interpreted-frames-native-stack` (exit 2 before any node spawn). If the node
   has Turbolev on by default the tool exits 2: `--log-code` cannot tell Turbolev code from TurboFan code. If this node's
   `--v8-options` stanza for `--turbolev` or `--turbolev-future` has no readable default line, the tool also exits 2
   (`cannot read the --turbolev default`); only a node that does not list the flag reads Turbolev absent.
-- **`-h` goes to stdout** and exits 2 (C-1); the text states four of the limits below and `name@path-suffix`.
+- **`-h` goes to stdout** and exits 2 (C-1); the text states the main limits below and `name@path-suffix`.
 - **Exit.** Diff: 0 `SAME` (identical code-size multiset for every target), 1 `DIFF` (the multiset differs for at
   least one target), 2 `NO-VERDICT`. Report: 0 `OK` (every target measured), 2 `NO-VERDICT`; report mode never exits 1.
   `NO-VERDICT` is a refusal, an unreadable or unknown log record, an ambiguous target, null-control drift, missing
@@ -1068,10 +1077,12 @@ CHANGELOG release-gate and Known limits bullets; a measurement, not a guarantee)
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
-- `test/code-size-diff-fixtures.test.mjs`: 23 tests (21 + 2 M3) replay 18 real node v26.8.2 `--log-code` traces, plus
+- `test/code-size-diff-fixtures.test.mjs`: 24 tests (22 + 2 M3) replay excerpts of 18 real node v26.8.2
+  `--log-code` traces, plus
   the captured location-less Wasm / .ts records of `wasm-locless/`, through the built root via
   `test/fixtures/code-size-diff/replay-node.sh` (a fake node; no real node spawn). They cover sha256 and line identity
-  with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / report / sparkplug verdicts with
+  with a one-byte twin, a JS oracle, SAME / DIFF / null-control / kind-conflict / missing-source-row / report /
+  sparkplug verdicts with
   edited-log and mutated-root twins, the spawn budget (9 per diff, 6 per report), the env-leak guard, the replay node's
   own arms (a bare `--version`, the exit-8 arms, `--v8-options` under NODE_V8_COVERAGE, the empty-`from` refusal), an
   env-override diagnostic and tmp retention (ROADMAP S-9). DETERMINISTIC.
@@ -1080,9 +1091,11 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   `test/fixtures/code-size-diff/live/repro.txt` has same=20 and marker=20: the exit code, one `VERDICT` line, the lane
   marker (TF `*`, MG `+`, SP `^`) in all 6 raw logs and 0 PREMISE lines. MG on node 22 asserts the expected NO-VERDICT
   naming maglev (Maglev is off). A version with no repro row asserts codes only (0 / 1, or 2 on an allowlisted
-  not-reached or warm-up reason). 3 spawn-free control tests cover the checkers. The v22 / v24 lanes SKIP wherever
+  not-reached or warm-up reason). 4 spawn-free control tests cover the checkers. The v22 / v24 lanes SKIP wherever
   `.handoff/nodes` is absent (CI, a fresh clone, a private copy without `CSDL_NODES_DIR`); only the running node's
-  lanes run there, and an off-table node is codes-only.
+  lanes run there, and an off-table node is codes-only. Off macOS arm64 the v22 / v24 lanes are codes-only.
+- `test/code-size-diff-wasm.test.mjs` (4): the documented Wasm limit, one replayed log and three live rows on the
+  running node (majors 22, 24 and 26; skipped on any other).
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
 Test files of the L13 gates (repo-only; run in `npm test`; counted in the total above). Counts are
@@ -1106,15 +1119,15 @@ Test files of allocation-diff S1-DELTA (new in 1.5.2; counted in the total above
 Test files of the bytecode context mode (new in 1.6.0; `--context` of `bytecode-budget`; repo-only; counted in the
 total above). All DETERMINISTIC:
 
-- `test/bytecode-budget-context.test.mjs` (170): fake-node rows of report-mode `--context` / `--slots`: the refusals,
+- `test/bytecode-budget-context.test.mjs` (174): fake-node rows of report-mode `--context` / `--slots`: the refusals,
   the column values of hand-counted fixture bodies, and must-fail controls.
 - `test/bytecode-budget-context-diff.test.mjs` (35): fake-node rows of `--diff --context [--slots]` in pair, file and
   ref mode: the verdict over (len, ctx, nocell, reg), the `changed:` list, the `pairing` line, the print order, with
   controls.
-- `test/bytecode-budget-realcode.test.mjs` (22; 20 pass / 2 skip in the run above, whose host has no gawk and no mawk):
+- `test/bytecode-budget-realcode.test.mjs` (23; 21 pass / 2 skip in the run above, whose host has no gawk and no mawk):
   `--context` on real code recorded on node v26.8.2, replayed through a fake node: 5 pairs, 41 traces of LiteSignal,
   LiteLogLogN and LiteArena functions; one pair is a patch that never landed.
-- `test/bytecode-budget-parity.test.mjs` (146): mode-off parity of the live root against the frozen v1.5.1 build
+- `test/bytecode-budget-parity.test.mjs` (147): mode-off parity of the live root against the frozen v1.5.1 build
   (commit 81cc8f6, root sha256-8 deeee04c): the refusals, both self-tests and the live cases, with must-fail controls.
 - `test/bytecode-budget-ctxmut-meta.test.mjs` (15), `test/bytecode-budget-ctxmut-offline-a.test.mjs` (15),
   `test/bytecode-budget-ctxmut-offline-b.test.mjs` (15), `test/bytecode-budget-ctxmut-offline-c.test.mjs` (13) and
@@ -1138,10 +1151,18 @@ Test files of the forged-name and invalidation checks (new in 1.7.0; repo-only; 
   count, one mutant each), damaged and orphan marking lines, and the report on traces without an invalidation against
   the build before L9.
 - `test/deopt-diff-l9-live.test.mjs` (5): one driver pair that differs only in an invalidation, on the running node.
-- `test/bytecode-budget-names.test.mjs` (89; 4 skipped in the run above): real drivers with forged names on the running
+- `test/bytecode-budget-names.test.mjs` (91; 4 skipped in the run above): real drivers with forged names on the running
   node, the 1.6.0 script as a must-fail control, ten one-edit mutants.
 - Helpers (no tests): `test/deopt-diff-l9-harness.mjs`. Also new, for other test files: `test/fd-kind.mjs` (audit-g1,
   audit-g2, audit-g5 and import-audit) and `test/alloc-per-op-rerun.mjs` (alloc-per-op).
+
+Test files of the function-name fixes made after 1.7.0 (repo-only):
+
+- `test/code-size-diff-names.test.mjs` (133) and `test/ic-diff-names.test.mjs` (115): canned rows and mutants for
+  function names that hold the asked name or V8's own row text. `test/icsd-names-live.test.mjs` (180): the same on real
+  nodes.
+- `test/shape-diff-names.test.mjs` (154) and `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as
+  canned rows and on real nodes. `test/ibd-names.test.mjs` (189): canned lines, mutants of the check and live rows.
 
 Test files of heap-count-diff (new with the tool; repo-only):
 
@@ -1257,9 +1278,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   sign, so a DIFF can read `SAME` (LEDGER #72, #92, #112).
 - V8 prints function names raw, so a name with a line break in it can forge a trace line. `bytecode-budget`,
   `deopt-diff`, `inlining-budget-diff` (not with `--concurrent`) and `shape-diff` refuse such names, with the limits
-  `-h` names (LEDGER #251, #253, #258, #259).
-- `ic-diff` and `code-size-diff` also count a function whose name starts with the `--fn` name, a space and a slash: with
-  `--fn get`, a route handler named `get /users` is read as `get`, so the verdict or the size can be wrong.
+  `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
+  hold a comma (`code-size-diff`: a TAB too) (LEDGER #261).
 - `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)

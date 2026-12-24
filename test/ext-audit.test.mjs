@@ -1132,7 +1132,9 @@ for (const T of TOOLS) {
 // =====================================================================================================================
 const IC = join(ROOT, 'ic-diff.sh');
 const ICP = 'ic-diff:';
+// icsd-names (C3 / C6): the script-source and code-source-info rows follow the code-creation row
 const IC_MONO = ['v8-version,14,6,202,34,-node.28,0', 'code-creation,JS,10,98536,0x3bcd762b6930,5,get file:///w/drv.js:2:13,0x29a78805a970,~',
+    'script-source,101,file:///w/drv.js,x', 'code-source-info,0x3bcd762b6930,101,0,9,C0O0,,',
     'LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,', ''].join('\n');
 function mkIcNode(path) {
     mkdirSync(dirname(path), { recursive: true });

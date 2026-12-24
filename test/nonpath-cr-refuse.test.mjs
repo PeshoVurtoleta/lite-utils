@@ -384,6 +384,12 @@ for (const [k, tool] of TOOLS.filter(([, t]) => t !== SD)) {   // sd: no budget 
         if (process.version === 'v26.8.2') assert.ok(L.r.status === 0 || L.r.status === 1, `live rc ${L.r.status}\n${msg(L.r)}`);
         assert.equal(L.r.status, O.r.status, `live rc vs old rc\n${msg(L.r)}\n--- old\n${msg(O.r)}`);
         assert.ok(L.log.length >= 1, 'the valid run spawned no node');
+        if (tool === IC) {   // icsd-names C8: the live ic adds --log-source-code to every trace run, once; taken out of its side only
+            const tr = L.log.filter((l) => l.includes(' --log-ic '));
+            assert.equal(tr.length, 4, L.log.join('\n'));
+            for (const l of tr) assert.equal(l.split(' ').filter((w) => w === '--log-source-code').length, 1, l);
+            L.log = L.log.map((l) => (tr.includes(l) ? l.replace(' --log-source-code', '') : l));
+        }
         assert.deepEqual(L.log, O.log);
     });
 }
@@ -504,7 +510,8 @@ test('A6: 0 --out dirs created across the 127 live rows', { skip }, () => {
 
 
 // ---- A3 self-test counts (PLAN section 2: "Self-test counts do not change") ----
-const COUNT = { [AD]: 112, [BB]: 134, [DD]: 140, [IC]: 85, [IBD]: 125 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106); L3 G1: + ad AB1-AB6 (107-112)
+const COUNT = { [AD]: 112, [BB]: 134, [DD]: 140, [IC]: 95, [IBD]: 125 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106); L3 G1: + ad AB1-AB6 (107-112)
+// icsd-names: ic 85 -> 95 (SN1-SN10, appended last); OLD_COUNT keeps [IC]: 83
 // L12 G1 (C-ROWS): live bb + 50 offline ctx: rows (69 -> 119), l12-ctxfix + 4 (119 -> 123); bb-u2: + 11 name / listing rows (123 -> 134); 861f3d3 predates them, so OLD_COUNT keeps [BB]: 69
 // L9 G1: live dd + 7 marking parser rows (107 -> 114); L9 G2: + 11 judge rows (114 -> 125); L9 U1: + 15 name / event rows (125 -> 140); 861f3d3 predates them, so OLD_COUNT keeps [DD]: 107
 const OLD_COUNT = { ...COUNT, [AD]: 83, [BB]: 69, [DD]: 107, [IC]: 83, [IBD]: 92 }; // 861f3d3 predates the Q-ADZ-NC (a) self-test rows 84 / 85 and the b123 rows

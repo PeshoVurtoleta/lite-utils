@@ -31,7 +31,7 @@ teeth are the `^` marker in every run log.
 - tf-ctrl, tf-diff: `PREMISE: natFn is not at TurboFan after %OptimizeFunctionOnNextCall`
 - mg-ctrl, mg-diff (only when node major >= 24): `PREMISE: natFn is not at Maglev after %OptimizeMaglevOnNextCall`
 
-## Lane flags (the tool adds `--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot`)
+## Lane flags (the tool adds `--log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot`)
 
 | lane | pairs | tool argv |
 |---|---|---|

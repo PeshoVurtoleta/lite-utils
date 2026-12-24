@@ -1,36 +1,33 @@
-# code-size-diff S-9 real-trace fixtures: provenance (csd-130 G4 TASK 2; sp-* recaptured per PLAN A6). key=value.
-# Two capture dirs: tf-* / mg-* were captured in capdir, sp-* in capdir.sp; each file line names its own capdir.
+# code-size-diff S-9 real-trace fixtures: provenance (recorded again for icsd-names, PLAN-cs task 6: rows of the script source added). key=value.
+# All 18 logs were captured in one capture dir; each file line names it (replay-node.sh reads capdir= per file).
 node=v26.8.2
 v8=14.6.202.34-node.28
 platform-arch=darwin-arm64
 bin=/opt/homebrew/bin/node
-date=2026-11-28T02:46:48Z
-date.sp=2026-11-28T03:32:51Z
-load=1.52 1.52 1.57
-load.sp=1.62 1.32 1.28
-capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-capdir.sp=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-flags=--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot
+date=2026-12-24T07:56:04Z
+load=21.45 12.23 9.52
+capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+flags=--log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot
 lane-flags.tf=--allow-natives-syntax
 lane-flags.mg=--allow-natives-syntax
 lane-flags.sp=--allow-natives-syntax --no-baseline-batch-compilation
-command=LIVE=<repo>/test/fixtures/code-size-diff/live; cd <capdir> && cp $LIVE/<drv>.mjs ./drv.mjs && env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE /opt/homebrew/bin/node <lane-flags> --log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot --logfile=<capdir>/run.log ./drv.mjs
-excerpt=every file: the v8-version line plus every code-creation line of the full log, in order (grep -a -E '^(v8-version|code-creation),'); full logs 2176240..2182800 bytes > 512 KB; each excerpt replays through the frozen prototype 8f6d0b4 / 45375555 to output byte-equal to its full log (PLAN A7)
-file=mg-ctrl.run1.log lines=2946 sha256=31e072be8f4f5f99694f2a2fa7bcc0cb85878e54fc2ef4ef61e9425bcf76bead capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=mg-ctrl.run2.log lines=2946 sha256=735df3b5907e958278bdff08ae3eaa0eb3a50da7ce13e5f304cf0edd29eb5a05 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=mg-ctrl.run3.log lines=2946 sha256=ce6aa5b1230e1a420656f8cd726a09f6482841636cb6986bb612214d46f9d654 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=mg-diff.run1.log lines=2946 sha256=100ea423902de5f24469cf818d6d94424426e73510b7fb8a09f56714faf0b2c3 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=mg-diff.run2.log lines=2946 sha256=1af6d1dae97ebaa3e9c9e934087b8475ea6e45b48f3d98d8856b67166f824e16 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=mg-diff.run3.log lines=2946 sha256=2c3debc637146b9e0d237a9ffbb6190c296c94c4a61127e8781376bfcec06451 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=sp-ctrl.run1.log lines=2965 sha256=11b1a328ec8e76640565bc9966378e3e9c69f854b35ffe8d2f24b604665a6563 capdir=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-file=sp-ctrl.run2.log lines=2965 sha256=b9b20d364e1f34ccc03c3ef923ea343c243f1dab1ada5babd230f798d78e0988 capdir=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-file=sp-ctrl.run3.log lines=2965 sha256=72292ff80bfa284800f7de227b22a8b2c91a78c3f3e662496896a3e995fb072a capdir=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-file=sp-diff.run1.log lines=2965 sha256=c3a9fe0433e946858b329fdf1c7a11df4b44607139326d2d869cb8888377c5b2 capdir=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-file=sp-diff.run2.log lines=2965 sha256=d438231e101422902873d3e225c934300149bb4138912f455f7d7b6a4d294501 capdir=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-file=sp-diff.run3.log lines=2965 sha256=0052401ef3e6f75609794d361603fc9e1a2b9b1f9a7f31e82b4234c837d852f5 capdir=/private/tmp/csd-fx-node-26.8.2.rtlu0roK/
-file=tf-ctrl.run1.log lines=2945 sha256=a0a1528634b07f4fe5914c8151fe9dda463ea89aac53e3dc491e8b64f774f03c capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=tf-ctrl.run2.log lines=2945 sha256=cf76a7929e29e4d603bbdd6fea9de7900d8b56a6fcbfbc8bef9dcd08764c021f capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=tf-ctrl.run3.log lines=2945 sha256=20ed9178ff6f439540f194adee8a2a5412a9ebdf0839a5735ce3bbf890c931ba capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=tf-diff.run1.log lines=2945 sha256=877a540f09bc952e4b5698675e8f10a34250e555c059be9b7f254115d559712f capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=tf-diff.run2.log lines=2945 sha256=c8a8be124174be0f32525193e9e549a90dbb7664b7a2f4ff034cdc0f93b0c65e capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
-file=tf-diff.run3.log lines=2945 sha256=c1cab979c6c6766260d41d3e96b4db5364fd46b44414ce1870d7bed4ffb9f366 capdir=/private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/
+command=LIVE=<repo>/test/fixtures/code-size-diff/live; cd <capdir> && cp $LIVE/<drv>.mjs ./drv.mjs && env -u NODE -u NODE_OPTIONS -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS -u GIT_EDITOR -u GIT_SEQUENCE_EDITOR -u EDITOR -u VISUAL -u NODE_V8_COVERAGE /opt/homebrew/bin/node <lane-flags> --log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot --logfile=<capdir>/run.log ./drv.mjs
+excerpt=every file: the v8-version, code-creation, script-source and code-source-info lines of the full log, in order; script-source field 4 (the source text) and code-source-info fields 6 to 8 are emptied, every other byte is kept; full logs 2176555..2182847 bytes > 512 KB; each pair replays through code-size-diff.sh (sha256 cee446a5) to output byte-equal to that of the full logs
+file=mg-ctrl.run1.log lines=3807 sha256=f6400fe7746f1a739211ad2c94cacb1116f82504bd7db466461ac1dacca46362 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=mg-ctrl.run2.log lines=3807 sha256=8f7a7423ac5f67a8fc12eecf85747b4535073c5f0874c34e528e7213b7152d0f capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=mg-ctrl.run3.log lines=3807 sha256=b6738d4fc15735101351db9c40368fc6165ec27c1d72651a4203e4d5d33e2822 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=mg-diff.run1.log lines=3807 sha256=d547c8da0f9117d089f2c067cea2173b49187569d0a2f8c686b6217b26cae234 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=mg-diff.run2.log lines=3807 sha256=eea6ca79a15d6c849837df8ae1029136abaefc41b93e5832e10dd6c523188979 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=mg-diff.run3.log lines=3807 sha256=7f2d3cecc5437882591109b98ea273e878b54be5f75a4258af24cdc7b1342722 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=sp-ctrl.run1.log lines=3845 sha256=6e21dd7672c990b1028cd8965e7c31d44d1f8d13a504c43ca0d2fa2acfc9cc3a capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=sp-ctrl.run2.log lines=3845 sha256=655c89d172b07ae9d605684611f7061d2e2618631c507c73ede85338e7efe3ef capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=sp-ctrl.run3.log lines=3845 sha256=f507df697c0b0100493b0f39a8bdd5a5e1ef9638709b6013bf63b109cdc8c534 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=sp-diff.run1.log lines=3845 sha256=476c68e25f2c1e56cd85037adea0e1eac832312ab0c4559977ff2539c9ea4165 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=sp-diff.run2.log lines=3845 sha256=6322bcc9541ad849fd633ea0777c4f489a6ffa4f4ebdefcb84bc6055b5520832 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=sp-diff.run3.log lines=3845 sha256=ca6eb3b06fbcebbc41c7191fe15e798cadd67dc459948be892b10bc56fa99d84 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=tf-ctrl.run1.log lines=3805 sha256=58ab24a86fe6735142e0d2c7c41fe72b76e40233e718c700f5768127c3cf5b25 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=tf-ctrl.run2.log lines=3805 sha256=fb116e72e4c41f04f4f917e861d4081752c418c69d314c648b7dbd4895abc769 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=tf-ctrl.run3.log lines=3805 sha256=d1b3b7c447c96353245faa7cf70aae996600e12c72946e2279b2f09520237ef3 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=tf-diff.run1.log lines=3805 sha256=f830d0f2cd264903bad6b4de9808cdfae935a741aabba0b579d4c1dd4be60326 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=tf-diff.run2.log lines=3805 sha256=a0cf7920292d6c5a5ad77e0cea2b8d6cce1e4130408ce5510b1b2b9b7159344c capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/
+file=tf-diff.run3.log lines=3805 sha256=eb6c7e642b898e64e581788c2c3c8ca7c3e032e0ffcf0c270cf2b42e237cbd05 capdir=/private/tmp/csd-fx-node-26.8.2.ZoJmhZ9u/

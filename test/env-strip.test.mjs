@@ -80,7 +80,8 @@ const win = (lines) => `${S} start\n${lines}\n${S} end\n${LS}\n${S} gcn`;   // s
 const V8V = 'v8-version,14,6,202,34,-node.28,0';
 const CC_GET = 'code-creation,JS,10,98536,0x3bcd762b6930,5,get file:///w/drv.js:2:13,0x29a78805a970,~';
 const L01 = 'LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,';
-const MONO = [V8V, CC_GET, L01, ''].join('\n');
+// icsd-names (C3 / C6): with the script-source and code-source-info rows V8 writes after the code-creation row
+const MONO = [V8V, CC_GET, 'script-source,101,file:///w/drv.js,x', 'code-source-info,0x3bcd762b6930,101,0,9,C0O0,,', L01, ''].join('\n');
 // sd: G-E's canned SAME pair, verbatim: test/fixtures/shape-diff/canned/e2e/mono/map.log:1-7 (the isolate map log) and
 // .../e2e/mono/out.txt:1-3 (the trace stdout); target fn mk. The same driver dir on both sides -> SAME (1 site each)
 const SD_MAP = ['v8-version,14,6,202,34,-node.28,0', 'v8-platform,macos,macos',

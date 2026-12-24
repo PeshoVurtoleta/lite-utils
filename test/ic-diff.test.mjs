@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { capSync, armGroup, noTimeout } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'ic-diff.sh');
-const C = 85;   // b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
+const C = 95;   // icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
 const PAR = 6;  // mutant self-tests in flight at once
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 // the host environment never reaches the script (NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
@@ -34,7 +34,7 @@ for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE
 // the delete alone is undone at every spawn; an own key holding undefined is never passed on: the child sees none
 ENV.NODE_V8_COVERAGE = undefined;
 
-// The 85 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
+// The 95 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
 const ROW = [null,
     /*  1 */ 'A1 records: mono fn=get',
     /*  2 */ 'A1 records: the LAST',
@@ -121,6 +121,17 @@ const ROW = [null,
     /* 83 */ 'NC4 ',
     /* 84 */ 'HM1 ',
     /* 85 */ 'HM2 ',
+    // icsd-names: the source-info rows of C1 to C6 and C8, appended last
+    /* 86 */ 'SN1 ',
+    /* 87 */ 'SN2 ',
+    /* 88 */ 'SN3 ',
+    /* 89 */ 'SN4 ',
+    /* 90 */ 'SN5 ',
+    /* 91 */ 'SN6 ',
+    /* 92 */ 'SN7 ',
+    /* 93 */ 'SN8 ',
+    /* 94 */ 'SN9 ',
+    /* 95 */ 'SN10 ',
 ];
 
 function selfTest(path) {
@@ -208,7 +219,9 @@ const B2 = [
           "if (!(k in FIN)) FIN[k] = $7; MOD[k] = $10;"]]],
     ["M9", [3], "fn matched as a bare prefix of the code name",
         [["if (substr(nm, 1, length(f) + 1) != f \" \") continue\n    r = substr(nm, length(f) + 2)",
-          "if (index(nm, f) != 1) continue\n    r = substr(nm, index(nm, \" \") + 1)"]]],
+          "if (index(nm, f) != 1) continue\n    r = substr(nm, index(nm, \" \") + 1)"],
+         // icsd-names C4: the url equality in bind() would hide the prefix match, so it goes too
+         ["if (substr(PT, 1, length(p)) == p && substr(PT, length(p) + 1) ~ /^[0-9]+:[0-9]+$/) {", "if (1) {"]]],
     ["M-pc-label", [4], "the pc leaks into the record",
         [["SS[NS] = cb[h] \":\" $4 \":\" $5;",
           "SS[NS] = cb[h] \":\" $4 \":\" $5 \"@\" $2;"]]],
@@ -390,11 +403,11 @@ const B2 = [
 // skip half). Designed rows from the ASSERTIONS that name them.
 const NEW = [
     ['M1', [1, 5], 'join filtered to fn: only fn-owned code-creation entries kept (A1)',
-        [['  add(hex($5), $6 + 0, $3, f, BASE, SCR); next',
-          '  if (f != "") add(hex($5), $6 + 0, $3, f, BASE, SCR); next']]],
+        [['  add(hex($5), $6 + 0, $3, "", "", "")\n',
+          '  if (NF == 9 && owner($7) != "") add(hex($5), $6 + 0, $3, "", "", "")\n']]],
     ['M12', [35], '--no-node-snapshot dropped from the trace flags (A2 / K2)',
-        [['TRACE_FLAGS=(--log-ic --no-concurrent-recompilation --no-node-snapshot)',
-          'TRACE_FLAGS=(--log-ic --no-concurrent-recompilation)']]],
+        [['TRACE_FLAGS=(--log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot)',
+          'TRACE_FLAGS=(--log-ic --log-source-code --no-concurrent-recompilation)']]],
     ['M20', [12], 'an unresolved pc guessed as the newest code entry, never X (S6)',
         [['if (!h) { x("unresolved pc (no code-creation holds it: compile cache or user snapshot code?)"); next }',
           'if (!h) h = n']]],
@@ -582,7 +595,7 @@ MUTANTS.forEach(([name, rows, desc], i) => {
     });
 });
 
-test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 84 ok, the FAILED summary', { skip }, async () => {
+test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 94 ok, the FAILED summary', { skip }, async () => {
     assertWired(await wires()[0]);
 });
 test('ic-diff --self-test exit wiring: revert checks (unmutated copy, rc dropped, summary ignoring fails) each fail the assertion', { skip }, async () => {
@@ -640,6 +653,11 @@ const HELP_HAS = [
     'node binary: a newline is not allowed in the resolved path',
     // b64 G4 TASK 7 (PLAN-b64-g4 R26 / R6)
     'node binary: an = is not allowed in the resolved path', '*stress-concurrent-inlining*',
+    // icsd-names: the X reasons of C1 / C3 / C5 / C6, word for word, and the flag C8 adds
+    'script-source does not parse', 'two script-source rows for one script id', 'code-source-info does not parse',
+    'code-source-info does not follow its code-creation', 'no script-source row for the script of a code-source-info row',
+    'no code-source-info row for a code-creation of a target', "the script text of a code-creation is not its script's url",
+    'no code-source-info row in the log', '--log-source-code',
 ];
 // the two capped runs, made OUTSIDE any assert.throws (a by-name timeout must not read as a kill)
 function helpRuns(script) {
@@ -705,17 +723,34 @@ test('ic-diff -h: the V8 15.6 numbering line, one whole line, exactly once', { s
 // predicate rethrows this run's by-name timeout / spawn error instead of counting it as a kill (capSync's two messages)
 const A4_RUN = 'ic-diff A4 run';
 function capErr(e) { return e instanceof Error && (e.message.startsWith(`${A4_RUN} timed out after `) || e.message.startsWith(`${A4_RUN} spawn error `)); }
+// icsd-names (C3 / C5 / C6): the source rows V8 writes. After each 9-field JS / Eval / Script code-creation row: its
+// script-source row (first sight of the url) and its code-source-info row. A row that needs a MISSING source row is written
+// raw, never through this.
+function src(text) {
+    const ids = new Map();
+    return text.split('\n').flatMap((l) => {
+        const f = l.split(',');
+        if (f.length !== 9 || f[0] !== 'code-creation' || !['JS', 'Eval', 'Script'].includes(f[1])) return [l];
+        const bare = f[6].replace(/:\d+:\d+$/, '');
+        const url = bare.slice(bare.lastIndexOf(' ') + 1);
+        const out = [l];
+        if (!ids.has(url)) { ids.set(url, 101 + ids.size); out.push(`script-source,${ids.get(url)},${url},x`); }
+        out.push(`code-source-info,${f[4]},${ids.get(url)},0,9,C0O0,,`);
+        return out;
+    }).join('\n');
+}
 const V8V = 'v8-version,14,6,202,34,-node.28,0';
 const CC_GET = 'code-creation,JS,10,98536,0x3bcd762b6930,5,get file:///w/drv.js:2:13,0x29a78805a970,~';
 const L01 = 'LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,';
 const L1P = 'LoadIC,0x3bcd762b6932,98560,3,12,1,P,0x29a78805c261,x,,';
-const MONO = [V8V, CC_GET, L01, ''].join('\n');
-const POLY = [V8V, CC_GET, L01, L1P, ''].join('\n');
+const MONO = src([V8V, CC_GET, L01, ''].join('\n'));
+const POLY = src([V8V, CC_GET, L01, L1P, ''].join('\n'));
 // Q-I1 (b56, audit 2026-11-04 I1): node 22's V8 12.4 code-kind numbering (a real line shape, kinds one lower than 14.x). The
 // C7 / C9 allowlist is NOT widened: each such log stays X, the allowlist's own text.
 const V8V12 = 'v8-version,12,4,254,21,-node.33,0';
-const N22_BUILTIN = [V8V12, 'code-creation,Builtin,2,98500,0x3bcd76100000,8,ArrayPush', ''].join('\n');
-const N22_JS9 = [V8V12, 'code-creation,JS,9,98536,0x3bcd762b6930,5,get file:///w/drv.js:2:13,0x29a78805a970,~', ''].join('\n');
+// CC_GET is in it so that C6 adds no second X: the Builtin,2 row at line 2 stays the first and only one
+const N22_BUILTIN = src([V8V12, 'code-creation,Builtin,2,98500,0x3bcd76100000,8,ArrayPush', CC_GET, ''].join('\n'));
+const N22_JS9 = src([V8V12, 'code-creation,JS,9,98536,0x3bcd762b6930,5,get file:///w/drv.js:2:13,0x29a78805a970,~', ''].join('\n'));
 const TB = '\t';
 // a KeyedStoreIC site of get, final 1, with no mod (ks0) or mod .GROW (ksg): the mod field reaches the V record
 const KS0 = 'KeyedStoreIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,0,,';
@@ -751,7 +786,7 @@ function rig() {
         mono: drv('mono', 'driver.js', MONO), poly: drv('poly', 'driver.js', POLY),
         rc3: drv('rc3', 'driver.js', MONO, { rc: '3\n' }), term: drv('term', 'driver.js', MONO, { term: '' }),
         dashb: drv('dashb', '-x.js', MONO), dasha: drv('dasha', '-y.js', MONO),
-        ks0: drv('ks0', 'driver.js', [V8V, CC_GET, KS0, ''].join('\n')), ksg: drv('ksg', 'driver.js', [V8V, CC_GET, KSG, ''].join('\n')),
+        ks0: drv('ks0', 'driver.js', src([V8V, CC_GET, KS0, ''].join('\n'))), ksg: drv('ksg', 'driver.js', src([V8V, CC_GET, KSG, ''].join('\n'))),
         n22b: drv('n22b', 'driver.js', N22_BUILTIN), n22j: drv('n22j', 'driver.js', N22_JS9),
     };
     // one run of SCRIPT with NODE_OPTIONS + NODE_COMPILE_CACHE set, PATH = shim first, TMPDIR = d/tmp, cwd = d/cwd;
@@ -802,7 +837,7 @@ function a4Spawns(script) {
         assert.equal(r.argv[0], '--version'); assert.equal(r.argv[1], '--v8-options'); assert.equal(r.argv[2], '--v8-options');
         for (const a of r.argv.slice(3)) {
             assert.equal(a.split(' ').filter((w) => w === '--no-node-snapshot').length, 1, a);
-            assert.match(a, /(^| )--log-ic( |$)/);
+            assert.match(a, /(^| )--log-ic --log-source-code --no-concurrent-recompilation( |$)/);   // C8
             assert.match(a, / \.\/driver\.js$/);
         }
         assert.deepEqual(r.mk, [`-d ${g.tmp}/ic-diff.XXXXXX`]);
@@ -937,8 +972,8 @@ function relNodeDie(script) {
 // poly (final P) vs the node 27 shape (final H) -> DIFF P / H; the node <= 26 shape (final N) vs the node 27 shape -> DIFF
 // N / H (a fold into N would read SAME); node 27 vs node 27 -> SAME.
 const LPP = 'LoadIC,0x3bcd762b6932,98570,3,12,P,P,0x29a78805c289,x,,';
-const H_N26 = [V8V, CC_GET, L01, L1P, LPP, LPP.replace(',P,P,', ',P,N,'), ''].join('\n');
-const H_N27 = [V8V, CC_GET, L01, L1P, LPP, LPP.replace(',P,P,', ',P,H,'), ''].join('\n');
+const H_N26 = src([V8V, CC_GET, L01, L1P, LPP, LPP.replace(',P,P,', ',P,N,'), ''].join('\n'));
+const H_N27 = src([V8V, CC_GET, L01, L1P, LPP, LPP.replace(',P,P,', ',P,H,'), ''].join('\n'));
 assert.ok(H_N26.includes(',P,N,') && H_N27.includes(',P,H,'), 'Q-B123-H fixtures: the state edit changed nothing');
 function hDrv(g, name, log) {
     mkdirSync(join(g.d, 'dr', name)); writeFileSync(join(g.d, 'dr', name, 'driver.js'), ''); writeFileSync(join(g.d, 'dr', name, 'ic.log'), log);
@@ -962,13 +997,28 @@ function hRow(script) {
     } finally { g.done(); }
 }
 
+// C8: a user --v8-flags with (no-)log-source-code stays refused before any run (regression pin: v1.6.0 refuses *log* too)
+test('ic-diff --v8-flags --no-log-source-code / --log_source_code: exit 2, 0 spawns, 0 mktemp', { skip }, () => {
+    const g = rig();
+    try {
+        for (const f of ['--no-log-source-code', '--log_source_code']) {
+            const r = g.run(SCRIPT, ['--v8-flags', f, '--fn', 'get', g.D.mono, g.D.mono]);
+            assert.equal(r.status, 2, r.out);
+            assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT'], r.out);
+            assert.deepEqual(r.argv, [], r.out);
+            assert.deepEqual(r.mk, [], r.out);
+        }
+    } finally { g.done(); }
+});
+
 const A4 = [
     ['A4 / K1: R=3 -> 9 spawns (the 3 probes first, --no-node-snapshot once per trace argv), mktemp -d once; R=2 -> 7; R=20 -> 43', a4Spawns,
         // teeth: a --version probe per trace run (B2 M21); the env strip dropped from the trace spawns (fake exits 7);
         // --no-node-snapshot dropped (M12); the mktemp moved into run_side (one per run)
         [['M21', [['  if [[ -n "$OUT" ]]; then out="$rd/run.$4.out"; fi\n', '  if [[ -n "$OUT" ]]; then out="$rd/run.$4.out"; fi\n  "${PROBE_ENV[@]}" "$NODE_RES" --version >/dev/null 2>&1\n']]],
          ['trace-env', [['exec "${PROBE_ENV[@]}" "$NODE_RES" ${V8_EXTRA', 'exec "$NODE_RES" ${V8_EXTRA'], [ENV_TOP, '']]],
-         ['M12', [['TRACE_FLAGS=(--log-ic --no-concurrent-recompilation --no-node-snapshot)', 'TRACE_FLAGS=(--log-ic --no-concurrent-recompilation)']]],
+         ['M12', [['TRACE_FLAGS=(--log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot)', 'TRACE_FLAGS=(--log-ic --log-source-code --no-concurrent-recompilation)']]],
+         ['no-source-code', [['TRACE_FLAGS=(--log-ic --log-source-code ', 'TRACE_FLAGS=(--log-ic ']]],
          ['mktemp-per-run', [['  local -a LF\n', '  local -a LF\n  if [[ -z "$OUT" ]]; then rmdir "$(mktemp -d "${TMPDIR:-/tmp}/ic-diff.XXXXXX")"; fi\n']]]]],
     ['A4 --out: 0 mktemp, exactly 13 files (report.txt + raw/<side>/run.<k>.{log,out}), report holds the verdict', a4Out,
         [['out-mktemp', [['if [[ -n "$OUT" ]]; then\n  mkdir -p -- "$OUT/raw/before"', 'if [[ -n "$OUT" ]]; then\n  rmdir "$(mktemp -d "${TMPDIR:-/tmp}/ic-diff.XXXXXX")"\n  mkdir -p -- "$OUT/raw/before"']]],
@@ -1054,7 +1104,7 @@ assert.notEqual(L01_CASE, L01, 'NOCASE fixture: the key edit changed nothing');
 function ncRig() {
     const g = rig();
     const dv = (name, log) => { mkdirSync(join(g.d, 'dr', name)); writeFileSync(join(g.d, 'dr', name, 'driver.js'), ''); writeFileSync(join(g.d, 'dr', name, 'ic.log'), log); return join(g.d, 'dr', name, 'driver.js'); };
-    g.lo = dv('nc-lower', MONO); g.up = dv('nc-upper', [V8V, CC_GET, L01_CASE, ''].join('\n'));
+    g.lo = dv('nc-lower', MONO); g.up = dv('nc-upper', src([V8V, CC_GET, L01_CASE, ''].join('\n')));
     return g;
 }
 // one run of SCRIPT under NC_BASH, keys x (before) vs X (after); bashopts === null: BASHOPTS / SHELLOPTS absent from the env
@@ -1114,6 +1164,9 @@ const b123Have = skip ? 'skip' : (capSync('git', ['cat-file', '-e', `${B123_OLD}
     ? true : `commit ${B123_OLD} not available (shallow clone?)`);
 const B123_SKIP = skip || (b123Have === true || NC_STRICT ? false : b123Have);
 const b123Map = (s) => s.split('X01P^NDG').join('X01P^HNDG');
+// icsd-names C8: the live root adds --log-source-code (argv, `mode` line). Taken out of the NEW side only, and asserted to be
+// there once in every trace argv; kept apart from b123Map, whose changes `renamed` counts
+const noSrcFlag = (s) => s.split(' --log-source-code').join('');
 function b123OldRoot(dir) {
     if (b123Have !== true) assert.fail(`${b123Have} (CI=true: a history row fails, never skips)`);
     const r = capSync('git', ['show', `${B123_OLD}:ic-diff.sh`], { cwd: NC_PKG, env: ENV, encoding: 'buffer', maxBuffer: 1 << 26 }, 30000, 'git show ic b123 old');
@@ -1132,7 +1185,7 @@ test(`ic-diff Q-B123-H HEAD twin: git show ${B123_OLD}:ic-diff.sh reads the H si
             const r = g.run(old, ['--fn', 'get', g.D.poly, hDrv(g, 'h-n27', H_N27)]);
             assert.equal(r.status, 2, r.out);
             assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT'], r.out);
-            assert.match(r.out, /^  get: NO-VERDICT -- after: unreadable IC log in run 1: IC state outside X01P\^NDG at log line 6$/m, r.out);
+            assert.match(r.out, /^  get: NO-VERDICT -- after: unreadable IC log in run 1: IC state outside X01P\^NDG at log line 8$/m, r.out);
         } finally { g.done(); }
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -1141,7 +1194,7 @@ test(`ic-diff Q-B123-H parity: inputs without H -> byte-identical to ${B123_OLD}
     const g = rig();
     try {
         const old = b123OldRoot(dir);
-        const q = hDrv(g, 'h-q', [V8V, CC_GET, L01.replace(',0,1,', ',0,Q,'), ''].join('\n'));
+        const q = hDrv(g, 'h-q', src([V8V, CC_GET, L01.replace(',0,1,', ',0,Q,'), ''].join('\n')));
         const D = g.D;
         const cells = [[D.mono, D.mono], [D.mono, D.poly], [D.poly, D.mono], [D.ks0, D.ksg], [D.n22b, D.n22j], [D.mono, q], [D.rc3, D.mono], [D.dashb, D.dasha]];
         let renamed = 0;
@@ -1149,10 +1202,11 @@ test(`ic-diff Q-B123-H parity: inputs without H -> byte-identical to ${B123_OLD}
             const rn = g.run(SCRIPT, ['--fn', 'get', b, a]);
             const ro = g.run(old, ['--fn', 'get', b, a]);
             assert.equal(rn.status, ro.status, `${b} ${a}\n${rn.out}\n${ro.out}`);
-            assert.equal(rn.stdout, b123Map(ro.stdout), `${b} ${a}`);
-            assert.equal(rn.stderr, b123Map(ro.stderr), `${b} ${a}`);
+            assert.equal(noSrcFlag(rn.stdout), b123Map(ro.stdout), `${b} ${a}`);
+            assert.equal(noSrcFlag(rn.stderr), b123Map(ro.stderr), `${b} ${a}`);
+            for (const x of rn.argv.filter((w) => w.includes('--logfile='))) assert.equal(x.split(' ').filter((w) => w === '--log-source-code').length, 1, x);
             const tdir = (v) => v.map((x) => x.replace(/\/ic-diff\.[A-Za-z0-9]{6}\//, '/ic-diff.XXXXXX/'));   // the mktemp name is per run
-            assert.deepEqual(tdir(rn.argv), tdir(ro.argv));
+            assert.deepEqual(tdir(rn.argv).map(noSrcFlag), tdir(ro.argv));
             if (b123Map(ro.out) !== ro.out) renamed++;
         }
         assert.equal(renamed, 1, 'exactly the state-Q cell carries the renamed refusal text');

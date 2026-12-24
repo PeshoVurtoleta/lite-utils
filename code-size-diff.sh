@@ -24,7 +24,8 @@
 #   --runs N                 runs per side, 2..20 (default: 3); run 1 vs runs 2..N is the null control
 #   --node BIN               node binary (default: $NODE, else node), resolved once to an absolute path
 #   --v8-flags STR           extra V8 tuning flags for every trace run. Every trace run uses the trace flags
-#                            --log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot
+#                            --log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug
+#                            --no-node-snapshot
 #                            Accepted: V8 flags this node lists in --v8-options -- bool as --flag or --no-flag (never
 #                            --noflag), numeric as --flag=N -- except log / trace / print / prof / perf / dump /
 #                            snapshot / file flags. Refused, exit 2 at the latest after one --v8-options read and
@@ -55,6 +56,12 @@
 #   - a driver that calls %NeverOptimizeFunction reads NO-VERDICT (its log carries a code-disable-optimization event
 #     and an unmarked bytecode record)
 #   - a driver that runs WebAssembly can read NO-VERDICT (a .ts driver, or one that calls fetch(), runs Wasm too)
+#   - V8 writes function names into its log as they are: a comma, a TAB or a line break in the name of ANY function of
+#     the program, not only yours, reads NO-VERDICT for every --fn (rename that function or leave it out of the
+#     driver)
+#   - a function is a target only when its whole name is the --fn name (a method named "get /users" is not get) and
+#     the script V8 logs for it is a file (its url starts with / or file:///)
+#   - a function name that holds lines written like V8's own log reads NO-VERDICT, never a size from those lines
 
 unset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS
 unset CDPATH
@@ -344,12 +351,23 @@ v8fl_check() { # NODE: one read (MD-56: also with no --v8-flags), then die on th
 #   U <fn><TAB><why>
 #     - a target record whose script path cannot be decoded or normalized (Q-CSD130-PATHDEC (a)): V8's \x2C and \\
 #       are decoded, then %XX for a file:/// URL; any other escape, a bad or encoded-/ %, a control byte, an empty /
-#       . / .. component, no :line:col, or a relative path that reads as <driver> -> U (fail closed)
+#       . / .. component, or a relative path that reads as <driver> -> U (fail closed)
 #   X <why> at log line <n> [(+<m> more X line(s))]
 #     - also when CSD_DDIR / CSD_DBASE is empty or not a normalized absolute dir / plain name (fail closed)
 #     - Includes the Q-CSD-KEY (a) version-free numeric tripwire: within ONE log, every base
 #       tier (`ignition`, `sparkplug`, `maglev`, `turbo`) must map to exactly ONE numeric `$3`,
 #       and distinct base tiers must map to DISTINCT numeric `$3` (verified on Node 22/24/26/27!).
+# Which script a record belongs to: V8 writes function names raw, so the text of $7 alone proves nothing (a function
+# can be NAMED "hot /x.mjs:1:1"). Right after each JS / Eval / Script record V8 logs
+#   script-source,<id>,<url>,<source>                 once per script id, before the first row that names the id
+#   code-source-info,<$5 of the record>,<id>,...      one per record
+# V8 logs WebAssembly code as JS records too, but with no source rows: such a record is never a target.
+# A record is a target only if $7 is exactly `<fn> <url>:<line>:<col>` with the url of its own code-source-info row,
+# and that url starts with / or file:///. Only a whole script-source row or a whole new / delete heap row may stand
+# between the two. X texts of this rule (all fail closed): script-source does not parse; two script-source rows for one
+# script id; code-source-info does not parse; code-source-info does not follow its code-creation; no script-source row
+# for the script of a code-source-info row; no code-source-info row for a code-creation of a target; the script text of
+# a code-creation is not its script's url; no code-source-info row in the log
 # shellcheck disable=SC2016
 CODESIZE_AWK='
 BEGIN {
@@ -411,6 +429,9 @@ BEGIN {
   CTL = CTL sprintf("%c", 127)
 
   NX = 0; XW = ""; XL = 0
+  # PN = the line of the 9-field code-creation row that waits for its code-source-info row (or of the last row that
+  # carried it), PA = its address; PM = 1 if it may be a target, then PT = its $7 and PS = its size; URL = url by script id
+  PN = -1; PA = ""; PM = 0; PT = ""; PS = 0; NCSI = 0
 }
 function failx(why) {
   NX++
@@ -461,18 +482,51 @@ function relpath(p,   n, pc, i, c, o) {
   if (o == "<driver>") { UW = "script path reads as <driver>"; return "" }
   return o
 }
-# cold: one target record (the hot rule matched fn and a / or file:/// script) -> a C or a U line
-function emit_rec(f, rest,   s, lc, np) {
+# cold: one target record (bind: fn, the url of its script, its line:col) -> a C or a U line
+function emit_rec(f, s, lc,   np) {
   if (dbad) return
-  if (!match(rest, /:[0-9]+:[0-9]+$/)) { printf "U %s\t%s\n", f, "no line:col after the script path"; return }
-  s = substr(rest, 1, RSTART - 1); lc = substr(rest, RSTART + 1)
   UW = ""
   s = v8unesc(s)
   if (UW == "" && substr(s, 1, 8) == "file:///") s = pctdec(substr(s, 8))
   if (UW == "") np = relpath(s)
   if (UW != "") { printf "U %s\t%s\n", f, UW; return }
-  printf "C %s\t%s\t%s\t%d\t%s\t%s\t%s\n", f, mparts[1], bt, ($6 + 0), np, lc, mparts[3]
+  printf "C %s\t%s\t%s\t%d\t%s\t%s\t%s\n", f, mparts[1], bt, (PS + 0), np, lc, mparts[3]
 }
+# cold: the waiting record belongs to the script with url u. $7 must end in " <u>:<line>:<col>" (<unknown> is logged
+# as an empty text); it is a target only if the rest of $7 is a whole --fn name and u is a / or file:/// script
+function bind(u,   v, h, lc, i) {
+  v = (u == "<unknown>") ? " " : " " u
+  h = ""; lc = ""
+  if (match(PT, /:[0-9]+:[0-9]+$/)) { h = substr(PT, 1, RSTART - 1); lc = substr(PT, RSTART + 1) }
+  if (length(h) < length(v) || substr(h, length(h) - length(v) + 1) != v) {
+    failx("the script text of a code-creation is not its script\047s url")
+    return
+  }
+  if (substr(u, 1, 1) != "/" && substr(u, 1, 8) != "file:///") return
+  for (i = 1; i <= nf; i++) if (h == fn_pfx[i] u) { emit_rec(flist[i], u, lc); return }
+}
+$1 == "script-source" {
+  if (NF != 4 || $2 !~ /^[0-9]+$/) { failx("script-source does not parse"); next }
+  if ($2 in URL) { failx("two script-source rows for one script id"); next }
+  URL[$2] = $3
+  if (PN == NR - 1) PN = NR
+  next
+}
+($1 == "new" || $1 == "delete") && /^(new|delete),[A-Za-z]+,0x[0-9a-fA-F]+(,[0-9]+)?$/ {
+  if (PN == NR - 1) PN = NR
+  next
+}
+$1 == "code-source-info" {
+  if (NF < 5 || $3 !~ /^[0-9]+$/) { failx("code-source-info does not parse"); next }
+  if (PN != NR - 1 || $2 "" != PA) { failx("code-source-info does not follow its code-creation"); next }
+  if (!($3 in URL)) { failx("no script-source row for the script of a code-source-info row"); next }
+  NCSI++
+  if (PM) bind(URL[$3])
+  PM = 0
+  next
+}
+PM { failx("no code-source-info row for a code-creation of a target"); PM = 0 }
+$1 == "code-creation" && NF == 9 { PA = $5 ""; PN = NR }
 {
   if (index($0, "\t") > 0) {
     if ($1 == "code-creation") { failx("code-creation contains TAB"); next }
@@ -529,13 +583,15 @@ function emit_rec(f, rest,   s, lc, np) {
     if (substr(name_loc, 1, pl) != pfx) continue
     rest = substr(name_loc, pl + 1)
     if (substr(rest, 1, 1) == "/" || substr(rest, 1, 8) == "file:///") {
-      emit_rec(flist[i], rest)
+      PT = $7; PS = $6; PM = 1   # maybe a target: bind decides at its code-source-info row
       break
     }
   }
 }
 END {
   if (dbad) { print "X the driver dir CSD_DDIR or the driver name CSD_DBASE is empty or not normalized"; exit }
+  if (PM) failx("no code-source-info row for a code-creation of a target")
+  if (!NCSI) failx("no code-source-info row in the log")
   if (NX > 0) {
     printf "X %s at log line %d%s\n", XW, XL, (NX > 1 ? " (+" (NX - 1) " more X line(s))" : "")
   }
@@ -820,7 +876,7 @@ judge_one() {
 # WHY `--no-concurrent-sparkplug` alongside `--no-concurrent-recompilation`:
 #   V8's `--concurrent-sparkplug` is ON by default independently of `--no-concurrent-recompilation`.
 #   Verified on Node 22/24/26/27: all four accept `--no-concurrent-sparkplug` cleanly (exit 0).
-TRACE_FLAGS=(--log-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot)
+TRACE_FLAGS=(--log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot)
 PROBE_ENV=(env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS)
 
 RUN_RC=0; RUN_LOG=""; RUN_REC=""
@@ -867,7 +923,17 @@ self_test() {
     else fails=$((fails + 1)); echo "FAIL $1: got [$2] want [$3]"
     fi
   }
-  recd() { CSD_DDIR="$1" CSD_DBASE="$2" LC_ALL=C awk -v fns="$3" "$CODESIZE_AWK"; }   # stdin log -> records (ddir base fns)
+  # SRC_AWK: a canned log + the two source rows V8 writes after each JS / Eval / Script record. Raw rows (recw, nr) skip it
+  # shellcheck disable=SC2016
+  local SRC_AWK='BEGIN { FS = "," }
+{ print }
+$1 == "code-creation" && NF == 9 && ($2 == "JS" || $2 == "Eval" || $2 == "Script") {
+  u = $7; sub(/:[0-9]+:[0-9]+$/, "", u); sub(/^.* /, "", u)
+  if (!(u in id)) { id[u] = ++n; print "script-source," n "," u "," }
+  print "code-source-info," $5 "," id[u] ",0,9,,,"
+}'
+  recw() { CSD_DDIR="$1" CSD_DBASE="$2" LC_ALL=C awk -v fns="$3" "$CODESIZE_AWK"; }   # stdin raw log -> records (ddir base fns)
+  recd() { LC_ALL=C awk "$SRC_AWK" | recw "$@"; }                                     # the same, source rows added first
   rec() { printf '%s\n' "$2" | recd "${3-/w}" "${4-drv.mjs}" "$1" | tr '\t\n' '|;'; }   # fns log [ddir [base]]
   sc() { TARGETS=("$1"); TSUF=("$2"); side_check 0 "$3" "$msdir" "$4"; }                 # name suffix tiers side
 
@@ -901,10 +967,10 @@ EOF
   BAD_K2="$BAD_K2"$'\n''code-creation,JS,12,98700,0x114c09b40,596,hot file:///w/drv.mjs:2:13,0x29a78805a970,^'
   check "tripwire Q-CSD-KEY(a): base tier with two numeric kinds -> X" \
     "$(printf '%s\n' "$BAD_K1" | recd /w drv.mjs hot | awk '/^X / { print }')" \
-    "X tier-marker/CodeKind conflict: turbo seen with kinds 13 and 14 at log line 12"
+    "X tier-marker/CodeKind conflict: turbo seen with kinds 13 and 14 at log line 20"
   check "tripwire Q-CSD-KEY(a): one numeric kind for two base tiers -> X" \
     "$(printf '%s\n' "$BAD_K2" | recd /w drv.mjs hot | awk '/^X / { print }')" \
-    "X tier-marker/CodeKind conflict: kind 12 seen for both maglev and sparkplug at log line 10"
+    "X tier-marker/CodeKind conflict: kind 12 seen for both maglev and sparkplug at log line 16"
 
   OSR="$H"$'\n''code-creation,JS,12,98800,0x114c0a100,780,loop file:///tmp/a\x2Cb/drv.mjs:5:1,0x29a78805aa10,o+'
   OSR="$OSR"$'\n''code-creation,JS,13,98900,0x114c0a500,552,loop file:///tmp/a\x2Cb/drv.mjs:5:1,0x29a78805aa10,o*'
@@ -965,9 +1031,9 @@ EOF
   BAD_MK="$H"$'\n''code-creation,JS,13,99100,0x114c0b600,100,hot file:///w/d.mjs:1:1,0x29a78805ac10,?'
   BAD_NF="$H"$'\n''code-creation,JS,13,99100,0x114c0b600,100,hot file:///w/d.mjs:1:1'
   BAD_EV="$H"$'\n''weird-event,1,2,3'
-  check "fail-closed: unknown tier marker -> X" "$(rec hot "$BAD_MK")" "X unknown code tier marker ? at log line 9;"
-  check "fail-closed: JS code-creation NF != 9 -> X" "$(rec hot "$BAD_NF")" "X JS code-creation not 9 fields (JS, NF=7) at log line 9;"
-  check "fail-closed: unknown event -> X" "$(rec hot "$BAD_EV")" "X unknown event weird-event at log line 9;"
+  check "fail-closed: unknown tier marker -> X" "$(rec hot "$BAD_MK")" "X unknown code tier marker ? at log line 14;"
+  check "fail-closed: JS code-creation NF != 9 -> X" "$(rec hot "$BAD_NF")" "X JS code-creation not 9 fields (JS, NF=7) at log line 14;"
+  check "fail-closed: unknown event -> X" "$(rec hot "$BAD_EV")" "X unknown event weird-event at log line 14;"
 
   # jo / jp: side_check (every run) then judge_one / judge_pair on run 1, as the report / diff blocks call them;
   # TIERS_LISTED is the 4th argument (a local: the dynamic scope judge_one / judge_pair read)
@@ -1007,7 +1073,7 @@ EOF
   check "TL-unit: turbolev check: a stanza with no default line reads ? (only a missing stanza reads absent)" "$GOT" "? absent,off ?,absent absent"
 
   # D3: LEDGER law 4 verbatim v8fl_ok allowlist checks
-  V8FL_TAB=$'\nmaglev bool\nmax-inlined-bytecode-size int\nsparkplug-filter string\nlog-code bool\nturbolev bool\n'
+  V8FL_TAB=$'\nmaglev bool\nmax-inlined-bytecode-size int\nsparkplug-filter string\nlog-code bool\nlog-source-code bool\nturbolev bool\n'
   local ok_m=0 ok_i=0 bad_ev=0 bad_ins=0 bad_unk=0 bad_str=0 bad_log=0 bad_neg=0
   v8fl_ok --no-maglev && ok_m=1
   v8fl_ok --max-inlined-bytecode-size=100 && ok_i=1
@@ -1042,6 +1108,7 @@ EOF
   # Stub node that logs each invocation to $STUB_COUNT and writes canned --log-code logs.
   local stub_dir="$ST_D/stub" stub_node="$ST_D/stub/node" stub_cnt="$ST_D/stub/spawns.log" stub_run="$ST_D/stub/run.idx"
   mkdir -p "$stub_dir"
+  printf '%s\n' "$SRC_AWK" >"$stub_dir/src.awk"   # the stub adds the source rows to its canned logs with it
   : >"$stub_cnt"
   cat >"$stub_node" <<'STUBEOF'
 #!/usr/bin/env bash
@@ -1079,7 +1146,7 @@ if [[ -n "$lf" ]]; then
   if [[ -n "${CSD_STUB_RUN:-}" ]]; then printf '%s\n' "$idx" > "$CSD_STUB_RUN"; fi
   sz=824
   if [[ "${CSD_STUB_DRIFT_RUN:-0}" == "$idx" ]]; then sz=999; fi
-  if [[ -n "${CSD_STUB_LOGD:-}" ]]; then sed "s|@PDIR@|$pp|g" "$CSD_STUB_LOGD/$drv" > "$d/isolate-0x7500000000-$$-$b"; exit 0; fi
+  if [[ -n "${CSD_STUB_LOGD:-}" ]]; then sed "s|@PDIR@|$pp|g" "$CSD_STUB_LOGD/$drv" | awk -f "${0%/*}/src.awk" > "$d/isolate-0x7500000000-$$-$b"; exit 0; fi
   {
     printf 'v8-version,14,6,202,34,-node.28,0\n'
     printf 'v8-platform,macos,macos\n'
@@ -1087,7 +1154,7 @@ if [[ -n "$lf" ]]; then
     printf 'code-creation,JS,10,200,0x2000,38,hot file://%s/%s:2:13,0x3000,~\n' "$pp" "$drv"
     printf "code-creation,JS,12,300,0x2100,%s,hot file://%s/%s:2:13,0x3000,+'" "$sz" "$pp" "$drv"; printf '\n'
     printf "code-creation,JS,13,400,0x2200,596,hot file://%s/%s:2:13,0x3000,*'\n" "$pp" "$drv"
-  } > "$d/isolate-0x7500000000-$$-$b"
+  } | awk -f "${0%/*}/src.awk" > "$d/isolate-0x7500000000-$$-$b"
   case "${CSD_STUB_BAD:-}" in
     two) cp "$d/isolate-0x7500000000-$$-$b" "$d/isolate-0x7600000000-$$-$b" ;;
     v8v) printf 'v8-version,14,6,202,34,-node.28,0\n' >> "$d/isolate-0x7500000000-$$-$b" ;;
@@ -1407,9 +1474,9 @@ STUBEOF
     "U hot|control byte in script path;U hot|control byte in script path;"
   check "U: a script whose relative path reads <driver> -> U (never the driver)" "$(g2r '/w/<driver>' /w drv.mjs)" \
     "U hot|script path reads as <driver>;"
-  check "U: a target record with no :line:col -> U" \
+  check "X: a target record with no :line:col -> X (its text is not its script's url)" \
     "$(rec hot "$H"$'\n''code-creation,JS,13,98700,0x114c09b40,596,hot file:///w/drv.mjs,0x29a78805a990,*' /w drv.mjs)" \
-    "U hot|no line:col after the script path;"
+    "X the script text of a code-creation is not its script's url at log line 15;"
   g2=""
   for g2_r in '|drv.mjs' 'w|drv.mjs' '/w|' '/w/|drv.mjs' '/w|a/drv.mjs' '/w/./x|drv.mjs' '/w|.' '/w|..' '/w/../x|drv.mjs'; do
     g2="$g2$(printf '%s\n' "$B1" | CSD_DDIR="${g2_r%%|*}" CSD_DBASE="${g2_r#*|}" LC_ALL=C awk -v fns=hot "$CODESIZE_AWK" | tr '\t\n' '|;')"
@@ -1487,11 +1554,11 @@ STUBEOF
   NO_R=$(printf '%s\n' "$H" 'code-disable-optimization,medFn,Optimization is always disabled' | recd "$NO_D" drv.mjs medFn)
   JREC=("$NO_R" "$NO_R"); sc medFn "" "turbo,maglev" no1
   check "NEVEROPT: a code-disable-optimization event -> X unknown event -> NO-VERDICT" "$JV:$JWHY" \
-    "NO-VERDICT:unreadable code log in run 1: unknown event code-disable-optimization at log line 9"
+    "NO-VERDICT:unreadable code log in run 1: unknown event code-disable-optimization at log line 14"
   NO_R=$(printf '%s\n' "$H" "code-creation,JS,10,67926,0xe8cf969f3b0,69,medFn file://$NO_D/drv.mjs:5:15,0x4470db50be0," | recd "$NO_D" drv.mjs medFn)
   JREC=("$NO_R" "$NO_R"); sc medFn "" "turbo,maglev" no2
   check "NEVEROPT: a bytecode record with an empty tier marker (\$9) -> X -> NO-VERDICT" "$JV:$JWHY" \
-    "NO-VERDICT:unreadable code log in run 1: unknown code tier marker  at log line 9"
+    "NO-VERDICT:unreadable code log in run 1: unknown code tier marker  at log line 14"
 
   # A14-6 (Q-B107-SDOUTNAMES (a)): an inherited env OUT_NAMES ('*' globs the cwd; drv.mjs names the driver) never joins
   # rep_refuse: a driver D/drv.mjs inside --out D runs (rc 0, >= 1 spawn), never refused as an input file
@@ -1627,6 +1694,67 @@ STUBEOF
   e2e "$RD" --report --fn hot "$e2e_d/drv.mjs"
   check "A15: report end to end, ignition only (x2) -> NO-VERDICT warm-up text naming x2, rc 2" "$g3l" \
     "2:5:  hot: NO-VERDICT -- no compile of 'hot' in selected tiers (turbo,maglev) in run 1 (saw ignition bytecode x2: warm up more, or include --tiers ignition);"
+
+  # --- which script a record belongs to (rules in the CODESIZE_AWK comment). Raw logs: each row writes its own source
+  # rows, SRC_AWK is not used. nr LINES... -> the records of the 4 lines NP + LINES (fns hot, dir /w, base drv.mjs)
+  local NP N_D='hot file:///w/drv.mjs:2:13' N_JD N_I N_R='C hot|ignition|ignition|38|<driver>|2:13|0;' n_k ng nw
+  local N_MISS='X no code-source-info row for a code-creation of a target at log line'
+  local N_FOL='X code-source-info does not follow its code-creation at log line'
+  local N_TXT="X the script text of a code-creation is not its script's url at log line"
+  nj() { printf 'code-creation,JS,%s,1,%s,%s,%s,0x9,~' "${4:-10}" "$1" "$2" "$3"; }   # address size $7 [kind]
+  nr() { printf '%s\n' "$NP" "$@" | recw /w drv.mjs hot | tr '\t\n' '|;'; }
+  NP=$(printf '%s\n' 'v8-version,14,6,202,34,-node.28,0' 'code-creation,Script,10,1,0x100,50, file:///w/drv.mjs:1:1,0x9,~' \
+    'script-source,1,file:///w/drv.mjs,' 'code-source-info,0x100,1,0,9,,,')
+  N_JD=$(nj 0x200 38 "$N_D"); N_I='code-source-info,0x200,1,0,9,,,'
+  check "N1: whole new / delete heap rows, or the script-source row, between a record and its source row -> the record counts" \
+    "$(nr "$N_JD" 'new,MemoryChunk,0x1f00,262144' 'delete,MemoryChunk,0x1f00' "$N_I")$(nr "$(nj 0x200 38 'hot /w/a.cjs:3:2')" 'script-source,2,/w/a.cjs,' 'code-source-info,0x200,2,0,9,,,')" \
+    "${N_R}C hot|ignition|ignition|38|a.cjs|3:2|0;"
+  check "N2: a function named 'hot /x', or 'hot <its own url>:1:2', is not 'hot' -> no record" \
+    "$(nr "$(nj 0x200 99 'hot /x /w/a.cjs:3:2')" 'script-source,2,/w/a.cjs,' 'code-source-info,0x200,2,0,9,,,')$(nr "$(nj 0x200 99 'hot file:///w/drv.mjs:1:2 file:///w/drv.mjs:4:3')" "$N_I")" ""
+  check "N3: a folder name that ends in a space is part of the path; the same text from the script /lib.cjs is another function" \
+    "$(nr "$(nj 0x200 38 'hot /w/a /lib.cjs:3:2')" 'script-source,2,/w/a /lib.cjs,' 'code-source-info,0x200,2,0,9,,,')#$(nr "$(nj 0x200 38 'hot /w/a /lib.cjs:3:2')" 'script-source,2,/lib.cjs,' 'code-source-info,0x200,2,0,9,,,')" \
+    "C hot|ignition|ignition|38|a /lib.cjs|3:2|0;#"
+  check "N4: a function named 'hot /x' in eval code (script <unknown>), or in a script whose url is no file path -> no record" \
+    "$(nr "$(nj 0x200 38 'hot /x :1:1')" 'script-source,2,<unknown>,' 'code-source-info,0x200,2,0,9,,,')$(printf '%s\n' "$NP" "$(nj 0x200 38 'hot /x b/l.cjs:2:13')" \
+      'script-source,2,b/l.cjs,' 'code-source-info,0x200,2,0,9,,,' | recw /w drv.mjs 'hot,hot /x')" ""
+  check "N5: the path in the record is not its script's url, or has no :line:col -> X" \
+    "$(nr "$(nj 0x200 38 'hot /w/b.cjs:3:2')" 'script-source,2,/w/a.cjs,' 'code-source-info,0x200,2,0,9,,,')$(nr "$(nj 0x200 38 'hot file:///w/drv.mjs')" "$N_I")" \
+    "$N_TXT 7;$N_TXT 6;"
+  n_k='code-creation,Builtin,3,1,0x1,9,B'
+  check "N6: a possible target with no source row (at the end, before another row) -> X; another function's missing one -> nothing" \
+    "$(nr "$N_JD")$(nr "$N_JD" "$n_k" "$n_k")$(nr "$(nj 0x200 38 'other file:///w/drv.mjs:2:13')")" "$N_MISS 5;$N_MISS 6;"
+  check "N7: a log with no code-source-info row, or only one that follows no record -> X" \
+    "$(printf '%s\n' "${NP%%$'\n'*}" "$n_k" | recw /w drv.mjs hot)#$(printf '%s\n' 'script-source,1,/w/a.cjs,' 'code-source-info,,1,0,9,,' | recw /w drv.mjs hot)" \
+    "X no code-source-info row in the log at log line 2#$N_FOL 2 (+1 more X line(s))"
+  check "N8: script-source with an id that is no number, 3 or 5 fields, or an id seen before -> X" \
+    "$(nr 'script-source,x,/w/a.cjs,')$(nr 'script-source,2,/w/a.cjs')$(nr 'script-source,2,/w/a.cjs,,')$(nr 'script-source,1,/w/a.cjs,')" \
+    "X script-source does not parse at log line 5;X script-source does not parse at log line 5;X script-source does not parse at log line 5;X two script-source rows for one script id at log line 5;"
+  check "N9: a refused script-source row does not join a record to the source row after it" \
+    "$(nr "$N_JD" 'script-source,7,z' "$N_I")$(nr "$N_JD" 'script-source,1,/w/a.cjs,' "$N_I")$(nr "$N_JD" 'script-source,7 file:///w/drv.mjs:3:2,0x9,~' "$N_I")" \
+    "X script-source does not parse at log line 6 (+2 more X line(s));X two script-source rows for one script id at log line 6 (+2 more X line(s));X script-source does not parse at log line 6 (+2 more X line(s));"
+  check "N10: a broken heap row or any other event between a record and its source row -> X" \
+    "$(nr "$N_JD" 'new,MemoryChunk,zz' "$N_I")$(nr "$N_JD" 'v8-platform,z' "$N_I")$(nr "$N_JD" 'new,MemoryChunk,0x1f00,262144 file:///w/drv.mjs:3:2,0x9,~' "$N_I")$(nr "$N_JD" 'v8-platform,z' 'script-source,8,/w/z.js,' "$N_I")$(nr "$N_JD" 'v8-platform,z' 'new,MemoryChunk,0x1f00,262144' "$N_I")" \
+    "$N_MISS 6 (+1 more X line(s));$N_MISS 6 (+1 more X line(s));$N_MISS 6 (+1 more X line(s));$N_MISS 6 (+1 more X line(s));$N_MISS 6 (+1 more X line(s));"
+  ng=""
+  for n_k in 'code-source-info,0x201,1,0,9,,,' 'code-source-info,0x0200,1,0,9,,,' 'code-source-info,0x200,1,0' 'code-source-info,0x200,-1,0,9' 'code-source-info,0x200,9,0,9,,,'; do
+    ng="$ng$(nr "$N_JD" "$n_k")"
+  done
+  nw="$N_FOL 6 (+1 more X line(s));$N_FOL 6 (+1 more X line(s));X code-source-info does not parse at log line 6 (+1 more X line(s));X code-source-info does not parse at log line 6 (+1 more X line(s));"
+  check "N11: a source row with another address (compared as text), too few fields, a bad or unknown script id, or a second one -> X" \
+    "$ng$(nr "$N_JD" "$N_I" "$N_I")" \
+    "${nw}X no script-source row for the script of a code-source-info row at log line 6 (+1 more X line(s));$N_R$N_FOL 7;"
+  check "N12: a function name with a line break and a whole made-up record in it -> X, the made-up size is never read" \
+    "$(nr "$N_JD" "$N_I" 'code-creation,JS,10,1,0x300,22,z /z.cjs:1:1,0x1,~' 'code-creation,JS,10,1,0x2000,999,hot /w/a.cjs:2:8,0x1,~' \
+      "$(nj 0x10 9 'z /w/a.cjs:3:2')" 'script-source,2,/w/a.cjs,' 'code-source-info,0x300,2,0,9,,,')" "$N_R$N_MISS 9 (+1 more X line(s));"
+  check "N13: a record refused for its CodeKind still owns its source row (one X, not two)" "$(nr "$(nj 0x200 38 "$N_D" 11)" "$N_I")" \
+    "X tier-marker/CodeKind conflict: ignition seen with kinds 10 and 11 at log line 5;"
+  check "N14: C and U lines keep the log's order" \
+    "$(nr "$N_JD" "$N_I" "$(nj 0x210 40 'hot file:///w/a%0Ab/x.mjs:4:1')" 'script-source,2,file:///w/a%0Ab/x.mjs,' 'code-source-info,0x210,2,0,9,,,' \
+      "$(nj 0x220 41 "$N_D")" 'code-source-info,0x220,1,0,9,,,')" "${N_R}U hot|control byte in script path;C hot|ignition|ignition|41|<driver>|2:13|0;"
+  e2e "" --report --fn hot "$e2e_d/drv.mjs"
+  ng="${g3l%%:*}:$(grep -c '^spawn --log-code --log-source-code --no-concurrent-recompilation --no-concurrent-sparkplug --no-node-snapshot --logfile=' "$stub_cnt" || true)"
+  for n_k in --log-source-code --no-log-source-code; do if v8fl_ok "$n_k"; then ng="$ng:taken"; else ng="$ng:refused"; fi; done
+  check "N15: every trace run gets --log-source-code right after --log-code; --v8-flags may set neither it nor its --no- form" "$ng" "0:2:refused:refused"
 
   echo
   if [[ $fails -eq 0 ]]; then

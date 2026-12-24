@@ -5,6 +5,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+ic-diff and code-size-diff could judge the wrong function. Every release up to 1.7.0 read any function whose name starts
+with the asked name, a space and a slash as the asked function. An ordinary route table has such names:
+
+```js
+const store = { get(p) { return p.a; } };
+const routes = { 'get /users': (p) => p.b };   // V8 names this arrow "get /users"
+```
+
+`--fn get` also counted the route handler. If you compared code like this with a release up to 1.7.0, run the comparison
+again:
+
+| Tool | Up to 1.7.0 | Now | When |
+|------|-------|-----|------|
+| ic-diff | DIFF | SAME | only `get /users` changed, `get` did not |
+| ic-diff | SAME | DIFF | `get` and `get /users` changed in ways that cancel out (they swap their keys) |
+| ic-diff | SAME or DIFF | NO-VERDICT | there is no function `get`, only `get /users` |
+| code-size-diff | OK or SAME | NO-VERDICT | there is no function `hot`, only `hot /x` |
+| code-size-diff | NO-VERDICT | SAME or DIFF | both `hot` and `hot /x` exist |
+| both | SAME or DIFF | NO-VERDICT | a function name holds line breaks and text in V8's own log form (crafted names only) |
+
 ### Added
 
 - heap-count-diff (`heap-count-diff.sh`, `bin: heap-count-diff`, the tenth tool and the tenth bash root): live object
@@ -25,6 +45,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   flag does nothing: a flag that another flag makes void (`--jitless`) is not seen. Exit-code meanings of the other
   modes are unchanged. Self-test 106 -> 112 checks. LEDGER #260. Root `allocation-diff.sh` sha256-8 65bb1549 ->
   404f2728.
+
+### Changed
+
+- ic-diff, code-size-diff: every trace run also gets `--log-source-code`. The logs do not grow: on the five node
+  versions tried, `--log-ic` and `--log-code` already turn it on.
+- code-size-diff: a code row with no line and column after the script path reads `the script text of a code-creation is
+  not its script's url` instead of `no line:col after the script path`. Still exit 2; V8 was never seen to write such a
+  row for a function in a file.
 
 ### Fixed
 
@@ -47,6 +75,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name in, and any run with `--concurrent`. Exit codes, the other refusals and the output of runs that are not refused
   are unchanged. Root `inlining-budget-diff.sh` sha256-8 085e4f6b -> fdf4b40c; `--self-test` 113 -> 125 checks. Tier:
   DETERMINISTIC (`--self-test`, `test/ibd-names.test.mjs`). LEDGER #259.
+- ic-diff, code-size-diff: a function is the asked one only when V8's log text is exactly the asked name, a space and
+  the script's own url. The url comes from V8's log (`--log-source-code`), so names with a slash, code from `eval` /
+  `new Function` / `vm`, and folders whose name ends in a space are read right. ic-diff was wrong on node 26 and the
+  node 27 alpha (on node 22 and 24 it never gives a verdict), code-size-diff on node 22 to 27.
+- ic-diff, code-size-diff: rows that a function name writes into V8's log can no longer change a verdict. A source row
+  must follow its own code row (same start address, only whole script-source and heap rows between), and a code row that
+  may be the asked function must have one; anything else reads NO-VERDICT, and so does a log with no source rows at all.
 
 ### Tests
 
@@ -63,6 +98,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as canned rows and on real nodes.
 - inlining-budget-diff `--self-test`: 113 -> 125 checks. New `test/ibd-names.test.mjs` (189): canned lines, mutants of
   the check and live rows.
+- bytecode-budget: rows for `--diff --context` stdout and the two NoCell capability stops, a line-break method name
+  through `--max` and `--diff`, and a tool run whose time cap leaves no child behind. code-size-diff: new
+  `test/code-size-diff-wasm.test.mjs` (4) for the documented Wasm limit; the live rows also find the Linux node folders.
+- ic-diff `--self-test`: 85 -> 95 rows, code-size-diff: 104 -> 119. New `test/ic-diff-names.test.mjs` (115),
+  `test/code-size-diff-names.test.mjs` (133) and `test/icsd-names-live.test.mjs` (180). The recorded node 26.8.2 logs
+  are made again and keep their source rows.
+
+### Documentation
+
+- `-h` of ic-diff and code-size-diff: a comma or a line break (code-size-diff: a TAB too) in ANY function name of the
+  program makes the tool refuse, for every `--fn` (V8 writes names raw).
 
 ## [1.7.0] - 2026-12-24
 

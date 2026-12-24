@@ -28,11 +28,11 @@ export function cellSeed(k) {
 }
 const pick = (rnd, a) => a[Math.floor(rnd() * a.length)];
 
-// ---- row classes: the sets of src/code-size-diff.sh CODESIZE_AWK BEGIN (src :101-122) -----------------------------
+// ---- row classes: the sets of src/code-size-diff.sh CODESIZE_AWK BEGIN (src :119-140) -----------------------------
 export const OK_EV = new Set(['v8-version', 'v8-platform', 'new', 'delete', 'heap-available', 'heap-capacity',
-  'script-source', 'code-source-info', 'code-move', 'sfi-move', 'code-deopt']);                    // src :101-111
-export const NONJS = new Set(['Builtin', 'BytecodeHandler', 'RegExp', 'Stub', 'Handler', 'Wasm']); // src :113-118
-export const JS_TY = new Set(['JS', 'Eval', 'Script']);                                           // src :120-122
+  'script-source', 'code-source-info', 'code-move', 'sfi-move', 'code-deopt']);                    // src :119-129
+export const NONJS = new Set(['Builtin', 'BytecodeHandler', 'RegExp', 'Stub', 'Handler', 'Wasm']); // src :131-136
+export const JS_TY = new Set(['JS', 'Eval', 'Script']);                                           // src :138-140
 // R1 = the target JS row of the lane function fn (`<fn> ` + `/drv.mjs:`); R2 = any other JS / Eval / Script row;
 // R3 = a non-JS code-creation row; V8V = v8-version; EV = another ok_ev event; OTHER = anything else
 export function rowClass(row, fn) {
@@ -220,32 +220,33 @@ export function scheduleDigest(cells) {
 }
 
 // ---- BENIGN allowlist (PLAN-G2 SPEC; fields awk 1-based) ------------------------------------------------------------
-//   A1 an exact duplicate of an R1 / R2 / R3 row (Q-L13-DUPROW (a); LEDGER F). Never a v8-version or other event row.
-//   A2 an R3 (non-JS) code-creation row, replaced OR inserted, that passes the format checks of src :221-226 (NF 7,
-//      $3 / $6 ^[0-9]+$, $5 ^0x[0-9a-fA-F]+$, no TAB: src :213-214; the awk reads nothing else of a non-JS row). Widened to inserts by
+//   A1 an exact duplicate of an R2 / R3 row (Q-L13-DUPROW (a); LEDGER F). Never a v8-version or other event row. Not an R1
+//      row (icsd-names C5): the first of the two rows is a target with no code-source-info row of its own -> X.
+//   A2 an R3 (non-JS) code-creation row, replaced OR inserted, that passes the format checks of src :275-280 (NF 7,
+//      $3 / $6 ^[0-9]+$, $5 ^0x[0-9a-fA-F]+$, no TAB: src :267-268; the awk reads nothing else of a non-JS row). Widened to inserts by
 //      ADDENDA A4 (Q-L13T-G2-DUPX (a)). An exact duplicate stays A1 (one entry per touch); an inserted R2 (JS) row is
 //      never allowlisted.
-//   A3 an R1 / R2 row, NF stays 9; the one changed field is $5 or $8 and is still hex (src :233)
+//   A3 an R1 / R2 row, NF stays 9; the one changed field is $8 and is still hex (src :287). Not $5 (icsd-names
+//      C3): the code-source-info row below names the old address -> X (src :257).
 //   A4 an R1 / R2 row, only $4 changed (CODESIZE_AWK reads no $4: 0 references, TASK 0; census cell 24)
 // Dropped by ADDENDA A5 (Q-L13T-G2-HIT (a): an entry stays only if the census or the C2 research rows hit it):
-//   A5 (an R2 row, only $7 changed to no target `<fn> ` prefix, src :261-271) -- hit by neither;
-//   A6 (an ok_ev row other than v8-version, $1 unchanged, src :216-218) -- unreachable here: the fixture logs hold
-//      only v8-version and code-creation rows.
+//   A5 (an R2 row, only $7 changed to no target `<fn> ` prefix, src :315-326) -- hit by neither;
+//   A6 (an ok_ev row other than v8-version, $1 unchanged, src :270-272) -- unreachable here: no operator picks such a
+//      row (rowsOf: R1 / R2 / R3 only); crlf-all, trunc-tail and trunc-nonl touch them, and each of those must read 1 or 2.
 export const ALLOW_FINAL = ['A1', 'A2', 'A3', 'A4'];
 const DIG = /^[0-9]+$/;
 const HEX = /^0x[0-9a-fA-F]+$/;
-// the src :221-226 checks of a non-JS code-creation row (a row they refuse is an X, never SAME)
+// the src :275-280 checks of a non-JS code-creation row (a row they refuse is an X, never SAME)
 function r3FormatOk(row) {
   const f = row.split(',');
   return f[0] === 'code-creation' && NONJS.has(f[1]) && f.length === 7 && DIG.test(f[2]) && HEX.test(f[4]) && DIG.test(f[5]);
 }
 export function benignMatches(t) {
   const m = [];
-  const rcls = t.cls === 'R1' || t.cls === 'R2' || t.cls === 'R3';
   if (t.newRow === null) return m;
-  if (t.newRow.includes('\t')) return m;   // src :213-214: a code-creation row with a TAB is refused (X)
+  if (t.newRow.includes('\t')) return m;   // src :267-268: a code-creation row with a TAB is refused (X)
   if (t.oldRow === null) {
-    if (rcls && t.newRow === t.prev) m.push('A1');
+    if ((t.cls === 'R2' || t.cls === 'R3') && t.newRow === t.prev) m.push('A1');
     else if (t.cls === 'R3' && r3FormatOk(t.newRow)) m.push('A2');
     return m;
   }
@@ -255,7 +256,7 @@ export function benignMatches(t) {
   if ((t.cls === 'R1' || t.cls === 'R2') && a.length === 9 && b.length === 9) {
     const ch = [];
     for (let k = 0; k < a.length; k++) if (a[k] !== b[k]) ch.push(k + 1);
-    if (ch.length === 1 && (ch[0] === 5 || ch[0] === 8) && HEX.test(b[ch[0] - 1])) m.push('A3');
+    if (ch.length === 1 && ch[0] === 8 && HEX.test(b[7])) m.push('A3');
     if (ch.length === 1 && ch[0] === 4) m.push('A4');
   }
   return m;

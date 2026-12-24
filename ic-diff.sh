@@ -60,7 +60,7 @@
 #   --v8-flags allowlist: it exits 2 after the --version and the first --v8-options spawn, still before any disk write.
 #
 # DRIVER: exactly two existing readable files (no newline or CR in the path). Each trace run is
-#   `env -u NODE_OPTIONS -u NODE_COMPILE_CACHE <node> [v8 flags] --log-ic --no-concurrent-recompilation
+#   `env -u NODE_OPTIONS -u NODE_COMPILE_CACHE <node> [v8 flags] --log-ic --log-source-code --no-concurrent-recompilation
 #   --no-node-snapshot --logfile=<abs run dir>/run.log ./<driver file name>` with cwd = the driver's directory (`./`
 #   keeps a file name starting with `-` a path), stdout + stderr to DIR/raw/<side>/run.<k>.out with --out, else
 #   /dev/null. Runs alternate before / after for k = 1..N. Only a run's records are held in memory, never its log.
@@ -86,9 +86,16 @@
 #   Known gap: when a run leaves != 1 isolate file, those files stay in its run dir and later runs of that side count
 #   them too (still NO-VERDICT; the first such run is named).
 # fn: a short V8 name, ^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$ (e.g. get, get value). Never qualified
-#   (Store.get); a repeat is refused. fn owns a code entry when its code-creation name is fn + " " + a rest starting
-#   `/` or `file:///` (a prefix test, never a split at the first space): get never matches getX, ge, `get value ...`
-#   or node's own `get node:...`. fn is only compared with ==, never used as a regex.
+#   (Store.get); a repeat is refused. fn owns a code entry when the whole name V8 logged for it is
+#   `<fn> <url>:<line>:<col>`, where <url> is the url of the script the code comes from and starts with `/` or
+#   `file:///`. The url is never guessed from the name: the log states it (code-source-info gives the script id of the
+#   code, script-source the url of that script). So get never matches getX, ge, `get value ...`, a method named
+#   `get /users`, or node's own `get node:...`. fn is only compared with ==, never used as a regex.
+# Function names that end in NO-VERDICT: V8 writes function names into the log as they are, with no escape.
+#   A comma or a line break in the name of ANY function of the program, not only fn, makes the tool refuse every --fn.
+#   The reason is `code-creation does not parse` for a comma, `code kind outside the allowlist: JS,10` for a line break.
+#   A name cannot pass as a row of the log without one of the two, so such a name is refused too.
+#   Rename that function (or leave it out of the driver) to get a verdict.
 # Records (IC_AWK, one pass over each run's whole log), one per IC site of fn (fn, kind, script, line:col, key), from
 #   the LAST IC line at that site:
 #   S fn<TAB>kind<TAB>base:line:col<TAB>key<TAB>final<TAB>mod<TAB>slow
@@ -107,6 +114,17 @@
 #   IC line does not parse                        (pc not 0x-hex or too wide, line / col not decimal, or a TAB)
 #   IC state outside X01P^HNDG
 #   code-creation does not parse                  (NF not 7 / 9, start not 0x-hex or too wide, size not decimal)
+#   script-source does not parse                  (NF not 4, or the script id not decimal)
+#   two script-source rows for one script id
+#   code-source-info does not parse               (NF under 5, or the script id not decimal)
+#   code-source-info does not follow its code-creation             (the row above is not the code-creation of the same
+#                                                  start address; script-source, new and delete rows may stand between)
+#   no script-source row for the script of a code-source-info row
+#   no code-source-info row for a code-creation of a target        (the name starts with `<fn> /` or `<fn> file:///`,
+#                                                  but the log does not say which script the code comes from)
+#   the script text of a code-creation is not its script's url     (a name of that kind that does not end in
+#                                                  ` <url>:<line>:<col>`)
+#   no code-source-info row in the log
 #   code kind outside the allowlist: <type,kind>  (NF 7: Builtin,3 BytecodeHandler,0 RegExp,4;
 #                                                  NF 9: Eval,10 JS,10 JS,11 JS,12 JS,13 Script,10)
 #   unknown IC kind <$1>                          (known: KeyedLoadIC KeyedStoreIC LoadGlobalIC LoadIC StoreIC
@@ -142,7 +160,7 @@
 #   LoadGlobalIC sites there log X->X (node 26.8.2). --v8-flags=--no-lazy-feedback-allocation gives every fn one.
 # Not detected: two sites of fn that swap states (the verdict key has no line:col); fn inlined into optimized code
 #   (its sites run in the caller's code, never attributed to fn; an IC line from Maglev / Turbofan code is X); eval /
-#   vm / data: scripts (their names start with neither `/` nor `file:///`); computed method names (named after the
+#   vm / data: scripts (their url starts with neither `/` nor `file:///`); computed method names (named after the
 #   enclosing literal); a detached child that outlives the driver. A Worker or a forked child that logs is caught
 #   by the isolate-file count (NO-VERDICT).
 # Known limit: on node 22 and 24 this tool ends NO-VERDICT (the code-kind numbering table is V8 14.x only), by design until a node 22 / 24 numbering is adopted; a NO-VERDICT, never a wrong verdict.
@@ -214,9 +232,16 @@ END { for (k in all) if (b[k] + 0 != a[k] + 0) printf "  before=%d after=%d  %s\
 # one whole --log-ic log -> S records of the functions in -v fns (comma list), then at most one global X line.
 # Every code-creation entry is kept; an IC line's pc is joined NEWEST-FIRST to the live entry whose
 # [start, start+size) holds it (addresses only ever compared as numbers, never printed); code-move re-adds the newest
-# live entry starting at `from` at `to`; sfi-move is ignored. An entry belongs to fn when its name is fn + " " + a
-# rest starting with `/` or `file:///` (prefix test, never a split at the first space). One S record per site
-# (fn, kind, base:line:col, key; key `[]` at keyed kinds), from the LAST IC line at that site:
+# live entry starting at `from` at `to`; sfi-move is ignored.
+# Which entry belongs to fn is decided at its code-source-info row, never from the name alone (V8 writes function names
+# raw, so a name can hold any text). owner() is only the "maybe" test: the name starts with fn + " /" or fn + " file:///".
+# bind() decides: the name must be exactly fn + " " + the url of the script (URL, by script id) + ":<line>:<col>".
+#   PN = the row of the last 9-field code-creation, or of the last whole script-source / new / delete row that carried
+#   it; PA = its start address; PI = its entry; PT = its name; PF = the fn it may belong to ("" = none is waiting).
+#   PN and PA are set before the parse and kind checks, so a refused code-creation counts one X, not two.
+#   gap(): a maybe entry got no code-source-info row directly after it. NCSI: the accepted code-source-info rows.
+# The start address is what a forged row cannot know: a script id is easy to guess.
+# One S record per site (fn, kind, base:line:col, key; key `[]` at keyed kinds), from the LAST IC line at that site:
 #   S fn<TAB>kind<TAB>base:line:col<TAB>key<TAB>final<TAB>mod<TAB>slow
 # X <why> at log line <n>[ (+<m> more X line(s))]: the first line that cannot be read; X is global (every fn).
 # fn is only ever compared with ==, never used as a regex. An address field (IC pc, code-creation start, code-move
@@ -230,20 +255,30 @@ function hex(s,   i, v) {
 }
 function x(why) { if (!NX++) { XW = why; XL = NR } }
 function safe(s) { gsub(/[^ -~]/, "?", s); return (length(s) > 40 ? substr(s, 1, 40) ".." : s) }
-function owner(nm,   i, f, r) {                     # the fn that owns a code entry named nm, or ""
+function owner(nm,   i, f, r) {                     # the fn that a code entry named nm may belong to, or ""
   for (i = 1; i <= NF_N; i++) {
     f = FNS[i]
     if (substr(nm, 1, length(f) + 1) != f " ") continue
     r = substr(nm, length(f) + 2)
     if (substr(r, 1, 1) == "/" || substr(r, 1, 8) == "file:///") {
-      sub(/:[0-9]+:[0-9]+$/, "", r); SCR = r; sub(/.*\//, "", r); BASE = r; return f
+      return f
     }
   }
   return ""
 }
+function gap() { x("no code-source-info row for a code-creation of a target"); PF = "" }
+function bind(u,   p, r) {                          # the waiting entry PI is code of the script with url u
+  p = PF " " u ":"
+  if (substr(PT, 1, length(p)) == p && substr(PT, length(p) + 1) ~ /^[0-9]+:[0-9]+$/) {
+    cf[PI] = PF; cp[PI] = u; sub(/.*\//, "", u); cb[PI] = u; return
+  }
+  if (u == "<unknown>") u = ""
+  r = PT
+  if (!sub(/:[0-9]+:[0-9]+$/, "", r) || substr(r, length(r) - length(u)) != " " u) x("the script text of a code-creation is not its script\047s url")
+}
 function add(s, z, k, f, b, p) { n++; cs[n] = s; ce[n] = s + z; ck[n] = k; cf[n] = f; cb[n] = b; cp[n] = p; lv[n] = 1 }
 BEGIN {
-  FS = ","; NF_N = split(fns, FNS, ",")
+  FS = ","; NF_N = split(fns, FNS, ","); PN = -1   # no row yet: 0 would be the row above line 1
   split("code-creation code-source-info delete heap-available heap-capacity new script-source v8-platform v8-version code-move sfi-move", t, " ")
   for (i in t) EV[t[i]] = 1
   split("KeyedLoadIC KeyedStoreIC LoadGlobalIC LoadIC StoreIC StoreInArrayLiteralIC StoreGlobalIC", t, " ")
@@ -256,6 +291,7 @@ BEGIN {
   for (i in t) C9[t[i]] = 1
 }
 $1 in IC {
+  if (PF != "") gap()
   if (NF != 11) { x("IC line not 11 fields"); next }
   if ($2 !~ /^0x[0-9a-fA-F]+$/ || length($2) > 15 || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/ || index($0, "\t") > 0) { x("IC line does not parse"); next }
   if (!($6 in ST) || !($7 in ST)) { x("IC state outside X01P^HNDG"); next }
@@ -269,13 +305,30 @@ $1 in IC {
   if (!(k in FIN)) { ORD[++NS] = k; SF[NS] = cf[h]; SK[NS] = $1; SS[NS] = cb[h] ":" $4 ":" $5; SY[NS] = key }
   FIN[k] = $7; MOD[k] = $10; SLW[k] = $11; next
 }
+$1 == "script-source" {
+  if (NF != 4 || $2 !~ /^[0-9]+$/) { x("script-source does not parse"); next }
+  if ($2 in URL) { x("two script-source rows for one script id"); next }
+  URL[$2] = $3; if (PN == NR - 1) PN = NR
+  next
+}
+($1 == "new" || $1 == "delete") && /^(new|delete),[A-Za-z]+,0x[0-9a-fA-F]+(,[0-9]+)?$/ { if (PN == NR - 1) PN = NR; next }
+$1 == "code-source-info" {
+  if (NF < 5 || $3 !~ /^[0-9]+$/) { x("code-source-info does not parse"); next }
+  if (PN != NR - 1 || ($2 "") != PA) { x("code-source-info does not follow its code-creation"); next }
+  if (!($3 in URL)) { x("no script-source row for the script of a code-source-info row"); PF = ""; next }
+  NCSI++; if (PF != "") bind(URL[$3])
+  PF = ""; next
+}
+PF != "" { gap() }
 $1 == "code-creation" {
+  if (NF == 9) { PN = NR; PA = $5 }
   if ((NF != 7 && NF != 9) || $5 !~ /^0x[0-9a-fA-F]+$/ || length($5) > 15 || $6 !~ /^[0-9]+$/) { x("code-creation does not parse"); next }
   ty = $2 "," $3; ok = 0
   if (NF == 7) { if (ty in C7) ok = 1 } else if (ty in C9) ok = 1
   if (!ok) { x("code kind outside the allowlist: " safe(ty)); next }
-  BASE = ""; SCR = ""; f = (NF == 9 ? owner($7) : "")
-  add(hex($5), $6 + 0, $3, f, BASE, SCR); next
+  add(hex($5), $6 + 0, $3, "", "", "")
+  if (NF == 9) { PI = n; PT = $7; PF = owner($7) }
+  next
 }
 $1 == "code-move" {
   if (NF != 3 || $2 !~ /^0x[0-9a-fA-F]+$/ || $3 !~ /^0x[0-9a-fA-F]+$/ || length($2) > 15 || length($3) > 15) { x("code-move does not parse"); next }
@@ -287,6 +340,8 @@ $1 == "code-move" {
 $1 in EV { next }
 { if ($1 ~ /IC$/) x("unknown IC kind " safe($1)); else x("unknown event " safe($1)) }
 END {
+  if (PF != "") gap()
+  if (!NCSI) x("no code-source-info row in the log")
   for (i = 1; i <= NS; i++) { k = ORD[i]; print "S " SF[i] "\t" SK[i] "\t" SS[i] "\t" SY[i] "\t" FIN[k] "\t" MOD[k] "\t" SLW[k] }
   if (NX) print "X " XW " at log line " XL (NX > 1 ? " (+" (NX - 1) " more X line(s))" : "")
 }
@@ -511,7 +566,7 @@ v8fl_check() { # NODE: one read (MD-56: also with no --v8-flags), then die on th
 }
 
 FN_RE='^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$'
-TRACE_FLAGS=(--log-ic --no-concurrent-recompilation --no-node-snapshot)
+TRACE_FLAGS=(--log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot)
 PROBE_ENV=(env -u NODE_OPTIONS -u NODE_COMPILE_CACHE)
 
 # records -> fn's S records as a multiset ("*<TAB>" + the record minus "S fn<TAB>"): the null-control input
@@ -599,9 +654,18 @@ self_test() {
   # shellcheck disable=SC2064
   trap "st_rc=\$?; set +e; rm -rf \"\$ST_D\"; (exit \$st_rc); $old" EXIT
   check() { if [[ "$2" == "$3" ]]; then oks=$((oks + 1)); echo "ok $1"; else fails=$((fails + 1)); echo "FAIL $1: $2"; echo "  want: $3"; fi; }
-  # FNS TEXT -> IC_AWK records (";" per line, "|" = TAB); a failing IC_AWK adds "!awk exited <rc>" (no row expects it)
-  rec() { printf '%s\n' "$2" | { awk -v fns="$1" "$IC_AWK" || echo "!awk exited $?"; } | tr '\t\n' '|;'; }
-  recs() { printf '%s\n' "$2" | awk -v fns="$1" "$IC_AWK"; }   # FNS TEXT -> the raw records
+  # canned text -> the same text with the two rows V8 writes after each JS / Eval / Script code-creation: script-source at
+  # the first sight of the url (ids 101, 102, ..; the url is what follows the last space of the name) and code-source-info
+  # shellcheck disable=SC2016
+  src() { awk 'BEGIN { FS = "," } { print } $1 == "code-creation" && NF == 9 && $2 ~ /^(JS|Eval|Script)$/ {
+      u = $7; sub(/:[0-9]+:[0-9]+$/, "", u); sub(/.* /, "", u)
+      if (!(u in I)) { I[u] = 100 + (++n); print "script-source," I[u] "," u ",x" }
+      print "code-source-info," $5 "," I[u] ",0,9,C0O0,," }'; }
+  # FNS TEXT -> IC_AWK records (";" per line, "|" = TAB); a failing IC_AWK adds "!awk exited <rc>" (no row expects it).
+  # rec adds the source rows (src); raw feeds the text as it is
+  rec() { printf '%s\n' "$2" | src | { awk -v fns="$1" "$IC_AWK" || echo "!awk exited $?"; } | tr '\t\n' '|;'; }
+  raw() { printf '%s\n' "$2" | { awk -v fns="$1" "$IC_AWK" || echo "!awk exited $?"; } | tr '\t\n' '|;'; }
+  recs() { printf '%s\n' "$2" | src | awk -v fns="$1" "$IC_AWK"; }   # FNS TEXT -> the raw records
 
   # --- canned node v26.8.2 --log-ic text (p5-probe recheck2 drv-mono.js capture; the path is shortened to
   # file:///w/, two code-creation lines (caller, node's own `get`) and the IC lines after `get` are added) ---
@@ -657,7 +721,7 @@ EOF
     "$(rec get "$H"$'\n''code-creation,JS,10,98540,0x3bcd762b6920,64,other file:///w/drv-mono.js:9:1,0x29a78805a990,~'$'\n'"$L01")" ""
   check "A1 code-move: get moved, an IC line at the new start -> its record; at the old start -> X 'unresolved pc'" \
     "$(rec get "$H"$'\n''code-move,0x3bcd762b6930,0x3bcd762b7930'$'\n''LoadIC,0x3bcd762b7931,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-move,0x3bcd762b6930,0x3bcd762b7930'$'\n'"$L01")" \
-    "S get|LoadIC|drv-mono.js:3:12|x|1||;#X unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 13;"
+    "S get|LoadIC|drv-mono.js:3:12|x|1||;#X unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 19;"
   check "A1 / D-b keyed site: KeyedLoadIC key 0 then key 35 at one get site -> ONE record, key []" \
     "$(rec get "$H"$'\n''KeyedLoadIC,0x3bcd762b6933,98600,3,14,0,1,0x0bc2f8040249,0,,'$'\n''KeyedLoadIC,0x3bcd762b6933,98610,3,14,1,1,0x0bc2f8040249,35,,')" \
     "S get|KeyedLoadIC|drv-mono.js:3:14|[]|1||;"
@@ -672,34 +736,34 @@ EOF
   check "S6 'X,X' at a StoreIC site of get -> kept, final X" \
     "$(rec get "$H"$'\n''StoreIC,0x3bcd762b6934,98575,3,5,X,X,0x000000000000,y,,')" "S get|StoreIC|drv-mono.js:3:5|y|X||;"
   check "S6 / A2 an IC line no code-creation holds -> X 'unresolved pc', never a guessed fn" \
-    "$(rec get "$H"$'\n'"$XU")" "X unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 12;"
+    "$(rec get "$H"$'\n'"$XU")" "X unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 18;"
   check "A2 an IC pc in Maglev (kind 12) or Turbofan (kind 13) code of get -> X 'IC pc in optimized code'" \
     "$(rec get "$MONO"$'\n''LoadIC,0x117c09fb0,98610,3,12,1,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-creation,JS,13,98620,0x117c0a400,64,get file:///w/drv-mono.js:2:13,0x29a78805a970,*'$'\n''LoadIC,0x117c0a410,98630,3,12,1,1,0x29a78805c239,x,,')" \
-    "S get|LoadIC|drv-mono.js:3:12|x|1||;X IC pc in optimized code (Maglev / Turbofan, kind 12) at log line 18;#X IC pc in optimized code (Maglev / Turbofan, kind 13) at log line 13;"
+    "S get|LoadIC|drv-mono.js:3:12|x|1||;X IC pc in optimized code (Maglev / Turbofan, kind 12) at log line 27;#X IC pc in optimized code (Maglev / Turbofan, kind 13) at log line 20;"
   check "A2 a code-move from an unknown start -> X; one with 4 fields -> X 'code-move does not parse'" \
     "$(rec get "$H"$'\n''code-move,0x3bcd762b6990,0x3bcd762b7930')#$(rec get "$H"$'\n''code-move,0x3bcd762b6930,0x3bcd762b7930,1')" \
-    "X code-move from an unknown start at log line 12;#X code-move does not parse at log line 12;"
+    "X code-move from an unknown start at log line 18;#X code-move does not parse at log line 18;"
   check "A2 a 10-field IC line, and two IC lines glued into one (18 fields) -> X 'IC line not 11 fields'" \
     "$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,')#$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,xLoadIC,0x3bcd762b6930,98552,3,12,1,P,0x29a78805c239,x,,')" \
-    "X IC line not 11 fields at log line 12;#X IC line not 11 fields at log line 12;"
+    "X IC line not 11 fields at log line 18;#X IC line not 11 fields at log line 18;"
   check "A2 an IC line with pc 0xZZ, with line 'a', or with a TAB -> X 'IC line does not parse'; state Q -> X 'IC state outside X01P^HNDG'" \
     "$(rec get "$H"$'\n''LoadIC,0xZZ,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,a,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x'$'\t''y,,')#$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,3,12,0,Q,0x29a78805c239,x,,')" \
-    "X IC line does not parse at log line 12;#X IC line does not parse at log line 12;#X IC line does not parse at log line 12;#X IC state outside X01P^HNDG at log line 12;"
+    "X IC line does not parse at log line 18;#X IC line does not parse at log line 18;#X IC line does not parse at log line 18;#X IC state outside X01P^HNDG at log line 18;"
   check "A2 M15 a torn fragment whose \$1 does not end in IC ('x3bcd762b6930,...') -> X 'unknown event'; 'oadIC,...' -> X 'unknown IC kind'" \
     "$(rec get "$H"$'\n''x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''oadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,')" \
-    "X unknown event x3bcd762b6930 at log line 12;#X unknown IC kind oadIC at log line 12;"
+    "X unknown event x3bcd762b6930 at log line 18;#X unknown IC kind oadIC at log line 18;"
   check "A2 KeyedHasIC -> X 'unknown IC kind'; code-delete -> X 'unknown event'; an X names the first line and counts the rest" \
     "$(rec get "$H"$'\n''KeyedHasIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-delete,0x3bcd762b6930'$'\n''code-delete,0x3bcd762b6900'$'\n'"$L01")" \
-    "X unknown IC kind KeyedHasIC at log line 12;#S get|LoadIC|drv-mono.js:3:12|x|1||;X unknown event code-delete at log line 12 (+1 more X line(s));"
+    "X unknown IC kind KeyedHasIC at log line 18;#S get|LoadIC|drv-mono.js:3:12|x|1||;X unknown event code-delete at log line 18 (+1 more X line(s));"
   check "A2 code-creation JS,14 -> X 'code kind outside the allowlist'; 8 fields, or size 'z' -> X 'code-creation does not parse'" \
     "$(rec get "$H"$'\n''code-creation,JS,14,98540,0x3bcd762b7000,5,get file:///w/drv-mono.js:2:13,0x29a78805a970,~')#$(rec get "$H"$'\n''code-creation,JS,10,98540,0x3bcd762b7000,5,get file:///w/drv-mono.js:2:13,~')#$(rec get "$H"$'\n''code-creation,JS,10,98540,0x3bcd762b7000,z,get file:///w/drv-mono.js:2:13,0x29a78805a970,~')" \
-    "X code kind outside the allowlist: JS,14 at log line 12;#X code-creation does not parse at log line 12;#X code-creation does not parse at log line 12;"
+    "X code kind outside the allowlist: JS,14 at log line 18;#X code-creation does not parse at log line 18;#X code-creation does not parse at log line 18;"
   check "A9 hex width: an IC pc or a code-creation start of 0x + 14 digits (zero-padded, same value) -> X 'does not parse'; 0x + 13 digits -> a record" \
     "$(rec get "$H"$'\n''LoadIC,0x003bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-creation,JS,10,98540,0x003bcd762b8000,5,get file:///w/drv-mono.js:2:13,0x29a78805a970,~'$'\n''LoadIC,0x3bcd762b8000,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get 'code-creation,JS,10,98540,0x1fffffffffff0,16,get file:///w/drv-mono.js:2:13,0x29a78805a970,~'$'\n''LoadIC,0x1fffffffffff8,98551,3,12,0,1,0x29a78805c239,x,,')" \
-    "X IC line does not parse at log line 12;#X code-creation does not parse at log line 12 (+1 more X line(s));#S get|LoadIC|drv-mono.js:3:12|x|1||;"
+    "X IC line does not parse at log line 18;#X code-creation does not parse at log line 18 (+1 more X line(s));#S get|LoadIC|drv-mono.js:3:12|x|1||;"
   check "A9 hex width: a code-move from, or to, of 0x + 14 digits (zero-padded, same value) -> X 'code-move does not parse'" \
     "$(rec get "$H"$'\n''code-move,0x003bcd762b6930,0x3bcd762b8800'$'\n''LoadIC,0x3bcd762b8800,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-move,0x3bcd762b6930,0x003bcd762b8800'$'\n''LoadIC,0x3bcd762b8800,98551,3,12,0,1,0x29a78805c239,x,,')" \
-    "X code-move does not parse at log line 12 (+1 more X line(s));#X code-move does not parse at log line 12 (+1 more X line(s));"
+    "X code-move does not parse at log line 18 (+1 more X line(s));#X code-move does not parse at log line 18 (+1 more X line(s));"
 
   # --- judge: one side, from JRC (driver exits), JLOG (log reasons) and JREC (records per run) ---
   R_M=$(recs get "$MONO"); R_P=$(recs get "$POLY"); R_X=$(recs get "$H"$'\n'"$XU"); R_C=$(recs caller "$MONO")
@@ -711,7 +775,7 @@ EOF
   check "judge: a log reason in run 2 is named before run 3's driver exit (run by run)" "$JV|$JWHY" "NO-VERDICT|a NUL byte in the log in run 2"
   JRC=(0 0 0); JLOG=("" "" ""); JREC=("$R_M" "$R_M" "$R_X"); judge get
   check "judge A2: an X line in run 3 -> 'unreadable IC log in run 3: <why>'" "$JV|$JWHY" \
-    "NO-VERDICT|unreadable IC log in run 3: unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 12"
+    "NO-VERDICT|unreadable IC log in run 3: unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 18"
   JRC=(0 0); JLOG=("" ""); JREC=("$R_M" "$R_P"); judge get
   check "judge A2: run 2 != run 1 -> null control naming run 2 and the first differing record" "$JV|$JWHY" \
     "NO-VERDICT|null control: run 2 differs from run 1 (2 record(s) differ, first: run 1 x1 | run 2 x0  LoadIC${TB}drv-mono.js:3:12${TB}x${TB}1${TB}${TB})"
@@ -790,15 +854,16 @@ EOF
         type: bool  default: --no-trace-osr
 '
   printf 'Synopsis:\n  fake v8 options\n%s\n' "$VO" >"$d/cwd/v8opts.txt"
-  mkd() { mkdir -p "$dr/$1"; : >"$dr/$1/driver.js"; printf '%s\n' "$2" >"$dr/$1/ic.log"; }
+  mkd() { mkdir -p "$dr/$1"; : >"$dr/$1/driver.js"; printf '%s\n' "$2" | src >"$dr/$1/ic.log"; }
   mkd mono "$MONO"; mkd mono2 "$(printf '%s\n' "$MONO" | sed -e 's/0x3bcd762b/0x2d0e1f44/g' -e 's|file:///w/|file:///elsewhere/x/|g')"
-  mkd poly "$POLY"; mkd nc "$MONO"; printf '%s\n' "$POLY" >"$dr/nc/ic.2.log"
+  mkd poly "$POLY"; mkd nc "$MONO"; printf '%s\n' "$POLY" | src >"$dr/nc/ic.2.log"
   mkd rc3 "$MONO"; echo 3 >"$dr/rc3/rc"; mkdir -p "$dr/nolog"; : >"$dr/nolog/driver.js"
   mkd v2 "$MONO"$'\n''v8-version,14,6,202,34,-node.28,0'; mkd xu "$MONO"$'\n'"$XU"
-  mkd nul "$H"; printf '%s\000\n%s\n' "$L01" "$T" >>"$dr/nul/ic.log"         # a valid IC line, then a NUL right before its \n
-  mkd nonl ""; printf '%s' "$MONO" >"$dr/nonl/ic.log"
+  mkd nul ""   # a valid IC line, then a NUL right before its \n (byte 001 through src: awk cuts a line at a NUL)
+  printf '%s\n%s\001\n%s\n' "$H" "$L01" "$T" | src | tr '\001' '\000' >"$dr/nul/ic.log"
+  mkd nonl ""; printf '%s' "$(printf '%s\n' "$MONO" | src)" >"$dr/nonl/ic.log"
   mkd iso2 "$MONO"; : >"$dr/iso2/iso2"; mkd term "$MONO"; : >"$dr/term/term"
-  mkdir -p "$dr/dash"; : >"$dr/dash/-x.js"; printf '%s\n' "$MONO" >"$dr/dash/ic.log"
+  mkdir -p "$dr/dash"; : >"$dr/dash/-x.js"; printf '%s\n' "$MONO" | src >"$dr/dash/ic.log"
   NO="--node=$fk/node"
   spawn() { # [VAR=value ...] -- args... -> "rc|VERDICT line(s)|node spawns|mktemp calls"; output in $d/sp.out. Host
     local -a e=()   # NODE_OPTIONS / NODE_COMPILE_CACHE / NODE / editor env never reach the script (rows that need one set it)
@@ -1013,6 +1078,50 @@ EOF
     "S get|LoadIC|drv-mono.js:3:12|x|H||;#S get|LoadIC|drv-mono.js:1:1|y|H||;"
   check "HM2 Q-B123-H: old state H, new N at get's site (P->H then H->N) -> final N, not H" \
     "$(rec get "$H"$'\n'"$L01"$'\n'"$L1P"$'\n'"$LPH"$'\n'"$LHN")" "S get|LoadIC|drv-mono.js:3:12|x|N||;"
+
+  # --- SN: which script a code entry belongs to (script-source + code-source-info rows). Raw rows, no src. P0 = lines 1-4
+  local U=file:///w/drv.js A=0x3bcd762b6930 B=0x3bcd762b7000 P0 G I L Y REC GAP TXT FOL SSP CSP
+  cc() { printf 'code-creation,JS,10,1,%s,8,%s,0x1,~' "$1" "$2"; }      # START NAME
+  si() { printf 'code-source-info,%s,%s,0,9,C0O0,,' "$1" "$2"; }        # START SCRIPT-ID
+  rw() { raw get "$(printf '%s\n' "$@")"; }                             # ROW... -> records of fn get
+  P0="v8-version,14,6,202,34,-node.28,0"$'\n'"$(cc 0x3bcd762b5000 "main $U:1:1")"$'\n'"script-source,7,$U,x"$'\n'"$(si 0x3bcd762b5000 7)"
+  G=$(cc $A "get $U:2:13"); I=$(si $A 7); L="LoadIC,$A,1,3,12,0,1,0x5,x,,"; Y="LoadIC,$B,1,3,12,0,1,0x5,y,,"
+  REC='S get|LoadIC|drv.js:3:12|x|1||;'
+  GAP='X no code-source-info row for a code-creation of a target at log line'
+  TXT="X the script text of a code-creation is not its script's url at log line"
+  FOL='X code-source-info does not follow its code-creation at log line'
+  SSP='X script-source does not parse at log line'
+  CSP='X code-source-info does not parse at log line'
+  check "SN1 a method named 'get /users', or 'get <own url>:1:2', in the same script -> not fn get: only get's own record" \
+    "$(rw "$P0" "$G" "$I" "$(cc $B "get /users $U:4:3")" "$(si $B 7)" "$Y" "$L")#$(rw "$P0" "$G" "$I" "$(cc $B "get $U:1:2 $U:4:3")" "$(si $B 7)" "$Y" "$L")" "$REC#$REC"
+  check "SN2 a method named 'get /users' in eval code (url <unknown>) -> not fn get, no X" \
+    "$(rw "$P0" "$G" "$I" "code-creation,Eval,10,1,$B,8,get /users :1:12,0x1,~" 'script-source,8,<unknown>,x' "$(si $B 8)" "$Y" "$L")" "$REC"
+  check "SN3 a folder name that ends in a space (/w/a /lib.cjs) -> get's record, base lib.cjs" \
+    "$(rw "${P0%%$'\n'*}" "$(cc $A 'get /w/a /lib.cjs:2:13')" 'script-source,7,/w/a /lib.cjs,x' "$I" "$L")" "S get|LoadIC|lib.cjs:3:12|x|1||;"
+  check "SN4 get with no code-source-info row (an IC line next, the end of the log, another code-creation) -> X; a name whose script text is not the script's url, or that has no line:col -> X" \
+    "$(rw "$P0" "$G" "$L" "$L")#$(rw "$P0" "$G")#$(rw "$P0" "$G" "$(cc $B "other $U:9:1")" "$(si $B 7)")#$(rw "$P0" "$(cc $A 'get /users file:///w/other.js:4:3')" "$I")#$(rw "$P0" "$(cc $A "get $U")" "$I")" \
+    "$GAP 6;#$GAP 5;#$GAP 6;#$TXT 6;#$TXT 6;"
+  check "SN5 a log with no code-source-info row at all, or with one that no code-creation stands above (script-source on line 1) -> X, never 'no IC site'" \
+    "$(rw "${P0%%$'\n'*}" 'code-creation,Builtin,3,1,0x1000,8,Foo')#$(rw "script-source,1,$U,x" 'code-source-info,,1,0,9,,')" \
+    "X no code-source-info row in the log at log line 2;#$FOL 2 (+1 more X line(s));"
+  check "SN6 a second script-source row for one id -> X; one with 3 fields, or with id z -> X 'does not parse'" \
+    "$(rw "$P0" "script-source,7,$U,x")#$(rw "$P0" 'script-source,8,file:///w/b.js')#$(rw "$P0" 'script-source,z,file:///w/b.js,x')" \
+    "X two script-source rows for one script id at log line 5;#$SSP 5;#$SSP 5;"
+  check "SN7 whole new / delete rows between get and its code-source-info row -> get's record; a v8-platform row, or a new row with more text -> X" \
+    "$(rw "$P0" "$G" 'new,MemoryChunk,0x1f00,262144' 'delete,MemoryChunk,0x1f00' "$I" "$L")#$(rw "$P0" "$G" 'v8-platform,z' "$I" "$L")#$(rw "$P0" "$G" "new,MemoryChunk,0x1f00,262144 $U:9:1,0x1,~" "$I" "$L")" \
+    "$REC#$GAP 6 (+1 more X line(s));#$GAP 6 (+1 more X line(s));"
+  check "SN8 a code-source-info row with another start address, with no code-creation above it, with 4 fields, with an unknown script id, or after another row and then a whole new / script-source row -> X" \
+    "$(rw "$P0" "$G" "$(si 0x3bcd762b6931 7)" "$L")#$(rw "$P0" "$(si 0x3bcd762b5000 7)")#$(rw "$P0" "$G" "code-source-info,$A,7,0" "$L")#$(rw "$P0" "$G" "$(si $A 9)" "$L")#$(rw "$P0" "$(cc $B "q $U:9:1")" 'v8-platform,z' 'new,MemoryChunk,0x1f00,262144' "$(si $B 7)")#$(rw "$P0" "$(cc $B 'q /w/z.js:9:1')" 'v8-platform,z' 'script-source,8,/w/z.js,x' "$(si $B 8)")" \
+    "$FOL 6 (+1 more X line(s));#$FOL 5;#$CSP 6 (+1 more X line(s));#X no script-source row for the script of a code-source-info row at log line 6;#$FOL 8;#$FOL 8;"
+  check "SN9 function names that hold whole log rows (a second code-creation before the real code-source-info row; one with another address; a script-source row with V8's own tail, after a comma or after the script id) -> X" \
+    "$(rw "$P0" "$(cc $B "q $U:9:1")" "$(cc $A "get $U:9:1")" "$(si $B 7)" "$L")#$(rw "$P0" "$(cc $B "q $U:9:1")" "$G" "$I" "$L" "$(cc 0x10 "z $U:9:1")" "$(si $B 7)")#$(rw "$P0" "$(cc $A "get $U:9:1")" "script-source,999999,z $U:9:1,0x1,~" "$I" "$L")#$(rw "$P0" "$(cc $A "get $U:9:1")" "script-source,7 $U:9:1,0x1,~" "$I" "$L")" \
+    "$FOL 7 (+1 more X line(s));#$REC$FOL 10;#$SSP 6 (+2 more X line(s));#$SSP 6 (+2 more X line(s));"
+  o="$(spawn -- "$NO" --fn get "$dr/mono/driver.js" "$dr/poly/driver.js")|$(grep -c -e '^--log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot --logfile=' "$fk/log" || true)|$(has 'mode    diff  runs 3  v8 flags --log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot --logfile=<run dir>/run.log')"
+  for x in --no-log-source-code --log_source_code; do
+    o="$o#$(spawn -- "$NO" --fn get "--v8-flags=$x" "$dr/mono/driver.js" "$dr/poly/driver.js")|$(rq "--v8-flags must not set $x: the script sets --log-ic --log-source-code ")"
+  done
+  check "SN10 all 6 trace argvs and the mode line hold --log-ic --log-source-code; --v8-flags --no-log-source-code / --log_source_code -> exit 2, 0 spawns, 0 mktemp" \
+    "$o" "1|VERDICT DIFF|9|1|6|1#2|VERDICT NO-VERDICT|0|0|1#2|VERDICT NO-VERDICT|0|0|1"
 
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1

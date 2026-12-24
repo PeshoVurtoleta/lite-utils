@@ -10,8 +10,9 @@
 // across stdout + stderr, its word agreeing with the exit 0 / 1 / 2 (any other form, exit 7 / 8 / 9 of the replay node
 // included, is a matcher failure naming the cell); (2) the classes -- a DIFF base turned SAME is a VIOLATION (red); a
 // SAME base that stays SAME must match the BENIGN allowlist per touched row (a JS field-by-field diff of old and new
-// row, never the root's reason text). REGRESSION PINS, not an oracle: (3) the 62-digit exit pin (read back from the root
-// 8539ac0f; only its SAME-base exit-0 cells are cross-checked, by the allowlist) + the sha256 of the 62 cell descriptors (generator drift
+// row, never the root's reason text). REGRESSION PINS, not an oracle: (3) the 62-digit exit pin (derived before the
+// run from the 8539ac0f pin and the script-url rule of root cee446a5: icsd-names PLAN-cs REPLAY; only its SAME-base exit-0
+// cells are cross-checked, by the allowlist) + the sha256 of the 62 cell descriptors (generator drift
 // is told apart from root drift). Pins move only through a reviewed recut naming the root commit.
 // Portability: logs are read and written as latin1. No operator injects NUL (a guard asserts it): the rewrite awk of
 // replay-node.sh sits between the staged log and the root and BWK awk and the NUL-clean Linux awk disagree on NUL, so
@@ -51,11 +52,11 @@ const CI_STRICT = process.env.CI === 'true';
 const winSkip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 const DIRS_AT_START = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith(PREFIX)));
 
-// ---- pins (a recut names the root commit: code-size-diff.sh 8539ac0f at 278f34f) -----------------------------------
+// ---- pins (a recut names the root: code-size-diff.sh cee446a5, icsd-names, on d4901e7) ---------------------------------
 const PRNG_PIN = [0.09272266505286098, 0.06831189128570259, 0.6321120406500995];   // mulberry32(SEED 23), first 3
 const BASE_PIN = { 'TF-AB': 1, 'TF-BA': 1, 'TF-AA': 0, 'TF-BB': 0, 'SP-AB': 1, 'SP-BA': 1, 'SP-AA': 0, 'SP-BB': 0 };
-const EXIT_PIN = '22222102010122220122222201212122222222222222222222222222222222';  // the exits of cells 0..61, one digit each
-const DIGEST_PIN = '78b144aa86d0f10bddb123e2c66cb2f3cc2a0fe4774a7eb75916eeef4316d02f';  // scheduleDigest() of the 62 cells
+const EXIT_PIN = '22222122010122220122222201212122222222222222222222222222222222';  // the exits of cells 0..61, one digit each
+const DIGEST_PIN = '069d2da5d4ee31977ce8b1e1c15a96ea721447ba199e5ad6760bc67861472335';  // scheduleDigest() of the 62 cells
 // the allowlist is ALLOW_FINAL of csd-replay-lib.mjs (A1-A4; ADDENDA A4 + A5): an entry stays when the census or the
 // C2 research rows hit it (the CELLS row checks both)
 
@@ -152,7 +153,7 @@ test('LAWS: the 8 base pairs match BASE_PIN; L-ID: AA / BB exit 0 with one VERDI
 });
 
 // ---- the C2 research rows ------------------------------------------------------------------------------------------
-// The 9 research rows, literally from .handoff/research/post-1.0/l13/r23/evidence/triage-show.txt (lines 4-5, 29, 53,
+// The 9 research rows (2 of them non-benign since icsd-names C5: R29, R53), literally from .handoff/research/post-1.0/l13/r23/evidence/triage-show.txt (lines 4-5, 29, 53,
 // 57, 84-85, 109, 140-141, 164-165, 189); line 165 carries the CR of its crlf-one cell. The C2 row asserts them; the
 // CELLS row counts their entries as hits (ADDENDA A5: an entry stays if the census OR these rows hit it).
 const TF_P = 'file:///private/tmp/csd-fx-node-26.8.2.cPDpk2AQ/drv.mjs';
@@ -179,8 +180,6 @@ const setF = (row, k, v) => { const p = row.split(','); p[k - 1] = v; return p.j
 const getF = (row, k) => row.split(',')[k - 1];
 const RESEARCH = [
   ['4-5 nump R1 $8', touchRep('natFn', R4, R5), 'A3'],
-  ['29 dup R1', touchIns('medFn', R29, R29), 'A1'],
-  ['53 dup R1', touchIns('natFn', R53, R53), 'A1'],
   ['57 dup R2', touchIns('natFn', R57, R57), 'A1'],
   ['84-85 fmut R3 $3', touchRep('natFn', R84, R85), 'A2'],
   ['109 dup R2', touchIns('medFn', R109, R109), 'A1'],
@@ -277,10 +276,10 @@ test('C1 control: an always-SAME stand-in root reddens the 4 AB / BA base pins, 
 });
 
 // ---- C2: allowlist teeth (the research rows RESEARCH are defined above the CELLS row) -------------------------------
-test('C2 allowlist teeth: the 9 research SAME-on-corrupt rows are benign (A1 x5, A2 x3, A3 x1); 15 non-benign touches are not; an inserted format-valid R3 row is A2 (ADDENDA A4)', () => {
+test('C2 allowlist teeth: 7 of the 9 research SAME-on-corrupt rows are benign (A1 x3, A2 x3, A3 x1); 19 non-benign touches are not; an inserted format-valid R3 row is A2 (ADDENDA A4)', () => {
   const got = RESEARCH.map(([n, t]) => [n, isBenign(t, ALLOW_FINAL), benignMatches(t).join('+')]);
-  assert.deepEqual(got, RESEARCH.map(([n, , id]) => [n, true, id]), 'isBenign 9 of 9, each by its one entry');
-  // ADDENDA A4: an inserted (dupx-style, not exact) R3 row that passes src :221-226 is A2; its NF 8 twin is not benign
+  assert.deepEqual(got, RESEARCH.map(([n, , id]) => [n, true, id]), 'isBenign 7 of 7, each by its one entry');
+  // ADDENDA A4: an inserted (dupx-style, not exact) R3 row that passes src :275-280 is A2; its NF 8 twin is not benign
   const r3ins = touchIns('natFn', setF(R84, 3, '4'), R84);
   assert.equal(r3ins.cls, 'R3');
   assert.deepEqual([isBenign(r3ins, ALLOW_FINAL), benignMatches(r3ins).join('+')], [true, 'A2'], 'inserted format-valid R3 row -> A2');
@@ -295,19 +294,23 @@ test('C2 allowlist teeth: the 9 research SAME-on-corrupt rows are benign (A1 x5,
     ['dupx of R1', touchIns('natFn', setF(R4, 3, '11'), R4)],
     ['v8-version exact dup', touchIns('natFn', V8V, V8V)],
     ['dupx of R2 (inserted, $4 +1; ADDENDA A5)', touchIns('natFn', setF(R56, 4, '67153'), R56)],
-    ['R1 $8 -> -1 (A3 needs hex, src :233)', touchRep('natFn', R4, setF(R4, 8, '-1'))],
-    ['R3 $3 -> x (A2, src :223)', touchRep('natFn', R84, setF(R84, 3, 'x'))],
-    ['R3 $5 -> NaN (A2, src :223)', touchRep('natFn', R84, setF(R84, 5, 'NaN'))],
-    ['R3 $6 -> -1 (A2, src :223)', touchRep('natFn', R84, setF(R84, 6, '-1'))],
+    ['R1 $8 -> -1 (A3 needs hex, src :287)', touchRep('natFn', R4, setF(R4, 8, '-1'))],
+    ['R3 $3 -> x (A2, src :277)', touchRep('natFn', R84, setF(R84, 3, 'x'))],
+    ['R3 $5 -> NaN (A2, src :277)', touchRep('natFn', R84, setF(R84, 5, 'NaN'))],
+    ['R3 $6 -> -1 (A2, src :277)', touchRep('natFn', R84, setF(R84, 6, '-1'))],
     ['R1 $4 and $6 changed (A4 is $4 only)', touchRep('natFn', R4, setF(setF(R4, 4, '67064'), 6, '13'))],
-    ['R3 $7 holds a TAB (src :213-214)', touchRep('natFn', R84, setF(R84, 7, 'Number\tPrototypeValueOf'))],
+    ['R3 $7 holds a TAB (src :267-268)', touchRep('natFn', R84, setF(R84, 7, 'Number\tPrototypeValueOf'))],
+    ['29 dup R1 (icsd-names C5: the first of the two has no code-source-info row)', touchIns('medFn', R29, R29)],
+    ['53 dup R1 (icsd-names C5)', touchIns('natFn', R53, R53)],
+    ['R1 $5 +1 (icsd-names C3: the code-source-info row names the old address)', touchRep('natFn', R4, setF(R4, 5, '0x348d0ec9ed71'))],
+    ['R2 $5 +1 (icsd-names C3)', touchRep('natFn', R56, setF(R56, 5, '0x10026acdd579'))],
   ];
   assert.equal(touchRep('natFn', R4, R5).cls, 'R1');
   assert.equal(touchRep('natFn', R56, R56).cls, 'R2');
   assert.equal(touchIns('natFn', V8V, V8V).cls, 'V8V');
   assert.equal(touchIns('natFn', setF(R56, 4, '67153'), R56).cls, 'R2');
   const nb = notBenign.map(([n, t]) => [n, isBenign(t, ALLOW_FINAL)]);
-  assert.deepEqual(nb, notBenign.map(([n]) => [n, false]), 'isBenign false 15 of 15');
+  assert.deepEqual(nb, notBenign.map(([n]) => [n, false]), 'isBenign false 19 of 19');
 });
 
 // ---- C3: matcher teeth ---------------------------------------------------------------------------------------------
