@@ -14,6 +14,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { rerunOnce, selfCheckVoid } from './alloc-per-op-rerun.mjs';
 import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -55,12 +56,12 @@ const CELL5 = ['--n', '100000', '--windows', '3', '--warm', '0'];
 const why = (r) => `exit ${r.status} signal ${r.signal}\n--- stdout:\n${String(r.stdout).slice(0, 2000)}\n--- stderr:\n${String(r.stderr).slice(0, 2000)}`;
 
 function benchFile(dir, name, src) { const p = join(dir, name); writeFileSync(p, src); return p; }
-// run(args, dir, o) -> r. o.spy: also preload the spawn spy (1 spy line = 0 spawns); o.nodeFlags before the tool.
+// run(args, dir, o) -> r, re-run once on a sole selfCheck VOID (alloc-per-op-rerun.mjs). o.spy: also preload the spawn spy (1 spy line = 0 spawns); o.nodeFlags before the tool.
 function run(args, dir, o = {}) {
     assert.ok(existsSync(TOOL), `TOOL ${TOOL} does not exist (null is not zero: every row fails, none skips)`);
     const spy = join(dir, 'spy.jsonl');
     const argv = [...(o.nodeFlags ?? []), ...(o.spy ? ['--import', SPY_URL] : []), TOOL, ...args];
-    const r = capSync(process.execPath, argv, { cwd: dir, env: cleanEnv(o.spy ? { APO_SPY: spy } : {}), encoding: 'utf8', maxBuffer: 1 << 26 }, o.cap ?? CAP_MS, `alloc-per-op-fixb ${args.join(' ').slice(0, 60)}`);
+    const r = rerunOnce(() => capSync(process.execPath, argv, { cwd: dir, env: cleanEnv(o.spy ? { APO_SPY: spy } : {}), encoding: 'utf8', maxBuffer: 1 << 26 }, o.cap ?? CAP_MS, `alloc-per-op-fixb ${args.join(' ').slice(0, 60)}`), () => rmSync(spy, { force: true }));
     return { r, spy };
 }
 function lastJson(r) {
@@ -440,6 +441,69 @@ test('b95-F1 v2 a v8.GCProfiler getter that returns a Fake on the first read aft
     assert.equal(r.status, 2, why(r));
     assert.match(String(r.stderr), /fence \(after\): v8\.GCProfiler was replaced during the run/, why(r));
     assert.equal(lastJson(r).gate.verdict, 'NO VERDICT', why(r));
+});
+
+// ================= G-R: one re-run on a sole selfCheck VOID (nightly 50611581467, ubuntu node v26.15.1; LEDGER #139 (c)) =================
+// The live rows run a copy of TOOL whose selfCheck reports one VOID box window: on the first run only (FORCE once) or on
+// every run. The canned rows call rerunOnce on results that are not that reading.
+const VOID_AT = '    let pos = scRowMiss(box);\n';
+function voidTool(dir, always) {
+    const src = readFileSync(TOOL, 'utf8');
+    assert.equal(src.split(VOID_AT).length, 2, 'the selfCheck anchor exists exactly once in TOOL');
+    const knob = `    { const F = process.getBuiltinModule('node:fs'), mark = ${JSON.stringify(join(dir, 'runs'))};\n` +
+        "      F.appendFileSync(mark, 'x');\n" +
+        `      if (${always} || F.readFileSync(mark, 'utf8').length === 1) { box.voids = 1; box.voidAt = 0; } }\n`;
+    return benchFile(dir, 'alloc-per-op.mjs', src.split(VOID_AT).join(knob + VOID_AT));
+}
+function voidRun(always) {
+    const dir = mkdir();
+    const tool = voidTool(dir, always), b = benchFile(dir, 'ok.mjs', OK_F64);
+    const notes = [], resets = [];
+    const r = rerunOnce(() => capSync(process.execPath, ['--expose-gc', tool, ...CELL5, b],
+        { cwd: dir, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 }, CAP_MS, 'alloc-per-op-fixb G-R'), () => resets.push(1), (s) => notes.push(s));
+    return { r, notes, resets, runs: readFileSync(join(dir, 'runs'), 'utf8').length };
+}
+test('G-R once: a tool that VOIDs its selfCheck on the first run only -> 2 runs, exit 0 (or a natural sole VOID on run 2), one note naming the reading, one reset (kills: no re-run)', () => {
+    const { r, notes, resets, runs } = voidRun(false);
+    // run 2 is live: a natural VOID there is a host fact (#139); G-R exact pins that the second result is returned
+    if (!selfCheckVoid(r)) assert.equal(r.status, 0, why(r));
+    assert.equal(runs, 2);
+    assert.equal(resets.length, 1);
+    assert.equal(notes.length, 1);
+    assert.match(notes[0], /re-run once after a host reading: alloc-per-op: NO VERDICT: selfCheck: positive: VOID in window 0 \(1 VOID window/);
+});
+test('G-R twice: a tool that VOIDs its selfCheck on every run -> exactly 2 runs and the second VOID is the result, exit 2 (kills: re-run until green, VOID accepted)', () => {
+    const { r, notes, runs } = voidRun(true);
+    assert.equal(r.status, 2, why(r));
+    assert.equal(selfCheckVoid(r), true, why(r));
+    assert.equal(runs, 2);
+    assert.equal(notes.length, 1);
+});
+test('G-R exact: 3 selfCheck VOID texts are re-run once, 12 other results never (no spawn)', () => {
+    const V = 'alloc-per-op: NO VERDICT: selfCheck: positive: VOID in window 0 (1 VOID window(s); C-11: a VOID anywhere is a miss)';
+    const L = V + ' (no lane measured)';
+    const res = (status, stderr, signal = null) => ({ status, signal, stderr });
+    const HIT = [res(2, L + '\n'), res(2, 'APO-KEY true\n' + L.replace('positive', 'negative').replace('window 0 (1', 'window 2 (2') + '\n'), res(2, V + '\n')];
+    const MISS = [res(0, ''), res(0, L + '\n'), res(1, L + '\n'), res(2, ''), res(null, L + '\n', 'SIGKILL'), res(2, 'x ' + L + '\n'), res(2, L + ' x\n'),
+        res(2, L + '\nalloc-per-op: NO VERDICT: uncaught: Error: x\n'),
+        res(2, 'alloc-per-op: NO VERDICT: VOID: lane k, 1 VOID window(s), first window 0\n'),
+        res(2, 'alloc-per-op: NO VERDICT: selfCheck: positive: box peak 3 B/op < POS_MIN_BPO 8 (the harness does not see a box) (no lane measured)\n'),
+        res(2, 'alloc-per-op: NO VERDICT: selfCheck: negative: empty peak 9 B/op outside [-1, 2] (no lane measured)\n'),
+        res(2, 'alloc-per-op: NO VERDICT: selfCheck: fence: recorded 0 < forced 1 (the GC fence does not see a forced GC) (no lane measured)\n')];
+    const calls = (first) => { let n = 0; const second = res(0, ''); const got = rerunOnce(() => (++n === 1 ? first : second), () => {}, () => {}); return [n, got === (n === 1 ? first : second)]; };
+    for (const h of HIT) assert.deepEqual(calls(h), [2, true], h.stderr);
+    for (const m of MISS) assert.deepEqual(calls(m), [1, true], `${m.status} ${m.signal} ${m.stderr}`);
+    assert.deepEqual([HIT.length, MISS.length], [3, 12]);
+});
+test('G-R census: the 5 files that spawn TOOL for a live reading spawn it through rerunOnce exactly once each', () => {
+    const five = ['cli', 'fixa', 'fixb', 'lb', 'qa-b93'], read = (f) => readFileSync(join(dirname(HERE), f), 'utf8');
+    const roster = readdirSync(dirname(HERE)).filter((f) => /^alloc-per-op-.*\.test\.mjs$/.test(f) && /^const TOOL = /m.test(read(f))).sort();
+    assert.deepEqual(roster, five.map((f) => `alloc-per-op-${f}.test.mjs`), 'every alloc-per-op test file that names TOOL is in this list');
+    for (const f of roster) assert.deepEqual(read(f).split('\n').filter((l) => /capSync\(process\.execPath, (?:argv|args|\[[^\]]*\bTOOL\b)/.test(l) && !l.includes('rerunOnce(') && !l.includes('.test(l)')), [], f + ': a raw TOOL spawn');
+    for (const f of five) {
+        const s = readFileSync(join(dirname(HERE), `alloc-per-op-${f}.test.mjs`), 'utf8').split('\n').filter((l) => /^\s*(?:const r = |return )rerunOnce\(\(\) => capSync\(process\.execPath, /.test(l) && !/voidRun|\['--expose-gc', tool,/.test(l));
+        assert.equal(s.length, 1, `alloc-per-op-${f}.test.mjs: ${JSON.stringify(s)}`);
+    }
 });
 
 // ================= Retention =================

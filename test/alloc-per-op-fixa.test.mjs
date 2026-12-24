@@ -6,6 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { rerunOnce } from './alloc-per-op-rerun.mjs';
 import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -57,7 +58,7 @@ function bench(src, name = 'bench.mjs') {
 function run(args, dir, o = {}) {
     assert.ok(existsSync(TOOL), `TOOL ${TOOL} does not exist (null is not zero: every row fails, none skips)`);
     const argv = [...(o.nodeFlags ?? []), TOOL, ...args];
-    return capSync(process.execPath, argv, { cwd: dir, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 }, o.cap ?? CAP_MS, `alloc-per-op-fixa ${args.join(' ').slice(0, 60)}`);
+    return rerunOnce(() => capSync(process.execPath, argv, { cwd: dir, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 }, o.cap ?? CAP_MS, `alloc-per-op-fixa ${args.join(' ').slice(0, 60)}`));
 }
 function lastJson(r) {
     const lines = String(r.stdout).split('\n').filter((l) => l.trim() !== '');

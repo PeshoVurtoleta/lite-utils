@@ -6,6 +6,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { rerunOnce } from './alloc-per-op-rerun.mjs';
 import { mkdtempSync, writeFileSync, rmSync, existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -42,7 +43,7 @@ function benchFile(dir, name, src) { const p = join(dir, name); writeFileSync(p,
 // --expose-gc on the tool itself: no re-spawn, one process per row.
 function run(args, dir) {
     assert.ok(existsSync(TOOL), `TOOL ${TOOL} does not exist (null is not zero: every row fails, none skips)`);
-    return capSync(process.execPath, ['--expose-gc', TOOL, ...args], { cwd: dir, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 }, CAP_MS, `alloc-per-op-qa-b93 ${args.join(' ').slice(0, 60)}`);
+    return rerunOnce(() => capSync(process.execPath, ['--expose-gc', TOOL, ...args], { cwd: dir, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 }, CAP_MS, `alloc-per-op-qa-b93 ${args.join(' ').slice(0, 60)}`));
 }
 function lastJson(r) {
     const lines = String(r.stdout).split('\n').filter((l) => l.trim() !== '');

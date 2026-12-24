@@ -14,6 +14,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { rerunOnce } from './alloc-per-op-rerun.mjs';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -104,7 +105,7 @@ function cleanEnv() {
 function isFile(p) { try { return statSync(p).isFile(); } catch { return false; } }
 
 const DIRS = [];
-const RUNS = new Map();   // key -> { value } | { error }: each spawn runs once per file
+const RUNS = new Map();   // key -> { value } | { error }: each spawn runs once per file (twice after a sole selfCheck VOID)
 function spawnLb(key, args) {
     if (!RUNS.has(key)) {
         try {
@@ -112,7 +113,7 @@ function spawnLb(key, args) {
             assert.ok(isFile(BENCH), 'test/fixtures/alloc-per-op-lb/lb-bench.mjs is missing');
             const cwd = mkdtempSync(join(tmpdir(), 'apo-lb-'));
             DIRS.push(cwd);
-            const r = capSync(process.execPath, args, { cwd, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 24 }, LB_CAP_MS, `alloc-per-op LB ${key}`);
+            const r = rerunOnce(() => capSync(process.execPath, args, { cwd, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 24 }, LB_CAP_MS, `alloc-per-op LB ${key}`));
             RUNS.set(key, { value: r });
         } catch (e) {
             RUNS.set(key, { error: e });

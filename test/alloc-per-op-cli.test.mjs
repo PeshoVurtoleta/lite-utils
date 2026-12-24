@@ -12,6 +12,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
+import { rerunOnce } from './alloc-per-op-rerun.mjs';
 import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync, readdirSync, symlinkSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
@@ -54,7 +55,8 @@ const DIRS = [];
 function mkdir() { const d = mkdtempSync(join(tmpdir(), 'apo-cli-')); DIRS.push(d); return d; }
 after(() => { for (const d of DIRS) rmSync(d, { recursive: true, force: true }); });
 
-// run(args, o) -> { r, dir, spy }: node [nodeFlags] --import SPY TOOL args, in its own mkdtemp cwd
+// run(args, o) -> { r, dir, spy }: node [nodeFlags] --import SPY TOOL args, in its own mkdtemp cwd; re-run once on a sole
+// selfCheck VOID (alloc-per-op-rerun.mjs), with a fresh spy file, so the spy counts are always one run's
 function run(args, o = {}) {
     assert.ok(existsSync(TOOL), `TOOL ${TOOL} does not exist (null is not zero: every row fails, none skips)`);
     const dir = o.dir ?? mkdir();
@@ -62,7 +64,7 @@ function run(args, o = {}) {
     const env = cleanEnv({ APO_SPY: spy, ...(o.env ?? {}) });
     const argv = [...(o.nodeFlags ?? []), '--import', SPY_URL, TOOL, ...args];
     const cap = o.cap ?? REFUSAL_CAP_MS;
-    const r = capSync(process.execPath, argv, { cwd: dir, env, encoding: 'utf8', maxBuffer: 1 << 26 }, cap, `alloc-per-op ${args.join(' ').slice(0, 80)}`);
+    const r = rerunOnce(() => capSync(process.execPath, argv, { cwd: dir, env, encoding: 'utf8', maxBuffer: 1 << 26 }, cap, `alloc-per-op ${args.join(' ').slice(0, 80)}`), () => rmSync(spy, { force: true }));
     return { r, dir, spy };
 }
 const measured = (args, o = {}) => run(args, { ...o, cap: MEASURED_CAP_MS });

@@ -1,0 +1,109 @@
+# research-ci-time.yml -- DISPATCH-ONLY research workflow (ruling Q-N1214-CITIME (a): ONE experiment). NOT part of CI:
+# no push / pull_request / schedule trigger, nothing in `npm test` reads it, it gates no release. Tier REPORTED.
+# QUESTION: does `npm test` with 3 test files at a time finish sooner on the 3-core macOS runner than with node's
+# default (cores - 1 = 2 files at a time), without turning a test red?
+#
+# WHY: over 113 legs that ran (9 ci runs + 12 nightlies, 2026-12-10 .. 12-23) the sum of all top-level test times
+# divided by the wall time of `npm test` is 1.99-2.00 on 50 macOS legs (136.8-213.9 min), 3.78 on 3 macOS legs
+# (81.4-86.1 min) and 2.94-2.98 on 60 ubuntu legs (59.2-115.0 min): the legs keep every slot full, and the number of
+# slots is what separates the 81-minute macOS legs from the others. The core counts were never printed: that they are
+# 3 and 5 is INFERRED from node's default; this workflow prints them.
+#
+# READ (fixed before the run): the file-times reporter prints one FILE-MS line per test file and one CI-TIME line with
+# wall, sum and factor = sum / wall. This sum adds up whole files (the duration_ms of each file's own summary; node's
+# start is not in it), the one above adds up tests, so the two factors can differ by a little.
+#   NO MEASUREMENT  the runner does not have 3 cores (the leg stops red in the first minutes: on a bigger runner 3 is
+#                   not more than the default), or a FILE-MS line is missing, or the leg was cancelled.
+#   USEFUL          every test green, factor >= 2.7 and wall <= 135 min (the fastest 2-slot leg with 7288 tests took
+#                   156.7 min; nominal, if tests do not slow each other down: about 105-140 min).
+#   NOT USEFUL      green, but slower than that: the tests compete for the cores.
+#   RED             a test failed: a finding (a time cap met a busier host). Read it; do not re-run for a green.
+# One run is one sample on a shared host: the summed test time of the 2-slot legs with 7288 tests was 312-415 min.
+# Compare the factor and the summed time first, the wall time second. A change of ci.yml needs its own ruling.
+#
+# DISPATCH (maintainer; the file must be on the default branch first):
+#   gh workflow run research-ci-time.yml --ref main
+#   gh run list --workflow research-ci-time.yml --limit 1     # note the run id
+# Pins: action SHAs reused verbatim from alloc-probe.yml (resolved 2026-11-15); not re-resolved.
+
+name: research-ci-time
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  time:
+    name: ci time (macos-latest, node 26, 3 files at a time)
+    runs-on: macos-latest
+    timeout-minutes: 240
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (= tag v7)
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: setup node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (= tag v7)
+        with:
+          node-version: '26'
+      - name: host (cores, memory, node's default concurrency)
+        run: |
+          sysctl hw.ncpu hw.memsize
+          sysctl -n machdep.cpu.brand_string || true
+          uname -a
+          node --version
+          cores=$(sysctl -n hw.ncpu)
+          def=$(node -p 'Math.max(require("node:os").availableParallelism() - 1, 1)')
+          echo "control: node --test would run $def file(s) at a time here (availableParallelism - 1); this run: 3"
+          if [ "$cores" != 3 ] || [ "$def" != 2 ]; then
+            echo "::error::NO MEASUREMENT: $cores cores, default $def file(s) at a time; the question is about the 3-core runner (default 2)"
+            exit 1
+          fi
+      - name: macOS bash on PATH is /bin/bash
+        run: test "$(command -v bash)" = /bin/bash
+      - name: full history (not a shallow clone)
+        run: test "$(git rev-parse --is-shallow-repository)" = false
+      # package.json's own test command with two additions (3 files at a time; the file-times reporter), run through
+      # `npm exec -c` so the tests see npm's environment as under `npm test`.
+      - name: npm test, 3 files at a time
+        run: |
+          rep="$RUNNER_TEMP/file-times.mjs"
+          cat > "$rep" <<'REP'
+          import { relative } from 'node:path';
+          export default async function* fileTimes(source) {
+            const t0 = Date.now(), files = new Map();
+            for await (const { type, data } of source) {
+              if (type !== 'test:summary' || typeof data.entryFile !== 'string' || data.entryFile === '') continue;
+              files.set(relative(process.cwd(), data.entryFile), data.duration_ms);
+            }
+            const wall = Date.now() - t0;
+            let sum = 0;
+            for (const [f, ms] of [...files].sort((a, b) => b[1] - a[1])) { sum += ms; yield `FILE-MS ${Math.round(ms)} ${f}\n`; }
+            yield `CI-TIME files ${files.size} wall_min ${(wall / 6e4).toFixed(1)} sum_min ${(sum / 6e4).toFixed(1)} factor ${(sum / wall).toFixed(2)}\n`;
+          }
+          REP
+          cmd=$(node -p 'require("./package.json").scripts.test')
+          case $cmd in
+            'node --test '*) ;;
+            *) echo "::error::NO MEASUREMENT: package.json's test script does not start with 'node --test '"; exit 1 ;;
+          esac
+          cmd="node --test --test-concurrency=3 --test-reporter='$rep' --test-reporter-destination='$RUNNER_TEMP/file-times.txt' ${cmd#node --test }"
+          echo "$cmd"
+          rc=0
+          npm exec -c "$cmd" || rc=$?
+          cat "$RUNNER_TEMP/file-times.txt" || true
+          want=$(ls test/*.test.mjs | wc -l | tr -d ' ')
+          got=$(grep -c '^FILE-MS [0-9]' "$RUNNER_TEMP/file-times.txt" || true)
+          if [ "$got" != "$want" ]; then
+            echo "::error::NO MEASUREMENT: $got FILE-MS line(s) for $want test files (npm test rc $rc)"
+            exit 1
+          fi
+          grep '^CI-TIME ' "$RUNNER_TEMP/file-times.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
