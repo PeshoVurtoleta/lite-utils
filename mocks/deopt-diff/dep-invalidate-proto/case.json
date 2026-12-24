@@ -1,0 +1,43 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "a prototype property written after tier-up invalidates off-stack code (DD-C8)",
+  "kind": "change",
+  "claim": "deopt-diff -h: one I record per '[marking dependent code .. for deoptimization, reason: R]' line -> DIFF; the driver without the write has none",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "target: DIFF --",
+        "before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 0 invalidation(s)"
+      ],
+      [
+        "before=1 after=0",
+        "[target@",
+        "dep-invalidate ("
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT",
+      "before=0 after=1",
+      "deopt-eager",
+      "deopt-lazy",
+      "deopt-soft"
+    ]
+  }
+}

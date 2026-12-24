@@ -1,0 +1,54 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "two methods named read, one MAGLEV and one TURBOFAN_JS, both invalidated before, only the second after (DD-C9)",
+  "kind": "change",
+  "claim": "deopt-diff -h: a MAGLEV I record is dropped only when the same event also holds a TURBOFAN_JS (or TURBOFAN) line with the same sfi address; a line of another method with the same name has another address and drops nothing -> DIFF; Node 22 has no Maglev code by default, so the first method has no optimized code to invalidate there -> SAME",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "read",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "read: DIFF --",
+        "before 0 deopt(s), 2 invalidation(s) | after 0 deopt(s), 1 invalidation(s)"
+      ],
+      [
+        "before=1 after=0",
+        "[read@MAGLEV]",
+        "dep-invalidate ("
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "read: SAME --",
+          "before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 1 invalidation(s)"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "NO-VERDICT"
+      ]
+    }
+  }
+}

@@ -3,6 +3,128 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+deopt-diff counts the dependent-code invalidations of a function in its verdict (L9), and deopt-diff and bytecode-budget
+now refuse a function name that looks like V8's own lines, with the limits below. No option was added and no
+exit-code meaning changed, but some runs now read differently from 1.6.0:
+
+| Tool | 1.6.0 | Now | When |
+|------|-------|-----|------|
+| deopt-diff | SAME | DIFF | the two sides differ only in invalidations |
+| deopt-diff | SAME or DIFF | NO-VERDICT | the invalidations differ between the runs of one side |
+| deopt-diff | SAME or DIFF | NO-VERDICT | a function V8 optimizes, in `--fn` or not, has a line feed in the name V8 prints (not a computed key) |
+| deopt-diff | SAME or DIFF | NO-VERDICT | a function name forged a compile or a deopt record |
+| deopt-diff | SAME or DIFF | NO-VERDICT | another thread wrote into a compile line, or wrote a line starting with `[` into a bailout record |
+| deopt-diff | SAME or DIFF | NO-VERDICT | a function has a deopt and an invalidation but no optimized compile in run 1 |
+| bytecode-budget | a length, WITHIN, OVER, SAME or DIFF | NO-VERDICT | the body of a named function directly holds a function with a line feed in the name V8 prints (not a computed key) |
+| bytecode-budget | a length, WITHIN, OVER, SAME or DIFF | NO-VERDICT | another thread wrote to stdout while V8 printed (accepted cost, below) |
+| bytecode-budget | a length, WITHIN, OVER, SAME or DIFF | NO-VERDICT | the driver itself prints a `Handler Table (size = N)` line |
+| bytecode-budget `--context` | NO-VERDICT | the columns | the driver prints text that looks like an instruction after the dump |
+| bytecode-budget `--context` | NO-VERDICT | the columns | the function uses one of six context opcodes 1.6.0 did not list |
+
+A `--max` gate that passed in 1.6.0 can therefore exit 2 now, for each bytecode-budget reason in the table that
+ends in NO-VERDICT.
+
+### Changed
+
+- deopt-diff: a dependent-code invalidation now counts in the verdict (L9; commits b798610, 9d411a3). V8 prints
+  `[marking dependent code ... for deoptimization, reason: R]` when a change elsewhere (a prototype, a field) makes
+  optimized code invalid, also when that code is not on the stack and no bailout follows. In 1.6.0 such a pair read
+  SAME. Now an invalidation on one side only, or one that differs in count, code kind or reason, reads DIFF (exit 1)
+  with the line `    before=<n> after=<m>  [<fn>@<KIND>] dep-invalidate (<reason>)`.
+  - Invalidations are part of the null control: one that differs between the runs of one side reads NO-VERDICT.
+  - New reason, exit 2: `invalidation of '<fn>' without an optimized compile in run 1`.
+  - A MAGLEV invalidation is dropped only when the same event (one unbroken group of `[marking dependent code` lines)
+    also marks TURBOFAN_JS (node 22: TURBOFAN) code of the same function (same sfi address), for the same reason, with a
+    higher opt id: that newer code had replaced it, and a full GC can remove its line (LEDGER #243, #252).
+  - An invalidation of code on the stack gives both this record and its `deopt-lazy ((unknown))` deopt.
+  - Output: every counts line now ends `<d> deopt(s), <i> invalidation(s)`, and every SAME / DIFF line ends
+    `(before <d> deopt(s), <i> invalidation(s) | after <d> deopt(s), <i> invalidation(s))`. A script that matches the
+    old `(before <d> | after <d>)` needs an update, and a stored suite-run baseline of deopt-diff reads `baseline moved`
+    once.
+  - Limits, in `-h`: a full GC between tier-up and the invalidation can remove every marking line of a function the
+    driver does not use after it (seen on Node 22, 24, 26 and 27), so a pair where only one side collects can read DIFF,
+    and one where both collect can read SAME. (The `-h` text of b798610 and 9d411a3 named Node 22 and the DIFF
+    only; it is corrected here, no code line changed.) Two closures of one source function, one on MAGLEV and one on
+    TURBOFAN_JS code, invalidated by one event, can read SAME: the trace does not tell them apart.
+  - Tier: DETERMINISTIC for the parser and judge rows (`--self-test`); STATISTICAL on a user driver, as before.
+
+### Fixed
+
+- deopt-diff: a function name could forge a trace line (in 1.6.0; LEDGER #253). V8 prints names raw, line breaks
+  included, so a crafted name can hold text that reads as V8's own. In 1.6.0 such a name could add a compile record (a
+  function that was never optimized read SAME) or a deopt (a false DIFF), also when the function with the crafted name
+  was only passed as a value and never ran. The run now reads NO-VERDICT for every `--fn`, exit 2:
+  - a `[marking`, `[manually marking`, `[compiling method`, `[completed compiling` or `[disabled optimization for` line
+    that is not whole, or that holds ` (sfi = ` twice: `compile: torn trace line`, `compile: a second (sfi = in the
+    line`;
+  - a line starting with `[` between a `[bailout (kind: ..` line and its `[bailout end.` line: `bailout: trace line
+    inside a bailout record`;
+  - a `[bailout end.` line with no open record: `bailout: end line without a begin line`.
+
+  An ordinary function name that V8 prints with a line feed in it was read by 1.6.0 when that function was optimized but
+  did not deopt, and now reads NO-VERDICT too. Not excluded, and said so in `-h`: a name that forges a complete,
+  balanced begin / end pair, or one that brings the whole end of the only kind of line V8 prints it in.
+- deopt-diff `-h`: a `worker_threads` Worker's records count as the main thread's; on V8 15.6 (node 27 alpha) `--opt` is
+  refused, use `--turbofan`.
+- bytecode-budget: text in a function name could stand in for V8's own lines (in released versions up to 1.6.0; fixed in
+  9d411a3, LEDGER #251). A crafted name could hold a fake header, a fake length or fake instruction lines.
+  Without `--context` it added lengths that do not exist (`38,9` or `38,9,9` for a function of 38 bytes); with
+  `--context` on node 26 and later it could change the context numbers, hide NoCell stores or hide a `with` context.
+  Three more shapes now count as a header not followed by its length, so the function reads `NO-VERDICT`: a function
+  name that does not close on its own line, a header before the `Handler Table` line of the listing above it, and a
+  `Handler Table` line with no listing open.
+  - New refusal: a function whose body directly holds a function with a line feed in the name V8 prints (a quoted
+    method or property name, or the name V8 infers for a function with none, as in `o['a\nb'].f = function ..`) reads
+    `NO-VERDICT`; in 1.6.0 its length was read. Rename that function or property.
+  - Accepted cost: an ordinary function can read `NO-VERDICT` when another thread writes to stdout while V8 prints its
+    listing, because such a write can tear a line that holds a function name. REPORTED (2026-12-14, node v26.8.2, one
+    capture per Worker text, 600 functions with one closure each): of the listings 1.6.0 reads, 26 of 199 and 35 of 166
+    are now refused. A driver with no such writer pays nothing.
+  - Known limit, in `-h`: V8 prints some names in the constant pool only (on node 22 and 24 every name; on node 26 and
+    later one in code V8 drops as unreachable). Such a name is not refused when its first line ends in `>`; if its
+    lines then keep V8's order, a `Handler Table` line, a header and its length, it adds a match that does not exist. It
+    cannot hide or change the real one.
+- bytecode-budget `--context`: a record ends at its listing's `Handler Table` line. Text a driver prints after the dump
+  (for example a line that looks like an instruction) is no longer read; it used to end as `NO-VERDICT`. A header, a
+  `Bytecode length:` line and a `Handler Table` line still count.
+- bytecode-budget `--context`: six context opcodes V8 has were missing from the lists, so a function that used one was
+  refused: on V8 12.4 `StaScriptContextSlot`; on 13.6 that one, `LdaScriptContextSlot`, `LdaLookupScriptContextSlot` and
+  its `InsideTypeof` form; on 14.6 and 15.6 `LdaLookupContextSlot` and its `InsideTypeof` form. They appear in code run
+  by `vm` scripts and in functions with a sloppy direct eval that read a script-scope `let`. None of them is a NoCell
+  store and none creates a function context, so no printed column counts them.
+- bytecode-budget `-h` and README: a function that calls eval directly is counted, not refused (V8 makes the eval's
+  context in the eval'd script); `distinct` counts depth from the context current at each instruction, so two contexts
+  can share one label.
+- Correction of the 1.6.0 notes below: "A malformed line that names one function reads so for every other `--fn`" is too
+  wide. When only the reason or the function name of a `[marking dependent code` line is at fault, the line is still
+  whole and another `--fn` gets no refusal. 1.6.0 behaves so; only the sentence was wrong.
+
+### Tests
+
+- deopt-diff `--self-test`: 114 -> 140 checks (131 -> 157 with `--fixtures`). bytecode-budget `--self-test`: 123 -> 134
+  (147 -> 158).
+- New `test/deopt-diff-names.test.mjs` and `test/deopt-diff-names-live.test.mjs`: forged names and same-name
+  invalidations, as canned traces and on real nodes. New `test/bytecode-budget-names.test.mjs`: real drivers with forged
+  names on the running node, the same drivers on the 1.6.0 script as a must-fail control, and ten one-edit mutants of
+  the shipped script.
+- deopt-diff invalidation records, gated end to end: recorded v26.8.2 traces (reason, tier and count, each with its own
+  mutant), damaged and orphan marking lines, the report before L9 kept byte for byte, apart from the new count wording,
+  on traces without an invalidation, and a live driver pair on the node that runs the tests.
+- Known-answer corpus `mocks/` (repo-only, not part of `npm test`): deopt-diff 20 -> 25 cases, 264 -> 269 in all.
+  `off-stack-invalidation` turns from a SAME limit into a DIFF; six more cases are re-pinned to the new lines. New:
+  - `invalidation-same-name`: two methods with one name lose one invalidation: DIFF (node 22, no Maglev: SAME).
+  - `guard-forged-name`: a name that forges a deopt: NO-VERDICT.
+  - `gc-superseded-maglev`: a full GC on one side only, the function still in use after it: SAME.
+  - `gc-unused-function`: the same with a function nothing uses after the GC: the documented false DIFF.
+  - `dep-invalidate-proto`: a prototype property written after tier-up invalidates off-stack code: DIFF.
+
+### Documentation
+
+- RECIPES.md (repository only, not in the package): recipes from one line per tool to a measuring program for a whole
+  module, with the real output of every command, how to read tier-up, and 17 common mistakes with their messages.
+
 ## [1.6.0] - 2026-12-13
 
 Minor: bytecode-budget `--context` and `--slots` (L12). Two tools refuse more: deopt-diff reads NO-VERDICT on a run with

@@ -1,0 +1,39 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "one side runs a full GC between tier-up and the invalidation; nothing uses the function after it (DD-L1)",
+  "kind": "limit",
+  "claim": "deopt-diff -h: 'a full GC between tier-up and the invalidation can remove every marking line of a function the driver does not use after it (seen on Node 22, 24, 26 and 27), so a pair where only one side collects can read DIFF, and one where both collect can read SAME' -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "--v8-flags",
+    "--expose-gc",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "target: DIFF --",
+        "before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 0 invalidation(s)"
+      ],
+      [
+        "before=1 after=0",
+        "[target@TURBOFAN",
+        "dep-invalidate ("
+      ]
+    ],
+    "forbid": [
+      "SAME --",
+      "NO-VERDICT"
+    ]
+  }
+}

@@ -101,6 +101,12 @@ NoCell context stores and registers.
   nocell is a static hazard count: it makes no claim that the cell path never allocates. reg does not show a
   short-Star loss when Register count is already past 16. star16 is report-only: no value of it sets the verdict or
   the exit code.
+- Function names: V8 prints a name raw, so a function whose body directly holds a function with a line feed in the name
+  V8 prints (also a name V8 infers, not a computed key) reads NO-VERDICT: rename that function or property. A Worker
+  that writes to stdout while V8 prints can tear a listing: NO-VERDICT too, except that a line holding only a number
+  can be read as the length. Known limit: a name V8 prints in the constant pool only (on node 22 and 24 every name) is
+  not refused when its first line ends in `>`; if its lines also keep V8's order, it adds a match that does not exist
+  (#251).
 - Ref / file mode needs git. In file mode the "before" file must be a frozen
   copy, not a git-tracked file.
 - Tier: DETERMINISTIC on one node binary and one driver; any run-to-run change
@@ -111,8 +117,8 @@ NoCell context stores and registers.
 
 ### deopt-diff (deopt-diff.sh)
 
-Question: did the deoptimizations of NAMED functions change (code tier, kind,
-reason, as a multiset)?
+Question: did the deoptimizations and dependent-code invalidations of NAMED
+functions change (code tier, kind, reason, as a multiset)?
 
     deopt-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER                                  # driver mode
     deopt-diff.sh [opts] --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL   # ref mode
@@ -120,11 +126,25 @@ reason, as a multiset)?
     deopt-diff.sh --self-test [--fixtures DIR]
 
 - Exit 0 SAME, 1 DIFF, 2 NO-VERDICT. `--fn` is required.
+- Invalidations: each `[marking dependent code ... for deoptimization, reason: R]` line of a named function is a record,
+  also when its code is off the stack and no deopt follows; it counts in the verdict and the null control and, when its
+  count differs, prints as `before=<n> after=<m>  [<fn>@<KIND>] dep-invalidate (<reason>)`. On-stack code gives this
+  record and a `deopt-lazy ((unknown))` deopt. A MAGLEV record is dropped only when the same event also marks TURBOFAN_JS
+  (node 22: TURBOFAN) code of the same function, for the same reason, with a higher opt id (#243, #252). An invalidation
+  with no optimized compile of the function in run 1 reads NO-VERDICT.
+- Function names: V8 prints a name raw, so a line feed in the name V8 prints for any function it optimizes, in `--fn` or
+  not, reads NO-VERDICT (#253). Rename that function. A computed key's name is not in the trace and is not refused.
+- Limits: a full GC between tier-up and the invalidation can remove every marking line of a function the driver does not
+  use after it (seen on Node 22, 24, 26 and 27), so a pair where only one side collects can read DIFF, and one where
+  both collect can read SAME;
+  two closures of one source function (one MAGLEV, one TURBOFAN_JS) invalidated by one event can read SAME; an inlined
+  function counts for its caller; a Worker's records count as the main thread's; a name that forges a complete, balanced
+  begin / end pair, or brings the whole end of the only kind of line V8 prints it in, is not excluded.
 - A "Tier" section after the function lines is REPORTED and never moves the
   verdict or exit code.
 - Tier: the verdict on a user driver is STATISTICAL (deopts follow tier-up
-  timing). `--self-test`, `--self-test --fixtures DIR` and the natives pair
-  (deopt.mjs vs mono.mjs) are DETERMINISTIC.
+  timing). `--self-test`, `--self-test --fixtures DIR` and the two natives pairs
+  (deopt.mjs vs mono.mjs, l9-p5-proto.mjs vs l9-p5-nomut.mjs) are DETERMINISTIC.
 
 ### ic-diff (ic-diff.sh)
 
@@ -555,7 +575,7 @@ is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VE
 
 - DETERMINISTIC: same inputs give the same verdict. bytecode-budget (one node
   binary, `--context` included), import-audit's CLEAN / DIRTY verdict (its young-GC counts are REPORTED only), each
-  tool's `--self-test`, the deopt-diff natives pair, code-size-diff's verdict on a recorded log (fixtures
+  tool's `--self-test`, the two deopt-diff natives pairs, code-size-diff's verdict on a recorded log (fixtures
   replay, `--self-test`).
 - STATISTICAL: the verdict on a user driver follows warm-up, GC and tier-up
   timing (deopt-diff, ic-diff, inlining-budget-diff, allocation-diff, alloc-per-op, code-size-diff on a user driver). Run
@@ -674,6 +694,9 @@ above) and only the ic-diff one has an id.
   is not a no-op; a target `[reconfiguring]` line is a RECONF verdict record). A back-pointer-less attribute
   reconfigure normalizes (MAP_NORMALIZE, NO-VERDICT, fail-closed); that path is UNVERIFIED.
 - Driver output is trusted (#72 B1b, #92 b): a driver can write lines that look like trace or marker output.
+- V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget and deopt-diff
+  refuse such names, with the limits in their sections (#251, #253); inlining-budget-diff and shape-diff do not check
+  for them yet (#253).
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)
 - Not a security boundary: the argument refusals are fail-closed hygiene, not a sandbox.

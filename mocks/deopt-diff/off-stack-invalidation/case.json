@@ -1,9 +1,9 @@
 {
   "tool": "deopt-diff.sh",
   "mode": "diff",
-  "class": "dependency invalidation while function is off-stack is not a deopt record (DD-S3)",
-  "kind": "limit",
-  "claim": "deopt-diff -h: dependency invalidation off-stack ([marking dependent code], no bailout line) is not a deopt record -> SAME",
+  "class": "dependency invalidation while the function is off-stack: no bailout line, one invalidation record (DD-C7)",
+  "kind": "change",
+  "claim": "deopt-diff -h: one I record per '[marking dependent code .. for deoptimization, reason: R]' line; the run-1 D and I multisets are compared -> DIFF with a dep-invalidate line",
   "files": {
     "before": "before.mjs",
     "after": "after.mjs"
@@ -19,29 +19,30 @@
     "{after}"
   ],
   "expect": {
-    "verdict": "SAME",
+    "verdict": "DIFF",
     "text": [
       [
-        "offFn:",
-        "before",
-        "optimized compile(s)",
-        "0 deopt(s)"
+        "offFn: before",
+        "], 0 deopt(s), 0 invalidation(s)"
       ],
       [
-        "offFn:",
-        "after",
-        "optimized compile(s)",
-        "0 deopt(s)"
+        "offFn: after",
+        "], 0 deopt(s), 1 invalidation(s)"
       ],
       [
-        "offFn:",
-        "SAME",
-        "before 0 | after 0"
+        "offFn: DIFF --",
+        "before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 1 invalidation(s)"
+      ],
+      [
+        "before=0 after=1",
+        "[offFn@",
+        "dep-invalidate ("
       ]
     ],
     "forbid": [
       "NO-VERDICT",
-      "DIFF --",
+      "SAME --",
+      "before=1 after=0",
       "0 optimized compile(s)",
       "deopt-eager",
       "deopt-lazy",

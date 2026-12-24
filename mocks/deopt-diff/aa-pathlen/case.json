@@ -30,13 +30,13 @@
       [
         "scan:",
         "SAME",
-        "before 1 | after 1"
+        "before 1 deopt(s), 0 invalidation(s) | after 1 deopt(s), 0 invalidation(s)"
       ]
     ],
     "forbid": [
       "NO-VERDICT",
       "DIFF --",
-      "before 0 | after 0"
+      "before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s)"
     ]
   }
 }

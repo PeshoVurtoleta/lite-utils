@@ -3,7 +3,7 @@
   "mode": "diff",
   "class": "lazy deopt triggered while optimized caller is on stack (DD-C6)",
   "kind": "change",
-  "claim": "deopt-diff -h: lazy deopt record differs between before and after -> DIFF",
+  "claim": "deopt-diff -h: an on-stack invalidation gives an I record and a D 'deopt-lazy ((unknown))' record, both kept -> DIFF naming both",
   "files": {
     "before": "before.mjs",
     "after": "after.mjs"
@@ -29,6 +29,11 @@
         "before=0 after=1",
         "[lazyFn@",
         "deopt-lazy ("
+      ],
+      [
+        "before=0 after=1",
+        "[lazyFn@",
+        "dep-invalidate ("
       ]
     ],
     "forbid": [

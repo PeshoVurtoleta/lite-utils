@@ -3,7 +3,7 @@
   "mode": "diff",
   "class": "clean monomorphic optimized pair reads SAME",
   "kind": "same",
-  "claim": "deopt-diff -h: optimized target with 0 deopts on both sides -> SAME",
+  "claim": "deopt-diff -h: optimized target with 0 deopts and 0 invalidations on both sides -> SAME",
   "files": {
     "before": "program.mjs",
     "after": "program.mjs"
@@ -25,18 +25,18 @@
         "add:",
         "before",
         "optimized compile(s)",
-        "0 deopt(s)"
+        "], 0 deopt(s), 0 invalidation(s)"
       ],
       [
         "add:",
         "after",
         "optimized compile(s)",
-        "0 deopt(s)"
+        "], 0 deopt(s), 0 invalidation(s)"
       ],
       [
         "add:",
         "SAME",
-        "before 0 | after 0"
+        "before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s)"
       ]
     ],
     "forbid": [
@@ -45,7 +45,8 @@
       "0 optimized compile(s)",
       "deopt-eager",
       "deopt-lazy",
-      "deopt-soft"
+      "deopt-soft",
+      "dep-invalidate"
     ]
   }
 }

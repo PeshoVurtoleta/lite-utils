@@ -1,0 +1,38 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "a function name with a line break holds text that looks like a trace line (DD-G2)",
+  "kind": "guard",
+  "claim": "deopt-diff -h: V8 prints a function name raw, line breaks included; a compile line cut by a line break is X 'compile: torn trace line' for every fn -> NO-VERDICT",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "target: NO-VERDICT -- after:",
+        "unparseable trace line naming 'target' in run 1: compile: torn trace line"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT -- before:",
+      "SAME --",
+      "DIFF --",
+      "null control",
+      "driver exited",
+      "no optimized compile of"
+    ]
+  }
+}

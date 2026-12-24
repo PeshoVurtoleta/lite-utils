@@ -81,6 +81,9 @@ VERDICT REPORTED
 
 Report mode ends `VERDICT REPORTED` (exit 0) when it could read the length, `VERDICT NO-VERDICT` (exit 2) otherwise.
 
+Step-by-step recipes, from one line per tool to a measuring program for a whole module:
+[RECIPES.md](https://github.com/PeshoVurtoleta/lite-utils/blob/main/RECIPES.md) (in the repository, not in the npm package).
+
 ---
 
 ## Table of contents
@@ -128,7 +131,7 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 | Tool | Question | Modes | Verdict words | Tier |
 |------|----------|-------|---------------|------|
 | `bytecode-budget` | How long is the bytecode of these functions? (with `--context`: context slots, NoCell stores, registers) | report, gate (`--max`), `--diff` (driver, ref, file), `--context` on report and diff | REPORTED / WITHIN / OVER; SAME / DIFF; NO-VERDICT | DETERMINISTIC |
-| `deopt-diff` | Which deopts did these functions have, before vs after? | driver, ref, file, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
+| `deopt-diff` | Which deopts and dependent-code invalidations did these functions have, before vs after? | driver, ref, file, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `ic-diff` | In which state did their inline-cache sites end? | driver | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `inlining-budget-diff` | Which inlining decisions did TurboFan and Maglev make? | driver (ref / file: lite-signal shaped) | SAME / DIFF / NO-VERDICT | STATISTICAL (budget report: REPORTED) |
 | `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
@@ -186,7 +189,8 @@ bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before FILE
   sides. nocell reads `-`, never 0, on a node with no NoCell opcodes or a V8 version outside the census, and one NOTE
   line in the head says which. `--context` is refused with `--max` and with `--self-test`; `--slots` goes only with
   `--context`. It costs one more spawn (`<node> -p process.versions.v8`). Exit codes are unchanged. A function with a
-  context this mode does not count (for example eval or with) reads `NO-VERDICT`; `-h` lists every reason.
+  context this mode does not count (for example `with`) reads `NO-VERDICT`; `-h` lists every reason. A function that
+  only calls eval directly is counted.
 - **Limits of `--context`.** ctx counts the function context only: the size of a block context is not in the bytecode.
   A context that grows shows in ctx only for the function that owns it, if that one is in --fn. A function that only
   uses that context reads the same ctx. Its len can change when a slot number needs a wide operand on one side, a
@@ -197,6 +201,14 @@ bytecode-budget.sh [opts] --diff --fn LIST --out DIR --driver FILE --before FILE
   the exit code.
 - **Matching** is exact and counts every function with that name (same-name functions, class and object methods); each
   one is gated. `read` never matches `reader`.
+- **Function names, and other threads.** V8 prints a function name raw, line breaks included, so a name can hold text
+  that looks like V8's own lines. A function whose body directly holds a function with a line feed in the name V8
+  prints (a quoted method or property name, not a computed key, or a name V8 infers, as in
+  `o['a\nb'].f = function ..`) reads `NO-VERDICT`: rename that function or property. A Worker that writes to stdout
+  while V8 prints can tear a listing: the function then reads `NO-VERDICT` too, except that a line holding only a number
+  can be read as the length. Known limit: a name V8 prints in the constant pool only (on node 22 and 24 every name) is
+  not refused when its first line ends in `>`; if its lines also keep V8's order, it adds a match that does not exist
+  (LEDGER #251).
 - **Tier: DETERMINISTIC.** Bytecode length does not depend on tier-up timing; any run-to-run change is `NO-VERDICT`;
   with `--context` a run-to-run change of any printed column is `NO-VERDICT`.
   The gate is pinned to one node version, so a stored maximum is only meaningful for the node version it names.
@@ -223,7 +235,7 @@ the `changed:` list does not name it.
 ## deopt-diff
 
 The deoptimizations of named functions, before vs after, on one node binary: per function, the multiset of its deopt
-records (code tier, kind, reason).
+and dependent-code invalidation records (code tier, kind, reason).
 
 ```bash
 deopt-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER     # driver mode: two drivers, one verdict
@@ -233,11 +245,41 @@ deopt-diff.sh --self-test [--fixtures DIR]
 ```
 
 - **Verdict.** Exit 0 `SAME`, 1 `DIFF`, 2 `NO-VERDICT` (NO-VERDICT > DIFF > SAME over every function).
+- **Invalidations.** V8 prints `[marking dependent code ... for deoptimization, reason: R]` when a change elsewhere
+  (to a prototype or a field, for example) makes optimized code invalid, also when that code is not on the stack and no
+  deopt follows. Each such line of a named function is a record. It counts in the verdict and in the null control and,
+  when its count differs, prints as `before=<n> after=<m>  [<fn>@<KIND>] dep-invalidate (<reason>)`.
+  - An invalidation of code on the stack gives this record and a `deopt-lazy ((unknown))` deopt.
+  - A `MAGLEV` record is dropped only when the same event also marks `TURBOFAN_JS` (node 22: `TURBOFAN`) code of the
+    same function, for the same reason, with a higher opt id: that newer code had replaced it, and a full GC can remove
+    its line (LEDGER #243, #252).
+  - An invalidation with no optimized compile of the function in run 1 reads `NO-VERDICT`.
+- **Function names.** V8 prints a function name raw, line breaks included, so a name can hold text that looks like a
+  trace line. These read `NO-VERDICT` for every `--fn` (LEDGER #253): a compile line that is cut or holds ` (sfi = `
+  twice, a line starting with `[` inside a bailout record, and a `[bailout end.` line with no open record. So a line
+  feed in the name V8 prints for any function it optimizes, named in `--fn` or not, reads `NO-VERDICT`: rename that
+  function. A name set by a computed key is not in the trace and is not refused.
+- **Limits** (`-h`, "Not detected", has the full list).
+  - A full GC between tier-up and the invalidation can remove every marking line of a function the driver does not use
+    after it (seen on Node 22, 24, 26 and 27), so a pair where only one side collects can read DIFF, and one where both
+    collect can read SAME. Keeping the function and the object it reads reachable to the end of the driver
+    avoids both (measured on Node 22, 24 and 26).
+  - On Node 22 every dependency group prints the same reason (`code dependencies`), so switching between two groups on
+    the same code reads SAME.
+  - A deopt or an invalidation of an inlined function counts only for the compiled function named on the trace line, its
+    caller.
+  - Two closures of one source function, one on `MAGLEV` and one on `TURBOFAN_JS` code, invalidated by one event, can
+    read SAME: the trace does not tell them apart.
+  - A `worker_threads` Worker's records count as the main thread's: the trace has no thread id.
+  - A name that forges a complete, balanced begin / end pair inside a bailout record, or that brings the whole end of
+    the only kind of line V8 prints it in, is not excluded.
 - **Tier.** On a user driver the verdict is STATISTICAL (deopts follow tier-up timing; run it on a quiet host).
   `--self-test` and `--self-test --fixtures DIR` (recorded traces) are DETERMINISTIC. The tier section it prints is
   REPORTED and never moves the exit code.
 - **Controls.** The repository carries a must-DIFF and a must-SAME driver pair that force tier-up with
-  `--allow-natives-syntax`, so the control runs deterministically in `npm test` (ROADMAP S-8).
+  `--allow-natives-syntax`, so the control runs deterministically in `npm test` (ROADMAP S-8). The repository also
+  carries a second pair, `l9-p5-proto.mjs` and `l9-p5-nomut.mjs`, for a dependent-code invalidation that only the before
+  side has.
 
 ---
 
@@ -914,9 +956,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
   fresh build. A root never sources or imports a package file at run time (its `import`s are `node:` only), so copying
   one file is a complete install (ROADMAP S-2); the one exception is the runner `suite-run.sh`, which runs the tool
   scripts beside it (or under `--tools DIR`).
-- **What each tool measures.** Bytecode length (`--print-bytecode`), deopt records (`--trace-deopt`), IC sites
-  (`--log-ic`), inlining decisions (V8's TurboFan trace and `--trace-maglev-inlining`), young-GC events
-  (`--trace-gc` inside a marked window), object shapes (`--log-maps --trace-elements-transitions --trace-generalization`),
+- **What each tool measures.** Bytecode length (`--print-bytecode`), deopt and dependent-code invalidation records
+  (`--trace-deopt-verbose --trace-opt`), IC sites (`--log-ic`), inlining decisions
+  (V8's TurboFan trace and `--trace-maglev-inlining`), young-GC events (`--trace-gc` inside a marked window),
+  object shapes (`--log-maps --trace-elements-transitions --trace-generalization`),
   compiled native code size per tier (`--log-code`).
 - **Fail closed.** An EXIT trap maps any unplanned exit to exit 2 `NO-VERDICT`, never 1. Signals (SIGINT, SIGTERM,
   SIGHUP) end exit 2 `NO-VERDICT` after killing the running child.
@@ -1119,8 +1162,14 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   use a fresh `--out` (LEDGER #76, #80).
 - In `inlining-budget-diff` file and ref mode the null-control NOTE is decided on `Signal.js` alone; a differing
   `Watch.js` prints the NOTE and then `DIFF`. The verdict is right; the NOTE is wrong (LEDGER #123).
-- Driver output is trusted: a driver that prints V8 trace text, or bare number lines, can forge a result; a Worker
-  writing while V8 prints can tear a record, which ends `NO-VERDICT` (LEDGER #72, #92).
+- Driver output is trusted: a driver that prints V8 trace text, or bare number lines, can forge a result. A Worker
+  writing while V8 prints can tear a record, which usually ends `NO-VERDICT`. Not always: a line holding only a
+  number can be read as a bytecode length, and a `deopt-diff` marking line cut inside its first 23 bytes is lost with no
+  sign, so a DIFF can read `SAME` (LEDGER #72, #92, #112).
+- V8 prints function names raw, so a name with a line break in it can forge a trace line. `bytecode-budget` and
+  `deopt-diff` refuse such names, with the limits their sections and `-h` name (LEDGER #251, #253);
+  `inlining-budget-diff` and `shape-diff` do not check for them yet (LEDGER #253).
+- `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)
 - `shape-diff` limits (LEDGER #146): a single cold `push(1.5)` emits no trace line and reads `SAME` (REPORTED: darwin arm64, node v22.23.5 /

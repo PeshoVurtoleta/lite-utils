@@ -1,0 +1,60 @@
+{
+  "tool": "deopt-diff.sh",
+  "mode": "diff",
+  "class": "one side runs a full GC between tier-up and the invalidation; the function stays in use (DD-S4)",
+  "kind": "same",
+  "claim": "deopt-diff -h: a MAGLEV I record is dropped only when the same event also holds a TURBOFAN_JS (or TURBOFAN) line with the same sfi address, the same reason and a higher opt id: that newer code had replaced it, and a full GC can remove its line -> SAME (Node 22: one TURBOFAN line on both sides)",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "--v8-flags",
+    "--expose-gc",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "target: before",
+        "target@MAGLEV",
+        "target@TURBOFAN_JS"
+      ],
+      [
+        "target: SAME --",
+        "before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 1 invalidation(s)"
+      ]
+    ],
+    "forbid": [
+      "DIFF --",
+      "NO-VERDICT",
+      "dep-invalidate ("
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "SAME",
+      "text": [
+        [
+          "target: before",
+          "target@TURBOFAN"
+        ],
+        [
+          "target: SAME --",
+          "before 0 deopt(s), 1 invalidation(s) | after 0 deopt(s), 1 invalidation(s)"
+        ]
+      ],
+      "forbid": [
+        "DIFF --",
+        "NO-VERDICT",
+        "dep-invalidate ("
+      ]
+    }
+  }
+}

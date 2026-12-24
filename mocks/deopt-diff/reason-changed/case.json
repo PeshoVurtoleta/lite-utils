@@ -39,7 +39,7 @@
     "forbid": [
       "NO-VERDICT",
       "SAME --",
-      "before 0 | after 0",
+      "before 0 deopt(s), 0 invalidation(s) | after 0 deopt(s), 0 invalidation(s)",
       "deopt-lazy",
       "deopt-soft"
     ]
