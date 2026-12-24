@@ -1,0 +1,44 @@
+{
+  "tool": "heap-count-diff.sh",
+  "mode": "diff",
+  "class": "A/A: byte-identical drivers in a short and a long directory",
+  "kind": "aa",
+  "claim": "heap-count-diff -h: a count is the live objects under the constructor name V8 recorded, never bytes; byte-identical drivers in two directories -> SAME",
+  "files": {
+    "before": {
+      "src": "program.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "program.mjs",
+      "dir": "after-longer-dir-path"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ctor",
+    "Foo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "  Foo: before 1000 | after 1000 live object(s) at exit (every run equal to run 1)"
+      ],
+      [
+        "  Foo: SAME"
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  Foo: DIFF",
+      "NO-VERDICT",
+      "null control"
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "tool": "heap-count-diff.sh",
+  "mode": "diff",
+  "class": "one class Foo vs two different classes both named Foo",
+  "kind": "limit",
+  "claim": "heap-count-diff -h: counts go by NAME: two classes with one name are one count -> SAME",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ctor",
+    "Foo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "  Foo: before 1000 | after 1000 live object(s) at exit (every run equal to run 1)"
+      ],
+      [
+        "  Foo: SAME"
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  Foo: DIFF",
+      "NO-VERDICT",
+      "null control"
+    ]
+  }
+}

@@ -3,6 +3,7 @@
 # is red when a count rises above its line or a (root, code) pair is new; a fall is a notice: lower the line
 # in the same commit as the fix. Refresh: copy the counts from a green ubuntu leg's shellcheck group.
 # Made with shellcheck -s bash -f gcc, default severity: 350 findings over 9 roots at 2adad68.
+# heap-count-diff.sh lines: made the same way with 0.11.0, 28 findings on the root with sha256/8 bb82a7ae.
 # version: 0.11.0
 allocation-diff.sh SC1003 1
 allocation-diff.sh SC1007 4
@@ -49,6 +50,14 @@ deopt-diff.sh SC2154 1
 deopt-diff.sh SC2155 1
 deopt-diff.sh SC2209 2
 deopt-diff.sh SC2329 2
+heap-count-diff.sh SC1003 1
+heap-count-diff.sh SC1007 4
+heap-count-diff.sh SC2004 8
+heap-count-diff.sh SC2015 1
+heap-count-diff.sh SC2154 2
+heap-count-diff.sh SC2155 1
+heap-count-diff.sh SC2321 1
+heap-count-diff.sh SC2329 10
 ic-diff.sh SC1003 1
 ic-diff.sh SC1007 4
 ic-diff.sh SC2016 19

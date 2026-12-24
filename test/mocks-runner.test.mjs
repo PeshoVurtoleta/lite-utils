@@ -5,6 +5,7 @@
 // s26 Unit B: A1 pins the import-audit corpus (--list == README catalogue == case dirs, 3 planted controls); A2 runs
 // the real import-audit.sh corpus against 3 C-G6BTEETH mutants on private copies (a measured major only, iaRefusal;
 // revert + forbid controls).
+// B16: `--tool heap-count-diff` is known on the runner; twin: a copy without its WANT_TOOLS entry refuses the name.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
@@ -692,4 +693,32 @@ test(A2_FORBID, { skip: teethSkip }, () => {
     assert.equal(r.status, 0, `forbidless: ${iaOut(r)}`);
     assert.equal(misLines(r.stdout).length, 0, `forbidless: ${iaOut(r)}`);
     assert.match(r.stdout, /^OK +import-audit\/n-p-e1-env-add /m, `forbidless: ${iaOut(r)}`);
+});
+
+// ---- B16: the runner knows heap-count-diff ------------------------------------------------------------------------
+const HCD_LIST_ARGS = ['--list', '--tool', 'heap-count-diff', '--node', process.execPath];
+const hcdOut = (r) => `exit ${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
+
+test('B16 mocks: --list --tool heap-count-diff is known on the runner (exit 0, the ids are exactly the case dirs)', { skip }, () => {
+    const r = runRunner(RUNNER, HCD_LIST_ARGS, mk('b16-live-tmp'), ROW_CAP, 'B16 --list');
+    assert.equal(r.status, 0, hcdOut(r));
+    const dirs = readdirSync(join(ROOT, 'mocks', 'heap-count-diff'), { withFileTypes: true })
+        .filter((e) => e.isDirectory()).map((e) => `heap-count-diff/${e.name}`).sort();
+    const [head, ...rows] = r.stdout.trimEnd().split('\n');
+    assert.ok(dirs.length > 0, 'no case dir under mocks/heap-count-diff');
+    assert.equal(head, `cases: ${dirs.length}`, hcdOut(r));
+    assert.deepEqual(rows.map((l) => l.split(' ')[0]).sort(), dirs, hcdOut(r));
+});
+
+test('B16 must-fail twin: a run.mjs copy without its WANT_TOOLS heap-count-diff entry (exact-once) refuses the name as an unknown --tool value (exit 2); the unmutated copy in the same layout does not', { skip }, () => {
+    const line = "  ['heap-count-diff.sh', { dir: 'heap-count-diff', modes: ['diff'], isMjs: false }],\n";
+    const mutated = mutateOnce(ORIGINAL_SRC, line, '', 'B16 mutant');
+    const ctl = stageCopy('b16-ctl', ORIGINAL_SRC);
+    const cr = runRunner(ctl.copyPath, HCD_LIST_ARGS, ctl.tmp, ROW_CAP, 'B16 control');
+    assert.equal(cr.status, 2, hcdOut(cr));
+    assert.equal(cr.stderr, 'mocks/run.mjs: no cases selected\n', hcdOut(cr));
+    const mut = stageCopy('b16-mut', mutated);
+    const mr = runRunner(mut.copyPath, HCD_LIST_ARGS, mut.tmp, ROW_CAP, 'B16 mutant');
+    assert.equal(mr.status, 2, hcdOut(mr));
+    assert.ok(mr.stderr.includes('--tool: unknown value "heap-count-diff" (allowed: shape-diff, '), hcdOut(mr));
 });

@@ -1,7 +1,7 @@
 {
   "name": "@zakkster/lite-utils",
   "version": "1.7.0",
-  "description": "Standalone V8-diagnostic CLIs (nine bash scripts, one node tool) with fail-closed verdicts",
+  "description": "Standalone V8-diagnostic CLIs (ten bash scripts, one node tool) with fail-closed verdicts",
   "type": "module",
   "sideEffects": false,
   "bin": {
@@ -10,6 +10,7 @@
     "bytecode-budget": "bytecode-budget.sh",
     "code-size-diff": "code-size-diff.sh",
     "deopt-diff": "deopt-diff.sh",
+    "heap-count-diff": "heap-count-diff.sh",
     "ic-diff": "ic-diff.sh",
     "import-audit": "import-audit.sh",
     "inlining-budget-diff": "inlining-budget-diff.sh",
@@ -22,6 +23,7 @@
     "bytecode-budget.sh",
     "code-size-diff.sh",
     "deopt-diff.sh",
+    "heap-count-diff.sh",
     "ic-diff.sh",
     "import-audit.sh",
     "inlining-budget-diff.sh",

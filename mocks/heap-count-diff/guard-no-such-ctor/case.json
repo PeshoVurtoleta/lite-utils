@@ -1,0 +1,36 @@
+{
+  "tool": "heap-count-diff.sh",
+  "mode": "diff",
+  "class": "--ctor names a class neither driver has",
+  "kind": "guard",
+  "claim": "heap-count-diff -h: 0 and 0 -> NO-VERDICT, no object of that name on either side: no such constructor, or none alive at exit",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ctor",
+    "Nope",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  Nope: NO-VERDICT -- no object of Nope on either side: no such constructor, or none alive at exit"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  Nope: SAME",
+      "  Nope: DIFF",
+      "null control",
+      "driver exited"
+    ]
+  }
+}

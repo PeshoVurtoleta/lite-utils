@@ -1,0 +1,37 @@
+{
+  "tool": "heap-count-diff.sh",
+  "mode": "diff",
+  "class": "the after driver holds the same Foo but ends with exit code 3",
+  "kind": "guard",
+  "claim": "heap-count-diff -h: a non-zero driver exit is the first NO-VERDICT reason of a run, per constructor and side -> NO-VERDICT, whatever the counts say",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ctor",
+    "Foo",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  Foo: NO-VERDICT -- after: driver exited 3 in run 1"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT -- before:",
+      "  Foo: SAME",
+      "  Foo: DIFF",
+      "null control",
+      "no object of"
+    ]
+  }
+}

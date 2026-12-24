@@ -1,0 +1,45 @@
+{
+  "tool": "heap-count-diff.sh",
+  "mode": "diff",
+  "class": "200 more Foo held at exit, the same number of Bar",
+  "kind": "change",
+  "claim": "heap-count-diff -h: unequal counts of a constructor -> its DIFF line with the before= and after= counts; an equal constructor in the same run stays SAME; any DIFF -> VERDICT DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ctor",
+    "Foo,Bar",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "  Foo: DIFF"
+      ],
+      [
+        "    before=1000 after=1200  Foo"
+      ],
+      [
+        "  Bar: before 10 | after 10 live object(s) at exit (every run equal to run 1)"
+      ],
+      [
+        "  Bar: SAME"
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  Foo: SAME",
+      "  Bar: DIFF",
+      "NO-VERDICT",
+      "null control"
+    ]
+  }
+}

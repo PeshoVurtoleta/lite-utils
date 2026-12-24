@@ -1,0 +1,37 @@
+{
+  "tool": "heap-count-diff.sh",
+  "mode": "diff",
+  "class": "A/A: one driver file given as both DRIVER_BEFORE and DRIVER_AFTER",
+  "kind": "aa",
+  "claim": "heap-count-diff -h: live objects per constructor name at driver exit; one driver holds what it holds on either side -> SAME",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ctor",
+    "Foo",
+    "{drv}",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "  Foo: before 1000 | after 1000 live object(s) at exit (every run equal to run 1)"
+      ],
+      [
+        "  Foo: SAME"
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  Foo: DIFF",
+      "NO-VERDICT",
+      "null control"
+    ]
+  }
+}

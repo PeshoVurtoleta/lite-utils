@@ -203,6 +203,18 @@ function checkA0(t, src) {   // A0: the G-SIG-1 trap line once, the older ones n
     assert.equal(src.split(ANCHOR).length - 1, 1, 'LC_ALL anchor');
 }
 
+// Roster row (Q-G2B-ROSTER (a)): TOOLS is a hand list, so a root it lacks would leave every other row here green.
+// It must be, with the one named exclusion, exactly the .sh bin targets of package.json, read at run time. suite-run is
+// left out on purpose: it runs the tools, not a driver, and its own rows are in test/suite-run*.test.mjs.
+test('ROSTER: TOOLS + {suite-run} are exactly the .sh bin targets of package.json', () => {
+    const bin = JSON.parse(readFileSync(join(PKG, 'package.json'), 'utf8')).bin;
+    const bins = Object.values(bin).filter((f) => f.endsWith('.sh')).sort();
+    const hand = [...Object.keys(TOOLS), 'suite-run'].map((t) => `${t}.sh`).sort();
+    const missing = bins.filter((f) => !hand.includes(f)), extra = hand.filter((f) => !bins.includes(f));
+    assert.deepEqual(hand, bins, `TOOLS: missing [${missing.join(' ')}], not a .sh bin target `
+        + `[${extra.join(' ')}]; the list: ${hand.join(' ')}`);
+});
+
 test('cleanEnv control: no NODE key while process.env.NODE is set (npm exports NODE; a root that reads it bypasses the PATH fake)', () => {
     const had = Object.prototype.hasOwnProperty.call(process.env, 'NODE'), was = process.env.NODE;
     if (!had) process.env.NODE = '/nonexistent/final-trap-node';

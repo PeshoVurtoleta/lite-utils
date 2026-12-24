@@ -173,6 +173,17 @@ const toolArgs = (t, a, b) => {
         default: return ['--tiers', 'turbo', '--no-bytecode', '--fn', 'read.set', a, b];
     }
 };
+// Roster row (Q-G2B-ROSTER (a)): SIG_NAMES is a hand list, so a root it lacks would leave every other row here green.
+// It must be, with the one named exclusion, exactly the .sh bin targets of package.json, read at run time. suite-run is
+// left out on purpose: it runs the tools, not a driver, and its signal rows are in test/suite-run-audit.test.mjs.
+test('ROSTER: SIG_NAMES + {suite-run} are exactly the .sh bin targets of package.json', () => {
+    const bin = JSON.parse(readFileSync(join(PKG, 'package.json'), 'utf8')).bin;
+    const bins = Object.values(bin).filter((f) => f.endsWith('.sh')).sort();
+    const hand = [...SIG_NAMES, 'suite-run'].map((t) => `${t}.sh`).sort();
+    const missing = bins.filter((f) => !hand.includes(f)), extra = hand.filter((f) => !bins.includes(f));
+    assert.deepEqual(hand, bins, `SIG_NAMES: missing [${missing.join(' ')}], not a .sh bin target `
+        + `[${extra.join(' ')}]; the list: ${hand.join(' ')}`);
+});
 const ANCHOR = 'export LC_ALL=C   # byte-wise sort / awk: stable multisets, emoji stripped as bytes\n';
 
 // ---- the old twins ----
