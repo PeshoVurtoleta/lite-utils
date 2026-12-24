@@ -63,8 +63,8 @@ verdict (b798610; gates 512d977, docs 173dd85), and deopt-diff and bytecode-budg
 (9d411a3; LEDGER #251, #253).
 Next: heap-count-diff, with the forged-name fixes of inlining-budget-diff, shape-diff, ic-diff and code-size-diff beside
 it (the order "L12, then L9" is the maintainer's, 2026-12-10; it amended Q-HCD-SLOT (a)).
-Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 +
-G1 plans APPROVED 2026-12-11, .handoff/plan-l8-l3-l11/; L3 lands before L11 on allocation-diff.sh). The guard fix F-H1
+Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff and L11 --d8 (G0 + G1 plans APPROVED 2026-12-11,
+.handoff/plan-l8-l3-l11/). L3 G1, `allocation-diff --ablate`, is in [Unreleased] (LEDGER #260). The guard fix F-H1
 is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
 CI tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich
 research, Q-FH1-H2 (b), is DONE; its S1-DELTA fix shipped in 1.5.2); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
@@ -463,7 +463,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   escape-analysis item. Probe that the `--no-` forms are accepted.
   STATUS: research DONE 2026-12-10 (r-l3); PROPOSAL-l3-ablation.md RULED 6 / 6 (a) (Q-L3-SHAPE / -VERDICT /
   -INLONLY / -FLAGS / -LIVENESS / -SLOT); claims review APPROVED r3; Q-L3-SLOT's condition (L8 ruled) is met (L8 RULED
-  2026-12-10); G0 + G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l3-v3.md); no release slot ruled;
+  2026-12-10); G0 + G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l3-v3.md); G1 in [Unreleased] (#260);
   LEDGER #235.
 - L4 optimized-code size diff: machine-code size per function per tier from `--log-code` records;
   reuses ic-diff's code-creation parser.

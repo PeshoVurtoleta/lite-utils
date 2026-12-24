@@ -23,7 +23,8 @@ import { probeAwk, buildNulCutAwk, nulTmpDir } from './nul-awk.mjs';
 import { capSync, armCap, noTimeout } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'allocation-diff.sh');
-const C = 106;  // 106 since s1-delta rung 2 added checks 91-106 S1-1..S1-16 (PLAN-s1-delta TASK 4; src 77ce6ca1 / root
+const C = 112;  // 112 since l3-g1 added checks 107-112 AB1-AB6 (--ablate, PLAN-l3-v3 G1; src 0e42d4bf / root 404f2728). 106
+                // since s1-delta rung 2 added checks 91-106 S1-1..S1-16 (PLAN-s1-delta TASK 4; src 77ce6ca1 / root
                 // 1ed70f8d). 90 since b123 added checks 86-90 IL1-IL5 (Q-B123-GCSET). Self-test ok lines at b100 GA-B1a (src 54d474c1 / root 4831c3ac, sha256; 76 at B2a 00ab0dac / 8e795263,
                 // 78 since G5 B1 added checks 77 / 78, 79 since b43 G-ENV added check 79 Q-ENV, 83 since b63 g3 B1 added
                 // checks 80-83 R6 / PRETEN / R26 / R8, 85 since b100 GA-B1a added checks 84 / 85 Q-ADZ-NC); a new check
@@ -187,6 +188,13 @@ const ROW = [null,
     /* 104 */ 'S1-14 e2e',
     /* 105 */ 'S1-15 e2e',
     /* 106 */ 'S1-16 e2e',
+    // l3-g1 (PLAN-l3-v3 Part B G1, ADDENDA A8-A11): --ablate
+    /* 107 */ 'AB1 DIFF',
+    /* 108 */ 'AB2 SAME',
+    /* 109 */ 'AB3 NO-VERDICT',
+    /* 110 */ 'AB4 --ablate',
+    /* 111 */ 'AB5 --ablate',
+    /* 112 */ 'AB6 --ablate',
 ];
 // b123 Q-B123-GCSET (a): the GC_AWK ` (interleaved)` drop line (the M-il-* / IL_TEETH anchor)
 const IL_LINE = '  if (k == k0) { kb = k; if (sub(/ \\(interleaved\\)$/, "", kb) && (kb == "Scavenge" || kb == "Minor Mark-Sweep")) k = kb }\n';
@@ -651,9 +659,10 @@ const NEW = [
     // (row 84 / rows 19 and 83). Added by the GA-B1a reviewer (nit 1): M-order (the class loop above the guard-count loop:
     // gnc 3,0,3 with count 9 in run 3 names the null control, row 52) and M-jeq-noreset (judge() no longer sets JEQ = 1:
     // every NONZERO takes the new line, rows 19, 72, 83); M-orderO (the class loop above the O loop) survives the self-test
-    // and is the teeth of the fake-node precedence row below.
-    ['M-znc-ms', [84], '--zero multiset bypass deleted (old behaviour: a multiset difference is NO-VERDICT)', [[ZMS_LINE, '']]],
-    ['M-znc-off', [85], '--zero class test never fires', [[ZL_IF, '      if ((0)); then ']]],
+    // and is the teeth of the fake-node precedence row below. Since l3-g1 each --ablate leg is judged by the
+    // same --zero class code: M-znc-ms is also red at row 108 (base 3,3 / ablated 4,5) and M-znc-off at row 109.
+    ['M-znc-ms', [84, 108], '--zero multiset bypass deleted (old behaviour: a multiset difference is NO-VERDICT)', [[ZMS_LINE, '']]],
+    ['M-znc-off', [85, 109], '--zero class test never fires', [[ZL_IF, '      if ((0)); then ']]],
     ['M-znc-run2', [85], '--zero class reason always names run 2',
         [[ZL_WHY, 'JWHY="null control: run 2 differs from run 1 (--zero: run 1 young $a | run 2 young $yk)"']]],
     ['M-znc-last', [85], '--zero class reason names the last differing run, not the first',
@@ -701,7 +710,85 @@ const S1M = [
     ['JAP', [94, 96, 97, 102, 104, 105, 106], 'a read from the p field of the G record', [['ja[$i]=${BASH_REMATCH[3]}', 'ja[$i]=${BASH_REMATCH[2]}']]],
     ['AFT', [91, 92, 93, 94, 96, 97, 104, 105, 106], 'a never counted (grammar lines after gcn skipped)', [['if (st == 3) { a++; next }', 'if (st == 3) { next }']]],
 ];
-const MUTANTS = [...B2, ...NEW, ...S1M];
+// l3-g1 (PLAN-l3-v3 Part B G1, ADDENDA A8-A11): the --ablate mutants, >= 1 per row 107-112 plus every one that survived a
+// review round until its row was sharpened (REVIEW-B1a-r1 / -r2, REVIEW-B1b-r1). Rows and reasons as measured by B1b and its
+// reviewers (.handoff/w1223/l3-g1/evidence: B1b-r2/mutants.py, REVIEW-B1b-r2/run.py). All are EXACT. 5th field [row, regex]:
+// the text that row FAILs with, so a build that is red for another cause (e.g. a shell error) is no kill.
+const ABL_BASE = 'JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JDLT=("${DL0[@]}"); abl_judge';
+const ABL_LEG = 'JRC=("${RC1[@]}"); JREC=("${REC1[@]}"); JDLT=("${DL1[@]}"); abl_judge';
+const ABM = [
+    ['M-abl-E2', [107], 'FLAG missing on the ablated leg from run 3 on',
+        [['[[ -n "$ABLATE" && $i == 1 ]]', '[[ -n "$ABLATE" && $i == 1 && $k -lt 3 ]]']],
+        [107, /(T --require G \.\/driver\.js\/){2}$/m]],
+    ['M-abl-both', [107, 112], 'FLAG on both legs',
+        [['[[ -n "$ABLATE" && $i == 1 ]]', '[[ -n "$ABLATE" ]]']],
+        [107, /8-options\/T --no-opt --require G/m]],
+    ['M-abl-plain', [108, 109], 'each leg judged by the plain judge (ZERO = 0: the diff-mode multiset null control)',
+        [['local ZERO=1; judge', 'local ZERO=0; judge']],
+        [108, /kind\(s\) differ/m]],
+    ['M-abl-dl1', [108], "the ablated leg judged with the base leg's deltas",
+        [[ABL_LEG, ABL_LEG.replace('DL1', 'DL0')]],
+        [108, /NO-VERDICT -- ablated: trace lost 1 GC line/m]],
+    ['M-abl-dl0', [108], "the base leg judged with the ablated leg's deltas",
+        [[ABL_BASE, ABL_BASE.replace('DL0', 'DL1')]],
+        [108, /NO-VERDICT -- base: trace lost 1 GC line in run 1/m]],
+    ['M-abl-note1', [108], "the ablated leg prints the base leg's notes",
+        [['note_lines ablated "$NA"', 'note_lines ablated "$NB"']],
+        [108, /young per run 4,5\/  SAME/m]],
+    ['M-abl-note0', [108], "the base leg's notes dropped",
+        [['"$YL0"; note_lines base "$NB"', '"$YL0"']],
+        [108, /young per run 0,0\/  ablated: run 1 young 0.*  SAME -- /m]],
+    ['M-abl-leg1', [109], 'the ablated leg not judged',
+        [['abl_judge; VA=$JV', 'abl_judge; VA=OK']],
+        [109, /DIFF -- ablation changed the window: base NONZERO -> ablated ZERO/m]],
+    ['M-abl-rc1', [109], "the ablated leg judged with the base leg's exit codes",
+        [[ABL_LEG, ABL_LEG.replace('RC1', 'RC0')]],
+        [109, /ablated: driver exited 3 in run 1/m]],
+    ['M-abl-rc0', [109], "the base leg judged with the ablated leg's exit codes",
+        [[ABL_BASE, ABL_BASE.replace('RC0', 'RC1')]],
+        [109, /base: driver exited 4 in run 2/m]],
+    ['M-abl-zero', [110], '--ablate with --zero accepted',
+        [['  [[ $ZERO == 0 ]] || die "--ablate and --zero cannot be combined (see --help)"\n', '']],
+        [110, /--zero --ablate --no-opt \S+: 0\|VERDICT SAME/m]],
+    ['M-abl-nodrv', [110], 'the ablate-mode "DRIVER not found" line dropped (the diff-mode text names a side)',
+        [['  [[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER not found (or not a readable file): ${POS[0]}"\n', '  :\n']],
+        [110, /DRIVER \(base\) not found/m]],
+    ['M-abl-range', [111], 'the range test of N dropped (V8 wraps 4294967756 to the default 460: a false SAME)',
+        [[' && abl_fits "$t" "$n"', '']],
+        [111, /size=4294967756 \S+: 0\|/m]],
+    ['M-abl-u64', [111], 'the uint64 / size_t bound at 2^64 - 1 (V8 keeps the default from 2^63 on)',
+        [['size_t:[0-9]*) m=9223372036854775807', 'size_t:[0-9]*) m=18446744073709551615']],
+        [111, /--seed=9223372036854775808 \S+: 0\|/m]],
+    ['M-abl-u32', [111], 'the uint bound one too high',
+        [['m=4294967295', 'm=4294967296']],
+        [111, /--u32=4294967296 \S+: 0\|/m]],
+    ['M-abl-szt', [111], 'the size_t range dropped (every size_t N refused)',
+        [['uint64:[0-9]*|size_t:[0-9]*)', 'uint64:[0-9]*)']],
+        [111, /: 32(#0\|VERDICT SAME\|7\|1\|0\|1){2}#2\|VERDICT NO-VERDICT\|2\|0\|0\|0#0/m]],
+    ['M-abl-neg', [111], 'every negative int refused',
+        [['int:-*) m=2147483648 ;; int:*)', 'int:-*) return 1 ;; int:*)']],
+        [111, /: 32#0\|VERDICT SAME\|7\|1\|0\|1#2\|VERDICT NO-VERDICT\|2\|0\|0\|0#0/m]],
+    ['M-abl-under', [111], "`_` in the listed default's name not read as `-`",
+        [['d=${ABL_DEF%%=*}; d="${d//_/-}${ABL_DEF:${#d}}"', 'd=$ABL_DEF']],
+        [111, /--under-flag \S+: 2\|VERDICT NO-VERDICT\|2\|0\|0\| allocation-diff: --ablate takes --no-/m]],
+    ['M-abl-H8', [107, 108, 109, 111], "FLAG's row found by name prefix (--opt reads --opt-x)",
+        [['re="$nl%$ABL_KEY ([^$nl]+)$nl"', 're="$nl%$ABL_KEY[^ $nl]* ([^$nl]+)$nl"']],
+        [111, /shows --opt-x/m]],
+    ['M-abl-held', [107, 108, 109, 111, 112], 'the node is not asked whether FLAG took effect (abl_held returns 0)',
+        [['  local a ad how="with it"\n', '  return 0; local a ad how="with it"\n']],
+        [111, /--ablate --no-inert \S+: 0\|/m]],
+    ['M-abl-H4', [112], 'the read with FLAG gets only the first --v8-flags token',
+        [['abl_row "$1" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "$2"', 'abl_row "$1" ${V8_EXTRA[@]+"${V8_EXTRA[0]}"} "$2"']],
+        [112, /8-options\/--expose-gc --max-inlined-bytecode-size=0 --v8-options/m]],
+    ['M-abl-noop', [111], 'the no-op test of an integer FLAG dropped',
+        [['if [[ "$n" == "$m" ]]; then is=noop; else is=on; fi', 'is=on']],
+        [111, /size=460 \S+: 0\|/m]],
+    ['M-abl-pct', [107, 108, 109, 111, 112], 'the default rows printed without their `%`',
+        [['{ print "%" p " "', '{ print p " "']],
+        [111, /lists no default for --max-inlined/m]],
+];
+const MUTANTS = [...B2, ...NEW, ...S1M, ...ABM];
+for (const m of ABM) EXACT.add(m[0]);
 const NONROOT = new Set(['B2h']);
 
 // R8 drops the script's own trap rm: the self-test row 55 run with TMPDIR unset then leaves /tmp/allocation-diff.XXXXXX
@@ -710,6 +797,11 @@ const NONROOT = new Set(['B2h']);
 // its mktemp calls created are removed, never another run's /tmp entry (B3 review r1 nit: the cross-run race).
 const EXCL = new Set(['R8']);
 
+// what row N printed instead of its expectation: the text between `FAIL <label>: ` and its `  want: ` line ('' = row not red)
+function gotOf(r, n) {
+    const m = r.stdout.split(/^(?=(?:ok|FAIL) )/m).find((b) => b.startsWith('FAIL ' + ROW[n]));
+    return m ? m.split('\n  want: ')[0] : '';
+}
 // red = exit 1, the FAILED summary, every designed row among the FAIL lines (by label prefix)
 function assertKilled(name, r, rows) {
     assert.equal(r.status, 1, `mutant ${name} survived: ${r.stdout}${r.stderr}`);
@@ -777,10 +869,11 @@ test('allocation-diff mutant table: B2 holds mutants.py\'s 72 rows, ids unique, 
         assert.ok(rows.length > 0, `${name} designs no row`);
         for (const n of rows) { assert.ok(Number.isInteger(n) && n >= 1 && n <= C, `${name}: row ${n}`); designed.add(n); }
     }
+    for (const [name, rows, , , why] of ABM) assert.ok(EXACT.has(name) && rows.includes(why[0]), `${name}: exact rows and a reason`);
     for (let n = 1; n <= C; n++) assert.ok(designed.has(n), `row ${n} "${ROW[n]}" is no mutant's designed row`);
 });
 
-MUTANTS.forEach(([name, rows, desc], i) => {
+MUTANTS.forEach(([name, rows, desc, , why], i) => {
     const sk = skip || (NONROOT.has(name) && ROOTUSER ? 'euid 0 reads a 0300 dir: the guard never fires' : false);
     test(`allocation-diff --self-test MUST FAIL on mutant ${name} (${desc}) at row(s) ${rows.join(',')}`, { skip: sk }, async (t) => {
         const r = await kills()[i];
@@ -791,6 +884,7 @@ MUTANTS.forEach(([name, rows, desc], i) => {
             assert.equal(fl.length, rows.length, `mutant ${name}: red on rows other than ${rows.join(',')}\n${fl.join('\n')}`);
             assertClean(r);   // PLAN-GA ASSERTION 4: the mutant's self-test temp dir is gone too
         }
+        if (why) assert.match(gotOf(r, why[0]), why[1], `mutant ${name}: row ${why[0]} is red for another reason`);
     });
     test(`allocation-diff mutant ${name}: revert check (the unmutated copy fails the same kill assertion)`, { skip }, async () => {
         const r = await (nulFor(name) ? nbase() : base());   // a NUL mutant under the shim reverts against the shimmed copy
@@ -940,6 +1034,16 @@ const HELP_LINES = [
     '                     snapshot / file flags. Refused, exit 2 at the latest after one --v8-options read and before any',
     '                     measured run: every node option (--run, --test, --watch, --check, --inspect, --cpu-prof,',
     '  exits 2 before any node is spawned and before anything is written, except a --v8-flags flag outside the allowlist',
+    // l3-g1: --ablate (its usage line, what SAME claims, the effect check, its known gap, where each refusal stops)
+    '  allocation-diff.sh [opts] --ablate FLAG DRIVER           ablate mode: SAME / DIFF',
+    "  --ablate FLAG      ablate mode: exactly one DRIVER, run as two legs: `base` (the script's own flags and --v8-flags)",
+    '                     -> SAME, different -> DIFF; the counts are REPORTED. SAME means FLAG changed nothing this tool',
+    '                     measures in this window on this node. It is not proof the optimization is unused: the window may',
+    '                     else exit 2 before any measured run: "--ablate FLAG has no effect on this node: --v8-options',
+    '                     value (e.g. --no-turbofan under --v8-flags --jitless) is not seen, and can read SAME.',
+    '  --runs / --v8-flags / --node / --ablate and an option name take no newline or CR either.',
+    '  or an --ablate FLAG refused against the listing (both after the --version and --v8-options spawns), or an --ablate',
+    '  FLAG without effect (after 1 spawn more, 2 with --v8-flags). Spawns: one `node --version` (a failing one exits 2',
 ];
 function assertHelp(script) {
     withRig((g) => {
@@ -1925,7 +2029,7 @@ test('allocation-diff -h: the A4 Driver-contract paragraph (scalar replacement i
 // counter n, cat ./trace.<n>.txt or ./trace.txt, and (with --require) the guard count on fd 3 (./count, else the GC lines
 // of that trace before gcn). Parity: `git show 6643647:allocation-diff.sh` (sha256/8 d7a6ec3e, tag v1.1.1) vs the live
 // root, same rig, same paths: 10 cells byte-identical (stdout, stderr, exit); the 3 --zero null-control cells differ in
-// exactly the reason (and for 311,312,312 the verdict) line; -h in exactly the TASK 2 header lines. History pin: skipped
+// exactly the reason (and for 311,312,312 the verdict) line; -h in exactly the ZN_HELP lines. History pin: skipped
 // when 6643647 is unreachable, FAILS under CI_STRICT (CI=true).
 const ZN_SHA = '6643647';
 const ZN_SHA8 = 'd7a6ec3e';
@@ -2108,6 +2212,90 @@ const ZN_HELP = [
         "#   and is refused (R3); a window GC whose fence printed no other GC line before gcn still reads the p = 0",
         "#   NO-VERDICT (R4); a window GC whose key equals a fence GC's reads NV and is refused (R5); after process.exit()",
         "#   before 'beforeExit' delta reads 0, so a window GC is refused as before the match (R6)."])],
+    // l3-g1 (PLAN-l3-v3 G1): the --ablate header hunks 9d411a3 -> root 404f2728; an insert hunk carries its preceding line
+    [znH(['# DRIVER_AFTER (diff mode) or one DRIVER against none (--zero), on one node binary. Counts, never bytes.']),
+     znH(['# DRIVER_AFTER (diff mode), one DRIVER against none (--zero), or one DRIVER without and with one V8 flag (--ablate), on',
+        '# one node binary. Counts, never bytes.'])],
+    [znH(['#   allocation-diff.sh [opts] --zero DRIVER                  gate mode: ZERO / NONZERO']),
+     znH(['#   allocation-diff.sh [opts] --zero DRIVER                  gate mode: ZERO / NONZERO',
+        '#   allocation-diff.sh [opts] --ablate FLAG DRIVER           ablate mode: SAME / DIFF'])],
+    [znH(['#   --runs N           node runs per side, 2..20 (default 5). Run 1 vs runs 2..N is the null control (with --zero:',
+        '#                      young 0 vs young >= 1 per run).']),
+     znH(["#   --ablate FLAG      ablate mode: exactly one DRIVER, run as two legs: `base` (the script's own flags and --v8-flags)",
+        '#                      and `ablated` (the same, then FLAG as the last V8 flag). FLAG is one V8 flag that changes this',
+        "#                      node's default: `--no-<bool>` for a bool flag that is on by default, or `--<integer flag>=N`",
+        "#                      with N a canonical decimal (a minus sign is allowed) in the range of the flag's type (uint64 and",
+        '#                      size_t: 0 to 2^63 - 1, the most V8 accepts) and not the default. Each leg is judged as --zero',
+        '#                      judges its driver: no young GC in the window in any run -> class ZERO, a young GC in every run',
+        '#                      -> class NONZERO, in some runs only -> NO-VERDICT. Then only the two classes are compared: equal',
+        '#                      -> SAME, different -> DIFF; the counts are REPORTED. SAME means FLAG changed nothing this tool',
+        '#                      measures in this window on this node. It is not proof the optimization is unused: the window may',
+        '#                      run a tier the flag does not govern (e.g. Maglev code under --no-turbo-escape). An ablation can',
+        '#                      move the result either way (switching inlining off can remove allocation). Refused before any',
+        '#                      spawn: --ablate with --zero; no DRIVER or more than one; a FLAG that is not one token (`--`, a',
+        '#                      letter, no blank); a FLAG on the list that --v8-flags refuses before any spawn (below:',
+        '#                      *trace-gc* to --print*, the same texts); and a FLAG whose name --v8-flags already sets (`_` read',
+        '#                      as `-`, a leading no- and =value dropped). Refused after the --version and --v8-options spawns:',
+        '#                      a FLAG outside the --v8-flags allowlist below; a flag this node lists with no default; a no-op',
+        "#                      (FLAG states the node's default); and any other form (a bool that is off by default switched on,",
+        "#                      a float or maybe_bool flag, a non-canonical N or one outside the range of the flag's type).",
+        '#                      Refused last: a FLAG this node takes but does not apply (it can do so in silence). The node is',
+        '#                      asked: one more --v8-options read with --v8-flags and then FLAG and, when --v8-flags is given,',
+        '#                      one with --v8-flags alone. The first must list the value FLAG asks for, the second another one,',
+        '#                      else exit 2 before any measured run: "--ablate FLAG has no effect on this node: --v8-options',
+        '#                      shows <value> with it" (or "with and without it": e.g. --v8-flags holds an alias of FLAG, as',
+        '#                      --no-opt is of --no-turbofan). A FLAG that another flag makes void without changing its listed',
+        '#                      value (e.g. --no-turbofan under --v8-flags --jitless) is not seen, and can read SAME.',
+        '#   --runs N           node runs per side, 2..20 (default 5). Run 1 vs runs 2..N is the null control (with --zero /',
+        '#                      --ablate: young 0 vs young >= 1 per run).'])],
+    [znH(['#                      DIR/raw/<side>/run.<k>.err (its stderr); <side> = before / after, or driver with --zero.']),
+     znH(['#                      DIR/raw/<side>/run.<k>.err (its stderr); <side> = before / after, driver with',
+        '#                      --zero, base / ablated with --ablate.'])],
+    [znH(['#   --runs / --v8-flags / --node and an option name take no newline or CR either.']),
+     znH(['#   --runs / --v8-flags / --node / --ablate and an option name take no newline or CR either.'])],
+    [znH(['# DRIVER: an existing readable file (two in diff mode, one with --zero), each run as']),
+     znH(['# DRIVER: an existing readable file (two in diff mode, one with --zero or --ablate), each run as'])],
+    [znH(['#   --no-allocation-site-pretenuring --require <tmp>/gcn.cjs ./<driver file name> 3><tmp>/gcn.<side>.<k>` with cwd =',
+        '#   its directory (`./` keeps a file name starting with `-` a path), NODE_OPTIONS, NODE_V8_COVERAGE,',
+        '#   NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped (unset at start, for every spawn), stderr to its own file',
+        '#   (never merged into stdout), stdout to a regular file in the temp dir (never a pipe), read after the run through',
+        '#   tee (to the --out raw file, else /dev/null), tr (every NUL byte becomes `?`; the raw file keeps the NUL) and the',
+        '#   record awk, then 64 KiB is appended to it (a TMPDIR still full when the run ends fails that append) and it is',
+        '#   removed. Only records are held in memory, never trace text. Runs alternate before / after, k = 1..N.']),
+     znH(['#   --no-allocation-site-pretenuring [FLAG] --require <tmp>/gcn.cjs ./<driver file name> 3><tmp>/gcn.<side>.<k>`',
+        '#   ([FLAG]: the ablated leg of --ablate only) with cwd = its directory (`./` keeps a file name starting with `-` a',
+        '#   path), NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped (unset at start, for',
+        '#   every spawn), stderr to its own file (never merged into stdout), stdout to a regular file in the temp dir (never a',
+        '#   pipe), read after the run through tee (to the --out raw file, else /dev/null), tr (every NUL byte becomes `?`; the',
+        '#   raw file keeps the NUL) and the record awk, then 64 KiB is appended to it (a TMPDIR still full when the run ends',
+        '#   fails that append) and it is removed. Only records are held in memory, never trace text. Runs alternate before /',
+        '#   after (base / ablated with --ablate), k = 1..N.'])],
+    [znH(['#   one side and in no run of the other reads DIFF by 1 on identical drivers.']),
+     znH(['#   one side and in no run of the other reads DIFF by 1 on identical drivers. With --zero / --ablate only a flip',
+        '#   between young 0 and young >= 1 counts.'])],
+    [znH(['#   null control: run <k> differs from run 1 (--zero: run 1 young <a> | run <k> young <b>)   (--zero only: the first',
+        '#                                    run with young 0 where run 1 has young >= 1, or the reverse; the line above is',
+        '#                                    diff mode only)',
+        '# Report: a head (node, drivers with sha256/8, mode, flags), per side whose run 1 exited 0 its counts line']),
+     znH(['#   null control: run <k> differs from run 1 (--zero: run 1 young <a> | run <k> young <b>)   (--zero and each',
+        '#                                    --ablate leg: the first run with young 0 where run 1 has young >= 1, or the',
+        '#                                    reverse; the line above is diff mode only)',
+        '# Report: a head (node, drivers with sha256/8, mode, flags; with --ablate also "ablate  FLAG  (node',
+        '#   default: <default>)"), per side whose run 1 exited 0 its counts line'])],
+    [znH(["#   -- young GC(s) in the window in every run (young per run <y1>,<y2>,..)\" when the runs' young multisets differ);"]),
+     znH(["#   -- young GC(s) in the window in every run (young per run <y1>,<y2>,..)\" when the runs' young multisets differ);",
+        '#   --ablate: "  SAME -- ablation did not change the zero / non-zero class (base <y> | ablated <y>, counts REPORTED)"',
+        "#   (run 1's counts) or \"  DIFF -- ablation changed the window: base <class> -> ablated <class>\", <class> = ZERO or",
+        '#   NONZERO;'])],
+    [znH(['#   (after the --version and --v8-options spawns). Spawns: one `node --version` (a failing one exits 2 before',
+        '#   anything is written), one `node --v8-options` (also with no --v8-flags; a failing one exits 2 the same way), then',
+        '#   2 x runs driver runs (1 x runs with --zero): runs 5 -> 12 spawns (7 with --zero), runs 3 -> 8 (5).']),
+     znH(['#   or an --ablate FLAG refused against the listing (both after the --version and --v8-options spawns), or an --ablate',
+        '#   FLAG without effect (after 1 spawn more, 2 with --v8-flags). Spawns: one `node --version` (a failing one exits 2',
+        '#   before anything is written), one `node --v8-options` (also with no --v8-flags; a failing one exits 2 the same way),',
+        '#   with --ablate one more with FLAG (and one without it when --v8-flags is given; a failing one exits 2 the same way),',
+        '#   then 2 x runs driver runs, --ablate included (1 x runs with --zero): runs 5 -> 12 spawns (7 with --zero, 13 with',
+        '#   --ablate, 14 with --ablate and --v8-flags), runs 3 -> 8 (5, 9, 10).'])],
 ];
 const znVerdict = (r) => r.L.filter((l) => l.startsWith('VERDICT ')).join('|');
 function znParity(oldP, newP) {
@@ -2130,11 +2318,11 @@ function znParity(oldP, newP) {
         }
         const oh = g.run(oldP, ['-h']); const nh = g.run(newP, ['-h']);
         assert.deepEqual([oh.status, nh.status, oh.stderr, nh.stderr], [2, 2, '', '']);
-        assert.equal(nh.stdout, l2Edit(oh.stdout, ZN_HELP), '-h: only the TASK 2 header lines differ');
+        assert.equal(nh.stdout, l2Edit(oh.stdout, ZN_HELP), '-h: only the ZN_HELP lines differ');
         return res;
     });
 }
-test(`allocation-diff Q-ADZ-NC parity (fake node, history pin ${ZN_SHA}): ${ZN_M.length} matrix cells, ${ZN_M.length - Object.keys(ZN_CHANGED).length} byte-identical to git show ${ZN_SHA}:allocation-diff.sh, ${Object.keys(ZN_CHANGED).join(' / ')} differ in exactly the reason (and verdict) line, -h in exactly the TASK 2 lines`, { skip: ZN_SKIP }, () => {
+test(`allocation-diff Q-ADZ-NC parity (fake node, history pin ${ZN_SHA}): ${ZN_M.length} matrix cells, ${ZN_M.length - Object.keys(ZN_CHANGED).length} byte-identical to git show ${ZN_SHA}:allocation-diff.sh, ${Object.keys(ZN_CHANGED).join(' / ')} differ in exactly the reason (and verdict) line, -h in exactly the ZN_HELP lines`, { skip: ZN_SKIP }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'ad-znp-'));
     try {
         assert.equal(znParity(znOldRoot(dir), SCRIPT).length, 13);
@@ -2285,7 +2473,7 @@ test(`allocation-diff Q-B123-GCSET parity: traces without (interleaved) -> byte-
         });
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels = the live rows 1-85 (rows 1, 14, 15, 47 relabelled by s1-delta); rows 86-90 = IL1-IL5, 91-106 = S1-1..S1-16`, { skip: B123_SKIP }, async () => {
+test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels = the live rows 1-85 (rows 1, 14, 15, 47 relabelled by s1-delta); rows 86-90 = IL1-IL5, 91-106 = S1-1..S1-16, 107-112 = AB1-AB6`, { skip: B123_SKIP }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ad-b123s-'));
     try {
         const tmp = join(dir, 'tmp'); mkdirSync(tmp);

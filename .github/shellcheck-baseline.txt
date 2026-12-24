@@ -8,11 +8,12 @@
 allocation-diff.sh SC1003 1
 allocation-diff.sh SC1007 4
 allocation-diff.sh SC2004 6
-allocation-diff.sh SC2012 5
+allocation-diff.sh SC2012 6
 allocation-diff.sh SC2015 1
 allocation-diff.sh SC2016 5
 allocation-diff.sh SC2059 1
-allocation-diff.sh SC2100 3
+allocation-diff.sh SC2071 1
+allocation-diff.sh SC2100 4
 allocation-diff.sh SC2154 2
 allocation-diff.sh SC2155 1
 allocation-diff.sh SC2329 10

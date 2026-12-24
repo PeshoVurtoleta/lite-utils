@@ -1374,6 +1374,24 @@ of 50 runs). An ordinary name with a line break is refused too. Tier: DETERMINIS
 `test/ibd-names.test.mjs`). Evidence (local, untracked): `.handoff/w1223/ibd-names/` (`reviews/`,
 `evidence/verdicts-new.tsv`, `evidence/fix1-hold.log`, `evidence/residual-turbo/`).
 
+**#260 allocation-diff --ablate (L3 G1): node accepts a V8 flag and keeps the old value (CONFIRMED by listing and run;
+closed by asking the node, Q-L3-HELD (a)).** A rule that reads `--v8-options` once and accepts a flag because its text
+differs from the default is fail-open in four ways, each measured on arm64 macOS. (1) int: an out-of-range value wraps
+in silence (`--max-inlined-bytecode-size=4294967756` runs as 460, the default; 5 nodes). (2) uint64 / size_t: every
+value from 2^63 is refused on stderr with the text "out of bounds [0-18446744073709551615]", the default stays, exit 0
+(5 nodes). (3) 9 to 11 default-on bools per node (`--allocation-site-tracking`, `--enable-allocation-folding`,
+`--string-slices`, ..) take `--no-X` with no message and stay on; that they are compiled-in read-only flags is
+UNVERIFIED. (4) `--opt` is an alias of `--turbofan`, so a name compare misses `--no-opt` with `--no-turbofan` (4 nodes).
+The decision-table oracle read the same listing as the code and agreed with (2) and (3) on 23,125 decisions; the
+reviewer found them by asking the node. Fix: a range check per type for (1) and (2), then the list is read again WITH
+the flag (and with `--v8-flags` alone when given): the flag's row must show the asked value and must differ, else exit 2
+before any measured run. Checked in review on 5 nodes (5807 real spawns, 0 exceptions). Still open, accepted by the
+maintainer: a flag that another flag makes void by implication (`--v8-flags --jitless --ablate --no-turbofan`) lists as
+changed and reads SAME. Rule: "accepted" needs an oracle that asks the node whether the value is held; an oracle with
+the same input as the code proves the code, not the claim. Evidence (local, untracked):
+`.handoff/w1223/l3-g1/evidence/A6-range/`, `evidence/A10-alias/`, `evidence/REVIEW-B1a/`, `evidence/REVIEW-B1a-r2/`,
+`reviews/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

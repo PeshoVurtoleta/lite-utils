@@ -374,7 +374,7 @@ allocation-diff.sh --self-test
 - **Driver contract.** The driver marks the window with `fs.writeSync(1, '@@LITE-MARK start\n')` and the matching `end`
   marker, written after warm-up; never use `console.log` or `process.stdout` in the driver, and never make stdout
   non-blocking. A cold window over-reports.
-- **Tier.** The script logic is DETERMINISTIC (`--self-test`, 106 checks); a verdict on a user driver is STATISTICAL,
+- **Tier.** The script logic is DETERMINISTIC (`--self-test`, 112 checks); a verdict on a user driver is STATISTICAL,
   and REPORTED only (this repository has no statistical host).
 - **Not detected.** Young allocation under one semi-space in the window, large-object and old-space allocation, and an
   allocation TurboFan scalar-replaces (that is correctly not an allocation).

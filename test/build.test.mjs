@@ -650,3 +650,27 @@ test('G-TRACKED A4 controls: ibd with the marker removed, ic with it removed, bb
     assert.throws(() => assertTrkRoster(m5), assert.AssertionError);
     assertTrkRoster(liveSrc());                                      // the live tree is not a blanket failure
 });
+
+// ---- L3 G1 (PLAN-l3-v3 Part B G1): the roster of src files that include lib/ablate.sh ----
+// ORACLE: the plan: --ablate is a mode of allocation-diff alone, so the set must EQUAL {allocation-diff}. Predicate and
+// controls as in the lib/v8flags.sh roster above: a fictitious x.sh with the marker (an extra member) and an
+// allocation-diff src copy without it (a missing member) each fail the row.
+const ABL_MARKER = '# @include lib/ablate.sh';
+function assertAblRoster(m) {
+    const set = [...m].filter(([, t]) => t.split('\n').includes(ABL_MARKER)).map(([f]) => f.replace(/\.sh$/, '')).sort();
+    assert.deepEqual(set, ['allocation-diff'], 'the lib/ablate.sh roster must equal {allocation-diff}');
+}
+test('L3 G1 roster: src files including lib/ablate.sh are exactly {allocation-diff}', { skip }, () => {
+    assertAblRoster(liveSrc());
+});
+test('L3 G1 controls: a fictitious x.sh with the lib/ablate.sh marker, an allocation-diff src copy with it removed, each'
+    + ' fail the roster row (must-fail controls)', { skip }, () => {
+    const m = liveSrc();
+    m.set('x.sh', ABL_MARKER + '\n');
+    assert.throws(() => assertAblRoster(m), assert.AssertionError);
+    const m2 = liveSrc();
+    const L = m2.get('allocation-diff.sh').split('\n');
+    assert.equal(L.filter((l) => l === ABL_MARKER).length, 1, 'allocation-diff src holds the marker line exactly once');
+    m2.set('allocation-diff.sh', L.filter((l) => l !== ABL_MARKER).join('\n'));
+    assert.throws(() => assertAblRoster(m2), assert.AssertionError);
+});

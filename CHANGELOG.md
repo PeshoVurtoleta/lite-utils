@@ -16,6 +16,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   count (its prototype object), so a new subclass reads `DIFF` and a Foo with no instance can read >= 1. Cost, nominal
   (r-hcd, node 26.8.2): ~70 ms fixed per run and ~1.4 KiB peak RSS per live heap node. Tier: the script logic is
   DETERMINISTIC; a verdict on a user driver is STATISTICAL and REPORTED only. `suite-run` does not run it.
+- allocation-diff `--ablate FLAG DRIVER` (L3 G1). One driver, run without and with one V8 flag. Each side is judged like
+  `--zero`; the verdict compares the zero / non-zero class only: `SAME` exit 0, `DIFF` exit 1, `NO-VERDICT` exit 2 when
+  a side flips between runs. The counts are printed and are not judged. FLAG is `--no-<bool>` with a default of on, or
+  `--<integer flag>=N` in range and not the default. The tool then reads the flag list again with FLAG and exits 2
+  before any measured run when the node did not take the value ("--ablate FLAG has no effect on this node"). Cost at
+  `--runs` 5: 13 node starts (14 with `--v8-flags`); diff mode stays at 12, `--zero` at 7. `SAME` is not proof that the
+  flag does nothing: a flag that another flag makes void (`--jitless`) is not seen. Exit-code meanings of the other
+  modes are unchanged. Self-test 106 -> 112 checks. LEDGER #260. Root `allocation-diff.sh` sha256-8 65bb1549 ->
+  404f2728.
 
 ### Fixed
 

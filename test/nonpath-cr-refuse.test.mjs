@@ -504,7 +504,7 @@ test('A6: 0 --out dirs created across the 127 live rows', { skip }, () => {
 
 
 // ---- A3 self-test counts (PLAN section 2: "Self-test counts do not change") ----
-const COUNT = { [AD]: 106, [BB]: 134, [DD]: 140, [IC]: 85, [IBD]: 125 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106)
+const COUNT = { [AD]: 112, [BB]: 134, [DD]: 140, [IC]: 85, [IBD]: 125 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106); L3 G1: + ad AB1-AB6 (107-112)
 // L12 G1 (C-ROWS): live bb + 50 offline ctx: rows (69 -> 119), l12-ctxfix + 4 (119 -> 123); bb-u2: + 11 name / listing rows (123 -> 134); 861f3d3 predates them, so OLD_COUNT keeps [BB]: 69
 // L9 G1: live dd + 7 marking parser rows (107 -> 114); L9 G2: + 11 judge rows (114 -> 125); L9 U1: + 15 name / event rows (125 -> 140); 861f3d3 predates them, so OLD_COUNT keeps [DD]: 107
 const OLD_COUNT = { ...COUNT, [AD]: 83, [BB]: 69, [DD]: 107, [IC]: 83, [IBD]: 92 }; // 861f3d3 predates the Q-ADZ-NC (a) self-test rows 84 / 85 and the b123 rows

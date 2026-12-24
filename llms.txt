@@ -224,7 +224,7 @@ change? Counts of GC events, never bytes.
   `fs.writeSync(1, '@@LITE-MARK start\n')` and the same for `end`, written
   synchronously, before exit. Never use console.log or process.stdout in the
   driver. Warm up before `start`; a cold window over-reports.
-- Tier: the script logic is DETERMINISTIC (`--self-test`, 106 checks); a verdict on a user
+- Tier: the script logic is DETERMINISTIC (`--self-test`, 112 checks); a verdict on a user
   driver is STATISTICAL and REPORTED only.
 - Window-match residuals (Q = the guard's 2nd GCProfiler, R = a 3rd started right before the exit fence
   `@@LITE-MARK gcn`; LEDGER #138 (j)): R1 a GC between R's start and the gcn write (its line before gcn) plus a lost

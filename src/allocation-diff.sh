@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # allocation-diff.sh -- young-generation GC EVENT COUNTS inside a marked window of a driver, DRIVER_BEFORE vs
-# DRIVER_AFTER (diff mode) or one DRIVER against none (--zero), on one node binary. Counts, never bytes.
+# DRIVER_AFTER (diff mode), one DRIVER against none (--zero), or one DRIVER without and with one V8 flag (--ablate), on
+# one node binary. Counts, never bytes.
 #
 #   allocation-diff.sh [opts] DRIVER_BEFORE DRIVER_AFTER     diff mode: SAME / DIFF
 #   allocation-diff.sh [opts] --zero DRIVER                  gate mode: ZERO / NONZERO
+#   allocation-diff.sh [opts] --ablate FLAG DRIVER           ablate mode: SAME / DIFF
 #   allocation-diff.sh --self-test                           canned checks, a fake node (no real node)
 #   allocation-diff.sh -h | --help                           this text
 #
@@ -12,8 +14,33 @@
 #                      GC in the window in every run -> NONZERO, exit 1 (the counts may differ from run to run); in
 #                      some runs only -> NO-VERDICT (null control), exit 2. Takes no value. ZERO means less than one
 #                      semi-space (1 MB) of young allocation in the window, not zero bytes.
-#   --runs N           node runs per side, 2..20 (default 5). Run 1 vs runs 2..N is the null control (with --zero:
-#                      young 0 vs young >= 1 per run).
+#   --ablate FLAG      ablate mode: exactly one DRIVER, run as two legs: `base` (the script's own flags and --v8-flags)
+#                      and `ablated` (the same, then FLAG as the last V8 flag). FLAG is one V8 flag that changes this
+#                      node's default: `--no-<bool>` for a bool flag that is on by default, or `--<integer flag>=N`
+#                      with N a canonical decimal (a minus sign is allowed) in the range of the flag's type (uint64 and
+#                      size_t: 0 to 2^63 - 1, the most V8 accepts) and not the default. Each leg is judged as --zero
+#                      judges its driver: no young GC in the window in any run -> class ZERO, a young GC in every run
+#                      -> class NONZERO, in some runs only -> NO-VERDICT. Then only the two classes are compared: equal
+#                      -> SAME, different -> DIFF; the counts are REPORTED. SAME means FLAG changed nothing this tool
+#                      measures in this window on this node. It is not proof the optimization is unused: the window may
+#                      run a tier the flag does not govern (e.g. Maglev code under --no-turbo-escape). An ablation can
+#                      move the result either way (switching inlining off can remove allocation). Refused before any
+#                      spawn: --ablate with --zero; no DRIVER or more than one; a FLAG that is not one token (`--`, a
+#                      letter, no blank); a FLAG on the list that --v8-flags refuses before any spawn (below:
+#                      *trace-gc* to --print*, the same texts); and a FLAG whose name --v8-flags already sets (`_` read
+#                      as `-`, a leading no- and =value dropped). Refused after the --version and --v8-options spawns:
+#                      a FLAG outside the --v8-flags allowlist below; a flag this node lists with no default; a no-op
+#                      (FLAG states the node's default); and any other form (a bool that is off by default switched on,
+#                      a float or maybe_bool flag, a non-canonical N or one outside the range of the flag's type).
+#                      Refused last: a FLAG this node takes but does not apply (it can do so in silence). The node is
+#                      asked: one more --v8-options read with --v8-flags and then FLAG and, when --v8-flags is given,
+#                      one with --v8-flags alone. The first must list the value FLAG asks for, the second another one,
+#                      else exit 2 before any measured run: "--ablate FLAG has no effect on this node: --v8-options
+#                      shows <value> with it" (or "with and without it": e.g. --v8-flags holds an alias of FLAG, as
+#                      --no-opt is of --no-turbofan). A FLAG that another flag makes void without changing its listed
+#                      value (e.g. --no-turbofan under --v8-flags --jitless) is not seen, and can read SAME.
+#   --runs N           node runs per side, 2..20 (default 5). Run 1 vs runs 2..N is the null control (with --zero /
+#                      --ablate: young 0 vs young >= 1 per run).
 #   --node BIN         node binary (default: $NODE, else node). Resolved ONCE, from the caller's directory, to an
 #                      absolute path: a bare name through PATH (`command -v`; a function, alias or builtin is
 #                      refused); a name with a slash is a path, never looked up on PATH. It must be an executable
@@ -43,7 +70,8 @@
 #                      measured run: every node option (--run, --test, --watch, --check, --inspect, --cpu-prof,
 #                      --snapshot-blob, ...), every string-valued V8 flag, and the tool's own flags above.
 #   --out DIR          keep DIR/report.txt, DIR/raw/<side>/run.<k>.txt (the raw stdout of run k) and
-#                      DIR/raw/<side>/run.<k>.err (its stderr); <side> = before / after, or driver with --zero.
+#                      DIR/raw/<side>/run.<k>.err (its stderr); <side> = before / after, driver with
+#                      --zero, base / ablated with --ablate.
 #                      DIR/raw must be absent, or an empty, readable (and searchable) directory that is not a symlink;
 #                      DIR/report.txt must not be a DRIVER, a symlink or a file with another hard link, and must be
 #                      writable. With or without
@@ -67,17 +95,18 @@
 #   Each value option is given at most once and never empty; --v8-flags / --node take no newline, --out and DRIVER
 #   paths no newline or CR. --self-test takes no other argument. --zero / --self-test / --help take no =value. An
 #   unknown option exits 2 with a did-you-mean hint.
-#   --runs / --v8-flags / --node and an option name take no newline or CR either.
+#   --runs / --v8-flags / --node / --ablate and an option name take no newline or CR either.
 #
-# DRIVER: an existing readable file (two in diff mode, one with --zero), each run as
+# DRIVER: an existing readable file (two in diff mode, one with --zero or --ablate), each run as
 #   `node [v8 flags] --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation
-#   --no-allocation-site-pretenuring --require <tmp>/gcn.cjs ./<driver file name> 3><tmp>/gcn.<side>.<k>` with cwd =
-#   its directory (`./` keeps a file name starting with `-` a path), NODE_OPTIONS, NODE_V8_COVERAGE,
-#   NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped (unset at start, for every spawn), stderr to its own file
-#   (never merged into stdout), stdout to a regular file in the temp dir (never a pipe), read after the run through
-#   tee (to the --out raw file, else /dev/null), tr (every NUL byte becomes `?`; the raw file keeps the NUL) and the
-#   record awk, then 64 KiB is appended to it (a TMPDIR still full when the run ends fails that append) and it is
-#   removed. Only records are held in memory, never trace text. Runs alternate before / after, k = 1..N.
+#   --no-allocation-site-pretenuring [FLAG] --require <tmp>/gcn.cjs ./<driver file name> 3><tmp>/gcn.<side>.<k>`
+#   ([FLAG]: the ablated leg of --ablate only) with cwd = its directory (`./` keeps a file name starting with `-` a
+#   path), NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped (unset at start, for
+#   every spawn), stderr to its own file (never merged into stdout), stdout to a regular file in the temp dir (never a
+#   pipe), read after the run through tee (to the --out raw file, else /dev/null), tr (every NUL byte becomes `?`; the
+#   raw file keeps the NUL) and the record awk, then 64 KiB is appended to it (a TMPDIR still full when the run ends
+#   fails that append) and it is removed. Only records are held in memory, never trace text. Runs alternate before /
+#   after (base / ablated with --ablate), k = 1..N.
 # Driver contract: write each marker with fs.writeSync(1, '@@LITE-MARK start\n') (and end); never use
 #   console.log or process.stdout in the driver, and never make stdout non-blocking. A pipe-era measurement (when
 #   stdout was still a pipe; not re-measured on the regular file, where that pipe-only drop does not apply): on node
@@ -104,7 +133,8 @@
 #   drivers that write markers with fs.writeSync(1); a console.log driver's counts may shift under the preload.
 #   Its preload is part of the measured process: a GC at either edge of the window (`start` or `end`) can land
 #   before or after that marker from run to run. A flip within one side reads NO-VERDICT; a flip in every run of
-#   one side and in no run of the other reads DIFF by 1 on identical drivers.
+#   one side and in no run of the other reads DIFF by 1 on identical drivers. With --zero / --ablate only a flip
+#   between young 0 and young >= 1 counts.
 # Markers: whole lines on stdout, each exactly once, in this order: `@@LITE-MARK start`, `@@LITE-MARK end`, then
 #   `@@LITE-MARK gcn` (reserved: the guard's exit fence). Any other `@@LITE-MARK` line (e.g. `@@LITE-MARK op 7`) is
 #   ignored. The output after gcn is read to EOF: a line that matches the GC line grammar is counted (a, below), a
@@ -146,10 +176,11 @@
 #   <d> GC line(s) in run <k> the guard did not count (guard count <c>, trace <g>)   (g > count)
 #   old-generation GC in the window in run <k> (<kind>)     (a full GC empties the young generation)
 #   null control: run <k> differs from run 1 (<n> kind(s) differ, first: run 1 x<a> | run <k> x<b>  <kind>)
-#   null control: run <k> differs from run 1 (--zero: run 1 young <a> | run <k> young <b>)   (--zero only: the first
-#                                    run with young 0 where run 1 has young >= 1, or the reverse; the line above is
-#                                    diff mode only)
-# Report: a head (node, drivers with sha256/8, mode, flags), per side whose run 1 exited 0 its counts line
+#   null control: run <k> differs from run 1 (--zero: run 1 young <a> | run <k> young <b>)   (--zero and each
+#                                    --ablate leg: the first run with young 0 where run 1 has young >= 1, or the
+#                                    reverse; the line above is diff mode only)
+# Report: a head (node, drivers with sha256/8, mode, flags; with --ablate also "ablate  FLAG  (node
+#   default: <default>)"), per side whose run 1 exited 0 its counts line
 #   "  <side>: run 1 young <y> [<kind> x<n>, ..], old <o> in the window; <g> GC line(s) before the fence, <p> after
 #   end; young per run <y1>,<y2>,.." (REPORTED), right after it one line per run of that side accepted with count
 #   > g, "  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)"
@@ -158,11 +189,17 @@
 #   "  SAME -- identical young-GC multiset in the window (before <y> | after <y>)" or "  DIFF -- ..." then per kind
 #   whose count differs "    before=<n> after=<m>  <kind>"; --zero: "  ZERO -- ..." or "  NONZERO -- ..." ("  NONZERO
 #   -- young GC(s) in the window in every run (young per run <y1>,<y2>,..)" when the runs' young multisets differ);
+#   --ablate: "  SAME -- ablation did not change the zero / non-zero class (base <y> | ablated <y>, counts REPORTED)"
+#   (run 1's counts) or "  DIFF -- ablation changed the window: base <class> -> ablated <class>", <class> = ZERO or
+#   NONZERO;
 #   "  NO-VERDICT -- <side>: <reason>". Exit 0 SAME / ZERO, 1 DIFF / NONZERO, 2 NO-VERDICT. Every refused argument
 #   exits 2 before any node is spawned and before anything is written, except a --v8-flags flag outside the allowlist
-#   (after the --version and --v8-options spawns). Spawns: one `node --version` (a failing one exits 2 before
-#   anything is written), one `node --v8-options` (also with no --v8-flags; a failing one exits 2 the same way), then
-#   2 x runs driver runs (1 x runs with --zero): runs 5 -> 12 spawns (7 with --zero), runs 3 -> 8 (5).
+#   or an --ablate FLAG refused against the listing (both after the --version and --v8-options spawns), or an --ablate
+#   FLAG without effect (after 1 spawn more, 2 with --v8-flags). Spawns: one `node --version` (a failing one exits 2
+#   before anything is written), one `node --v8-options` (also with no --v8-flags; a failing one exits 2 the same way),
+#   with --ablate one more with FLAG (and one without it when --v8-flags is given; a failing one exits 2 the same way),
+#   then 2 x runs driver runs, --ablate included (1 x runs with --zero): runs 5 -> 12 spawns (7 with --zero, 13 with
+#   --ablate, 14 with --ablate and --v8-flags), runs 3 -> 8 (5, 9, 10).
 # Not detected: young allocation under one semi-space (1 MB) in the window; large-object and old-space allocation
 #   (no young GC); a Worker that triggers no GC; markers written asynchronously (a marker that lands late moves
 #   the window); a GC line moved across a marker; a lost line cancelled by an extra one (e.g. a worker isolate's);
@@ -242,6 +279,7 @@ END {
 # @include lib/common.sh
 # @include lib/tracked.sh
 # @include lib/v8flags.sh
+# @include lib/ablate.sh
 
 TRACE_FLAGS=(--trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation --no-allocation-site-pretenuring)
 ST_RE='^@ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)$'
@@ -454,6 +492,9 @@ judge() {
   done
   JV=OK
 }
+# abl_judge: judge one --ablate leg as --zero judges its driver (the null control is the zero / non-zero class of run k
+# vs run 1, never the multiset)
+abl_judge() { local ZERO=1; judge; }
 
 # side_line SIDE RC1 REC1 YLIST: the REPORTED counts line of one side (only when its run 1 exited 0)
 side_line() { if [[ "$2" == 0 ]]; then say "  $1: run 1 $(counts "$3"); young per run $4"; fi; }
@@ -1015,16 +1056,120 @@ FAKE_MKTEMP
     "$(spawn -- "$NO" --runs 3 "$dr/s1da/driver.js" "$dr/s1p/driver.js")|$(sl)#$(spawn -- "$NO" --runs 3 "$dr/s1l/driver.js" "$dr/s1p/driver.js")|$(has '  NO-VERDICT -- before: trace lost 1 GC line in run 1 (guard count 7, trace 6, window 1, after the fence 0)')" \
     "0|VERDICT SAME|8|  before: run 1 <counts>/  before: run 1 guard count 7 = trace 6 + 1 GC line after the exit fence (window 1)/  after: run 1 <counts>/#2|VERDICT NO-VERDICT|8|1"
 
+  # --- AB1-AB6: --ablate (PLAN-l3-v3 G1, ADDENDA A8-A11). $ab/node answers a LAST argument --v8-options from $ab/list with the
+  # flags before it applied (--inert: taken, no effect; --opt and --turbofan: one variable), through the filter $AB_DO when its
+  # argv is $AB_ON, and logs that read in the fake's log; it execs the fake for all else. Base legs = the odd runs of a driver dir ---
+  local ab="$d/ab" ON="" DO="" MI=--max-inlined-bytecode-size LZ=--no-lazy-feedback-allocation Y="$dr/y3/driver.js" r h lb la
+  local TR='--trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation --no-allocation-site-pretenuring'
+  mkdir -p "$ab"
+  { printf '  --%s (x)\n        type: %s\n' opt-x 'bool  default: --opt-x' inert 'bool  default: --inert' turbofan 'bool  default: --turbofan' \
+      under_flag 'bool  default: --under_flag' ma-be 'maybe_bool  default: --ma-be=unset' nodef int u32 'uint  default: --u32=5' seed 'uint64  default: --seed=0' sz 'size_t  default: --sz=0'
+    "$fk/node" --v8-options; } >"$ab/list"
+  { printf '#!%s\nL=%q\nF=%q\n' "$BASH" "$ab/list" "$fk"; cat <<'AB_NODE'
+case "$*" in *--v8-options) ;; *) exec "$F/node" "$@" ;; esac
+printf '%s\n' "$*" >>"$F/log"
+awk -v a="$*" '
+function key(x) { gsub(/_/, "-", x); return x == "opt" ? "turbofan" : x }
+BEGIN { n = split(a, A, " ")
+  for (i = 1; i < n; i++) { k = A[i]; v = ""; e = index(k, "="); if (e) { v = substr(k, e); k = substr(k, 1, e - 1) }
+    p = "--"; if (sub(/^--no[-_]/, "", k)) p = "--no-"; sub(/^--/, "", k); k = key(k); P[k] = p; V[k] = v }
+  delete P["inert"] }
+/^  --/ { r = substr($1, 3); k = key(r) }
+/ default: / && (k in P) { sub(/default: .*/, "default: " P[k] r V[k]) }
+{ print }' "$L" | if [ "$*" = "${AB_ON:-}" ]; then eval "$AB_DO"; else cat; fi
+AB_NODE
+  } >"$ab/node"
+  chmod +x "$ab/node"
+  abd() { local n=$1 k=0 y; shift; mkd "$n" ""; for y in "$@"; do k=$((k + 1)); win "$(rep "$LS" "$y")" >"$dr/$n/trace.$k.txt"; echo >>"$dr/$n/trace.$k.txt"; done; }   # NAME YOUNG-OF-RUN-1 2 ..
+  left() { ls -A "$d/tmp" | wc -l | tr -d ' '; }
+  aba() { # DIR args...: an accepted run -> "<spawn's line>|<entries left in TMPDIR>|<the report from line 3 on, / per newline>"
+    local n=$1; shift
+    printf '%s|%s|%s' "$(spawn -- --node "$ab/node" "$@" "$dr/$n/driver.js")" "$(left)" "$(sed -e 1,2d -e "s/$TR/T/" "$d/sp.out" | tr '\n' '/')"
+  }
+  argvs() { sed -E -e "s#$d/tmp/allocation-diff\\.[A-Za-z0-9]{6}/gcn\\.cjs#G#" -e "s/$TR/T/" "$fk/log" | tr '\n' '/'; }
+  cl() { printf '  %s: run 1 young %s, old 0 in the window; %s GC line(s) before the fence, 1 after end; young per run %s/' "$@"; }
+  abr() { # SPAWNS TEXT args...: refused = exit 2, SPAWNS spawns, 0 mktemp, no --out tree, TMPDIR empty, all output = the die line TEXT (a pattern)
+    local s=$1 t=$2 g y; shift 2; c=$((c + 1))   # + the verdict line; a miss is added to o
+    g="$(spawn AB_ON="$ON" AB_DO="$DO" -- --node "$ab/node" --runs 2 --out "$d/abo" "$@")|$(wc -l <"$d/mk.log" | tr -d ' ')|$(left)|$([[ ! -e "$d/abo" ]] || echo tree)"
+    y=$(cat "$d/sp.out"); y=${y//"$ab"/AB}; rm -rf "$d/abo"
+    [[ "$g" == "2|VERDICT NO-VERDICT|$s|0|0|" && "$y" == "allocation-diff: "$t$'\n'"VERDICT NO-VERDICT" ]] || o="$o [$*: $g $y]"
+  }
+  abd abzn 0 3 0 3; abd abnz 3 0 3 0 3 0; abd abs 3 4 3 5; abd abzz 0 0 0 0; abd abfa 3 0 3 3; abd abfb 0 3 3 3; abd abf2 0 0 3 3; abd abrc 3 3 3 3
+  printf '%s\n' "$LS" >>"$dr/abs/trace.2.txt"; echo 6 1 >"$dr/abs/count.2"; printf '%s\n' "$LS" >>"$dr/abzz/trace.1.txt"; echo 2 1 >"$dr/abzz/count.1"
+  echo 3 >"$dr/abrc/rc.1"; echo 4 >"$dr/abrc/rc.4"
+  h='mode    ablate  runs 2  v8 flags T/ablate  --no-opt  (node default: --opt)//'
+  lb='T --require G ./driver.js/'; la='T --no-opt --require G ./driver.js/'; r='--version/--v8-options/--no-opt --v8-options/'
+  check "AB1 DIFF e2e: --ablate --no-opt, base 0,0 / ablated 3,3 -> exit 1, 7 spawns, the head names FLAG and its default; NONZERO -> ZERO at --runs 3 (9 spawns); FLAG on the ablated legs only, right before --require" \
+    "$(aba abzn --runs 2 --ablate --no-opt)|$(argvs)#$(aba abnz --runs 3 --ablate=--no-opt)|$(argvs)" \
+    "1|VERDICT DIFF|7|0|$h$(cl base 0 1 0,0)$(cl ablated '3 [Scavenge x3]' 4 3,3)  DIFF -- ablation changed the window: base ZERO -> ablated NONZERO//VERDICT DIFF/|$r$lb$la$lb$la#1|VERDICT DIFF|9|0|${h/runs 2/runs 3}$(cl base '3 [Scavenge x3]' 4 3,3,3)$(cl ablated 0 1 0,0,0)  DIFF -- ablation changed the window: base NONZERO -> ablated ZERO//VERDICT DIFF/|$r$lb$la$lb$la$lb$la"
+  x='  SAME -- ablation did not change the zero / non-zero class (base'
+  check "AB2 SAME e2e: base 3,3 / ablated 4,5 (another multiset; ablated run 1 '6 1' over 5 trace lines: its own note) and 0,0 / 0,0 (base run 1 '2 1' over 1: its own note) -> rc 0, the counts REPORTED" \
+    "$(aba abs --runs 2 --ablate --no-opt)#$(aba abzz --runs 2 --ablate --no-opt)" \
+    "0|VERDICT SAME|7|0|$h$(cl base '3 [Scavenge x3]' 4 3,3)$(cl ablated '4 [Scavenge x4]' 5 4,5)  ablated: run 1 guard count 6 = trace 5 + 1 GC line after the exit fence (window 1)/$x 3 | ablated 4, counts REPORTED)//VERDICT SAME/#0|VERDICT SAME|7|0|$h$(cl base 0 1 0,0)  base: run 1 guard count 2 = trace 1 + 1 GC line after the exit fence (window 1)/$(cl ablated 0 1 0,0)$x 0 | ablated 0, counts REPORTED)//VERDICT SAME/"
+  x='null control: run 2 differs from run 1 (--zero: run 1 young 0 | run 2 young 3)/'; o=""; r='2|VERDICT NO-VERDICT|7|0|'
+  for l in abfa abfb abf2 abrc; do o="$o#$(aba "$l" --runs 2 --ablate --no-opt | sed 's#//.*per run [0-9],[-0-9]/#//#')"; done
+  check "AB3 NO-VERDICT e2e: young 0 then 3 on the ablated leg, on the base leg, on both -> exit 2, one null-control line per failing leg, naming it; driver exits 3 (base run 1) and 4 (ablated run 2): each leg names its own" \
+    "$o" "#$r$h  NO-VERDICT -- ablated: $x/VERDICT NO-VERDICT/#$r$h  NO-VERDICT -- base: $x/VERDICT NO-VERDICT/#$r$h  NO-VERDICT -- base: $x  NO-VERDICT -- ablated: $x/VERDICT NO-VERDICT/#$r$h  NO-VERDICT -- base: driver exited 3 in run 1/  NO-VERDICT -- ablated: driver exited 4 in run 2//VERDICT NO-VERDICT/"
+
+  c=0; o=""; x='--ablate takes exactly one DRIVER, got'
+  abr 0 '--ablate and --zero cannot be combined (see --help)' --zero --ablate --no-opt "$Y"
+  abr 0 "$x 0 (see --help)" --ablate --no-opt; abr 0 "$x 2 (see --help)" --ablate --no-opt "$Y" "$Y"; abr 0 "DRIVER not found (or not a readable file): $dr/none" --ablate --no-opt "$dr/none"
+  abr 0 '--ablate given twice' --ablate --no-opt --ablate=--no-opt "$Y"; abr 0 '--ablate needs a non-empty value' --ablate= "$Y"
+  for x in no-opt -r --1 '--no-opt --no-x'; do abr 0 "--ablate takes one flag (-- and a letter, no blank), got '$x'" --ablate "$x" "$Y"; done
+  for x in $'--no-opt\nVERDICT SAME' $'--no-opt\r'; do abr 0 '--ablate: a newline or a CR is not allowed (it would forge report lines)' --ablate "$x" "$Y"; done
+  for x in '--no-trace_gc|the script sets' '--stress-concurrent-inlining|--stress-concurrent-inlining implies' '--max-semi-space-size=4|the script fixes' \
+    '--no-allocation-site-pretenuring|the script pins' '--predictable-gc-schedule|it forces' '--require=F|it loads a module' '--env-file=F|it loads environment' '--print-bytecode|it runs code'; do
+    abr 0 "--ablate must not set ${x%%|*}: ${x#*|} *" --ablate "${x%%|*}" "$Y"
+  done
+  for x in '--no-opt|--opt' '--opt|--no-opt' "$LZ|--lazy_feedback_allocation" "--no_lazy-feedback-allocation|$LZ" "$MI=0|$MI=460" "--no-opt|--expose-gc --opt"; do
+    abr 0 "--ablate ${x%%|*}: --v8-flags already sets ${x##*[| ]} (one flag cannot be both pinned and ablated)" --v8-flags "${x#*|}" --ablate "${x%%|*}" "$Y"
+  done
+  check "AB4 --ablate refused before any spawn, each with its text: with --zero, 0 / 2 DRIVERs, a missing one, twice, empty, no --, a blank, a newline, a CR (FLAG never echoed), each refused kind, a name --v8-flags sets (either polarity, _, =N, 2nd token)" \
+    "$c$o" 26
+
+  c=0; o=""; x='--ablate takes --no-<bool> or --<integer flag>=N (got'
+  for l in 4294967756 2147483648 -2147483649 0460 z; do abr 2 "$x $MI=$l, default $MI=460)" --ablate "$MI=$l" "$Y"; done   # 2^32 + 460 wraps to the default
+  for l in --u32=4294967296,--u32=5 --u32=-1,--u32=5 --seed=9223372036854775808,--seed=0 --expose-gc,--no-expose-gc --no-ma-be,--ma-be=unset; do
+    abr 2 "$x ${l%,*}, default ${l#*,})" --ablate "${l%,*}" "$Y"
+  done
+  for l in --no-expose-gc,--no-expose-gc --opt,--opt "$MI=460,$MI=460" --under-flag,--under_flag; do abr 2 "--ablate ${l%,*} is a no-op on this node (default: ${l#*,})" --ablate "${l%,*}" "$Y"; done
+  abr 2 '--ablate --nodef=3: this node lists no default for --nodef in --v8-options' --ablate --nodef=3 "$Y"
+  for l in --turbo-filter=f --no-trace-osr --no-nope "--no-${MI#--}"; do x=$(v8m "$l"); x=${x#*: }; abr 2 "${x/--v8-flags/--ablate}" --ablate "$l" "$Y"; done
+  x='has no effect on this node: --v8-options shows'
+  abr 3 "--ablate --no-inert $x --inert with it" --ablate --no-inert "$Y"
+  abr 4 "--ablate --no-inert $x --inert with and without it" --v8-flags "$LZ" --ablate --no-inert "$Y"
+  abr 4 "--ablate --no-turbofan $x --no-turbofan with and without it" --v8-flags --no-opt --ablate --no-turbofan "$Y"
+  ON="$MI=100 --v8-options"; DO='sed s/=100/=50/'; abr 3 "--ablate $MI=100 $x $MI=50 with it" --ablate "$MI=100" "$Y"
+  ON="$LZ --v8-options"; DO='sed s/default:.*r_f/default:\ --no-under-f/'; abr 4 "--ablate --no-under-flag $x --no-under_flag with and without it" --v8-flags "$LZ" --ablate --no-under-flag "$Y"
+  for l in 'cat; exit 9|cannot run @' 'cat >/dev/null|@ printed nothing' 'echo x|@ lists no V8 flag' "grep -v -e '-opt\$'|@ lists no default for --opt"; do
+    DO=${l%|*}; x=${l##*|}
+    ON='--no-opt --v8-options'; abr 3 "${x/@/AB/node $ON}" --ablate --no-opt "$Y"
+    ON="$LZ --v8-options"; abr 4 "${x/@/AB/node $ON}" --v8-flags "$LZ" --ablate --no-opt "$Y"
+  done
+  for l in "$MI=2147483647,$MI=460" "$MI=-2147483648,$MI=460" --sz=9223372036854775807,--sz=0 --u32=4294967295,--u32=5 --seed=9223372036854775807,--seed=0 --no_under-flag,--under_flag; do
+    o="$o#$(spawn -- --node "$ab/node" --runs 2 --ablate "${l%,*}" "$Y")|$(wc -l <"$d/mk.log" | tr -d ' ')|$(left)|$(has "ablate  ${l%,*}  (node default: ${l#*,})")"
+  done
+  check "AB5 --ablate judged on this node's --v8-options, 0 mktemp: 2 spawns: N out of the type's range, not canonical, another form, a no-op, no default, not allowed; 3 (4 with --v8-flags): the read with FLAG shows no effect, an alias, or fails; N at the bound runs" \
+    "$c$o" "32$(printf '#0|VERDICT SAME|7|1|0|1%.0s' 1 2 3 4 5 6)"
+
+  c=0; o=""; abr 2 "$(v8m --trace-osr | sed 's/^allocation-diff: //')" --v8-flags --trace-osr --ablate --no-nope "$Y"
+  x="--expose-gc $LZ"
+  check "AB6 --ablate $MI=0 with 2 --v8-flags tokens and --out -> 8 spawns, the tokens then FLAG in the read and on the ablated legs; raw/base, raw/ablated; a refused --v8-flags token keeps its text" \
+    "$c$o#$(aba abzn --runs 2 --v8-flags "$x" --out "$d/abk" --ablate "$MI=0")|$(argvs)|$(cd "$d/abk" && find . -name '*.txt' | sort | tr '\n' ' ')|$(cmp "$d/abk/raw/base/run.2.txt" "$dr/abzn/trace.3.txt" && cmp "$d/abk/raw/ablated/run.1.txt" "$dr/abzn/trace.2.txt" && cmp "$d/abk/report.txt" "$d/sp.out" && echo same)" \
+    "1#1|VERDICT DIFF|8|0|mode    ablate  runs 2  v8 flags $x T/ablate  $MI=0  (node default: $MI=460)/out     $d/abk//$(cl base 0 1 0,0)$(cl ablated '3 [Scavenge x3]' 4 3,3)  DIFF -- ablation changed the window: base ZERO -> ablated NONZERO//VERDICT DIFF/|--version/--v8-options/$x $MI=0 --v8-options/$x --v8-options/$x $lb$x T $MI=0 --require G ./driver.js/$x $lb$x T $MI=0 --require G ./driver.js/|./raw/ablated/run.1.txt ./raw/ablated/run.2.txt ./raw/base/run.1.txt ./raw/base/run.2.txt ./report.txt |same"
+
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
 }
 
 # ---------------------------------------------------------------------------------------------
-# options (every check below runs before any node is spawned and before any disk write, except a --v8-flags flag
-# outside the allowlist: v8fl_check refuses it after the --version and --v8-options spawns, before any disk write)
+# options (every check below runs before any node is spawned and before any disk write, except a --v8-flags or --ablate
+# flag outside the allowlist and an --ablate FLAG that ablates nothing on this node: v8fl_check / abl_check / abl_held
+# refuse them after the --version and --v8-options spawns, before any disk write)
 # ---------------------------------------------------------------------------------------------
 ZERO=0; RUNS=5; NODE_BIN="${NODE:-node}"; V8FLAGS=""; OUT=""; SELFTEST=0; POS=(); GOTOPT=" "; REPORT=/dev/null; T=""
-OPTS="--zero --runs --node --v8-flags --out --self-test --help"
+ABLATE=""; ABL_DEF=""   # --ablate FLAG (ablate mode = ABLATE is not empty), its default on this node (abl_check)
+OPTS="--zero --runs --node --v8-flags --out --self-test --help --ablate"
 hint() { local o; for o in $OPTS; do if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi; done; }
 # @include lib/args.sh
 while [[ $# -gt 0 ]]; do
@@ -1034,13 +1179,14 @@ while [[ $# -gt 0 ]]; do
     -h|--help) [[ $EQ -eq 0 ]] || die "$a takes no value"; usage; DIED=1; exit 2 ;;
     --self-test) [[ $EQ -eq 0 ]] || die "$a takes no value"; SELFTEST=1 ;;
     --zero) [[ $EQ -eq 0 ]] || die "$a takes no value"; ZERO=1 ;;
-    --runs|--node|--v8-flags|--out)
+    --runs|--node|--v8-flags|--out|--ablate)
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice"
       GOTOPT="$GOTOPT $a "
       if [[ $EQ -eq 0 ]] && ! need "$@"; then shift; fi
       [[ -n "$v" ]] || die "$a needs a non-empty value"
       case "$a" in
         --runs) RUNS="$v" ;; --node) NODE_BIN="$v" ;; --v8-flags) V8FLAGS="$v" ;; --out) OUT="$v" ;;
+        --ablate) ABLATE="$v" ;;
       esac ;;
     -*$'\n'*|-*$'\r'*) nl_refuse "unknown option" "$a" ;;   # G-X6 (ruling Q-B75-NONPATH): never echo the option name
     -*) die "unknown option $a$(hint "$a") (see --help)" ;;
@@ -1058,33 +1204,52 @@ fi
 nl_refuse "--runs" "$RUNS"
 nl_refuse "--v8-flags" "$V8FLAGS"
 nl_refuse "--node" "$NODE_BIN"
+nl_refuse "--ablate" "$ABLATE"
 [[ "$RUNS" =~ ^[0-9]{1,2}$ ]] && RUNS=$((10#$RUNS)) && [[ $RUNS -ge 2 && $RUNS -le 20 ]] \
   || die "--runs must be an integer in [2, 20] (null control), got '$RUNS'"
 read -r -a V8_EXTRA <<<"$V8FLAGS" || true
 [[ -z "$V8FLAGS" || ${#V8_EXTRA[@]} -gt 0 ]] || die "--v8-flags needs at least one flag, got only blanks"
-for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
-  [[ "$f" == --[A-Za-z]* ]] || die "--v8-flags takes flags only (each starts with -- and a letter), got '$f'"
+# own_refuse OPTION TOKEN: die if TOKEN (a --v8-flags token, or --ablate's FLAG) sets something the script pins or loads code
+own_refuse() {
+  local f="$2" g
   g="${f//_/-}"
   case "$g" in
     *trace-gc*|*concurrent-recompilation*)
-      die "--v8-flags must not set $f: the script sets ${TRACE_FLAGS[*]} itself" ;;
+      die "$1 must not set $f: the script sets ${TRACE_FLAGS[*]} itself" ;;
     *stress-concurrent-inlining*)
-      die "--v8-flags must not set $f: --stress-concurrent-inlining implies --concurrent-recompilation in V8, which overrides the script's --no-concurrent-recompilation (every spelling of the flag is refused)" ;;
+      die "$1 must not set $f: --stress-concurrent-inlining implies --concurrent-recompilation in V8, which overrides the script's --no-concurrent-recompilation (every spelling of the flag is refused)" ;;
     *semi-space*)
-      die "--v8-flags must not set $f: the script fixes both semi-spaces at 1 MB (--min-semi-space-size=1 --max-semi-space-size=1)" ;;
+      die "$1 must not set $f: the script fixes both semi-spaces at 1 MB (--min-semi-space-size=1 --max-semi-space-size=1)" ;;
     *allocation-site-pretenuring*)
-      die "--v8-flags must not set $f: the script pins --no-allocation-site-pretenuring (a pretenured literal site allocates straight into old space: no young GC, a wrong ZERO)" ;;
+      die "$1 must not set $f: the script pins --no-allocation-site-pretenuring (a pretenured literal site allocates straight into old space: no young GC, a wrong ZERO)" ;;
     *predictable-gc-schedule*)
-      die "--v8-flags must not set $f: it forces both semi-spaces to 4 MB (the script fixes them at 1 MB)" ;;
+      die "$1 must not set $f: it forces both semi-spaces to 4 MB (the script fixes them at 1 MB)" ;;
     --require*|--import*|--loader*|--experimental-loader*)
-      die "--v8-flags must not set $f: it loads a module of yours into the measured process (a preload or a module loader; a --require one runs ahead of the guard's own --require <tmp>/gcn.cjs)" ;;
+      die "$1 must not set $f: it loads a module of yours into the measured process (a preload or a module loader; a --require one runs ahead of the guard's own --require <tmp>/gcn.cjs)" ;;
     --env-file*|--experimental-config-file*|--experimental-default-config-file*)
-      die "--v8-flags must not set $f: it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" ;;
+      die "$1 must not set $f: it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" ;;
     --eval*|--print*)
-      die "--v8-flags must not set $f: it runs code of yours in the measured process instead of the driver (node evaluates it; the driver becomes argv and never runs)" ;;
+      die "$1 must not set $f: it runs code of yours in the measured process instead of the driver (node evaluates it; the driver becomes argv and never runs)" ;;
   esac
+}
+# flag_name TOKEN: FLAG_NAME = its bare name (`_` read as `-`, `=value` dropped, one leading `no-` dropped)
+flag_name() { FLAG_NAME=${1//_/-}; FLAG_NAME=${FLAG_NAME#--}; FLAG_NAME=${FLAG_NAME%%=*}; FLAG_NAME=${FLAG_NAME#no-}; }
+for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
+  [[ "$f" == --[A-Za-z]* ]] || die "--v8-flags takes flags only (each starts with -- and a letter), got '$f'"
+  own_refuse "--v8-flags" "$f"
 done
-if [[ $ZERO == 1 ]]; then
+if [[ -n "$ABLATE" ]]; then
+  [[ "$ABLATE" == --[A-Za-z]* && "$ABLATE" != *[[:space:]]* ]] || die "--ablate takes one flag (-- and a letter, no blank), got '$ABLATE'"
+  own_refuse "--ablate" "$ABLATE"
+  flag_name "$ABLATE"; ABL_NAME=$FLAG_NAME
+  for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
+    flag_name "$f"
+    [[ "$FLAG_NAME" != "$ABL_NAME" ]] || die "--ablate $ABLATE: --v8-flags already sets $f (one flag cannot be both pinned and ablated)"
+  done
+  [[ $ZERO == 0 ]] || die "--ablate and --zero cannot be combined (see --help)"
+  [[ ${#POS[@]} -eq 1 ]] || die "--ablate takes exactly one DRIVER, got ${#POS[@]} (see --help)"
+  SIDES=(base ablated)
+elif [[ $ZERO == 1 ]]; then
   [[ ${#POS[@]} -eq 1 ]] || die "--zero takes exactly one DRIVER, got ${#POS[@]} (see --help)"
   SIDES=(driver)
 else
@@ -1092,6 +1257,9 @@ else
   SIDES=(before after)
 fi
 nl_refuse "DRIVER" ${POS[@]+"${POS[@]}"}   # the raw DRIVER values, before any refusal prints them (G-X6, ruling Q-B75-FFSCOPE)
+if [[ -n "$ABLATE" ]]; then   # the one DRIVER is both legs: no side to name
+  [[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER not found (or not a readable file): ${POS[0]}"
+fi
 for ((i = 0; i < ${#POS[@]}; i++)); do
   [[ -f "${POS[$i]}" && -r "${POS[$i]}" ]] || die "DRIVER (${SIDES[$i]}) not found (or not a readable file): ${POS[$i]}"
 done
@@ -1128,6 +1296,7 @@ for ((i = 0; i < ${#POS[@]}; i++)); do
   [[ "${DRV_DIR[$i]}/${DRV_BASE[$i]}" -ef "${POS[$i]}" ]] || die "DRIVER (${SIDES[$i]}): cannot resolve the directory of ${POS[$i]} (a symlink before '..'?)"
   DESC[$i]="${DRV_DIR[$i]%/}/${DRV_BASE[$i]}  sha256/8 $(sha8 "${DRV_DIR[$i]}/${DRV_BASE[$i]}")"
 done
+if [[ -n "$ABLATE" ]]; then DRV_DIR[1]=${DRV_DIR[0]}; DRV_BASE[1]=${DRV_BASE[0]}; fi   # both legs run the one DRIVER
 # G-X6 (ruling Q-B66-X6): every path the report prints, refused before the first spawn or write if it holds a newline or a
 # CR (it would forge report lines): the cwd, --node, the drivers and the name --out resolves to (nl_refuse, nl_dir)
 nl_refuse "the cwd" "$PWD"
@@ -1135,10 +1304,12 @@ nl_refuse "--node (resolved)" "$NODE_BIN"
 nl_refuse "DRIVER (resolved)" "${DESC[@]}"
 [[ -z "$OUT" ]] || nl_dir "--out (resolved)" "$OUT"
 
-# --- every refusal that spawns nothing is above this line; spawns start here: --version, the --v8-options read
-# (v8fl_check refuses here, before any disk write or run), then disk writes, then the runs ---
+if [[ -n "$ABLATE" ]]; then abl_prep; fi
+# --- every refusal that spawns nothing is above this line; spawns start here: --version, the --v8-options read(s)
+# (v8fl_check, abl_check and abl_held refuse here, before any disk write or run), then disk writes, then the runs ---
 GOT_VER=$(env -u NODE_OPTIONS "$NODE_BIN" --version 2>/dev/null) || die "cannot run $NODE_BIN --version"
 v8fl_check "$NODE_BIN"
+if [[ -n "$ABLATE" ]]; then abl_check "$ABLATE"; abl_held "$NODE_BIN" "$ABLATE"; fi   # no `||` list: set -e stays live inside
 # the temp dir (gcn.cjs, the guard counts, driver stderr without --out) goes on every exit path: this trap saves $?, turns
 # set -e off FIRST (so neither a failing rm nor restoring a non-zero $? can cut the trap short), removes the dir, then runs
 # the prologue's EXIT trap with $? restored. It is set before mktemp, and T is absolute from the start (a relative TMPDIR
@@ -1156,7 +1327,11 @@ if [[ -n "$OUT" ]]; then
   REPORT="$OUT/report.txt"; { : >"$REPORT"; } 2>/dev/null || die "--out: cannot write $REPORT"   # backstop: a write that races the check
 fi
 say "allocation-diff  node $GOT_VER  $NODE_BIN  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
-if [[ $ZERO == 1 ]]; then
+if [[ -n "$ABLATE" ]]; then
+  say "driver  ${DESC[0]}"
+  say "mode    ablate  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}"
+  say "ablate  $ABLATE  (node default: $ABL_DEF)"
+elif [[ $ZERO == 1 ]]; then
   say "driver  ${DESC[0]}"
   say "mode    zero  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}"
 else
@@ -1168,9 +1343,10 @@ if [[ -n "$OUT" ]]; then say "out     $OUT"; fi
 say ""
 
 # ---------------------------------------------------------------------------------------------
-# runs: k = 1..R, before then after (or the one driver); each keeps its driver exit and its GC_AWK records
+# runs: k = 1..R, before then after (or the one driver, or base then ablated); each keeps its driver exit and its GC_AWK records
 # ---------------------------------------------------------------------------------------------
 RUN_RC=0; RUN_TX=""; RUN_CNT=""; RUN_DLT=""
+LEGX=()   # the extra node argument of this run: FLAG on the ablated leg, else none
 run_side() { # dir base rawfile errfile cntfile: one node run of ./base in dir; sets RUN_RC (the driver exit, or
   # "<tee|tr|awk|append> <rc>"), RUN_TX, RUN_CNT (the guard count, "" when the count file is missing, empty or malformed),
   # RUN_DLT (its window match delta: a canonical decimal or NV; "" exactly when RUN_CNT is "")
@@ -1181,7 +1357,7 @@ run_side() { # dir base rawfile errfile cntfile: one node run of ./base in dir; 
   # stderr goes to its own file; fd 3 (the guard count file, truncated per run) is opened for node only, never for tee /
   # tr / awk. run_side runs in the main shell (set -e live): every step that can fail carries its own guard
   ( cd "$1" && exec env -u NODE_OPTIONS "$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "${TRACE_FLAGS[@]}" \
-    --require "$T/gcn.cjs" "./$2" 2>"$4" 3>"$5" ) >"$T/run.out" <&0 &
+    ${LEGX[@]+"${LEGX[@]}"} --require "$T/gcn.cjs" "./$2" 2>"$4" 3>"$5" ) >"$T/run.out" <&0 &
   drv_wait; nrc=$DRV_RC
   # the file is read through tee, tr and awk; the exits (node, tee, tr, awk) ride on a last "@ n t r a" line, so a tee /
   # tr / awk failure is never reported as the driver's exit. tr turns each NUL into `?` before awk (BSD awk cuts a line
@@ -1215,6 +1391,7 @@ for k in $(seq 1 "$RUNS"); do
   for ((i = 0; i < ${#SIDES[@]}; i++)); do
     s=${SIDES[$i]}
     if [[ -n "$OUT" ]]; then raw="$OUT/raw/$s/run.$k.txt"; err="$OUT/raw/$s/run.$k.err"; else raw=""; err="$T/$s.run.$k.err"; fi
+    if [[ -n "$ABLATE" && $i == 1 ]]; then LEGX=("$ABLATE"); else LEGX=(); fi
     run_side "${DRV_DIR[$i]}" "${DRV_BASE[$i]}" "$raw" "$err" "$T/gcn.$s.$k"
     if [[ "$RUN_RC" == 0 ]]; then y=$(ycount "$RUN_TX"); else y=-; fi
     if [[ $i == 0 ]]; then RC0+=("$RUN_RC"); REC0+=("$RUN_TX"); CN0+=("$RUN_CNT"); DL0+=("$RUN_DLT"); YL0="${YL0:+$YL0,}$y"
@@ -1222,7 +1399,27 @@ for k in $(seq 1 "$RUNS"); do
   done
 done
 
-if [[ $ZERO == 1 ]]; then
+if [[ -n "$ABLATE" ]]; then
+  # each leg passes the guards and the --zero null control on its own (else NO-VERDICT); then its class, read from run 1
+  # (abl_judge has shown every run in it), is the only thing compared: the counts are REPORTED
+  JCNT=("${CN0[@]}"); JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JDLT=("${DL0[@]}"); abl_judge; VB=$JV; WB=$JWHY; NB=$JNOTE
+  JCNT=("${CN1[@]}"); JRC=("${RC1[@]}"); JREC=("${REC1[@]}"); JDLT=("${DL1[@]}"); abl_judge; VA=$JV; WA=$JWHY; NA=$JNOTE
+  side_line base "${RC0[0]}" "${REC0[0]}" "$YL0"; note_lines base "$NB"
+  side_line ablated "${RC1[0]}" "${REC1[0]}" "$YL1"; note_lines ablated "$NA"
+  if [[ $VB == OK && $VA == OK ]]; then
+    YB=$(ycount "${REC0[0]}"); CB=NONZERO; if [[ $YB -eq 0 ]]; then CB=ZERO; fi
+    YA=$(ycount "${REC1[0]}"); CA=NONZERO; if [[ $YA -eq 0 ]]; then CA=ZERO; fi
+    if [[ $CB == "$CA" ]]; then
+      VERDICT=SAME; say "  SAME -- ablation did not change the zero / non-zero class (base $YB | ablated $YA, counts REPORTED)"
+    else
+      VERDICT=DIFF; say "  DIFF -- ablation changed the window: base $CB -> ablated $CA"
+    fi
+  else
+    VERDICT=NO-VERDICT
+    if [[ $VB != OK ]]; then say "  NO-VERDICT -- base: $WB"; fi
+    if [[ $VA != OK ]]; then say "  NO-VERDICT -- ablated: $WA"; fi
+  fi
+elif [[ $ZERO == 1 ]]; then
   JRC=("${RC0[@]}"); JREC=("${REC0[@]}"); JCNT=("${CN0[@]}"); JDLT=("${DL0[@]}"); judge
   side_line driver "${RC0[0]}" "${REC0[0]}" "$YL0"; note_lines driver "$JNOTE"
   if [[ $JV == NO-VERDICT ]]; then

@@ -17,7 +17,7 @@
 //   A9  D-FORK --zero --runs 2: exit 2, "@@LITE-MARK gcn given twice" (control)
 //   A10 the gcn heredoc (up to 1.5.1: the old 1989-byte heredoc + one line before `const v8`); -h phrases
 //       (S1-DELTA, PLAN-s1-delta TASK 6: the 2042-byte HEAD heredoc's lines in order inside the new one, minus exactly the
-//       9 lines D2 rewrote, + sha256 92dd437b.. / 4623 bytes; --self-test 106 ok; A2 accepts the D4 suffixed texts)
+//       9 lines D2 rewrote, + sha256 92dd437b.. / 4623 bytes; --self-test 112 ok since l3-g1 (106 before); A2 accepts the D4 suffixed texts)
 // Drivers are inlined (.handoff/ and audit/ are gitignored and absent on CI). Fixtures: private dirs under one mkdtemp top
 // (removed in after()). Every child is capSync'd. No timing assertions. Counts (GC events) only: DETERMINISTIC tier.
 import { test, before, after, beforeEach } from 'node:test';
@@ -587,10 +587,10 @@ test('A10 -h: exit 2; each new phrase exactly once, the old workers phrase never
     assert.equal(count(o, 'allocation in workers or other isolates'), 0);
 });
 
-test('A10 --self-test: exit 0, last line "self-test: 106 check(s) ok", no FAIL line (85 + b123 IL1-IL5 + S1-DELTA S1-1..S1-16)', { skip }, () => {
+test('A10 --self-test: exit 0, last line "self-test: 112 check(s) ok", no FAIL line (85 + b123 IL1-IL5 + S1-DELTA S1-1..S1-16 + L3 AB1-AB6)', { skip }, () => {
     const r = spawn(BASH, [TOOL, '--self-test'], { cwd: mk('st'), env: cleanEnv({ TMPDIR: mk('sttmp') }) }, 'allocation-diff --self-test', 600000);
     const ls = r.stdout.split('\n').filter((l) => l !== '');
     assert.equal(r.status, 0, msg(r).slice(-1500));
-    assert.equal(ls[ls.length - 1], 'self-test: 106 check(s) ok');
+    assert.equal(ls[ls.length - 1], 'self-test: 112 check(s) ok');
     assert.ok(!ls.some((l) => l.startsWith('FAIL ')), 'a FAIL line');
 });
