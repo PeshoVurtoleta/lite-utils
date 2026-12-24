@@ -15,7 +15,7 @@ This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports ser
 
 ## Status
 
-Version 1.6.0 (2026-12-13), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
+Version 1.7.0 (2026-12-24), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
 
 Install (instructions; pick one):
 
@@ -697,6 +697,8 @@ above) and only the ic-diff one has an id.
 - V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget and deopt-diff
   refuse such names, with the limits in their sections (#251, #253); inlining-budget-diff and shape-diff do not check
   for them yet (#253).
+- ic-diff and code-size-diff also count a function whose name starts with the --fn name, a space and a slash: with
+  `--fn get`, a route handler named `get /users` is read as `get`, so the verdict or the size can be wrong.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)
 - Not a security boundary: the argument refusals are fail-closed hygiene, not a sandbox.

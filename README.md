@@ -31,7 +31,7 @@ A tenth command, `suite-run`, is a runner and not a tool (its own section): it d
 driver-pair tools over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.6.0), three ways:
+Install (version 1.7.0), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -997,10 +997,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 6963 tests (node:test), 6938 pass / 0 fail / 25 skip in one local run (2026-12-13, node v26.8.2, macOS
-arm64, /bin/bash 3.2.57, 2430 s, load1 2.33 at start; the 1.6.0 release gate, tree 22c9bea + the 1.6.0 release-step
-files as they stood before this count paragraph, the "counted in the total above" line of the bytecode context mode and
-the CHANGELOG release-gate bullet; a measurement, not a guarantee).
+`npm test` runs 7352 tests (node:test), 7305 pass / 0 fail / 47 skip in one local run (2026-12-24, node v26.8.2, macOS
+arm64, /bin/bash 3.2.57, 2648 s, load1 2.20 at start; the 1.7.0 release gate, tree d4901e7 + the 1.7.0 release-step
+files as they stood before this count paragraph, the `get /users` bullets of Known limits (here and in llms.txt) and the
+CHANGELOG release-gate and Known limits bullets; a measurement, not a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -1063,6 +1063,21 @@ total above). All DETERMINISTIC:
 - Helpers (no tests): `test/bytecode-budget-context-rows.mjs` (the fake node and the row runner),
   `test/bytecode-budget-ctxmut-lib.mjs` (the mutant table and its judge) and `test/bytecode-budget-parity-m7.mjs` (the
   parity mutant M7).
+
+Test files of the forged-name and invalidation checks (new in 1.7.0; repo-only; counted in the total above):
+
+- `test/deopt-diff-names.test.mjs` (99) and `test/deopt-diff-names-live.test.mjs` (111; 18 skipped in the run above):
+  forged names, same-name and two-event invalidations, as canned traces and on real nodes.
+  `test/deopt-diff-names-qa.test.mjs` (11): the qa rows.
+- `test/deopt-diff-l9-fixtures.test.mjs` (16), `test/deopt-diff-l9-hazard.test.mjs` (18) and
+  `test/deopt-diff-l9-parity.test.mjs` (10): invalidation records in recorded v26.8.2 traces (reason, tier and
+  count, one mutant each), damaged and orphan marking lines, and the report on traces without an invalidation against
+  the build before L9.
+- `test/deopt-diff-l9-live.test.mjs` (5): one driver pair that differs only in an invalidation, on the running node.
+- `test/bytecode-budget-names.test.mjs` (89; 4 skipped in the run above): real drivers with forged names on the running
+  node, the 1.6.0 script as a must-fail control, ten one-edit mutants.
+- Helpers (no tests): `test/deopt-diff-l9-harness.mjs`. Also new, for other test files: `test/fd-kind.mjs` (audit-g1,
+  audit-g2, audit-g5 and import-audit) and `test/alloc-per-op-rerun.mjs` (alloc-per-op).
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
@@ -1169,6 +1184,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 - V8 prints function names raw, so a name with a line break in it can forge a trace line. `bytecode-budget` and
   `deopt-diff` refuse such names, with the limits their sections and `-h` name (LEDGER #251, #253);
   `inlining-budget-diff` and `shape-diff` do not check for them yet (LEDGER #253).
+- `ic-diff` and `code-size-diff` also count a function whose name starts with the `--fn` name, a space and a slash: with
+  `--fn get`, a route handler named `get /users` is read as `get`, so the verdict or the size can be wrong.
 - `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)

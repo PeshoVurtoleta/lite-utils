@@ -3,11 +3,11 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.7.0] - 2026-12-24
 
-deopt-diff counts the dependent-code invalidations of a function in its verdict (L9), and deopt-diff and bytecode-budget
-now refuse a function name that looks like V8's own lines, with the limits below. No option was added and no
-exit-code meaning changed, but some runs now read differently from 1.6.0:
+Minor: deopt-diff counts the dependent-code invalidations of a function in its verdict (L9), and deopt-diff and
+bytecode-budget now refuse a function name that looks like V8's own lines, with the limits below. No option was added
+and no exit-code meaning changed, but some runs now read differently from 1.6.0. No other shipped script changed.
 
 | Tool | 1.6.0 | Now | When |
 |------|-------|-----|------|
@@ -119,11 +119,18 @@ ends in NO-VERDICT.
   - `gc-superseded-maglev`: a full GC on one side only, the function still in use after it: SAME.
   - `gc-unused-function`: the same with a function nothing uses after the GC: the documented false DIFF.
   - `dep-invalidate-proto`: a prototype property written after tier-up invalidates off-stack code: DIFF.
+- One local full `npm test` at d4901e7 + the 1.7.0 release-step files as they stood before the README count paragraph,
+  the Known limits bullets (Documentation, below) and this bullet (the release gate, 2026-12-24, 09:45:12Z-10:29:21Z,
+  node v26.8.2, macOS arm64, bash 3.2.57, 2648 s, load1 2.20 at start): 7352 tests, 7305 pass / 0 fail / 47 skip. The
+  6963 of the 1.6.0 gate to 7352 is +389; the eight new test files are 359 of them (99 + 111 + 11 + 16 + 18 +
+  10 + 5 + 89), the other 30 are rows in older test files. A measurement, not a guarantee.
 
 ### Documentation
 
 - RECIPES.md (repository only, not in the package): recipes from one line per tool to a measuring program for a whole
   module, with the real output of every command, how to read tier-up, and 17 common mistakes with their messages.
+- README and llms.txt, Known limits: ic-diff and code-size-diff read a function named `get /users` as `get`. Every
+  earlier release that has the tool does this too.
 
 ## [1.6.0] - 2026-12-13
 

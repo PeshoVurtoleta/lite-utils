@@ -57,9 +57,13 @@ line and publishes npm 1.6.0): the L12 bytecode-context minor: `bytecode-budget 
 (90e69dc) and `--diff` (584f6bd), with the `s>` position-marker fix (e66cf61); plus L9 G1 (71bdc2a: deopt-diff reads
 the marking-dependent-code lines, parser only, and is NO-VERDICT on one it cannot trust) and the shape-diff refusal of
 `--disallow-developer-only-features` (98c368a, F-DEVFLAG).
-Next: the L9 deopt-dependent minor from its G2 on, then heap-count-diff. Release order after 1.6.0 = L9
-deopt-dependent (G2 on) -> heap-count-diff (maintainer 2026-12-10, verbatim "L12, then L9"; amends
-Q-HCD-SLOT (a)). Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 +
+1.7.0 RELEASED 2026-12-24 (release step prepared by lu-main-2; the maintainer tags v1.7.0 on the commit that carries
+this line and publishes npm 1.7.0): the L9 deopt-dependent minor: deopt-diff counts dependent-code invalidations in its
+verdict (b798610; gates 512d977, docs 173dd85), and deopt-diff and bytecode-budget refuse forged function names
+(9d411a3; LEDGER #251, #253).
+Next: heap-count-diff, with the forged-name fixes of inlining-budget-diff, shape-diff, ic-diff and code-size-diff beside
+it (the order "L12, then L9" is the maintainer's, 2026-12-10; it amended Q-HCD-SLOT (a)).
+Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff, L3 --ablate and L11 --d8 (G0 +
 G1 plans APPROVED 2026-12-11, .handoff/plan-l8-l3-l11/; L3 lands before L11 on allocation-diff.sh). The guard fix F-H1
 is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
 CI tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich
@@ -549,7 +553,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   (.handoff/plan-l8-l3-l11/plans/PLAN-l8-v3.md); its TASK 0 = Q-L8-WARMUP natives-free dispatch check (fold note:
   natives-free dispatch and --no-concurrent-recompilation, 6 nodes, K=10; reopens WARMUP if it drifts or reads 0
   units); optional real-code rung first (r-l8 NEXT (1)); LEDGER #233.
-- L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) is a documented "Not
+- L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) was a documented "Not
   detected" of deopt-diff. A deopt-diff minor / patch item after 1.2.1: probe its grammar on 22-27, attribute it to the
   target, A/A, must-fail.
   Validated 2026-12-01 (VALIDATION.md, as L7; 5 runs per node): the line prints on all 5 nodes as `[marking dependent
@@ -562,7 +566,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   (kContextCellChangedGroup, kEmptyContextExtensionGroup): probe them per node.
   STATUS: research 2026-12-02 (.handoff/PROPOSAL-deopt-dependent.md), 13 Q-L9-* RULED (a); plans APPROVED 2026-12-10
   (plan-l9, then the plan-l9b DELTA, r3; .handoff/l9-deopt-dependent/). G1 (71bdc2a, the parser only: NO-VERDICT on a
-  marking line it cannot trust) shipped in 1.6.0; G2 on not started, on the maintainer's word.
+  marking line it cannot trust) shipped in 1.6.0; G2 to G4 (b798610, 9d411a3, 512d977, 173dd85) shipped in 1.7.0.
 - L10 feedback-diff (lead) and tier-diff (lead). feedback-diff: the FeedbackVector V8 prints at Maglev compile
   (`--print-maglev-code`, node >= 24; prints nothing on 22): BinaryOp / CompareOp / Call feedback, `is in object`,
   `is double`, Map[N] instance size -- blind spots of ic-diff and shape-diff. `--print-opt-code-filter` does NOT filter
