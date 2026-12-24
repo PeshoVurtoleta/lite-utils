@@ -37,7 +37,8 @@ const OLD_SHA = 'dc4a10c';
 const OLD_SHA8 = { 'inlining-budget-diff.sh': 'e297d240', 'bytecode-budget.sh': 'f1070535' };
 // fv1-132 B1 (F-V1 anon-column self-test rows): IBD_SELFTEST_N 92 -> 101.
 // fv1-132 B2 (Maglev probe self-test rows, Q-FV1-HOW (a)): IBD_SELFTEST_N 101 -> 113.
-const IBD_SELFTEST_N = 113;   // PLAN ASSERTION 5: the live ibd self-test last line count (b70 NULLCTL: 89 -> 92)
+// ibd-names (12 name rows): IBD_SELFTEST_N 113 -> 125.
+const IBD_SELFTEST_N = 125;   // PLAN ASSERTION 5: the live ibd self-test last line count (b70 NULLCTL: 89 -> 92)
 // L12 G1 (C-ROWS): + 50 offline ctx: self-test rows (no git needed): 69 -> 119; l12-ctxfix: + 4 more: 119 -> 123; bb-u2: + 11 more: 123 -> 134
 const BB_SELFTEST_N = 134;   // BB_SELFTEST_N: filled from the frozen bb --self-test `^ok ` row count (PLAN: counts unchanged; b70 NULLCTL: 68 -> 69)
 const CI_STRICT = process.env.CI === 'true';

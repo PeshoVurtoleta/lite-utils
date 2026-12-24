@@ -737,9 +737,9 @@ above) and only the ic-diff one has an id.
   is not a no-op; a target `[reconfiguring]` line is a RECONF verdict record). A back-pointer-less attribute
   reconfigure normalizes (MAP_NORMALIZE, NO-VERDICT, fail-closed); that path is UNVERIFIED.
 - Driver output is trusted (#72 B1b, #92 b): a driver can write lines that look like trace or marker output.
-- V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget, deopt-diff
-  and shape-diff refuse such names, with the limits `-h` names (#251, #253, #258); inlining-budget-diff does not
-  check for them yet (#253).
+- V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget, deopt-diff,
+  inlining-budget-diff (not with `--concurrent`) and shape-diff refuse such names, with the limits `-h` names (#251,
+  #253, #258, #259).
 - `shape-diff` names: a property key, function or script name in V8's own trace form reads `NO-VERDICT` for every
   function; not detected: names inside a WebAssembly module, text the driver itself prints in V8's form (`-h`, Names;
   #258).

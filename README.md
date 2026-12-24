@@ -1256,8 +1256,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   number can be read as a bytecode length, and a `deopt-diff` marking line cut inside its first 23 bytes is lost with no
   sign, so a DIFF can read `SAME` (LEDGER #72, #92, #112).
 - V8 prints function names raw, so a name with a line break in it can forge a trace line. `bytecode-budget`,
-  `deopt-diff` and `shape-diff` refuse such names, with the limits `-h` names (LEDGER #251, #253, #258);
-  `inlining-budget-diff` does not check for them yet (LEDGER #253).
+  `deopt-diff`, `inlining-budget-diff` (not with `--concurrent`) and `shape-diff` refuse such names, with the limits
+  `-h` names (LEDGER #251, #253, #258, #259).
 - `ic-diff` and `code-size-diff` also count a function whose name starts with the `--fn` name, a space and a slash: with
   `--fn get`, a route handler named `get /users` is read as `get`, so the verdict or the size can be wrong.
 - `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.

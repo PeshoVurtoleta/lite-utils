@@ -81,6 +81,8 @@ inlining-budget-diff.sh SC2004 1
 inlining-budget-diff.sh SC2010 1
 inlining-budget-diff.sh SC2012 3
 inlining-budget-diff.sh SC2016 11
+inlining-budget-diff.sh SC2030 1
+inlining-budget-diff.sh SC2031 1
 inlining-budget-diff.sh SC2086 1
 inlining-budget-diff.sh SC2154 1
 inlining-budget-diff.sh SC2155 1

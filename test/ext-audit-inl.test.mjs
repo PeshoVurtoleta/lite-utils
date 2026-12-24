@@ -86,7 +86,7 @@ if (!skip) {
     // b71 G-SIG-2: the bytecode probe reads its temp file through IBD_TMP (was a local $tmp)
     const rt = `tr '\\000' '?' <"$raw" |`, pr = `tr '\\000' '?' <"$IBD_TMP" |`;
     const nRt = s.split(rt).length - 1, nPr = s.split(pr).length - 1;
-    if (nRt !== 2 || nPr !== 1) mutVoid = `root has ${nRt} run_trace tr sites (want 2) and ${nPr} probe tr sites (want 1): mutants void`;
+    if (nRt !== 3 || nPr !== 1) mutVoid = `root has ${nRt} run_trace tr sites (want 3) and ${nPr} probe tr sites (want 1): mutants void`;
     else {
         MUT_RT = putBuild('mut-rt', s.split(rt).join('cat "$raw" |'));
         MUT_PROBE = putBuild('mut-probe', s.split(pr).join('cat "$IBD_TMP" |'));
@@ -413,7 +413,7 @@ row('N2 control: "[ML:7] [compiling method" is not refused: SAME (regression pin
 row('N2 control: a --concurrent run with a glued trace is not refused (interleaving is legal there)', N2('step ' + T1, ['--concurrent']),
     (o) => { assert.equal(o.dies.length, 0, o.out); assert.notEqual(o.rc, 2, o.out); }, { twin: false });
 row('N2 a NUL-glued header ("x" NUL header) is refused: rc 2, 1 die (tr maps the NUL to ? so the glue is visible)', N2('x\0' + T1, [], true),
-    (o) => { assert.equal(o.rc, 2, o.out); assert.equal(o.dies.length, 1, o.out); }, { mutants: { 'run_trace tr->cat': () => MUT_RT } });
+    (o) => { assert.equal(o.rc, 2, o.out); assert.equal(o.dies.length, 1, o.out); assert.match(o.dies[0], /glued/); }, { mutants: { 'run_trace tr->cat': () => MUT_RT } });
 
 const DONE = '[completed compiling ';
 row('N2 an after-trace with "step " glued before the LAST (completed compiling) line: rc 2, 1 die "glued"', N2(T1.replace(DONE, 'step ' + DONE)),

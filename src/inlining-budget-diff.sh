@@ -59,6 +59,16 @@
 #   * Without --concurrent, a run whose trace has a line starting `[compiling method ` with ConcurrencyMode::kConcurrent
 #     is NO-VERDICT, exit 2 ("background compile (--no-concurrent-recompilation overridden by a V8 flag implication)": a
 #     compile off the main thread makes the trace a race). Only compile lines count: `[marking ...` says kConcurrent on every run.
+#   * Function names: V8 prints a name raw, line breaks included, so a name can hold text that reads as V8's own
+#     lines. Without --concurrent a run is NO-VERDICT, exit 2 ("a function name can stand in for V8's own lines"),
+#     when a line starts as a V8 line that holds a name but does not end as V8 ends it, ends as one but does not
+#     start as one, holds one name too many, or is an inlining decision outside every compile record. Any line
+#     break in a printed name ends here, harmless or not; `ul > li` or `a {b}` does not. Two threads that print at
+#     once can end here too.
+#     Not excluded: a name whose first line ends as V8 ends every line it prints that name in (its last line can then
+#     be made to pass too). That needs a function V8 prints in few forms of line: marked and never compiled, only
+#     rejected (either tier), or only inlined (Maglev).
+#     --concurrent is not checked (V8's threads cut lines there): a line break in a name can add or hide a decision.
 #
 # Budget report (REPORTED from run 1, NEVER part of the verdict):
 #   * bytecode length of each <fn> (from --print-bytecode; a torn stream prints ?) and every limit it crosses;
@@ -67,6 +77,8 @@
 #     of spaces are appended to it and it is removed. A failed mktemp or append prints "(<step> exited N)" for that side
 #     (not measured; the verdict is unmoved); a failed node, tr or awk is a named die, exit 2 NO-VERDICT
 #     ("bytecode probe of <fn>: <step> exited <rc>").
+#     A name with a line break inside the listing can add a length that does not exist (the function's own length
+#     stays in the list), or make the side print ?.
 #   * per compile unit that involves <fn>: inlines, bytes charged and the cumulative budget.
 #     TurboFan charges only non-small inlines and skips a candidate SILENTLY when
 #     used + int(1.2 * (size + existing inlined size)) > 920 (V8 truncates the reserve; probed on
@@ -348,6 +360,91 @@ GLUE_AWK='
   if (substr(l, 1, 18) == "[compiling method " && index(l, "ConcurrencyMode::kConcurrent")) c = 1
 }
 END { print (c ? "concurrent" : (f ? "glued" : "clean")) }
+'
+
+# raw trace (NUL read as ?) -> "clean", or "line N <cause>" for the first line in which a function name can stand in for
+# V8 text (V8 prints names raw). u = NORMALIZE_AWK has an open unit; pf = V8 15.6: that unit printed a `[ML:n] ` line, so
+# each later line of it has one, but the dashes and Begin / Finished. A new V8 ending = one line in whole(); a new V8 line
+# that holds ">}" or ends in ">" inside a unit = one line in orphan(). No early exit: see GLUE_AWK
+# shellcheck disable=SC2016
+WHOLE_AWK='
+function kind(s) {
+  if (s ~ /^\[marking 0x[0-9a-f]+ <JSFunction/) return "mark"
+  if (s ~ /^\[compiling method 0x[0-9a-f]+ <JSFunction/) return "begin"
+  if (s ~ /^\[completed compiling 0x[0-9a-f]+ <JSFunction/) return "end"
+  if (s ~ /^\[disabled optimization for 0x[0-9a-f]+ <SharedFunctionInfo/) return "off"
+  if (s ~ /^\[[^<]*0x[0-9a-f]+ <JSFunction/) return "fn"
+  if (s ~ /^== Inlining 0x[0-9a-f]+ <SharedFunctionInfo/) return "inl"
+  if (s ~ /^Considering [Ww]asm function \[/) return "wasm"
+  if (!match(s, /^[A-Za-z0-9 :.-]+ 0x[0-9a-f]+ [{]0x[0-9a-f]+ <SharedFunctionInfo/)) return ""
+  s = substr(s, 1, RLENGTH); sub(/ 0x[0-9a-f]+ [{]0x[0-9a-f]+ <SharedFunctionInfo$/, "", s)
+  return s
+}
+function whole(k, s) {
+  if (k == "mark") return s ~ /\(sfi = 0x[0-9a-f]+\)> for (optimization to [A-Z_]+, ConcurrencyMode::k[A-Za-z]+(, reason: [^<>]*)?|optimized recompilation because [^<>]*)\]$/
+  if (k == "begin") return s ~ /\(sfi = 0x[0-9a-f]+\)> \(target [A-Z_]+\)( OSR)?, mode: ConcurrencyMode::k[A-Za-z]+\]$/
+  if (k == "end") return s ~ /\(sfi = 0x[0-9a-f]+\)> \(target [A-Z_]+\)( OSR)? - took [-+0-9.e, ]+ms\]$/
+  if (k == "off") return s ~ />, reason: [^<>]*\]$/
+  if (k == "fn") return s ~ /\(sfi = 0x[0-9a-f]+\)>/
+  if (k == "inl") return s ~ />$/
+  if (k == "wasm") return s ~ / of module 0x[0-9a-f]+ for inlining$/
+  if (k == "Considering") return s ~ />[}] for inlining with 0x[0-9a-f]+ [{]0x[0-9a-f]+ <FeedbackVector\[[0-9]+\]>[}]$/
+  if (k == "Cannot consider" || k == "Not considering") return s ~ />[}] for inlining( with [^()]*)? \([^<>]*\)$/
+  if (k == "- target:") return s ~ />[}], (no bytecode|bytecode size: [0-9]+(, existing opt code.s inlined bytecode size: [0-9]+)?)$/
+  if (k == "Inlining") return s ~ />[}] into 0x[0-9a-f]+ [{]0x[0-9a-f]+ <SharedFunctionInfo/ && s ~ />[}]( \(inside try-block\))?$/
+  if (k == "Not inlining") return s ~ />[}] because [^<>]*$/
+  if (k == "greedy inlining") return s ~ />[}]: small function[^<>]*$/
+  if (k == "cannot inline") return s ~ />[}]: / && s ~ /[^>}]$/
+  if (k == "considering") return s ~ />[}] for inlining$/
+  if (k == "non-eager inlining") return s ~ />[}]$/
+  if (k ~ /^Considering for inlining [0-9]+ :$/) return s ~ />[}] score:[^<>]*$/
+  return s ~ />[}]/
+}
+function count(s, t,   c, i) {
+  c = 0; while ((i = index(s, t)) > 0) { c++; s = substr(s, i + length(t)) }
+  return c
+}
+function orphan(s) {
+  if (s ~ /\(sfi = 0x[0-9a-f]+\)> (for optimi|\(target )/) return 1
+  if (s ~ />, reason: [^<>]*\]$/ && !index(s, "<SharedFunctionInfo")) return 1
+  if (s ~ / of module 0x[0-9a-f]+ for inlining$/) return 1
+  if (!u || (tier == "maglev" && s ~ /^[^A-Za-z=]*(INLINE|SKIP|TRY|PUSH)[ \t]/)) return 0
+  if (s ~ /^Cannot consider 0x[0-9a-f]+ [{]0x[0-9a-f]+ <FeedbackCell\[[a-z ]+\]>[}] for inlining \([^<>]*\)$/) return 0
+  if (s ~ /^(Begin|Finished) compiling method .* using Maglev$/) return 0
+  return s ~ />[}]/ || s ~ />$/
+}
+function no(t) { if (bad == "") bad = "line " NR " " t }
+function cut() { no("starts as a V8 line that holds a function name, but does not end as V8 ends it") }
+function tail() { no("ends as a V8 line that holds a function name, but does not start as one") }
+{
+  n = $0                                          # n = the line NORMALIZE_AWK reads: u, d and col come from it
+  gsub(/\033\[[0-9;]*[mK]/, "", n)
+  p = sub(/^\[(ML|TLV):[0-9]+\] */, "", n)
+  l = n; sub(/\r$/, "", l); sub(/^[ \t\r]+/, "", l); s = l
+  k = kind(s)
+  # driver text in front of a V8 line ("text[marking ..") is legal: V8 starts at the [
+  if (k == "" && match(s, /\[[a-z][a-z ]* 0x[0-9a-f]+ <(JSFunction|SharedFunctionInfo)/)) { s = substr(s, RSTART); k = kind(s) }
+  if (k == "") { if (orphan(s)) tail() }
+  else if (!whole(k, s)) cut()
+  else if (count(s, "(sfi = 0x") > (s ~ /^\[/) || count(s, "<SharedFunctionInfo") > ((k == "Inlining" || k == "Not inlining") ? 2 : 1))
+    no("holds more function names than V8 prints there")
+  # col = an INLINE / SKIP line that fits the name column; at length 37 the line broke right after a full column
+  d = n; sub(/^[^A-Za-z=]+/, "", d)
+  col = (tier == "maglev" && d ~ /^(INLINE |SKIP   )/ && length(d) > 36 && substr(d, 38, 1) ~ /^ ?$/)
+  if (col && length(d) == 37) cut()
+  if (n ~ /^\[compiling method /) { u = 1; pf = 0 }
+  else if (n ~ /^\[(completed compiling|aborted|bailout)/) u = 0
+  else if (n ~ /^\[/) next
+  else if (!u) {
+    gsub(/[ \t]+/, " ", d)
+    if (col || (index(d, "SharedFunctionInfo") \
+      && d ~ /^(Inlining 0x|Cannot consider |Not inlining |Not considering |== Inlining|greedy inlining |cannot inline )/))
+      no("is an inlining decision outside every compile record")
+  }
+  else if (p) pf = 1
+  else if (pf && tier == "maglev" && l !~ /^(-+|(Begin|Finished) compiling method .* using Maglev)$/) tail()
+}
+END { print (bad == "" ? "clean" : bad) }
 '
 
 # the Maglev probe (Q-FV1-HOW (a)): a host that calls a non-small callee (84 bytecode bytes, measured on V8 12.4 -
@@ -1033,6 +1130,71 @@ EOF
   check "bytecode probe: an anonymous function's header (empty name) is whole, not torn" "$(awk -v fn=f "$BYTECODE_AWK" "$d/bc-anon")" "106"
   printf '%s\r\n' '[generated bytecode for function: f (0x1 <SharedFunctionInfo f>)]' 'Bytecode length: 5' >"$d/bc-cr"
   check "bytecode probe: a CR-terminated length line still reads (as before the tear rules)" "$(awk -v fn=f "$BYTECODE_AWK" "$d/bc-cr")" "5"
+
+  # ibd-names: a function name (V8 prints it raw) can stand in for V8 text: WHOLE_AWK on canned lines, then through the tool
+  wh() { local t="$1"; shift; printf '%s\n' "$@" | awk -v tier="$t" "$WHOLE_AWK"; }   # tier line... -> clean | line N <cause>
+  local WC='starts as a V8 line that holds a function name, but does not end as V8 ends it' WI=''
+  local WT='ends as a V8 line that holds a function name, but does not start as one' WN='holds more function names than V8 prints there'
+  local WO='is an inlining decision outside every compile record' NS='0x3 {0x4 <SharedFunctionInfo nm>}' HS='0x1 {0x2 <SharedFunctionInfo m0>}'
+  local KH=' for optimization to MAGLEV, ConcurrencyMode::kConcurrent' RH=', reason: hot and stable]' QN=qqqqqqqqqqqqqqqqqqqqqqqqqqqqqq   # 30 bytes
+  local CC="Cannot consider $HS for inlining (no feedback vector)" CM="  cannot inline $HS: maximum inlining ids"
+  # one line per kind() (the last three are Maglev's); the name is nm
+  local -a WL=("[marking 0x1 <JSFunction nm (sfi = 0x2)>$KH$RH" "${TC/m0/nm}" "Considering $NS for inlining with 0x5 {0x6 <FeedbackVector[12]>}"
+    "Cannot consider $NS for inlining (reason: exceeds bytecode limit)" "Not considering $NS for inlining (feedback vector changed)"
+    "  - target: $NS, bytecode size: 440, existing opt code's inlined bytecode size: 128" "Inlining $NS into $HS"
+    "Not inlining $NS into $HS because source positions are missing." 'Considering wasm function [1] nm of module 0x5 for inlining'
+    '== Inlining 0x4 <SharedFunctionInfo nm>' "  greedy inlining $NS: small function, skipping max-depth" "  cannot inline $NS: 24"
+    "  considering $NS for inlining" "  non-eager inlining $NS" "Considering for inlining 3 : $NS score:0.5" "${TE/m0/nm}"
+    '[disabled optimization for 0x4 <SharedFunctionInfo nm>, reason: Optimization is always disabled]'
+    '[completed optimizing 0x1 <JSFunction nm (sfi = 0x2)> (target TURBOFAN_JS)]')
+  check "names: every V8 line that holds a name, whole, is clean (each kind, anonymous, OSR, FeedbackCell, wasm, CR, [ML:7])" \
+    "$(wh turbo "${WL[@]}" "[marking 0x1 <JSFunction (sfi = 0x2)>$KH]" '[marking 0x1 <JSFunction nm (sfi = 0x2)> for optimized recompilation because --always-turbofan]' \
+      "${TC/), mode:/) OSR, mode:}" 'Inlining 0x3 {0x4 <SharedFunctionInfo>} into 0x1 {0x2 <SharedFunctionInfo>} (inside try-block)' "  - target: $NS, no bytecode" \
+      'Cannot consider 0x3 {0x4 <FeedbackCell[one closure]>} for inlining (no feedback vector)' "$CC"$'\r' '[ML:7] == Inlining 0x4 <SharedFunctionInfo nm>' \
+      'Cannot consider 0x3 {0x4 <FeedbackCell[many closures]>} for inlining (no feedback vector)' 'Inlining small function(s) at call site #3:JSCall' \
+      'Budget used: 0/920 -- 1 candidate(s) for inlining:' 'Considering Wasm function [2] nm of module 0x5 for inlining' "${TE/) - took/) OSR - took}")" clean
+  for x in "${WL[@]}"; do g=$(wh turbo "${x%%nm*}n"); [[ "$g" == "line 1 $WC" ]] || WI="$WI/$x: $g"; done
+  check "names: each of those ${#WL[@]} lines cut inside its name is refused" "${#WL[@]}$WI" 18
+  check "names: the tail of a cut line is refused, the first bad line is the one named; text[marking .. and 'b (sfi' are clean" \
+    "$(wh turbo "${WL[0]}" "b (sfi = 0x3)>$KH$RH" 'c (sfi = 0x3)> (target TURBOFAN_JS)]')|$(wh turbo 'x>, reason: y]')|$(wh turbo "text${WL[0]}" 'b (sfi' 'x, reason: y]')" \
+    "line 2 $WT|line 1 $WT|clean"
+  check "names: inside a compile unit a line that ends in > or holds >} is refused; outside one it is driver text" \
+    "$(wh turbo "$TC" 'b>')|$(wh turbo "$TC" 'b>}: x')|$(wh turbo 'b>' 'b>}: x' "$TC" "$TE")" "line 2 $WT|line 2 $WT|clean"
+  check "names: a 2nd function name in a V8 line is refused (JSFunction / SharedFunctionInfo form); a (b), a {b}, x => y are clean" \
+    "$(wh turbo "[marking 0x1 <JSFunction a (sfi = 0x2)> b (sfi = 0x2)>$KH$RH")|$(wh maglev "$TC" "  cannot inline $NS: x $HS: y")|$(
+      wh turbo "${WL[0]/nm/a (b)}" "$TC" "Inlining ${NS/nm/a {b\}} into ${HS/m0/x => y}" "Cannot consider ${NS/nm/ul > li} for inlining (no bytecode)" "$TE")" \
+    "line 1 $WN|line 2 $WN|clean"
+  check "names: a decision about a function outside every compile record is refused; inside one, or as driver text, it is not" \
+    "$(wh turbo "[marking 0x1 <JSFunction a (sfi = 0x2)>$KH$RH" "$CC" "[marking 0x1 <JSFunction b (sfi = 0x2)>$KH$RH")|$(
+      wh maglev '==  Inlining 0x4 <SharedFunctionInfo m0>')|$(wh turbo 'Cannot consider that' 'Inlining 0x3' "$TC" "$CC" "$TE")" \
+    "line 2 $WO|line 1 $WO|clean"
+  check "names: an [aborted line and a completion close the record, the next compile line opens one; a <b> after it is driver text" \
+    "$(wh turbo "$TC" '[aborted optimizing 0x1 <JSFunction m0 (sfi = 0x2)> (target TURBOFAN_JS) because: x]' "$CC")|$(wh turbo "$TC" "$TE" "$CC")|$(
+      wh turbo "$TC" "$TE" '<b>' "$TC" "$CC" "$TE" '<b>')" "line 3 $WO|line 3 $WO|clean"
+  # V8 15.6 column lines: kind, the name padded to 30 columns, a space, the reason
+  local CL="${ESC}[90m[ML:7] ${ESC}[0m${ESC}[91m${XM} SKIP   ${ESC}[0m${ESC}[96m" SK; SK=$(printf 'SKIP   %-30s x' m0)
+  check "names: V8 15.6 column lines: a name x>} is clean; an INLINE / SKIP that fits the column outside a record is refused" \
+    "$(wh maglev "$MLC" "$CL$(printf '%-30s' 'x>}')${ESC}[0m big function${ESC}[0m" "$MLE")|$(wh maglev "${SK/SKIP  /INLINE}")|$(
+      wh maglev "$SK${WL[0]}")|$(wh turbo "$SK")|$(wh maglev 'INLINE ok')" "clean|line 1 $WO|line 1 $WO|clean|clean"
+  check "names: V8 15.6: a line that stops right after a 30-byte name, or a later line without its [ML:n], is refused; whole is clean" \
+    "$(wh maglev "$MLC" "$CL$QN" "$MLE")|$(wh maglev "$MLC" "$CL$QN y" "$CM" "$MLE")|$(wh maglev "$MLC" "$DSH" 'Begin compiling method m0 using Maglev' \
+      "$CL$QN${ESC}[0m y" "$DSH" 'Finished compiling method m0 using Maglev' "$MLE" "$MLC" "$CM" "$MLE")" "line 2 $WC|line 3 $WT|clean"
+  # through the tool: gh = a hot function whose name holds a whole compile record of ghost (nothing else names ghost)
+  local MA="${WL[0]/nm/a}" MB="${WL[0]/nm/b}"; local -a M0=("$TC" "Inlining $NS into $HS" "$TE")
+  printf '%s\n' "${M0[@]}" '[marking 0x1 <JSFunction a' "${TC/m0/ghost}" "${TE/m0/ghost}" "b (sfi = 0x2)>$KH$RH" >"$fk/gh.trace"
+  printf '%s\n' "${M0[@]}" "${WL[0]/nm/ul > li}" >"$fk/gu.trace"
+  printf '%s\n' "${M0[@]}" "$MA" "$MB" >"$fk/gc.trace"; printf '%s\n' "${M0[@]}" "$MA" "$CC" "$MB" >"$fk/gd.trace"
+  x="^inlining-budget-diff: a function name can stand in for V8's own lines: line"
+  check "names (fake node): a ghost compile record inside a name is NO-VERDICT for --fn ghost (exit 2, named); a name ul > li is SAME" \
+    "$(refusal "$d" "$x 4 starts as" --tiers turbo --no-bytecode --fn ghost --out "$d/o-nm1" "$fk/gh.trace" "$fk/gh.trace")/$(fkr nmu turbo m0 gu.trace gu.trace)" \
+    "2|1/0|VERDICT SAME|  guard ok: m0"
+  check "names (fake node): a decision forged between two whole lines is NO-VERDICT (exit 2, named); --concurrent does not check it: DIFF" \
+    "$(refusal "$d" "$x 5 is an inlining decision outside" --tiers turbo --no-bytecode --fn m0 --out "$d/o-nm2" "$fk/gc.trace" "$fk/gd.trace")/$(
+      refusal "$d" '^VERDICT DIFF$' --tiers turbo --no-bytecode --fn m0 --concurrent --out "$d/o-nm3" "$fk/gc.trace" "$fk/gd.trace")" "2|1/1|1"
+  mkdir -p "$d/shim2"   # an awk that exits 2 on WHOLE_AWK only
+  printf '%s\n' '#!/bin/sh' 'case "$*" in *"function whole("*) exit 2 ;; esac' "exec \"$(command -v awk)\" \"\$@\"" >"$d/shim2/awk"; chmod +x "$d/shim2/awk"
+  check "names (fake node): a failing name scan is refused (exit 2, named die), never read as clean" \
+    "$(PATH="$d/shim2:$PATH"; refusal "$d" 'cannot scan .* for function names that hold V8 text' "${A[@]}" --out "$d/o-nm4" "$fk/before.trace" "$fk/same.trace")" "2|1"
   rm -rf "$d"; echo
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
@@ -1203,7 +1365,7 @@ fi
 # ---------------------------------------------------------------------------------------------
 TAG=1; [[ $CONCURRENT == 1 ]] && TAG=0   # concurrent compiles interleave: unit attribution is off
 run_trace() { # tier side k driver
-  local flag glue b raw="$OUT/raw/$1.$2.$3.txt"
+  local flag glue whole b raw="$OUT/raw/$1.$2.$3.txt"
   if [[ $1 == turbo ]]; then flag=--trace-turbo-inlining; else flag=--trace-maglev-inlining; fi
   local -a cmd=("$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} --trace-opt "$flag")
   [[ $CONCURRENT == 1 ]] || cmd+=(--no-concurrent-recompilation)
@@ -1221,6 +1383,9 @@ run_trace() { # tier side k driver
     glue=$(tr '\000' '?' <"$raw" | awk "$GLUE_AWK") || die "cannot scan $raw for driver output glued to a V8 compile line"
     [[ "$glue" != concurrent ]] || die "background compile (--no-concurrent-recompilation overridden by a V8 flag implication): a [compiling method .. ConcurrencyMode::kConcurrent] line in $raw (a compile off the main thread makes the inlining trace a race)"
     [[ "$glue" == clean ]] || die "driver output glued to a V8 compile line ($raw): end driver writes with a newline"
+    whole=$(tr '\000' '?' <"$raw" | awk -v tier="$1" "$WHOLE_AWK") || die "cannot scan $raw for function names that hold V8 text"
+    [[ "$whole" == clean ]] || die "a function name can stand in for V8's own lines: $whole ($raw): a line break or V8's own" \
+      "text in a name, or two threads that print at once; rename that function"
   fi
   tr '\000' '?' <"$raw" |
     awk -v tier="$1" -v tag="$TAG" -v dec="$OUT/dec/$1.$2.$3.tsv" -v bud="$OUT/bud/$1.$2.$3.tsv" "$NORMALIZE_AWK" ||

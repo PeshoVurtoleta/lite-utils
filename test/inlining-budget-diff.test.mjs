@@ -18,7 +18,8 @@ beforeEach(() => new Promise((r) => setImmediate(r)));
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'inlining-budget-diff.sh');
 // fv1-132 B1 (F-V1 anon-column self-test rows): CHECKS 92 -> 101.
 // fv1-132 B2 (Maglev probe self-test rows, Q-FV1-HOW (a)): CHECKS 101 -> 113.
-const CHECKS = 113;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
+// ibd-names (function names that hold V8 text, 12 self-test rows): CHECKS 113 -> 125.
+const CHECKS = 125;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 
 // The child env (deopt-diff-stage.test.mjs form): none of the 6 GIT_* location vars ref / file mode refuses, no editor vars,
@@ -130,6 +131,11 @@ const MUTANTS = [
     ['glue-scan-swallowed', '    glue=$(tr \'\\000\' \'?\' <"$raw" | awk "$GLUE_AWK") || die "cannot scan $raw for driver output glued to a V8 compile line"\n' +
         '    [[ "$glue" != concurrent ]] || die "background compile (--no-concurrent-recompilation overridden by a V8 flag implication): a [compiling method .. ConcurrencyMode::kConcurrent] line in $raw (a compile off the main thread makes the inlining trace a race)"\n    [[ "$glue" == clean ]] || die "driver output glued to a V8 compile line ($raw): end driver writes with a newline"', '    if tr \'\\000\' \'?\' <"$raw" | awk "$GLUE_AWK" | grep -q glued; then die "driver output glued to a V8 compile line ($raw): end driver writes with a newline"; fi',
         'driver mode (fake node): a failing glue scan is refused (exit 2, named die), never read as no glue'],
+    // ibd-names: the verdict line of WHOLE_AWK, and its failure read as clean
+    ['no-name-refusal', '    [[ "$whole" == clean ]] || die "a function name can stand in', '    true || die "a function name can stand in',
+        'names (fake node): a ghost compile record inside a name is NO-VERDICT for --fn ghost (exit 2, named)'],
+    ['name-scan-swallowed', '|| die "cannot scan $raw for function names that hold V8 text"', '|| whole=clean',
+        'names (fake node): a failing name scan is refused (exit 2, named die), never read as clean'],
     ['no-base10-limit', '    if [[ $2 == "<=" ]]; then ib=$((b <= 10#$3)); ia=$((a <= 10#$3)); else ib=$((b < 10#$3)); ia=$((a < 10#$3)); fi', '    if [[ $2 == "<=" ]]; then ib=$((b <= $3)); ia=$((a <= $3)); else ib=$((b < $3)); ia=$((a < $3)); fi',
         '--v8-flags: a leading-zero limit (=09) reads as base 10 in the bytecode report (SAME, no unexpected error)'],
     // b62 G5a (audit 2026-11-09 IBD-opus-2 / -3 / -5, IBD-fable-3, IBD-fable-2 tiers, Q-B62-FLAG): each drops one new refusal

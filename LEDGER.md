@@ -1312,7 +1312,7 @@ ends the marking line as `for optimized recompilation because --always-turbofan`
 such run (found by one run per allowed boolean flag, not by 313 recorded traces, none of which used it). Rule: a
 false-refusal census covers the traces someone recorded; add one run per allowed flag. Not excluded by proof: a balanced
 forged pair, and a name that brings the whole end of the only line V8 prints it in (-h). inlining-budget-diff and
-shape-diff have the same class open (Q-N1214-SIBLINGS (a): after the L9 release). Also: a computed key (`{ [k]: function
+shape-diff had the same class open (Q-N1214-SIBLINGS (a); closed by #259 and #258). Also: a computed key (`{ [k]: function
 () {} }`) does not put the name into V8's trace, a literal key does; a forge test written with a computed key passes on
 every build and proves nothing. Same trap, second form: a forging function that also deopts itself prints a torn head of
 its own, which every build refuses. Four live drivers were red on c8729e69 only by reason text until that deopt was
@@ -1351,6 +1351,28 @@ Open elsewhere: ic-diff and code-size-diff parse the same raw code-creation rows
 rows (CWN7, CWN8) feed the row order L5 forbids: NO-VERDICT before and after, their expected text gained the second
 reason (Q-SDN-OLDROWS, yes). Tier: DETERMINISTIC (`--self-test` 315-319, test/shape-diff-names.test.mjs); the live file
 test/shape-diff-names-live.test.mjs holds the old exit codes. Evidence (local, untracked): `.handoff/w1223/sd-names/`.
+
+**#259 inlining-budget-diff: a function name could forge a compile record or an inlining decision (wrong verdicts in
+releases up to 1.7.0; fixed, Q-N1214-SIBLINGS (a), Q-N1214-NAMES (a)).** Same class as #251 and #253: V8 prints names
+raw, line breaks included. Old build, live on 5 nodes (22.23.5, 24.22.3, 26.8.2, 26.13.1, 27.0.0-alpha.0.1.0): a forged
+compile record of a function that never compiled passed the guard and read SAME, a forged decision read DIFF, and a torn
+record hid a real difference. Fix: one awk pass over the raw trace after the glue check; without `--concurrent` a run is
+NO-VERDICT when a line starts as a V8 line that holds a name but does not end as one, ends as one but does not start as
+one, holds one name too many, or is a decision outside every compile record. Refusal census: 0 of 4883 stored honest
+traces (fixtures, ordinary drivers, 4490 runs with one boolean V8 flag each). Three things the plan did not have. (1)
+The new check must read each line exactly as the parser after it does: a copy that cut the line at a glued `[`, or kept
+double blanks, let two forged decisions through. (2) Review found two holes, both exemptions that were true in one place
+only: `INLINE` / `SKIP` / `TRY` / `PUSH` lines are Maglev's, so a name ending in `TRY ..` passed in the turbo tier; and
+`(sfi = 0x` belongs to `[..` lines, so one name could pass both in `[marking` and in `cannot inline`. Rule: an exemption
+names its tier and its line kind, and has a row for the place where it must not hold. (3) A must-fail row was red on the
+old build for the wrong reason: its forged line was TurboFan's, the run was Maglev, and the old SAME was the right
+answer. Rule: next to `the old build does not refuse`, state which wrong answer it gives. Not excluded (-h): a name
+whose first line ends as V8 ends every line it prints that name in; it needs a function V8 prints in few forms of line,
+for example an oversized callee that is only rejected. Measured on the 5 nodes: still a wrong DIFF. Accepted by the
+maintainer (Q-IBDN-LIMIT (a), as in #253). Not checked under `--concurrent`, where V8's own threads cut lines (turbo: 50
+of 50 runs). An ordinary name with a line break is refused too. Tier: DETERMINISTIC (`--self-test`,
+`test/ibd-names.test.mjs`). Evidence (local, untracked): `.handoff/w1223/ibd-names/` (`reviews/`,
+`evidence/verdicts-new.tsv`, `evidence/fix1-hold.log`, `evidence/residual-turbo/`).
 
 ## C. CI / platform lessons
 

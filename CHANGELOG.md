@@ -30,6 +30,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     holds such text, for example a directory named `c+11 at home`.
   - A function name that holds ` at ` is now read whole in the unattributed lines (`user:look at me`, before
     `other:~look`).
+- inlining-budget-diff: a function name that holds V8 text no longer forges a verdict (wrong SAME or DIFF in releases up
+  to 1.7.0). V8 prints names raw, line breaks included, so a name could stand in for a compile record or an inlining
+  decision. Without `--concurrent` such a run now reads NO-VERDICT (exit 2) with `a function name can stand in for V8's
+  own lines`, the line number and the cause. An ordinary function name with a line break in it is refused too; `ul > li`
+  or `a {b}` is not. `-h` names what is not excluded: a name whose first line ends as V8 ends every line it prints that
+  name in, and any run with `--concurrent`. Exit codes, the other refusals and the output of runs that are not refused
+  are unchanged. Root `inlining-budget-diff.sh` sha256-8 085e4f6b -> fdf4b40c; `--self-test` 113 -> 125 checks. Tier:
+  DETERMINISTIC (`--self-test`, `test/ibd-names.test.mjs`). LEDGER #259.
 
 ### Tests
 
@@ -44,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (the maintainer's release run).
 - shape-diff `--self-test`: 314 -> 319 rows. New `test/shape-diff-names.test.mjs` (154) and
   `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as canned rows and on real nodes.
+- inlining-budget-diff `--self-test`: 113 -> 125 checks. New `test/ibd-names.test.mjs` (189): canned lines, mutants of
+  the check and live rows.
 
 ## [1.7.0] - 2026-12-24
 
