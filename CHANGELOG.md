@@ -3,6 +3,32 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- heap-count-diff (`heap-count-diff.sh`, `bin: heap-count-diff`, the tenth tool and the tenth bash root): live object
+  counts per constructor name at driver exit, `DRIVER_BEFORE` vs `DRIVER_AFTER`, on one node binary (LEDGER #232).
+  `heap-count-diff.sh [opts] --ctor LIST DRIVER_BEFORE DRIVER_AFTER`; `--self-test` takes no other argument; flags
+  `--ctor` (required), `--runs N` (2..20, default 2; run 1 vs runs 2..N is the null control), `--node BIN`,
+  `--v8-flags STR` (the allowlist) and `--out DIR`. Exits: 0 `SAME`, 1 `DIFF`, 2 `NO-VERDICT` (a refusal or a bad
+  state). Counts are by the constructor name V8 recorded, never bytes: a live direct subclass of Foo adds 1 to Foo's
+  count (its prototype object), so a new subclass reads `DIFF` and a Foo with no instance can read >= 1. Cost, nominal
+  (r-hcd, node 26.8.2): ~70 ms fixed per run and ~1.4 KiB peak RSS per live heap node. Tier: the script logic is
+  DETERMINISTIC; a verdict on a user driver is STATISTICAL and REPORTED only. `suite-run` does not run it.
+
+### Tests
+
+- heap-count-diff: `test/heap-count-diff-cli.test.mjs` (166), `test/heap-count-diff-counter.test.mjs` (28) and
+  `test/heap-count-diff-docs.test.mjs` (15); `--self-test` runs 18 checks.
+- Shared test files gained heap-count-diff rows: `test/alloc-per-op-qa.test.mjs`, `test/audit-g0.test.mjs`,
+  `test/audit-sig.test.mjs`, `test/build.test.mjs`, `test/death-signature.test.mjs`, `test/env-strip.test.mjs`,
+  `test/final-trap.test.mjs`, `test/mocks-runner.test.mjs` and `test/pack.test.mjs`.
+  `test/import-audit-docs.test.mjs` also refuses the stale nine-tool phrasing. CI and the nightly run
+  `bash heap-count-diff.sh --self-test`.
+- 9 heap-count-diff mocks cases under `mocks/heap-count-diff/`; mocks are not in `npm test`
+  (the maintainer's release run).
+
 ## [1.7.0] - 2026-12-24
 
 Minor: deopt-diff counts the dependent-code invalidations of a function in its verdict (L9), and deopt-diff and

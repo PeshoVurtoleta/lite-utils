@@ -398,7 +398,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
      -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
      plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
-     (2026-12-11); coding waits for L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+     (2026-12-11); planned in plan-hcd, shipped in [Unreleased] (the heap-count-diff minor; /release names the
+     version); count A/B run 2026-12-12, re-ruled Q-HCD-COUNTER (a) "Keep in-process";
      LEDGER #232.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
@@ -489,7 +490,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
   -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
   plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
-  (2026-12-11); coding waits for L9; TASK 0 = in- vs out-of-process count A/B (Q-HCD-COUNTER fold note);
+  (2026-12-11); planned in plan-hcd, shipped in [Unreleased] (the heap-count-diff minor; /release names the
+  version); count A/B run 2026-12-12, re-ruled Q-HCD-COUNTER (a) "Keep in-process";
   LEDGER #232.
 - L6 suite-wide runner: run the shipped bash tools over every package's drivers; store the
   REPORTED tables as a per-package baseline.

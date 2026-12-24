@@ -332,7 +332,7 @@ REPORTED, one run). Line numbers at 5ad23bd (src 44acb726). Evidence (local, unt
 `.handoff/RULINGS-audit-fix-150-144.md` items 2, 3, 6; `audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` section 4.
 
 **#232 heap-count-diff (L5 research, r-hcd): a whole-snapshot JSON.parse cannot count a heap past the string limit
-(measurement trap; design declined; PROPOSAL RULED 6 / 6 (a); tool not built).**
+(measurement trap; design declined; PROPOSAL RULED 6 / 6 (a); shipped in [Unreleased], the heap-count-diff minor).**
 (a) The research preload read the whole heap snapshot with readFileSync + JSON.parse, which throws past
 MAX_STRING_LENGTH (536,870,888 chars on node 26): a 655 MB snapshot gave NO-VERDICT (no `R ok`, string too long), so
 the tool could not serve the heaps where retention matters (R2-L5-2, reproduced r-hcd R2; the streaming counter read
@@ -370,6 +370,16 @@ word (Q-140-CHAIN). Tier: the counts (R1 parity, R2, R4-R6) are DETERMINISTIC ca
 and cost number is REPORTED on a PRELIMINARY host, bash 3.2.57, lock per batch; the in- vs out-of-process A/B is
 unmeasured. Evidence (local, untracked): `.handoff/PROPOSAL-heap-count-diff.md` (sections 5-7),
 `.handoff/research/post-1.0/hcd/` (INTAKE.md, PROGRESS.md, probes/, port/, evidence/r0 r1 r2 r3 r4a r4b r6 .log).
+Update (2026-12-23; it supersedes "Not built" and "unmeasured" above): the tool is in [Unreleased]. Plan rulings
+(maintainer, 2026-12-11; all (a); .handoff/hcd/RULINGS.md, 10 rulings over 11 Q-ids): a tie at bare reopens the count
+A/B; the counter is tested cut out between markers; the mocks-runner gate row; empty / duplicate --ctor names are
+refused, the preload counts on the main thread only and fd 3 is parsed strictly; the A/B runs before the slot; the
+stale-count sweep and the Known-limits doc test are added; suite-run does not run the tool; roster rows and the env
+join. Q-HCD-PROTO (a) (2026-12-13): counting by name stays and the prototype-object count is documented. Count A/B,
+REPORTED (2026-12-12 local, Darwin 27.2.0, Apple silicon, host QUIET, 9 rounds, medians, in-process minus separate
+process): node v26.13.1 bare -18 ms, 1e5 objects +48 ms, 1e6 objects +120 ms (REOPEN by the rule); node v22.23.5
+-19 / -20 / -17 ms (KEEP); re-ruled 2026-12-12 Q-HCD-COUNTER (a) "Keep in-process".
+Evidence (local, untracked): `.handoff/hcd/g3/snap-u1b/U1-ab-*.log`.
 
 **#233 ir-diff (L8 research, r-l8): printed `Call [Code:Allocate]` is blind to folded additions; the operand-resolved
 size key wins; `--redirect-code-traces-to` is no forge-free route (research; PROPOSAL RULED 8 / 8 (a); tool not

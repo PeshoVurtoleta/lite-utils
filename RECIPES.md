@@ -19,7 +19,7 @@ bash 3.2 or newer.
 
 ## How to read any verdict
 
-Eight of the tools are bash scripts that end in a line `VERDICT <word>`. The runner `suite-run` ends the same way.
+Nine of the tools are bash scripts that end in a line `VERDICT <word>`. The runner `suite-run` ends the same way.
 
 | Exit code | Words | Meaning |
 |-----------|-------|---------|
@@ -36,7 +36,7 @@ Eight of the tools are bash scripts that end in a line `VERDICT <word>`. The run
 - `alloc-per-op` is different. It writes `NO VERDICT` (with a space) and has no `VERDICT` line. With `--max` it prints
   `PASS` or `FAIL`, with `--tol` it prints `SAME` or `DIFF`, on a `gate --max ...` or `A/B --tol ...` line. A plain
   table has no verdict word: exit 0 means every lane was read.
-- The eight bash tools remove `NODE_OPTIONS` and similar settings from the measured process. The first output line says
+- The nine bash tools remove `NODE_OPTIONS` and similar settings from the measured process. The first output line says
   so. `alloc-per-op` does not remove them: unset `NODE_OPTIONS` yourself before you run it.
 
 **Where the outputs come from.** All outputs are from one run of each command on 2026-12-23 and 2026-12-24, with node

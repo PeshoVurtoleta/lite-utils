@@ -22,7 +22,11 @@ const R22 = 'Node 22: trackPromises unsupported, the PromiseHook guard cannot ho
 const RMAJ = 'Node <N>: not a measured major for import-audit (24, 26, 27)';
 const GC = 'young GCs are REPORTED only and never change the verdict';
 const SWEEP = new RegExp('seven bash|all eight|eight (tools|commands|standalone)|Eight standalone|' +
-    'six other bash|seven of the eight|The eighth');
+    'six other bash|seven of the eight|The eighth|' +
+    // heap-count-diff (the tenth tool): the phrases the nine-tool docs carried
+    'Ten standalone|nine self-contained|eight bash|[Tt]en commands|all nine tools|run all nine \\(|' +
+    'nine standalone CLIs|[Tt]he nine tools|nine bash roots|nine bash, one node|' +
+    'nine of the ten need|The ninth|tenth command|other six bash|Run all seven');
 const KIND = {
     readme: '- `import-audit` does not detect (LEDGER #182): ',
     llms: '- #182: import-audit does not detect: ',
@@ -258,16 +262,31 @@ test('A4 live: llms.txt "After an npm install the commands are in" block names `
     checkNamed(paragraph(rd('llms.txt'), 'After an npm install the commands are in'));
 });
 test('A4 control: clean text passes; planted stale phrases fail; unnamed paragraph fails', () => {
-    checkSweep('nine tools\n');
+    checkSweep('ten tools\n');
     for (const p of ['six other\nbash', 'all\n  eight']) {
         assert.ok(throwsOrFalse(() => checkSweep(`ok\nthe ${p} here\n`)), JSON.stringify(p));
     }
     for (const p of ['eight tools', 'all eight', 'seven bash', 'Eight standalone', 'The eighth', 'seven of the eight',
-        'six other bash', 'eight commands', 'eight standalone']) {
+        'six other bash', 'eight commands', 'eight standalone', 'Ten standalone', 'nine self-contained', 'eight bash',
+        'ten commands', 'Ten commands', 'all nine tools', 'run all nine (', 'nine standalone CLIs',
+        'the nine tools', 'The nine tools', 'nine bash roots', 'nine bash, one node',
+        'nine of the ten need', 'The ninth', 'tenth command', 'other six bash',
+        'Run all seven']) {
         assert.ok(throwsOrFalse(() => checkSweep(`ok\nthe ${p} here\n`)), p);
     }
     checkNamed('x `import-audit` y');
     assert.ok(throwsOrFalse(() => checkNamed('x `deopt-diff` y')));
+});
+
+test('A4 control: the ten-tool phrases pass the sweep', () => {
+    for (const p of ['Eleven standalone', 'ten self-contained', 'nine bash scripts', 'nine bash tools', 'ten tools',
+        'ten bash scripts', 'ten bash roots', 'eleven commands', 'all eleven commands', 'all ten tools', 'all ten',
+        'all nine bash tools', 'nine of the ten tools',
+        'ten standalone CLIs', 'The ten tools', 'ten bash, one node', 'ten of the eleven', 'The tenth, `alloc-per-op`',
+        'An eleventh command', 'The eleventh command', 'seven other bash', 'Seven of the bash tools',
+        'the seven driver-pair tools']) {
+        checkSweep(`ok\nthe ${p} here\n`);
+    }
 });
 
 test('F409 live: README import-audit span says every data-property global function; not an accessor global',

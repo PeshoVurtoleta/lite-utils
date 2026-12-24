@@ -1,15 +1,17 @@
 # @zakkster/lite-utils
 
-Ten commands: nine standalone CLIs and one runner. The nine tools are eight bash tools (seven compare two JavaScript
+Eleven commands: ten standalone CLIs and one runner. The ten tools are nine bash tools (seven compare two JavaScript
 builds through V8's own
 traces -- bytecode length, deopts, inline caches, inlining decisions, young-GC
 event counts, object shapes / elements kinds / field generalizations, compiled native code size -- and
-`import-audit` audits ONE module's import for side effects) that end every run with a fail-closed verdict line
+`import-audit` audits ONE module's import for side effects, `heap-count-diff` compares the live object counts per
+constructor two drivers hold at exit) that end every run with a fail-closed verdict line
 (SAME / DIFF / NO-VERDICT, or WITHIN / OVER, ZERO / NONZERO, REPORTED, OK, CLEAN / DIRTY). Each
 bash tool is one self-contained script that drives `node` and reads its trace
-output. The ninth, `alloc-per-op`, is a node script that measures steady-state
-on-heap bytes per op of a synchronous lane (PASS / FAIL, SAME / DIFF, NO VERDICT). The tenth command, `suite-run`, is
-a bash runner, not a tool: it runs the seven driver-pair tools over every pair a package declares, keeps each tool's
+output. The tenth, `alloc-per-op`, is a node script that measures steady-state
+on-heap bytes per op of a synchronous lane (PASS / FAIL, SAME / DIFF, NO VERDICT). The eleventh command, `suite-run`, is
+a bash runner, not a tool: it runs the seven driver-pair tools (heap-count-diff is not one of them)
+over every pair a package declares, keeps each tool's
 report as a baseline and prints what moved (the last stdout line is `VERDICT SAME|DIFF|NO-VERDICT`).
 This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports serve its tests and carry no contract).
 
@@ -27,18 +29,18 @@ Install (instructions; pick one):
 
 After an npm install the commands are in `./node_modules/.bin/`:
 `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`, `deopt-diff`,
-`ic-diff`, `import-audit`, `inlining-budget-diff`, `shape-diff`, `suite-run`.
+`heap-count-diff`, `ic-diff`, `import-audit`, `inlining-budget-diff`, `shape-diff`, `suite-run`.
 
 ## Rules for a caller (read first)
 
-- ALWAYS require the `VERDICT <v>` line on stdout, not only the exit code (the eight bash tools;
+- ALWAYS require the `VERDICT <v>` line on stdout, not only the exit code (the nine bash tools;
   `alloc-per-op` prints no `VERDICT` line: use its exit code, 0 / 1 / 2, or `--json`).
 - Exit 2 = NO-VERDICT: the tool could not decide and failed closed. It is not
   "no difference". Never treat 2 as success.
 - Exit 0 and 1 are verdicts; the verdict word names which (see each tool).
 - `--self-test` exit 1 means a `FAIL <label>` line was printed (alloc-per-op: a row printed `MISS`; its exit 2 = a
   selfCheck miss). It is NOT DIFF.
-- `-h` / `--help` prints the header and exits 2 (all nine tools and the runner). Do not use it as a
+- `-h` / `--help` prints the header and exits 2 (all ten tools and the runner). Do not use it as a
   liveness probe that expects 0.
 - The runner `suite-run`: require its last stdout line `VERDICT SAME|DIFF|NO-VERDICT`; its exit is the highest per-run
   status (2 > 1 > 0). A refusal is `suite-run: <why>` + `VERDICT NO-VERDICT` on stderr, exit 2.
@@ -58,7 +60,7 @@ Shared options (each tool's own `-h` is the authority for its subset):
 path), `--v8-flags STR` (runtime allowlist of V8 flags; log / trace / print /
 prof flags and node options are refused), `--out DIR` (keep the report and raw
 runs), `--runs N` (runs per side; run 1 vs the later runs is the null control; with --zero: young 0 vs young >= 1 per run),
-`--self-test`, `-h`. The eight bash tools strip NODE_OPTIONS, NODE_V8_COVERAGE,
+`--self-test`, `-h`. The nine bash tools strip NODE_OPTIONS, NODE_V8_COVERAGE,
 NODE_COMPILE_CACHE and NODE_REDIRECT_WARNINGS from every spawn (alloc-per-op's one --expose-gc respawn inherits the
 environment).
 
@@ -397,6 +399,38 @@ env, listeners or builtin exports, leave handles open, or invalidate a V8 protec
 - Threat model: accidental side effects only; a hostile in-process module can always forge its own audit.
 - Not detected: see Known limits (LEDGER #182).
 
+### heap-count-diff (heap-count-diff.sh)
+
+Question: which live OBJECT COUNTS per constructor name does each driver still hold at exit, before vs after, on one
+node binary? Counts, never bytes.
+
+    heap-count-diff.sh [opts] --ctor LIST DRIVER_BEFORE DRIVER_AFTER     # SAME / DIFF
+    heap-count-diff.sh --self-test
+    heap-count-diff.sh -h | --help
+
+- `--ctor LIST` is required (comma separated ASCII identifiers; an empty name and a name given twice are refused).
+  `--runs N` is 2..20 (default 2); run 1 vs runs 2..N is the null control. Also `--node BIN`,
+  `--v8-flags STR`, `--out DIR`.
+- Exit 0 SAME, 1 DIFF, 2 NO-VERDICT. A refused argument exits 2 before any node is spawned (a `--v8-flags` flag outside
+  the allowlist: after the `--version` and `--v8-options` spawns) and before anything is written.
+- Count: at exit the tool's preload writes one heap snapshot with v8.writeHeapSnapshot (which collects garbage first),
+  reads it back in 1 MiB chunks and counts every node of type `object` under the constructor name V8 recorded. It does
+  nothing in a Worker or in a child process that inherits it.
+- Counts go by NAME: two classes with one name are one count; a plain object is `Object`; an instance of a subclass
+  counts under the subclass's name only; functions and regular expressions are never counted.
+- A live direct subclass of Foo adds 1 to Foo's count (its prototype object), so a new subclass reads DIFF and a Foo
+  with no instance can read >= 1. Node's own objects count too (an empty driver already holds Map and EventEmitter objects).
+- Driver contract: keep what you want counted reachable until the process ends (e.g. `globalThis.keep = list`), end with
+  exit code 0, and leave fd 3 alone (writing to it or closing it reads NO-VERDICT). Drivers are trusted code and can
+  forge the count.
+- NO-VERDICT: the driver exited non-zero; no `R ok` on fd 3; fd 3 is not the preload's output; the null control differs;
+  or no object of the constructor on either side.
+- Cost, nominal (r-hcd, node 26.8.2): ~70 ms fixed per run; ~1.1 us (write) + ~0.35 us (count) and ~1.4 KiB peak RSS per
+  live heap node; 2 x RUNS driver runs plus one --version and one --v8-options read; no memory guard.
+- Tier: the script logic is DETERMINISTIC (`--self-test`, 18 checks); a verdict on a user driver is STATISTICAL and
+  REPORTED only. Equal counts are not equal heaps.
+- Not detected: see Known limits (LEDGER #232).
+
 ### alloc-per-op (alloc-per-op.mjs)
 
 Question: how many ON-HEAP BYTES does one op of a synchronous lane allocate, steady state, in the main isolate?
@@ -559,13 +593,14 @@ answers: what did each tool's report body do since the last run, over every pair
 | shape-diff            | SAME               | DIFF              | NO-VERDICT |
 | code-size-diff        | SAME / OK (report) | DIFF              | NO-VERDICT |
 | import-audit          | CLEAN              | DIRTY             | NO-VERDICT |
+| heap-count-diff       | SAME               | DIFF              | NO-VERDICT |
 | alloc-per-op          | PASS / SAME / table | FAIL / DIFF / ONLY-A / ONLY-B | NO VERDICT / refused |
 
-For the eight bash tools: every run that reaches a verdict ends in a `VERDICT <v>` line on stdout; a refusal prints
+For the nine bash tools: every run that reaches a verdict ends in a `VERDICT <v>` line on stdout; a refusal prints
 `<tool>: <why>` and `VERDICT NO-VERDICT` on stderr and exits 2; a SIGINT /
 SIGTERM / SIGHUP during a run ends NO-VERDICT, exit 2; `--self-test` exits 0 (all checks ok) or 1 (a FAIL line), and
 that 1 is not DIFF. alloc-per-op: a refusal prints `alloc-per-op: <why>` only; its exits are in its row above and its
-section. `-h` exits 2 (all ten commands: the nine tools and the runner).
+section. `-h` exits 2 (all eleven commands: the ten tools and the runner).
 
 The runner suite-run is not a row above: its exit is the highest per-run status (2 > 1 > 0), and its last stdout line
 is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VERDICT NO-VERDICT` on stderr, exit 2; its
@@ -578,7 +613,8 @@ is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VE
   tool's `--self-test`, the two deopt-diff natives pairs, code-size-diff's verdict on a recorded log (fixtures
   replay, `--self-test`).
 - STATISTICAL: the verdict on a user driver follows warm-up, GC and tier-up
-  timing (deopt-diff, ic-diff, inlining-budget-diff, allocation-diff, alloc-per-op, code-size-diff on a user driver). Run
+  timing (deopt-diff, ic-diff, inlining-budget-diff, allocation-diff, alloc-per-op, code-size-diff and
+  heap-count-diff on a user driver). Run
   them on a quiet host. Their verdict on a user driver is a report, not a build gate (alloc-per-op --max and
   allocation-diff --zero still exit 1 on FAIL / NONZERO).
 - REPORTED: printed measurements that gate nothing (inlining budget report,
@@ -590,7 +626,7 @@ is `VERDICT SAME|DIFF|NO-VERDICT`. Its refusal prints `suite-run: <why>` and `VE
 
 ## Requirements
 
-- bash >= 3.2 (the eight bash tools and the runner suite-run; alloc-per-op needs only node).
+- bash >= 3.2 (the nine bash tools and the runner suite-run; alloc-per-op needs only node).
 - A POSIX awk (BSD awk and the ubuntu-latest awk are what the CI matrix uses; the workflow is also configured to run
   the --self-test of import-audit and bytecode-budget under mawk (ubuntu, node 22 left out); no other awk is claimed).
 - node >= 22, with the ic-diff and inlining-budget-diff caveats above; import-audit is the exception: node 24, 26 and
@@ -690,6 +726,12 @@ above) and only the ic-diff one has an id.
   a stdout write MODULE made at import keeps the fd-1 pipe full mid-window, when the pipe drains before the end marker
   (a pipe still full at the end marker reads NO-VERDICT); exports (CommonJS or ESM) of any builtin other than node:fs,
   node:url, node:async_hooks (node:module, node:path, node:events, ...).
+- #232: heap-count-diff does not detect: objects freed before exit (this is what is held at exit, not what was
+  allocated: allocation-diff's job); two constructors with one name (they are counted together); objects held only by a
+  Worker or by a child process (only the main thread of the driver process is counted); growth over iterations (one
+  point at exit, not a slope); --trace-gc-object-stats is not used: its output names no constructor and it needs
+  --expose-gc; v8.queryObjects is not used: it needs the class object, which a name on the command line does not give,
+  and it counts instances of subclasses too
 - #147: the no-op filter for a generalization line with identical representations is closed by M2a (a `(+N maps)` line
   is not a no-op; a target `[reconfiguring]` line is a RECONF verdict record). A back-pointer-less attribute
   reconfigure normalizes (MAP_NORMALIZE, NO-VERDICT, fail-closed); that path is UNVERIFIED.
@@ -715,10 +757,10 @@ above) and only the ic-diff one has an id.
 
 ## Composability
 
-One CI job can run all nine (alloc-per-op: `node alloc-per-op.mjs --self-test`, untimed, in CI; installed:
+One CI job can run all ten (alloc-per-op: `node alloc-per-op.mjs --self-test`, untimed, in CI; installed:
 `./node_modules/.bin/alloc-per-op --max B bench.mjs`). Gate only on bytecode-budget `--max` (exit 1 or 2 fails the job).
-The other six bash diff tools are statistical, so they report and do not gate; import-audit runs the same way (no
-CI-gating recommendation is made for it). Run all seven so a nonzero exit does not abort the job, keep `--out` as an
+The seven other bash diff tools are statistical, so they report and do not gate; import-audit runs the same way (no
+CI-gating recommendation is made for it). Run each of them so a nonzero exit does not abort the job, keep `--out` as an
 artifact, and fail the job if the `VERDICT` line is missing:
 
     rc=0; ./node_modules/.bin/deopt-diff --fn add --out out/dd before.js after.js > dd.txt || rc=$?
