@@ -136,6 +136,22 @@ function wantSpawns(id, mode, before, after2, fns) {   // "<cwd>|<argc>|<argv>",
 // ---- comparators: a list of "[<run>/<key>] want .. got .." texts, empty = equal ----
 const CTX_LINE = /^  \S+\[\d+\/\d+\] /, VERD_LINE = /^  \S+: (SAME|DIFF) /, ROW_LINE = /^ {4}before=/;
 const kept = (l) => CTX_LINE.test(l) || VERD_LINE.test(l) || ROW_LINE.test(l);
+// A found line's own key: its fn and kind. A rows line belongs to the fn of the last context or verdict line above it
+// and takes the key of that fn's wanted row with the same `before=B after=A` (the [n/m] header is not in a key)
+const ROW_HEAD = /^ {4}before=\d+ after=\d+ /;
+function keyed(want, have) {
+    const headOf = (l) => (ROW_HEAD.exec(l) || [l])[0].trim();
+    const rows = new Map(want.filter(([, l]) => ROW_LINE.test(l))
+        .map(([k, l]) => [`${k.split('/')[0]}|${headOf(l)}`, k]));
+    let fn = '?';
+    return have.map((l) => {
+        if (ROW_LINE.test(l)) return [rows.get(`${fn}|${headOf(l)}`) ?? `${fn}/${headOf(l)}`, l];
+        const c = /^  (\S+)\[\d+\/\d+\] (before |after  )?/.exec(l);
+        if (c) { fn = c[1]; return [c[2] ? `${fn}/${c[2].trim()}` : fn, l]; }
+        fn = /^  (\S+): /.exec(l)[1];
+        return [`${fn}/verdict`, l];
+    });
+}
 function compare(E, id, got) {
     const out = [], lines = got.stdout.split('\n'), report = id === 'report';
     const eq = (key, want, g) => {
@@ -145,10 +161,13 @@ function compare(E, id, got) {
     const fns = report ? REPORT.fns : r.fns.split(',');
     const sides = report ? [REPORT.side] : [r.before, r.after];
     const want = wantLines(E, id), have = lines.filter(kept);
-    for (let i = 0; i < Math.max(want.length, have.length); i++) {
-        const [key, line] = want[i] ?? ['extra', undefined];
-        eq(key, line, have[i]);
+    const wanted = new Set(want.map(([k]) => k)), found = new Map(), extra = [];
+    for (const [k, l] of keyed(want, have)) {
+        if (wanted.has(k) && !found.has(k)) found.set(k, l); else extra.push([k, l]);
     }
+    for (const [key, line] of want) eq(key, line, found.get(key));
+    for (const [key, line] of extra) eq(`extra ${key}`, undefined, line);
+    eq('order', want.map(([k]) => k).filter((k) => found.has(k)).join(' '), [...found.keys()].join(' '));
     if (!report) {
         const diffs = lines.map((l) => /^  (\S+): DIFF -- changed: (.*)$/.exec(l)).filter(Boolean);
         eq('literal', JSON.stringify(CHANGED[id]), JSON.stringify(Object.fromEntries(diffs.map((m) => [m[1], m[2]]))));
@@ -384,6 +403,24 @@ test('control: an edited verdict line, a wrong exit and a file left in TMPDIR ar
     const bad = compare(E, 'P2', got);
     rmSync(left);
     assert.deepEqual(bad, ['[P2/tmp] want "" got "bytecode-budget.planted"']);
+});
+test('control: lines are paired by their own key: a lost, a stray, two swapped and a lost verdict line', OPTS, () => {
+    const got = runOf('P1'), E = frozen(), lines = got.stdout.split('\n');
+    const at = (re) => lines.findIndex((l) => re.test(l));
+    const b = at(/^  createRegistry\[\S+\] before /), a = at(/^  createRegistry\[\S+\] after /);
+    const v = at(/^  createRegistry: DIFF /);
+    assert.ok(b >= 0 && a >= 0 && v >= 0 && ROW_LINE.test(lines[v + 1]), got.stdout);
+    const keys = (edit) => {
+        const x = lines.slice();
+        edit(x);
+        return idsOf(compare(E, 'P1', { ...got, stdout: x.join('\n') }));
+    };
+    assert.deepEqual(keys(() => {}), []);
+    assert.deepEqual(keys((x) => x.splice(a, 1)), ['createRegistry/after']);
+    assert.deepEqual(keys((x) => x.splice(b, 0, '  stray[1/1] before len=1 ctx=0')), ['extra stray/before']);
+    assert.deepEqual(keys((x) => x.splice(a, 0, x[a])), ['extra createRegistry/after']);
+    assert.deepEqual(keys((x) => { [x[b], x[a]] = [x[a], x[b]]; }), ['order']);
+    assert.deepEqual(keys((x) => x.splice(v, 1)), ['createRegistry/verdict', 'literal']);
 });
 test('control: the fake node serves the pinned argv only, every looser one exits 9 with its reason', OPTS, () => {
     const dir = join(R, 'fake');

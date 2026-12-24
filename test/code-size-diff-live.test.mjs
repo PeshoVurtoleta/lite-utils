@@ -4,10 +4,13 @@
 // must-SAME, exit 0) and a ctrl-vs-diff pair (must-DIFF, exit 1). The drivers are test/fixtures/code-size-diff/live/*.mjs
 // (G4-B1's), staged as a/drv.mjs and b/drv.mjs in a private `csdl-` dir; every run is `--runs 3 --out O` through the BUILT
 // root with `--node <abs node>`.
-// NODES (PLAN A9): v22.23.5 and v24.22.3 from <repo>/.handoff/nodes/<ver>/x/node-<ver>-darwin-arm64/bin/node (override the
-// dir with CSDL_NODES_DIR: a private test copy has no .handoff/), the PATH node = the node running the file (labelled
-// by its probed major, e.g. `v26 PATH`; CI: the leg's node). A missing binary skips that lane x node with the reason.
-// Each node's version is probed with its own --version.
+// NODES (PLAN A9): v22.23.5 and v24.22.3 from <repo>/.handoff/nodes (override the dir with CSDL_NODES_DIR: a private
+// test copy has no .handoff/), the first existing of <ver>/x/node-<ver>-<platform>-<arch>/bin/node and then
+// <ver>/bin/node (the Linux VM layout); the PATH node = the node running the file (labelled by its probed major, e.g.
+// `v26 PATH`; CI: the leg's node). A missing binary skips that lane x node with the reason. Each node's version is
+// probed with its own --version.
+// Tier rule: repro.txt was measured on darwin-arm64, so a dir node on another platform-arch is codes only; the PATH
+// node keeps its repro row on every host.
 // TIER (Q-CSD130-LIVETIER (a), A11 (1)): the only data is test/fixtures/code-size-diff/live/repro.txt. A lane x version
 // is EXACT iff its repro row (the lane row for the A/A pair, the lane-DIFF row for the DIFF pair) has same=20 AND
 // marker=20 (computed here; there is no class column, same=20 alone is NOT exact). EXACT rows assert the exit code,
@@ -163,7 +166,22 @@ const NODES_DIR = process.env.CSDL_NODES_DIR || join(HERE, '..', '.handoff', 'no
 test('ENV overrides of this file (diagnostic only): CSDL_NODES_DIR when set', (t) => {
     if (process.env.CSDL_NODES_DIR !== undefined) t.diagnostic(`CSDL_NODES_DIR=${process.env.CSDL_NODES_DIR}`);
 });
-function nodeAt(ver) { return join(NODES_DIR, ver, 'x', `node-${ver}-darwin-arm64`, 'bin', 'node'); }
+// the two layouts of a dir node, in the order they are tried
+function nodePaths(dir, ver, platform, arch) {
+    return [join(dir, ver, 'x', `node-${ver}-${platform}-${arch}`, 'bin', 'node'), join(dir, ver, 'bin', 'node')];
+}
+function pickNode(dir, ver, platform, arch) {
+    const c = nodePaths(dir, ver, platform, arch);
+    const bin = c.find((p) => existsSync(p));
+    return bin ? { bin } : { why: `node binary not found: ${c[0]} nor ${c[1]}` };
+}
+const HOST = `${process.platform}-${process.arch}`;
+// repro.txt was measured on darwin-arm64: a dir node elsewhere gets no row (codes only); the PATH node keeps its row
+function tierRow(node, lane, diff, host) {
+    if (!node.version || (node.dirNode && host !== 'darwin-arm64')) return undefined;
+    return reproRow(lane, diff, node.version);
+}
+const dirNode = (label, ver) => ({ label, dirNode: true, ...pickNode(NODES_DIR, ver, process.platform, process.arch) });
 function probeVersion(bin) {
     if (!existsSync(bin)) return { why: `node binary not found: ${bin}` };
     const r = capSync(bin, ['--version'], { encoding: 'utf8', env: { ...ENV } }, NODE_CAP, `${bin} --version (live)`);
@@ -171,10 +189,10 @@ function probeVersion(bin) {
     return r.status === 0 && /^v[0-9]+\.[0-9]+\.[0-9]+/.test(v) ? { version: v } : { why: `--version gave status ${r.status} [${v}]` };
 }
 const NODES = [
-    { label: 'v22 dir', bin: nodeAt('v22.23.5') },
-    { label: 'v24 dir', bin: nodeAt('v24.22.3') },
+    dirNode('v22 dir', 'v22.23.5'),
+    dirNode('v24 dir', 'v24.22.3'),
     { label: 'PATH', bin: process.execPath },   // labelled by its probed major below (CI: 22 / 24 / 26)
-].map((n) => ({ ...n, ...(skip ? { why: skip } : probeVersion(n.bin)) }))
+].map((n) => ({ ...n, ...(skip ? { why: skip } : n.why ? {} : probeVersion(n.bin)) }))
     .map((n) => (n.label === 'PATH' && n.version ? { ...n, label: `${n.version.split('.')[0]} PATH` } : n));
 
 // One root run: private cwd + TMPDIR, drivers staged as a/drv.mjs and b/drv.mjs, `--runs 3 --out O`.
@@ -200,7 +218,7 @@ for (const lane of LANES) {
     for (const node of NODES) {
         for (const diff of [false, true]) {
             const pair = diff ? 'ctrl vs diff (must-DIFF)' : 'A/A ctrl vs ctrl (must-SAME)';
-            const row = node.version ? reproRow(lane.id, diff, node.version) : undefined;
+            const row = tierRow(node, lane.id, diff, HOST);
             const noMaglev = !!row && row.marker === 0;
             const tier = !node.version ? 'n/a' : noMaglev ? `expected NO-VERDICT on ${node.version}` : isExact(row) ? `exact on ${node.version}` : `codes only on ${node.version}`;
             test(`${lane.id} ${pair} on ${node.label} ${node.version || '-'} (${tier})`, { skip }, (t) => {
@@ -294,6 +312,33 @@ for (const node of NODES) {
         m3Check(r, ['before: ', 'after: '], `M3 TS-AA ${tag}`);
     });
 }
+
+// ---- dir-node paths (spawn-free) ------------------------------------------------------------------------------
+test('node paths: the platform layout first, then <ver>/bin/node; a dir node is exact only on darwin-arm64', () => {
+    const [a, b] = ['v22.23.5', 'v24.22.3'];
+    assert.equal(nodePaths('/n', a, 'darwin', 'arm64')[0], '/n/v22.23.5/x/node-v22.23.5-darwin-arm64/bin/node');
+    assert.equal(nodePaths('/n', b, 'darwin', 'arm64')[0], '/n/v24.22.3/x/node-v24.22.3-darwin-arm64/bin/node');
+    assert.deepEqual(nodePaths('/n', a, 'linux', 'x64'),
+        ['/n/v22.23.5/x/node-v22.23.5-linux-x64/bin/node', '/n/v22.23.5/bin/node']);
+    const d = priv('paths');
+    try {
+        const first = join(d, a, 'x', `node-${a}-linux-x64`, 'bin', 'node');
+        const second = join(d, a, 'bin', 'node');
+        const touch = (p) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, ''); };
+        const none = pickNode(d, a, 'linux', 'x64');
+        assert.equal(none.bin, undefined);
+        assert.ok(none.why.includes(first) && none.why.includes(second), `the reason names both paths: ${none.why}`);
+        touch(second);
+        assert.deepEqual(pickNode(d, a, 'linux', 'x64'), { bin: second }, 'only the second layout');
+        touch(first);
+        assert.deepEqual(pickNode(d, a, 'linux', 'x64'), { bin: first }, 'both layouts: the first wins');
+    } finally { rm(d); }
+    const dir = { version: a, dirNode: true };
+    assert.equal(tierRow(dir, 'TF', false, 'linux-x64'), undefined, 'a dir node off darwin-arm64 has no row');
+    assert.equal(isExact(tierRow(dir, 'TF', false, 'darwin-arm64')), true, 'a dir node on darwin-arm64 keeps its row');
+    const path = { version: 'v26.8.2' };
+    assert.equal(isExact(tierRow(path, 'TF', false, 'linux-x64')), true, 'the PATH node keeps its row');
+});
 
 // ---- C1 controls (spawn-free): the checkers the lane rows use, on synthetic results -----------------------------------
 function mkLog(fn, marker, n = 6) {

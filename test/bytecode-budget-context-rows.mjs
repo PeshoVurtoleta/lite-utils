@@ -161,6 +161,30 @@ const DCFG = {
 };
 export const DIFF_IDS = Object.keys(DCFG);
 
+// Three runs of their own, in neither ROW_IDS nor DIFF_IDS: the run and label counts of EXPECT.tsv / EXPECT-diff.tsv
+// are pinned by the census tests of the two test files, so their expectations are here, in the same { kind, value }
+// shape. x1: a pair run with --out; x2 / x3: the two NoCell capability refusals of a7-scan-awk / a7-v136 in diff mode
+const XCFG = {
+    'x1-out': { diff: 'pair', out: true, ...NOCAP, v8: V124, args: ['--fn', 'c_same', ...D_OK], bodies: {
+        'before.c_same': ['c12'], 'after.c_same': ['c12'] } },
+    'x2-scan': { diff: 'pair', awk: { '-scan:1': ['fail'] }, args: ['--fn', 'f,g', ...D_OK] },
+    'x3-v136': { diff: 'pair', v8: '13.6.233.8-node.20\n', seen: false, args: ['--fn', 'f,g', ...D_OK] },
+};
+export const X_IDS = Object.keys(XCFG);
+const E = (kind, value) => ({ kind, value });
+function refused(why) {
+    const fn = (f) => [E('has', `  ${f}: NO-VERDICT -- context: ${why}`),
+        ...[': before', '[', ': SAME', ': DIFF'].map((s) => E('nopfx', `  ${f}${s}`))];
+    return { run: [E('exit', '2'), E('probes', '0'), E('bases', '1'), E('ps', '1'), E('hasn', '1|VERDICT NO-VERDICT')],
+        f: fn('f'), g: fn('g') };
+}
+const XEXPECT = {
+    'x1-out': { run: [E('exit', '0')],
+        c_same: [E('has', '  c_same: SAME -- identical (len, ctx, reg) multiset (nocell -: not read)')] },
+    'x2-scan': refused('cannot read the NoCell capability from the baseline (scan: awk exited 3)'),
+    'x3-v136': refused('NoCell capability present on V8 13.6, whose census has no NoCell op'),
+};
+
 // ---- EXPECT.tsv: run, label, kind, value  (\n in a value = a newline)
 let EXPECT = null;
 export function expectOf(rowId) {
@@ -174,7 +198,7 @@ export function expectOf(rowId) {
             }
         }
     }
-    return EXPECT[rowId] || {};
+    return EXPECT[rowId] || XEXPECT[rowId] || {};
 }
 
 // ---- the fake node + shims
@@ -317,20 +341,20 @@ export function conformOf(res, diff = false) {
     return { ok: why.length === 0, why: why.join('; ') };
 }
 
-function oneRun(script, P, cfg, args, mode) {
+function oneRun(script, P, cfg, args, mode, cap) {
     const S = join(P, 'state'), OUT = join(P, 'out');
     rmSync(join(S, 'ctr'), { recursive: true, force: true });
     rmSync(join(S, 'argv.log'), { force: true });
     rmSync(join(S, 'cwd.log'), { force: true });
     rmSync(OUT, { recursive: true, force: true });
     for (const e of readdirSync(join(P, 'tmp'))) rmSync(join(P, 'tmp', e), { recursive: true, force: true });
-    const a = args.map((x) => (x === '@D' ? DRIVER : x === '@O' ? OUT : x));
+    const a = args.map((x) => (x === '@D' ? DRIVER : x));
     // --self-test refuses --node by itself, so a row with it runs without --node: the refusal it reads must be its own
     const full = [script, ...(a.includes('--self-test') ? [] : ['--node', join(P, 'node')]), ...a];
     if (cfg.diff) {
         const DB = join(P, 'drv', 'before', 'driver.mjs'), DA = join(P, 'drv', 'after', 'driver.mjs');
         full.push('--diff');
-        if (cfg.diff === 'pair') full.push(DB, DA);
+        if (cfg.diff === 'pair') full.push(...(cfg.out ? ['--out', OUT] : []), DB, DA);
         else if (cfg.diff === 'file') full.push('--before', join(P, 'frz', 'mod.key'), '--after',
             join(P, 'w', 'mod.key'), '--driver', DB, '--out', OUT);
         else full.push('--before-ref', cfg.refs[0], '--after-ref', cfg.refs[1], '--module', 'src/mod.key', '--repo',
@@ -340,37 +364,37 @@ function oneRun(script, P, cfg, args, mode) {
         if (cfg.refuse === undefined) full.push(DRIVER);
     }
     const env = cleanEnv({ PATH: join(P, 'bin') + ':' + process.env.PATH, TMPDIR: join(P, 'tmp') });
-    const res = capSync('bash', full, { encoding: 'utf8', env, cwd: join(P, 'w'), stdio: ['ignore', 'pipe', 'pipe'] },
-        CAP,
-        `bytecode-budget.sh ctx row ${mode}`);
+    // group: a run its cap ends leaves no process of the script's behind
+    const res = capSync('bash', full, { encoding: 'utf8', env, cwd: join(P, 'w'), stdio: ['ignore', 'pipe', 'pipe'],
+        group: true }, cap, `bytecode-budget.sh ctx row ${mode}`);
     const log = join(S, 'argv.log');
     const spawns = existsSync(log) ? readFileSync(log, 'latin1').split('\n').filter(Boolean) : [];
     const clog = join(S, 'cwd.log');
     const cwds = existsSync(clog) ? readFileSync(clog, 'latin1').split('\n').filter(Boolean) : [];
     const reading = { spawns, cwds, tmpLeft: readdirSync(join(P, 'tmp')), out: existsSync(OUT) ? snapshot(OUT) : null,
-        outExists: existsSync(OUT), conform: conformOf(res, !!cfg.diff), mode };
+        conform: conformOf(res, !!cfg.diff), mode };
     return { res, reading };
 }
 
 const CACHE = new Map();
-export function runCtxRow(script, rowId) {
+export function runCtxRow(script, rowId, cap = CAP) {   // a run with another cap is neither read from CACHE nor kept
     const key = script + '|' + rowId;
-    if (CACHE.has(key)) return CACHE.get(key);
-    assert.ok(ROW_IDS.includes(rowId) || DIFF_IDS.includes(rowId), 'unknown row ' + rowId);
+    if (cap === CAP && CACHE.has(key)) return CACHE.get(key);
+    assert.ok(ROW_IDS.includes(rowId) || DIFF_IDS.includes(rowId) || X_IDS.includes(rowId), 'unknown row ' + rowId);
     const P = mkdtempSync(join(tmpdir(), 'bb-ctx-'));
     let out;
     try {
         const refuse = RF[rowId];
-        const cfg = refuse ? { refuse: true } : (CFG[rowId] || DCFG[rowId]);
+        const cfg = refuse ? { refuse: true } : (CFG[rowId] || DCFG[rowId] || XCFG[rowId]);
         setup(P, cfg);
         const args = refuse || cfg.args;
         if (cfg.pair) {
-            const off = oneRun(script, P, cfg, args.filter((x) => x !== '--context' && x !== '--slots'), 'off');
-            const on = oneRun(script, P, cfg, args, 'on');
+            const off = oneRun(script, P, cfg, args.filter((x) => x !== '--context' && x !== '--slots'), 'off', cap);
+            const on = oneRun(script, P, cfg, args, 'on', cap);
             out = { ...on, off };
-        } else out = oneRun(script, P, cfg, args, 'on');
+        } else out = oneRun(script, P, cfg, args, 'on', cap);
     } finally { rmSync(P, { recursive: true, force: true }); }
-    CACHE.set(key, out);
+    if (cap === CAP) CACHE.set(key, out);
     return out;
 }
 
@@ -460,7 +484,6 @@ export function checkLabel(rr, rowId, label) {
             case 'outhas': assert.ok(Object.hasOwn(rd.out || {}, value), tag('--out holds', value) + ctx); break;
             case 'nospawn': assert.deepEqual(rd.spawns, [], tag('no spawn', '')); break;
             case 'nostdverdict': assert.ok(!/^VERDICT /m.test(res.stdout), tag('no stdout VERDICT', '') + ctx); break;
-            case 'outabsent': assert.equal(rd.outExists, false, tag('--out DIR not made', '')); break;
             default: assert.fail('unknown EXPECT kind ' + kind);
         }
     }

@@ -8,7 +8,7 @@
 // Green on the candidate root, red on the frozen root 290f4e80 (BB_CTX_SCRIPT=<frozen root>).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -256,8 +256,9 @@ control('A7 scan check removed: bad output', '*) CTX_SCAN_BAD="scan: got \'${o//
     [red('a7-scan-bad', 'f')], [L('a7-scan-awk', 'f')]);
 
 // ---- here-string guards (bash 3.2 reads nothing when it cannot create the temporary file): a loop that reads
-// nothing must never end in REPORTED. Each test mutates one anchor (count-checked); the red leg removes the guard too.
-function mutRun(name, edits, run) {
+// nothing must never end in REPORTED. Every anchor is count-checked; the red leg also drops the guard (J9) or its
+// `$n != 0` term (ctx_lines).
+function mutRun(name, edits, run, pick = (rr) => rr.res) {
     const src = readFileSync(SCRIPT, 'utf8');
     let out = src;
     for (const [from, to] of edits) {
@@ -269,7 +270,7 @@ function mutRun(name, edits, run) {
     try {
         const p = join(dir, 'mut.sh');
         writeFileSync(p, out);
-        return runCtxRow(p, run).res;
+        return pick(runCtxRow(p, run));
     } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 const J9_DONE = 'done <<<"$c1"\n  if [[ $m == "$n" ]]; then CTX_WHY=""; fi';
@@ -285,15 +286,73 @@ test('guard: a J9 loop that reads nothing is NO-VERDICT "context records not jud
         assert.match(r.stdout, /^VERDICT REPORTED$/m);
     });
 const LN_DONE = 'done <<<"$c"\n  [[ $n != 0 && $i == "$n" ]] || exit 1';
-test('guard: a ctx_lines loop that prints nothing exits 2, no REPORTED line (red leg: guard removed reads REPORTED)',
+// the counting loop reads nothing too
+const LN_COUNT = ['n=$((n + 1)); done <<<"$c"', 'n=$((n + 1)); done </dev/null'];
+test('guard: ctx_lines with both loops reading nothing exits 2, no REPORTED line (red leg: no `$n != 0`, REPORTED)',
     OPTS_SKIP, () => {
-        const g = mutRun('ctx_lines guard', [[LN_DONE, 'done </dev/null\n  [[ $n != 0 && $i == "$n" ]] || exit 1']],
-            'a3b-noflag');
+        const g = mutRun('ctx_lines guard', [LN_COUNT,
+            [LN_DONE, 'done </dev/null\n  [[ $n != 0 && $i == "$n" ]] || exit 1']], 'a3b-noflag');
         assert.equal(g.status, 2, g.stdout + g.stderr);
         assert.ok(!/REPORTED/.test(g.stdout), g.stdout);
         assert.match(g.stderr, /^VERDICT NO-VERDICT$/m);
-        const r = mutRun('ctx_lines guard removed', [[LN_DONE, 'done </dev/null']], 'a3b-noflag');
+        const r = mutRun('ctx_lines guard without $n != 0', [LN_COUNT,
+            [LN_DONE, 'done </dev/null\n  [[ $i == "$n" ]] || exit 1']], 'a3b-noflag');
         assert.equal(r.status, 0,
-            'red leg: without the guard the empty printing loop reads REPORTED\n' + r.stdout + r.stderr);
+            'red leg: without `$n != 0` the two empty loops (i = n = 0) read REPORTED\n' + r.stdout + r.stderr);
         assert.match(r.stdout, /^VERDICT REPORTED$/m);
+    });
+
+// ---- the three X_IDS runs: a pair with --out, and the two capability refusals in diff mode
+// every judged line of stdout (two spaces, the fn, then `:` or `[`) is also a line of --out's report.txt
+const judgedOf = (res) => res.stdout.split('\n').filter((l) => /^ {2}c_same[:[]/.test(l));
+function reportCheck(rr) {
+    checkLabel(rr, 'x1-out', 'run');
+    checkLabel(rr, 'x1-out', 'c_same');
+    const judged = judgedOf(rr.res), report = ((rr.reading.out || {})['report.txt'] || '').split('\n');
+    assert.ok(judged.length >= 1, '[x1-out/report] no judged line\n' + rr.res.stdout);
+    for (const l of judged) assert.ok(report.includes(l), `[x1-out/report] report.txt lacks ${JSON.stringify(l)}`);
+}
+test('x1-out: a pair run with --out exits 0 SAME and report.txt holds every judged line (red leg: SAME line echoed)',
+    OPTS_SKIP, () => {
+        const green = runCtxRow(SCRIPT, 'x1-out');
+        reportCheck(green);
+        const SAY = 'else say "  $fn: SAME -- identical (len, ctx, reg)';
+        const mu = mutRun('x1-out echo', [[SAY, SAY.replace('say', 'echo')]], 'x1-out', (rr) => rr);
+        // stdout is the same but for the temp dir names: only report.txt lost the line
+        const flat = (s) => s.replace(/bb-ctx-[A-Za-z0-9]{6}/g, 'bb-ctx-P');
+        assert.equal(flat(mu.res.stdout), flat(green.res.stdout));
+        assert.throws(() => reportCheck(mu), (e) => e.message.includes(
+            '[x1-out/report] report.txt lacks "  c_same: SAME -- identical (len, ctx, reg) multiset'));
+    });
+const xCheck = (script, id) => { for (const l of ['run', 'f', 'g']) checkLabel(runCtxRow(script, id), id, l); };
+// red legs: a DIFF-MODE-ONLY defect, so the report row of the same text stays green
+control('x2-scan: a failed NoCell scan refuses a diff run too (ctx_ready skips CTX_SCAN_BAD in diff mode only)',
+    '[[ -z "$CTX_SCAN_BAD" ]] ||', '[[ $DIFFMODE == 1 || -z "$CTX_SCAN_BAD" ]] ||', [red('x2-scan', 'f')],
+    [() => xCheck(SCRIPT, 'x2-scan'), L('a7-scan-awk', 'f')]);
+control('x3-v136: the capability on V8 13.6 refuses a diff run too (ctx_ready skips CTX_BAD in diff mode only)',
+    '[[ -z "$CTX_BAD" ]] ||', '[[ $DIFFMODE == 1 || -z "$CTX_BAD" ]] ||', [red('x3-v136', 'f')],
+    [() => xCheck(SCRIPT, 'x3-v136'), L('a7-v136', 'f')]);
+
+// ---- the row cap ends the whole process group (B8113)
+test('row cap: a run the cap ends leaves no process of its group (the sleep the root started is gone)', OPTS_SKIP,
+    async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'bb-ctxg-'));
+        let pid = 0;
+        const alive = () => {
+            try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'ESRCH') return false; throw e; }
+        };
+        try {
+            const p = join(dir, 'root.sh');
+            writeFileSync(p, '#!/bin/bash\nsleep 20 &\necho $! >"$0.pid"\nwait\n');
+            let err;
+            try { runCtxRow(p, 'rf1', 5000); } catch (e) { err = e; }
+            if (existsSync(p + '.pid')) pid = Number(readFileSync(p + '.pid', 'utf8'));
+            assert.match(String(err && err.message), /timed out after 5000 ms/);
+            assert.ok(pid > 1, 'the planted root wrote no pid');
+            for (let i = 0; i < 60 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+            assert.ok(!alive(), `the sleep (pid ${pid}) is still alive 3 s after the cap ended its root`);
+        } finally {
+            if (pid > 1 && alive()) process.kill(pid, 'SIGKILL');
+            rmSync(dir, { recursive: true, force: true });
+        }
     });

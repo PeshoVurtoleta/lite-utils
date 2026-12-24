@@ -17,7 +17,7 @@ import { capSync } from './spawn-cap.mjs';
 import { MUTANT_M7 } from './bytecode-budget-parity-m7.mjs';
 import {
     mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, readdirSync, mkdirSync, cpSync, copyFileSync,
-    existsSync, lstatSync, realpathSync, symlinkSync, linkSync, renameSync,
+    existsSync, lstatSync, realpathSync, symlinkSync, linkSync, renameSync, readlinkSync, unlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -216,7 +216,7 @@ function nogit() {
     return d;
 }
 // listing of a dir: one line per path (type, mode (octal, & 0o7777: a chmod-only write shows), sha8 of every readable
-// regular file, name)
+// regular file and of a link's target text, name)
 function lst(dir) {
     const out = [];
     const walk = (abs, rel) => {
@@ -227,6 +227,7 @@ function lst(dir) {
         if (t === 'f') {
             try { h = sha8(readFileSync(abs)); } catch { h = '-'; }
         }
+        if (t === 'l') { try { h = sha8(Buffer.from(readlinkSync(abs))); } catch { h = '-'; } }
         out.push(`${t} ${(st.mode & 0o7777).toString(8)} ${h} ${rel}`);
         if (t !== 'd') return;
         let names;
@@ -859,8 +860,8 @@ test('parity mutant M3 (F:1296) --runs `in [2, 20]` -> `in [2, 21]`: exactly one
     }
     t.diagnostic(`M3 moved rows: ${red.join('; ') || 'none'}`);
     assert.deepEqual(red, ['c037 stderr']);
-    const r37 = ROWS.find((r) => r.id === 'c037');
-    assert.equal(compare(runKept(FZ, 'frozen', r37), runKept(NEW(), 'new', r37)), '', 'c037: revert check');
+    const r37 = ROWS.find((r) => r.id === 'c037'), o37 = rowOf(r37);
+    assert.equal(compare(runKept(FZ, 'frozen', o37), runKept(NEW(), 'new', o37)), '', 'c037: revert check');
 });
 // M4-M6 (A3): self-test mutants on the plain mode; countLineRule must return the named problem
 const SELF_PLAIN = { id: 'self-plain', args: ['--self-test'] };
@@ -1002,9 +1003,22 @@ test('parity harness: must-fail control, the same check is red without the G() o
         t.skip(why);
         return;
     }
-    t.diagnostic(`${gv}: default-option child argv: ${kids[0]}`);
+    t.diagnostic(`${gv}: child argv without the G() options (autoDetach off): ${kids[0]}`);
     for (const ln of maintChildren.lines) t.diagnostic(`trace: ${ln}`);   // child_start / child_exit / its own cmd_name
     assert.throws(() => noMaintChild(kids), /a fixture commit started a maintenance \/ gc child/);
+});
+
+// ---- the listing itself: a link is listed with the hash of its target text
+test('parity harness: lst() tells a re-pointed link from the old one (same name, same mode)', { skip }, () => {
+    const d = mkdtempSync(join(tmpdir(), 'bb-lst-'));
+    try {
+        symlinkSync('one', join(d, 'link'));
+        const a = lst(d);
+        assert.equal(lst(d), a, 'the unchanged tree lists the same twice');
+        unlinkSync(join(d, 'link'));
+        symlinkSync('two', join(d, 'link'));
+        assert.notEqual(lst(d), a, 'a re-pointed link must change the listing');
+    } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
 // ---- retention: P removed (existsSync on the known path, never a scan of the shared tmpdir)
