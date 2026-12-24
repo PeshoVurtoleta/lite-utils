@@ -40,6 +40,20 @@
 #                 (Reflect.deleteProperty, splice, non-target user helper, a node: or other non-file-path
 #                 frame) changed while attributed sites looked SAME.
 #
+# Names: V8 prints a property key, a function name and a script name raw on stdout, so a name can hold text in V8's
+#   own trace form. A run where that is seen is NO-VERDICT "unreadable shape trace" for EVERY fn. On stdout: trace
+#   text that does not start at the start of its line; a line with two frame brackets or two `+<offset> at `; an
+#   elements line without its whole ` for ` / ` from ` / ` to ` end; a line with no V8 head that ends as a V8 line
+#   does. In the map log: a property key with a line break and trace text after it; a script name with a line break;
+#   a function named '<fn>; a function name that reads as <fn> and a script path (V8 logs name and path in one
+#   field); a code-source-info row that does not follow its code-creation row (a function name stands raw in the
+#   log and can add rows of its own). The same refusal meets a driver whose own line break cuts a V8 line, whose
+#   output ends as one or stands before one without a line break, and a path that holds such text (`/c+11 at home/`).
+# Not detected: text the driver itself prints in V8's form, whole lines from the start of a line; some driver text with
+#   no line break inside a V8 line; a wrong owner in an UNATTR line when a function name holds ` /` or ` node:`; a name
+#   that completes V8's own lines on both sides of its line break and that the map log does not show; names inside a
+#   WebAssembly module.
+#
 # Classes: a ReplaceDescriptors map line is MAP_REPLACE for every reason, target and non-target, except
 #   a reason-MapCreate line whose (owner, source site) has exactly 1 hit in a run: it is not counted
 #   (the literal-map cache fill; execution evidence is kept); >= 2 hits count.
@@ -273,6 +287,26 @@ function norm_esc_str(raw,   i, n, ch, nx, v, b0, b1, b2, b3, cp, hi, lo, out) {
     }
   }
   return out
+}
+
+# L1: a log field as stdout shows it (a name is escaped in the log and raw on stdout, a two-byte character by its low
+# byte only); an unprintable byte reads "?"
+function low_text(s,   i, c, v, out) {
+  out = ""
+  while ((i = index(s, "\\")) > 0) {
+    out = out substr(s, 1, i - 1); c = substr(s, i + 1, 1)
+    if (c == "n") { out = out "\n"; s = substr(s, i + 2) }
+    else if (c == "\\") { out = out "\\"; s = substr(s, i + 2) }
+    else if (c == "x" && (v = hex2(substr(s, i + 2, 2))) >= 0) { out = out ((v in CHR) ? CHR[v] : "?"); s = substr(s, i + 4) }
+    else if (c == "u" && (v = hex4(substr(s, i + 2, 4))) >= 0) { v = v % 256; out = out ((v in CHR) ? CHR[v] : "?"); s = substr(s, i + 6) }
+    else { out = out "\\"; s = substr(s, i + 1) }
+  }
+  return out s
+}
+# L1: a line break and then a trace head inside one name: stdout shows two whole lines, only the log can tell
+function forged(s) {
+  s = low_text(s)
+  return (index(s, "\n[generalizing]") > 0 || index(s, "\n[reconfiguring]") > 0 || index(s, "\nelements transition ") > 0)
 }
 
 # Sequential unescape of script-source per V8 csvparser.mjs rules (Q-CW-OFFSETS (a)):
@@ -1313,6 +1347,8 @@ BEGIN {
   for (i in t) MT[t[i]] = 1
 }
 $1 == "map-details" {
+  # L1m: a key with no map row of its own (a class prototype method) stands only here, escaped twice
+  if (index($0, "\\\\") > 0 && $0 ~ /\\\\(n|x0[aA]|u[0-9a-fA-F][0-9a-fA-F]0[aA])/ && forged(low_text($0))) { failx("a name holds a line break and trace text"); next }
   if (NF >= 4 && $3 ~ /^0x[0-9a-fA-F]+$/) {
     if (match($0, /elements kind: [A-Z0-9_]+/)) {
       map_ek[$3] = substr($0, RSTART + 15, RLENGTH - 15)
@@ -1337,6 +1373,9 @@ $1 == "code-creation" {
     failx("JS code-creation does not parse (" safe($2) ")")
     next
   }
+  csi_a = $5; csi_n = NR; csi_f = ""   # L5, L2: judged at the code-source-info row
+  # L4: stdout prints *\047<fn> both for optimized <fn> (marker *\047) and for optimized \047<fn> (marker *)
+  if ($2 == "JS" && substr($7, 1, 1) == "\047" && (f = owner(substr($7, 2))) != "") { failx("a function is named \047" f); next }
   BASE = ""; SCR = ""
   f = ($2 == "JS" ? owner($7) : "")
   if (f != "") {
@@ -1345,6 +1384,7 @@ $1 == "code-creation" {
     floc = substr($7, length(f) + 2)
     if (!((f, floc) in loc_idx)) { loc_idx[f, floc] = ++LN[f]; locs[f, LN[f]] = floc }
     cc_f[++n_cc] = f; cc_addr[n_cc] = $5; cc_li[n_cc] = loc_idx[f, floc]; last_cc = n_cc
+    csi_u = floc; csi_f = f
   }
   add_code(hex($5), $6 + 0, f, BASE, SCR, js_owner_tag($2, $7))
   next
@@ -1379,6 +1419,7 @@ $1 == "map" {
   if ($6 !~ /^0x[0-9a-fA-F]+$/ || length($6) > 15 || $7 !~ /^-?[0-9]+$/ || $8 !~ /^-?[0-9]+$/) {
     failx("map line does not parse"); next
   }
+  if (index($10, "\\") > 0 && forged($10)) { failx("a name holds a line break and trace text"); next }   # L1
   p = hex($6)
   h = 0
   if (p != 0) {
@@ -1461,26 +1502,44 @@ $1 == "map" {
 $1 == "v8-version" { V8K = (NR == 1 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/) ? ($2 "." $3) : "?"; next }
 $1 == "script-source" {
   last_cc = 0
+  if (csi_n == NR - 1) csi_n = NR   # L5
   if (NF != 4 || $2 !~ /^[0-9]+$/) { failx("script-source does not parse"); next }
-  if (substr($3, 1, 5) == "node:") next   # a node: script never holds a target: not stored
   u_norm = norm_esc_str($3)
+  if (index(u_norm, "\n") > 0) { failx("a script name holds a line break"); next }   # L3
+  sc_url[$2] = u_norm   # L2 needs the node: urls too
+  if (substr($3, 1, 5) == "node:") next   # a node: script never holds a target: not stored
   # Blocker 4: conflicting duplicate script-source rows for one sid
   if (($2 in ss_seen) && (ss_raw[$2] != $4 || ss_url[$2] != u_norm)) { failx("conflicting script-source rows for sid " $2); next }
   ss_url[$2] = u_norm; ss_raw[$2] = $4; ss_seen[$2] = 1
   next
 }
+# L2: code-creation $7 is "<name> <script>:L:C", so a function NAMED "<fn> /a" reads as <fn>. The script url tells: what
+# follows <fn> then ends with a space and the url, or the url is no path (eval, new Function: "<unknown>").
+# Any other mismatch is left alone (CW40, CW43). csi_f, not last_cc: the first function of a script is logged before its
+# script-source row
 # Blocker 3: accept code-source-info ONLY when directly tied to last_cc (the target code-creation just before it)
 $1 == "code-source-info" {
+  if (csi_f != "" && csi_n == NR - 1 && $2 == csi_a && ($3 in sc_url)) {
+    u_tail = " " sc_url[$3]; sub(/:[0-9]+:[0-9]+$/, "", csi_u); u_norm = norm_esc_str(csi_u)
+    if ((length(u_norm) >= length(u_tail) && substr(u_norm, length(u_norm) - length(u_tail) + 1) == u_tail) || (substr(u_tail, 2, 1) != "/" && substr(u_tail, 2, 8) != "file:///")) {
+      failx("a function name looks like " csi_f " and a script path"); next
+    }
+  }
   if (last_cc > 0 && $2 == cc_addr[last_cc]) {
     if (NF < 5 || $3 !~ /^[0-9]+$/ || $4 !~ /^[0-9]+$/ || $5 !~ /^[0-9]+$/) { failx("code-source-info does not parse"); next }
     if (!cc_has_csi[last_cc]) {
       cc_has_csi[last_cc] = 1; cc_sid[last_cc] = $3; cc_s[last_cc] = $4 + 0; cc_e[last_cc] = $5 + 0
     } else if (cc_sid[last_cc] != $3 || cc_s[last_cc] != $4 + 0 || cc_e[last_cc] != $5 + 0) {
-      failx("conflicting code-source-info rows for " $2)
+      failx("conflicting code-source-info rows for " $2); next
     }
   }
+  # L5: a function name stands raw in $7, so it can close its own row and add whole rows (a compile of <fn>). V8 writes this
+  # row directly after its code-creation, and the row of the real function still comes after the added ones
+  if (csi_n != NR - 1 || $2 != csi_a) failx("code-source-info does not follow its code-creation")
   next
 }
+# L5: V8 can write heap rows in between; a name never ends in a whole one, V8 adds the script and the address to it
+$1 == "new" || $1 == "delete" { if (csi_n == NR - 1 && $0 ~ /^(new|delete),[A-Za-z]+,0x[0-9a-fA-F]+(,[0-9]+)?$/) csi_n = NR; next }
 $1 in EV { next }
 { failx("unknown event " safe($1)) }
 END {
@@ -1523,10 +1582,30 @@ function strip_frame(fr,   s) {
   s = fr
   sub(/\+[0-9]+$/, "", s)
   sub(/^new /, "", s)
-  sub(/^o/, "", s)
-  sub(/^[~^+*]/, "", s)
-  sub(/^\047/, "", s)
+  # S2: V8 writes o only before + / * and \047 only after them; anywhere else they belong to the name
+  if (!sub(/^[~^]/, "", s)) sub(/^o?[+*]\047?/, "", s)
   return s
+}
+function split_at(s, why,   a) {
+  # S1: "<frame>+<offset> at <script>" -> FR, LOC. V8 writes "+<offset> at " once: a second one is part of a name, and
+  # nothing tells which. With none, the first " at " as before
+  if (match(s, /\+[0-9]+ at /)) {
+    a = RSTART + RLENGTH - 4
+    if (substr(s, a + 4) ~ /\+[0-9]+ at /) { failx("frame text with two offsets"); return 0 }
+  } else {
+    a = index(s, " at ")
+    if (a <= 1) { failx(why); return 0 }
+  }
+  FR = substr(s, 1, a - 1); LOC = substr(s, a + 4)
+  return 1
+}
+function v8_pos(line, re, pos,   p) {
+  # S1a: the frame starts right after V8 own reason text (re), not at the rightmost bracket: a function name can hold
+  # one. Two such texts -> X (-1); none -> pos as found
+  if (!match(line, re)) return pos
+  p = RSTART + RLENGTH
+  if (substr(line, p) ~ re) { failx("two frame brackets in one line"); return -1 }
+  return p - 2
 }
 function norm_gen(p) {
   gsub(/Class\(0x[0-9a-fA-F]+\)/, "Class(0xADDR)", p)
@@ -1604,8 +1683,13 @@ function record_e(fn, kind, full_loc, detail, fr,   sk, ok, b) {
 BEGIN {
   NF_N = split(fns, FNS, ",")
   NX = 0; NE = 0; NUE = 0; NO = 0
+  # what V8 writes right before the frame of a [generalizing] / [reconfiguring] line, its "[" included
+  RE_G = "\\((uninitialized field|field type generalization|\\+[0-9]+ maps)\\) \\["
+  RE_R = ": (kData|ACCESSORS), attrs: \\[[A-Z_]*\\] \\["
 }
 { sub(/\r$/, "") }
+# S3a: trace text behind other text on one line: a V8 line glued to driver output, or part of a name
+substr($0, 2) ~ /\[generalizing\]|\[reconfiguring\]|elements transition \[/ { failx("trace text not at line start"); next }
 /^elements transition / {
   if (index($0, "\t") > 0) { failx("elements transition line contains TAB"); next }
   line = $0
@@ -1621,12 +1705,12 @@ BEGIN {
     if (substr(rest, i, 7) == " for 0x" && substr(rest, i + 7) ~ /^[0-9a-fA-F]+ </) { forp = i; break }
   }
   if (forp <= 1) { failx("malformed elements transition (missing for 0x)"); next }
+  # S4: a line cut inside the constructor name
+  if (substr(rest, forp) !~ /^ for 0x[0-9a-fA-F]+ <.*> from 0x[0-9a-fA-F]+ <.*> to 0x[0-9a-fA-F]+ <.*>$/) { failx("malformed elements transition (tail)"); next }
   fr_loc = substr(rest, 1, forp - 1)
 
-  atp = index(fr_loc, " at ")
-  if (atp <= 1) { failx("malformed elements transition (missing at)"); next }
-  fr = substr(fr_loc, 1, atp - 1)
-  loc = substr(fr_loc, atp + 4)
+  if (!split_at(fr_loc, "malformed elements transition (missing at)")) next
+  fr = FR; loc = LOC
 
   if (loc == "<unknown>:<unknown>" || loc == "<unknown>") {
     bfr = strip_frame(fr)
@@ -1655,6 +1739,8 @@ BEGIN {
   if (pos == 0) for (i = length(line) - 1; i >= 15; i--) {
     if (substr(line, i, 2) == " [") { pos = i; break }
   }
+  pos = v8_pos(line, RE_G, pos)
+  if (pos < 0) next
   if (pos == 0) { failx("malformed generalizing line (missing frame bracket)"); next }
   payload = substr(line, 15, pos - 15)
   sub(/^ +/, "", payload)
@@ -1668,10 +1754,8 @@ BEGIN {
     if (!noop) UE_LIST[++NUE] = "GEN\t<runtime>\t" core
     next
   }
-  atp = index(bracket, " at ")
-  if (atp <= 1) { failx("malformed generalizing frame (missing at)"); next }
-  fr = substr(bracket, 1, atp - 1)
-  loc = substr(bracket, atp + 4)
+  if (!split_at(bracket, "malformed generalizing frame (missing at)")) next
+  fr = FR; loc = LOC
 
   if (loc == "<unknown>:<unknown>" || loc == "<unknown>") {
     if (!noop) {
@@ -1709,17 +1793,16 @@ BEGIN {
   if (index($0, "\t") > 0) { failx("reconfiguring line contains TAB"); next }
   line = $0
   if (substr(line, length(line), 1) != "]") { failx("malformed reconfiguring line (no trailing ])"); next }
-  pos = frame_pos(line, "] [", 16)
+  pos = v8_pos(line, RE_R, frame_pos(line, "] [", 16))
+  if (pos < 0) next
   if (pos == 0) { failx("malformed reconfiguring line (missing frame bracket)"); next }
   core = substr(line, 16, pos - 16)
   gsub(/\{symbol 0x[0-9a-fA-F]+\}/, "{symbol 0xADDR}", core)
   if (core !~ /: (kData|ACCESSORS), attrs: \[[A-Z_]*\]$/) { failx("malformed reconfiguring line (payload)"); next }
   bracket = substr(line, pos + 2, length(line) - pos - 2)
   if (bracket == "") { UE_LIST[++NUE] = "RECONF\t<runtime>\t" core; next }
-  atp = index(bracket, " at ")
-  if (atp <= 1) { failx("malformed reconfiguring frame (missing at)"); next }
-  fr = substr(bracket, 1, atp - 1)
-  loc = substr(bracket, atp + 4)
+  if (!split_at(bracket, "malformed reconfiguring frame (missing at)")) next
+  fr = FR; loc = LOC
   if (loc == "<unknown>:<unknown>" || loc == "<unknown>") {
     bfr = strip_frame(fr)
     if (bfr == "") bfr = fr
@@ -1735,6 +1818,8 @@ BEGIN {
   else UE_LIST[++NUE] = "RECONF\tuser:" fn "\t" core
   next
 }
+# S3b: a line with no head that ends as one of the three V8 lines does: the rest of a line a name (or the driver) broke
+$0 ~ (RE_G ".*\\]$") || $0 ~ (RE_R ".*\\]$") || /\+[0-9]+ at .*:([0-9]+|<unknown>)\]$/ || / from 0x[0-9a-fA-F]+ <.*> to 0x[0-9a-fA-F]+ <.*>$/ { failx("the rest of a broken trace line") }
 END {
   for (i = 1; i <= NF_N; i++) {
     f = FNS[i]
@@ -3184,8 +3269,8 @@ code-creation,JS,10,110,0x2000,40,C file:///w/p1.js:1:11,0x9002,~
 code-source-info,0x2000,30,10,15,C0O10'
   check 'CWN7 code-source-info pairing: a csi row after a code-move, a non-target code-creation or a script-source row is not paired -> csi missing' \
     "$(cwrec C "$CWV"$'\n'"$CWS"$'\n'"$CWC1"$'\n''code-move,0x1000,0x5000'$'\n'"$CWI1"$'\n'"$CWT")#$(cwrec C "$CWV"$'\n'"$CWS"$'\n'"$CWC1"$'\n''code-creation,JS,10,105,0x3000,20,other file:///w/p.mjs:5:1,0x9003,~'$'\n'"$CWI1"$'\n'"$CWT")#$(cwrec C "$CWV"$'\n'"$CWS"$'\n'"$CWC1"$'\n''script-source,31,file:///w/q.mjs,let z = 1;'$'\n'"$CWI1"$'\n'"$CWT")" \
-    'K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;#K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;#K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;'
-  cwc 'CWN8 a code-source-info row for another address right after the target code-creation is not paired -> csi missing' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;' \
+    'K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;X code-source-info does not follow its code-creation at log line 5;#K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;X code-source-info does not follow its code-creation at log line 5;#K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;'
+  cwc 'CWN8 a code-source-info row for another address right after the target code-creation is not paired -> csi missing' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/p.mjs:1:1;X code-source-info does not follow its code-creation at log line 4;' \
     "$CWS"$'\n'"$CWC1"$'\n''code-source-info,0x1111,30,0,0,C0O0'$'\n'"$CWT"
   cwc 'CWN9 a non-printable byte in a reason (a raw 0x01 in the script url) prints as ? (one printable A record)' 'C' 'K C;A C|class-window: csi: missing code-source-info span for location file:///w/a?b.mjs:1:1;' \
     "script-source,30,file:///w/a"$'\001'"b.mjs,class C { x = 1; }"$'\n'"code-creation,JS,10,100,0x1000,30,C file:///w/a"$'\001'"b.mjs:1:1,0x9001,~"$'\n'"code-creation,JS,10,110,0x2000,40,C file:///w/a"$'\001'"b.mjs:1:11,0x9002,~"$'\n''code-source-info,0x2000,30,10,15,C0O10'
@@ -3809,6 +3894,36 @@ code-creation,JS,10,100,0x1000,30,C file:///w/e.mjs:1:1,0x9001,~
 code-source-info,0x1000,30,0,0,C0O0
 code-creation,JS,10,110,0x2000,40,C file:///w/e.mjs:1:11,0x9002,~
 code-source-info,0x2000,30,10,15,C0O10'
+
+  # --- Tests 315-319 (sd-names): a name in V8's own trace form is refused or read whole, never taken for a target. NT: a real
+  # target frame; ND: another function's script; NG / NR: a [generalizing] / [reconfiguring] head; NE: the elements kinds
+  local NT='~target+1 at file:///w/f.mjs:1' ND='file:///w/d.mjs' NU=' (uninitialized field) [' NL NQ o m
+  local NG='[generalizing]x:s{Any;const}->d{Any;const}' NR='[reconfiguring]x: kData, attrs: [WEC] ['
+  local NE='elements transition [PACKED_SMI_ELEMENTS -> PACKED_DOUBLE_ELEMENTS]' NJ=' for 0x4 <JSArray[3]>' NZ=' from 0x5 <FixedArray[3]> to 0x6 <FixedDoubleArray[3]>'
+  check "sd-names S1 SHAPE_STDOUT_AWK: a function name with +N at -> X two offsets (GEN / elements); with ) [~target or ] [~target -> UE whole name; with V8's reason text and a bracket -> X two frame brackets (GEN / RECONF); the plain line -> E" \
+    "$(srec target "$NG$NU$NT]")#$(srec target "$NG$NU~target+5 at /a:3 z+12 at $ND:5]")#$(srec target "$NE in ~target+5 at /a:3 z+12 at $ND:5$NJ$NZ")#$(srec target "$NG$NU~f) [~target+12 at $ND:5]")#$(srec target "$NR~f] [~target+12 at $ND:5]")#$(srec target "$NG$NU~f$NU~target+12 at $ND:5]")#$(srec target "[reconfiguring]a: kData, attrs: [W] [b: kData, attrs: [WEC] [$NT]")" \
+    "E target|GEN|f.mjs:1|x:s{Any;const}->d{Any;const}|1;#X frame text with two offsets at out line 1;#X frame text with two offsets at out line 1;#UE GEN|user:f) [~target|x:s{Any;const}->d{Any;const};#UE RECONF|user:f] [~target|x: kData, attrs: [WEC];#X two frame brackets in one line at out line 1;#X two frame brackets in one line at out line 1;"
+
+  o=""; for m in '~' 'new ~' '' '~look at me ' "~'" 'o' "*'" 'o*'; do o="$o$(srec target "$NG$NU${m}target+5 at $ND:3]")#"; done
+  check "sd-names S2 SHAPE_STDOUT_AWK: ~ / new ~ / no marker / *' / o* before target -> E; look at me target, 'target and otarget are their own names -> UE; the builtin of keeps its o" \
+    "$o$(srec target "$NE in of+33 at <unknown>:<unknown>$NJ$NZ")" \
+    "E target|GEN|d.mjs:3|x:s{Any;const}->d{Any;const}|1;#E target|GEN|d.mjs:3|x:s{Any;const}->d{Any;const}|1;#E target|GEN|d.mjs:3|x:s{Any;const}->d{Any;const}|1;#UE GEN|user:look at me target|x:s{Any;const}->d{Any;const};#UE GEN|user:'target|x:s{Any;const}->d{Any;const};#UE GEN|user:otarget|x:s{Any;const}->d{Any;const};#E target|GEN|d.mjs:opt|x:s{Any;const}->d{Any;const}|1;O target|GEN|x:s{Any;const}->d{Any;const};#E target|GEN|d.mjs:opt|x:s{Any;const}->d{Any;const}|1;O target|GEN|x:s{Any;const}->d{Any;const};#UE ELEM|of|PACKED_SMI_ELEMENTS -> PACKED_DOUBLE_ELEMENTS;"
+
+  o=""; for m in "hi$NG$NU$NT]" "hi$NR$NT]" "hi$NE in $NT$NJ$NZ" "$NG$NU$NT]$nl"'z:d{Any;const}->t{Any;const} (+2 maps) []' 'z: ACCESSORS, attrs: [] []' 'b+12 at <unknown>:<unknown>]' "z>$NZ" "$NE in ~target+9 at $ND:5 for 0x4 <Foo${nl}z map = 0x9>$NZ"; do o="$o$(srec target "$m")#"; done
+  check "sd-names S3 / S4 SHAPE_STDOUT_AWK: trace text behind other text on a line, the rest of a broken GEN / RECONF / frame / elements line, an elements line cut in the constructor name -> X; ordinary driver lines -> nothing" \
+    "$o$(srec target "hello${nl}ready at 12:30]${nl}[ 1, 2 ]${nl}    at foo (file:///w/a.mjs:3:5)${nl}moved from 0x1 to 0x2${nl}12 +5 at noon")" \
+    "X trace text not at line start at out line 1;#X trace text not at line start at out line 1;#X trace text not at line start at out line 1;#E target|GEN|f.mjs:1|x:s{Any;const}->d{Any;const}|1;X the rest of a broken trace line at out line 2;#X the rest of a broken trace line at out line 1;#X the rest of a broken trace line at out line 1;#X the rest of a broken trace line at out line 1;#X malformed elements transition (tail) at out line 1 (+1 more X line(s));#"
+
+  NL="$CWV"$'\n'"code-creation,JS,10,200,0x1000,64,target $ND:5:1,0x9001,~"; NQ='map,Transition,310,0x701,0x702,0x1010,5,3,,'
+  o=""; for m in 'x\n[generalizing]z' 'x\x0a[reconfiguring]z' 'x\nelements transition [A' 'x\u010A[generalizing]z' 'x\n\u015bgeneralizing]z' 'a\nb' 'x[generalizing]z' 'x\\n[generalizing]z'; do o="$o$(mrec target "$NL$nl$NQ$m")#"; done
+  check "sd-names L1 MAP_AWK: a property key with a line break and trace text after it, in a map row (a two-byte character counts by its low byte) or only in map-details -> X; a line break alone, trace text alone, a backslash and an n -> readable" \
+    "$o$(mrec target "$NL$nl"'map-details,300,0x702,a\n - elements kind: HOLEY_ELEMENTS\n [0]: #x\\x0a[generalizing]z (const')#$(mrec target "$NL$nl"'map-details,300,0x702,a\n - elements kind: HOLEY_ELEMENTS\n [0]: #x\\x0ay')" \
+    "K target;X a name holds a line break and trace text at log line 3;#K target;X a name holds a line break and trace text at log line 3;#K target;X a name holds a line break and trace text at log line 3;#K target;X a name holds a line break and trace text at log line 3;#K target;X a name holds a line break and trace text at log line 3;#K target;R target;T target|1;N target;#K target;R target;T target|1;N target;#K target;R target;T target|1;N target;#K target;X a name holds a line break and trace text at log line 3;#K target;"
+
+  NQ="script-source,20,$ND,s"; m='code-creation,JS,10,210,0x2000,64,target '; o='code-source-info,0x2000,20,0,9,C0O0'
+  check "sd-names L2 - L5 MAP_AWK: a function named target /a/b (its script-source row before or after it, a node: script and new Function code too), a script name with a line break, a function named 'target, a code-source-info row away from its code-creation -> X; the script's own url, 'other, a heap row between the two -> readable" \
+    "$(mrec target "$CWV$nl$NQ$nl${m}/a/b $ND:9:3,0x9002,*$nl$o")#$(mrec target "$CWV$nl${m}/a/b $ND:9:3,0x9002,*$nl$NQ$nl$o")#$(mrec target "$CWV${nl}script-source,20,node:x,s$nl${m}/a/b node:x:9:3,0x9002,*$nl$o")#$(mrec target "$CWV${nl}script-source,20,<unknown>,s$nl${m}/a/b :9:3,0x9002,*$nl$o")#$(mrec target "$CWV$nl$NQ$nl$m$ND:9:3,0x9002,*$nl$o")#$(mrec target "$CWV$nl"'script-source,20,/w/a\nb.js,s')#$(mrec target "$NL${nl}code-creation,JS,10,210,0x2000,64,'target $ND:9:1,0x9002,~")#$(mrec target "$NL${nl}code-creation,JS,10,210,0x2000,64,'other $ND:9:1,0x9002,~")#$(mrec target "$CWV${nl}code-creation,JS,10,210,0x2000,64,q /w/f.mjs:9:1,0x9002,~$nl${m/0x2000/0x10}/w/f.mjs:1:1,0x9,*${nl}new,z $ND:9:9,0x9002,~$nl$o")#$(mrec target "$CWV$nl$m$ND:9:3,0x9002,*${nl}new,MemoryChunk,0x1f00,262144$nl$o")" \
+    "K target;R target;X a function name looks like target and a script path at log line 4;#K target;R target;X a function name looks like target and a script path at log line 4;#K target;R target;X a function name looks like target and a script path at log line 4;#K target;R target;X a function name looks like target and a script path at log line 4;#K target;R target;#X a script name holds a line break at log line 2;#K target;X a function is named 'target at log line 3;#K target;#K target;R target;X code-source-info does not follow its code-creation at log line 5;#K target;R target;"
 
   echo
   if [[ $fails -eq 0 ]]; then

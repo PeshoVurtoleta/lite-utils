@@ -291,11 +291,12 @@ generalizations, as multisets)? Attributed per function; unattributed instabilit
   `lnk/sub/..` is not checked: not a security boundary), a symlink or hard-linked `DIR/report.txt`, a
   non-empty `DIR/raw`, a driver that is `DIR/report.txt`, and an empty `--fn` are refused before any spawn.
 - No `@@LITE-MARK` window is used or needed; the driver runs whole.
-- Tier: `--self-test` is DETERMINISTIC (314 rows, a fake node, no real node; rows 41-44 replay captured excerpts of
+- Tier: `--self-test` is DETERMINISTIC (319 rows, a fake node, no real node; rows 41-44 replay captured excerpts of
   real node 22 / 24 / 26 / 27 and expect DIFF with the removed map record named, Point SAME; rows 45-53 are the
   audit-fix rows, row 54 the interpreted key set, rows 55-58 MapCreate single-hit and map-move, rows 59-314
   the class-window rows added in 1.3.1: CW<n> 59-226 and 238-271, CWN1-CWN11 227-237 with row 237 from a real node
-  26.3.1 log, CWA 272-311 = 40 canned logs with pinned outcomes, CWB1-CWB3 312-314). A shape-diff verdict on a
+  26.3.1 log, CWA 272-311 = 40 canned logs with pinned outcomes, CWB1-CWB3 312-314,
+  names in V8's own trace form 315-319). A shape-diff verdict on a
   real node is REPORTED only (no statistical gate). REPORTED: shape-probe run 45521613713 on b07e739 (run-probes.sh against the research prototype, not the shipped
   root), 27 / 27 ok on
   11 / 11 runs (ubuntu node 22 / 24 / 26 x default GNU Awk 5.3.2 / gawk / mawk 1.3.4; macOS node 26 x BSD awk / gawk;
@@ -697,7 +698,7 @@ above) and only the ic-diff one has an id.
   - A constructor field add, or a push that moves the elements kind, reads SAME / NO-VERDICT in default mode: use
     `--include-transitions`. A deopt loop with no shape event reads SAME (use deopt-diff).
   - The GEN key includes the `(+N maps)` count, so a changed count alone reads DIFF.
-  - A directory name that looks like a frame bracket (`a) [x+1 at y/`) can still be mis-split (documented, not fixed).
+  - A directory name that holds V8's frame text (`a) [x+1 at y/`) reads NO-VERDICT once a trace line names it (#258).
 - #160: code-size-diff: Maglev code size is not repeatable run to run for some real functions (REPORTED: one build, node
   v26.8.2 / v26.3.1); the null control reads NO-VERDICT and names the tier (`try --tiers <R>` lists the tiers that
   repeated). #159: a DIFF means the machine code changed, not that the source did.
@@ -736,9 +737,12 @@ above) and only the ic-diff one has an id.
   is not a no-op; a target `[reconfiguring]` line is a RECONF verdict record). A back-pointer-less attribute
   reconfigure normalizes (MAP_NORMALIZE, NO-VERDICT, fail-closed); that path is UNVERIFIED.
 - Driver output is trusted (#72 B1b, #92 b): a driver can write lines that look like trace or marker output.
-- V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget and deopt-diff
-  refuse such names, with the limits in their sections (#251, #253); inlining-budget-diff and shape-diff do not check
-  for them yet (#253).
+- V8 prints function names raw, so a name with a line break in it can forge a trace line: bytecode-budget, deopt-diff
+  and shape-diff refuse such names, with the limits `-h` names (#251, #253, #258); inlining-budget-diff does not
+  check for them yet (#253).
+- `shape-diff` names: a property key, function or script name in V8's own trace form reads `NO-VERDICT` for every
+  function; not detected: names inside a WebAssembly module, text the driver itself prints in V8's form (`-h`, Names;
+  #258).
 - ic-diff and code-size-diff also count a function whose name starts with the --fn name, a space and a slash: with
   `--fn get`, a route handler named `get /users` is read as `get`, so the verdict or the size can be wrong.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only

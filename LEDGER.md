@@ -1321,6 +1321,37 @@ removed. Rule: a must-fail case is checked by the old VERDICT, not by `the old b
 
 ---
 
+**#258 shape-diff: a name could forge or hide a record in BOTH streams it reads (wrong verdicts in releases up to 1.7.0;
+fixed, Q-N1214-SIBLINGS (a)).** Same class as #251 / #253. The outside audit had one shape (a property key with a line
+break, false DIFF). Reading each print site gave more, each a wrong verdict of 9d411a3 / 7d8db05d on v22.23.5, v24.22.3,
+v26.8.2, v26.13.1 and v27.0.0-alpha.0.1.0: false SAME by a key that hides the real change behind a no-op, by a function
+named `<fn> /a/b` (the log writes name and path in one field), and by a function name that adds whole log rows; false
+DIFF in ONE line, by a function named `<fn>+5 at /a:3 z`, `f) [~<fn>` or `'<fn>`. What was believed and is wrong: "V8
+escapes names in its log file" (neon-1214 PROPOSAL, "ic-diff is safe"). It escapes map keys, script names, sources and
+regexp patterns; the FUNCTION NAME of a `code-creation,JS,..` row is written raw, line breaks and commas included.
+Second trap: stdout prints a two-byte key by its low bytes, so U+010A is a line break there and `\u010a` in the log; a
+test for "\n" alone misses it. Fix, the two ideas: (1) V8's own text around a name is a fixed form that occurs once: a
+second copy of it in one line is refused (S1), the frame starts right after V8's reason text and not at the rightmost
+bracket (S1a; the rule first planned, "two offsets", let `f) [~<fn>` pass), and an ending without its head is refused
+(S3, S4). (2) What one stream shows raw the other shows escaped, or cannot be guessed: a key with a line break and a
+trace head after it is refused from the log (L1, L1m: the key of a prototype method stands only in map-details), and
+each code-source-info row must directly follow its own JS / Eval / Script code-creation row, with only script-source
+rows between (L5): a name cannot know the address of the row it stands in. L5 needed one correction before it landed: V8
+can write a heap row (`new,MemoryChunk,0x..,262144`) between the two. A scan of 50 of our own logs had 0 exceptions in
+29,724 rows; l8-g1 and the main session found 15 genuine ones, repeated here in 841 logs with 568,616 rows. Whole heap
+rows are carried over; that is safe, because the last piece of a forged name always ends in V8's own `
+<script>:<L>:<C>,0x<sfi>,<marker>`. Rule: "never seen in N runs" of one's own small drivers is no proof for an order
+rule; scan every stored log first. False-refusal census: an honest driver with odd names, one boolean V8 flag flipped
+per run, five versions, 2,222 non-empty logs and 2,222 stdout texts: no refusal (its two line-break keys joined first;
+both builds refuse those). Trap in the probe: V8 lists five flags twice in `--v8-options`, so two runs wrote one file
+and tore it; sort -u the flag list. Unproven: a garbage collection in exactly that place could write map-move / sfi-move
+rows there; never seen; such a run would read NO-VERDICT. Not excluded (-h): names inside a WebAssembly module (not
+tested); a name that completes V8's lines on both sides of its line break and that the log does not show (none found).
+Open elsewhere: ic-diff and code-size-diff parse the same raw code-creation rows (not tested here). Two old self-test
+rows (CWN7, CWN8) feed the row order L5 forbids: NO-VERDICT before and after, their expected text gained the second
+reason (Q-SDN-OLDROWS, yes). Tier: DETERMINISTIC (`--self-test` 315-319, test/shape-diff-names.test.mjs); the live file
+test/shape-diff-names-live.test.mjs holds the old exit codes. Evidence (local, untracked): `.handoff/w1223/sd-names/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

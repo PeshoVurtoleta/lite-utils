@@ -17,6 +17,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (r-hcd, node 26.8.2): ~70 ms fixed per run and ~1.4 KiB peak RSS per live heap node. Tier: the script logic is
   DETERMINISTIC; a verdict on a user driver is STATISTICAL and REPORTED only. `suite-run` does not run it.
 
+### Fixed
+
+- shape-diff: a user-chosen name can no longer stand in for V8's own trace text (in releases up to 1.7.0; LEDGER #258).
+  V8 prints a property key, a function name and a script name raw on stdout, and a function name raw in its log file. A
+  crafted name could so add a shape change to another function (a false `DIFF`), hide a real one or invent the evidence
+  that a function ran (a false `SAME`), on node 22, 24, 26 and 27; no line break was needed for some of them, for
+  example a function named `target+5 at /a:3 z`. Such a run now reads `NO-VERDICT` "unreadable shape trace in run <k>:
+  ..." for every function; exit codes are unchanged. `-h` has the list ("Names:") and what is still not detected.
+  - Also `NO-VERDICT` now: a driver that prints without a final line break, so that a trace line is glued behind its
+    text, whose line break falls inside a trace line, or whose own line ends as a V8 line does; and a script path that
+    holds such text, for example a directory named `c+11 at home`.
+  - A function name that holds ` at ` is now read whole in the unattributed lines (`user:look at me`, before
+    `other:~look`).
+
 ### Tests
 
 - heap-count-diff: `test/heap-count-diff-cli.test.mjs` (166), `test/heap-count-diff-counter.test.mjs` (28) and
@@ -28,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `bash heap-count-diff.sh --self-test`.
 - 9 heap-count-diff mocks cases under `mocks/heap-count-diff/`; mocks are not in `npm test`
   (the maintainer's release run).
+- shape-diff `--self-test`: 314 -> 319 rows. New `test/shape-diff-names.test.mjs` (154) and
+  `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as canned rows and on real nodes.
 
 ## [1.7.0] - 2026-12-24
 
