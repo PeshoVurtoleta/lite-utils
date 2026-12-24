@@ -1,0 +1,55 @@
+[marking 0x365b30844711 <JSFunction isPosixPathSeparator (sfi = 0x3a3ebb8dd759)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x365b30844711 <JSFunction isPosixPathSeparator (sfi = 0x3a3ebb8dd759)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x365b30844711 <JSFunction isPosixPathSeparator (sfi = 0x3a3ebb8dd759)> (target MAGLEV) - took 0.002, 0.076, 0.002 ms]
+[marking 0x110b13332c79 <JSFunction target (sfi = 0x34cb326dc0a1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x110b13332c79 <JSFunction target (sfi = 0x34cb326dc0a1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x110b13332c79 <JSFunction target (sfi = 0x34cb326dc0a1)> (target MAGLEV) - took 0.000, 0.052, 0.001 ms]
+[marking 0x34cb326dcb01 <JSFunction (sfi = 0x34cb326dbfd1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x110b13332c79 <JSFunction target (sfi = 0x34cb326dc0a1)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x110b13332c79 <JSFunction target (sfi = 0x34cb326dc0a1)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x110b13332c79 <JSFunction target (sfi = 0x34cb326dc0a1)> (target TURBOFAN_JS) - took 0.008, 0.257, 0.003 ms]
+[compiling method 0x34cb326dcb01 <JSFunction (sfi = 0x34cb326dbfd1)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x34cb326dcb01 <JSFunction (sfi = 0x34cb326dbfd1)> (target MAGLEV) OSR - took 0.001, 0.084, 0.001 ms]
+[bailout (kind: deopt-eager, reason: Insufficient type feedback for generic named access): begin. deoptimizing 0x34cb326dcb01 <JSFunction (sfi = 0x34cb326dbfd1)>, 0x1c5adb675799 <Code MAGLEV>, opt id 3, bytecode offset 123, deopt exit 9, FP to SP delta 144, caller SP 0x00016d2e1208, pc 0x000117b43520]
+            ;;; deoptimize at <file:///private/tmp/dd-fx-l9/node-26.8.2/l9-gc0.mjs:13:10>
+  reading input frame  => bytecode_offset=123, args=1, height=9, retval=0(#0); inputs:
+      0: 0x34cb326dcb01 ;  [fp -  16]  0x34cb326dcb01 <JSFunction (sfi = 0x34cb326dbfd1)>
+      1: 0x1568a4880011 ;  [fp +  16]  0x1568a4880011 <undefined>
+      2: 0x34cb326dcb71 ;  [fp -   8]  0x34cb326dcb71 <ModuleContext[3]>
+      3: (optimized out)
+      4: (optimized out)
+      5: 0x110b133331e9 ;  [fp -  72]  0x110b133331e9 <Object map = 0x34cb326dcea1>
+      6: 0x110b133332e1 ;  [fp -  80]  0x110b133332e1 <Object map = 0x34cb326dcf31>
+      7: (optimized out)
+      8: 0xfde8000000000 ; x0 1040000
+      9: (optimized out)
+     10: (optimized out)
+     11: (optimized out)
+     12: 0x000700000000 ; (literal  6) 7
+  translating interpreted frame  => bytecode_offset=123, variable_frame_size=96, frame_size=168
+    0x00016d2e1200: [top + 160] <- 0x1568a4880011 <undefined> ;  stack parameter (input #1)
+    -------------------------
+    0x00016d2e11f8: [top + 152] <- 0x00010658222c ;  bottommost caller's pc
+    0x00016d2e11f0: [top + 144] <- 0x00016d2e1240 ;  caller's fp
+    0x00016d2e11e8: [top + 136] <- 0x34cb326dcb71 <ModuleContext[3]> ;  context (input #2)
+    0x00016d2e11e0: [top + 128] <- 0x34cb326dcb01 <JSFunction (sfi = 0x34cb326dbfd1)> ;  function (input #0)
+    0x00016d2e11d8: [top + 120] <- 0x000000000001 ;  actual argument count
+    0x00016d2e11d0: [top + 112] <- 0x1c5adb674c71 <BytecodeArray[144]> ;  bytecode array
+    0x00016d2e11c8: [top + 104] <- 0x00ba00000000 <Smi 186> ;  bytecode offset
+    0x00016d2e11c0: [top +  96] <- 0x2652c52afff9 <arguments_marker> ;  feedback vector    -------------------------
+    0x00016d2e11b8: [top +  88] <- 0x1b352d90fff9 <optimized_out> ;  stack parameter (input #3)
+    0x00016d2e11b0: [top +  80] <- 0x1b352d90fff9 <optimized_out> ;  stack parameter (input #4)
+    0x00016d2e11a8: [top +  72] <- 0x110b133331e9 <Object map = 0x34cb326dcea1> ;  stack parameter (input #5)
+    0x00016d2e11a0: [top +  64] <- 0x110b133332e1 <Object map = 0x34cb326dcf31> ;  stack parameter (input #6)
+    0x00016d2e1198: [top +  56] <- 0x1b352d90fff9 <optimized_out> ;  stack parameter (input #7)
+    0x00016d2e1190: [top +  48] <- 0xfde8000000000 <Smi 1040000> ;  stack parameter (input #8)
+    0x00016d2e1188: [top +  40] <- 0x1b352d90fff9 <optimized_out> ;  stack parameter (input #9)
+    0x00016d2e1180: [top +  32] <- 0x1b352d90fff9 <optimized_out> ;  stack parameter (input #10)
+    0x00016d2e1178: [top +  24] <- 0x1b352d90fff9 <optimized_out> ;  stack parameter (input #11)
+    0x00016d2e1170: [top +  16] <- 0x1568a488fff9 <the_hole_value> ;  padding
+    0x00016d2e1168: [top +   8] <- 0x1568a488fff9 <the_hole_value> ;  padding
+    0x00016d2e1160: [top +   0] <- 0x000700000000 <Smi 7> ;  accumulator (input #12)
+[bailout end. code_invalidation: unaffected, took 0.340 ms]
+[marking dependent code 0x1c5adb675799 <Code MAGLEV> (0x34cb326dbfd1 <SharedFunctionInfo>) (opt id 3) for deoptimization, reason: dependent prototype chain changed]
+[marking dependent code 0x1c5adb675229 <Code TURBOFAN_JS> (0x34cb326dc0a1 <SharedFunctionInfo target>) (opt id 2) for deoptimization, reason: dependent prototype chain changed]
+[marking dependent code 0x1c5adb674fe9 <Code MAGLEV> (0x34cb326dc0a1 <SharedFunctionInfo target>) (opt id 1) for deoptimization, reason: dependent prototype chain changed]

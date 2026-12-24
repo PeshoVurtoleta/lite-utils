@@ -1,0 +1,7 @@
+[marking 0x0186c4404711 <JSFunction isPosixPathSeparator (sfi = 0x1d56e445d759)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x0186c4404711 <JSFunction isPosixPathSeparator (sfi = 0x1d56e445d759)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x0186c4404711 <JSFunction isPosixPathSeparator (sfi = 0x1d56e445d759)> (target MAGLEV) - took 0.002, 0.088, 0.001 ms]
+[manually marking 0x147bcc7f2cf9 <JSFunction target (sfi = 0x16d4cc41bdd9)> for optimization to TURBOFAN_JS, ConcurrencyMode::kSynchronous]
+[compiling method 0x147bcc7f2cf9 <JSFunction target (sfi = 0x16d4cc41bdd9)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x147bcc7f2cf9 <JSFunction target (sfi = 0x16d4cc41bdd9)> (target TURBOFAN_JS) - took 0.010, 0.282, 0.003 ms]
+[marking dependent code 0x18538f5f4f71 <Code TURBOFAN_JS> (0x16d4cc41bdd9 <SharedFunctionInfo target>) (opt id 1) for deoptimization, reason: dependent prototype chain changed]

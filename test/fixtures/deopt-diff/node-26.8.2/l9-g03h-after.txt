@@ -1,0 +1,54 @@
+[marking 0x05c6a3b04711 <JSFunction isPosixPathSeparator (sfi = 0x16d9b5edd759)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x05c6a3b04711 <JSFunction isPosixPathSeparator (sfi = 0x16d9b5edd759)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x05c6a3b04711 <JSFunction isPosixPathSeparator (sfi = 0x16d9b5edd759)> (target MAGLEV) - took 0.002, 0.089, 0.002 ms]
+[marking 0x05c6a3b04839 <JSFunction normalizeString (sfi = 0x16d9b5edd981)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x2b4507ff2ce9 <JSFunction target (sfi = 0x3ebd1ff1c091)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x2b4507ff2ce9 <JSFunction target (sfi = 0x3ebd1ff1c091)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x2b4507ff2ce9 <JSFunction target (sfi = 0x3ebd1ff1c091)> (target MAGLEV) - took 0.000, 0.044, 0.001 ms]
+[marking 0x3ebd1ff1cc81 <JSFunction (sfi = 0x3ebd1ff1bfc1)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[marking 0x2b4507ff2ce9 <JSFunction target (sfi = 0x3ebd1ff1c091)> for optimization to TURBOFAN_JS, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x2b4507ff2ce9 <JSFunction target (sfi = 0x3ebd1ff1c091)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x2b4507ff2ce9 <JSFunction target (sfi = 0x3ebd1ff1c091)> (target TURBOFAN_JS) - took 0.011, 0.332, 0.004 ms]
+[compiling method 0x3ebd1ff1cc81 <JSFunction (sfi = 0x3ebd1ff1bfc1)> (target MAGLEV) OSR, mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x3ebd1ff1cc81 <JSFunction (sfi = 0x3ebd1ff1bfc1)> (target MAGLEV) OSR - took 0.000, 0.107, 0.002 ms]
+[bailout (kind: deopt-eager, reason: Insufficient type feedback for generic global access): begin. deoptimizing 0x3ebd1ff1cc81 <JSFunction (sfi = 0x3ebd1ff1bfc1)>, 0x2b49e6df59f1 <Code MAGLEV>, opt id 3, bytecode offset 162, deopt exit 14, FP to SP delta 128, caller SP 0x00016d85d208, pc 0x00011748366c]
+            ;;; deoptimize at <file:///private/tmp/dd-fx-l9/node-26.8.2/l9-g03h-after.mjs:16:1>
+  reading input frame  => bytecode_offset=162, args=1, height=10, retval=0(#0); inputs:
+      0: 0x3ebd1ff1cc81 ;  [fp -  16]  0x3ebd1ff1cc81 <JSFunction (sfi = 0x3ebd1ff1bfc1)>
+      1: 0x0cdfb4dc0011 ;  [fp +  16]  0x0cdfb4dc0011 <undefined>
+      2: 0x3ebd1ff1cd09 ;  [fp -   8]  0x3ebd1ff1cd09 <ModuleContext[3]>
+      3: (optimized out)
+      4: (optimized out)
+      5: (optimized out)
+      6: (optimized out)
+      7: 0xa604000000000 ; x0 680000
+      8: (optimized out)
+      9: (optimized out)
+     10: (optimized out)
+     11: (optimized out)
+     12: (optimized out)
+     13: (optimized out)
+  translating interpreted frame  => bytecode_offset=162, variable_frame_size=96, frame_size=168
+    0x00016d85d200: [top + 160] <- 0x0cdfb4dc0011 <undefined> ;  stack parameter (input #1)
+    -------------------------
+    0x00016d85d1f8: [top + 152] <- 0x000105ec222c ;  bottommost caller's pc
+    0x00016d85d1f0: [top + 144] <- 0x00016d85d240 ;  caller's fp
+    0x00016d85d1e8: [top + 136] <- 0x3ebd1ff1cd09 <ModuleContext[3]> ;  context (input #2)
+    0x00016d85d1e0: [top + 128] <- 0x3ebd1ff1cc81 <JSFunction (sfi = 0x3ebd1ff1bfc1)> ;  function (input #0)
+    0x00016d85d1d8: [top + 120] <- 0x000000000001 ;  actual argument count
+    0x00016d85d1d0: [top + 112] <- 0x2b49e6df4c81 <BytecodeArray[174]> ;  bytecode array
+    0x00016d85d1c8: [top + 104] <- 0x00e100000000 <Smi 225> ;  bytecode offset
+    0x00016d85d1c0: [top +  96] <- 0x0f8f83d6fff9 <arguments_marker> ;  feedback vector    -------------------------
+    0x00016d85d1b8: [top +  88] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #3)
+    0x00016d85d1b0: [top +  80] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #4)
+    0x00016d85d1a8: [top +  72] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #5)
+    0x00016d85d1a0: [top +  64] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #6)
+    0x00016d85d198: [top +  56] <- 0xa604000000000 <Smi 680000> ;  stack parameter (input #7)
+    0x00016d85d190: [top +  48] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #8)
+    0x00016d85d188: [top +  40] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #9)
+    0x00016d85d180: [top +  32] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #10)
+    0x00016d85d178: [top +  24] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #11)
+    0x00016d85d170: [top +  16] <- 0x23e1ff7cfff9 <optimized_out> ;  stack parameter (input #12)
+    0x00016d85d168: [top +   8] <- 0x0cdfb4dcfff9 <the_hole_value> ;  padding
+    0x00016d85d160: [top +   0] <- 0x23e1ff7cfff9 <optimized_out> ;  accumulator (input #13)
+[bailout end. code_invalidation: unaffected, took 0.314 ms]

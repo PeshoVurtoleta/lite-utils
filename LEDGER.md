@@ -1693,6 +1693,15 @@ above is REPORTED. Line numbers: none cited. Evidence (local, untracked): `.hand
 `.handoff/ci-1214/evidence/t2/`, `.handoff/ci-1214/review/r2-rlog/`, `.handoff/ci-1214/PROPOSAL-SELFTEST-FD.md`,
 `.handoff/l9-g2/ci-49229389997/`, `.handoff/ia-census/evidence/FINDING-namekill-R4.md`.
 
+**#256 macOS CI: the wall time of `npm test` follows how many files node runs at once, not the tests (REPORTED).**
+Summed test time divided by wall time is 1.99 to 2.00 on 50 macOS legs (136.8 to 213.9 min), 3.78 on 3 macOS legs (81.4
+to 86.1 min) and 2.94 to 2.98 on 60 ubuntu legs (59.2 to 115.0 min): 113 legs, 9 ci runs and 12 nightlies, 2026-12-10 to
+12-23. node --test runs cores - 1 files at once, so the legs drew machines with 3 or 5 cores; the core counts are
+INFERRED, no log prints them. Rule: before a macOS time is called a regression, divide the summed test time by the wall
+time. research-ci-time.yml (started by hand) prints the core count and measures 3 files at once on 3 cores; its reading
+is fixed in its header (Q-N1214-CITIME (a)). Tier: REPORTED. Evidence (local, untracked):
+`.handoff/w1223/ci-1223/evidence/nightly/parallel.tsv`.
+
 ---
 
 ## D. Test-gate lessons
@@ -2066,6 +2075,9 @@ row's tier is its weakest input; list every row that needs a clean live reading;
 patch shows its mutant survives the VOID branch (the criterion (b) used to widen the 4 rows). Tier:
 DETERMINISTIC (the pins and predicates in npm test). Evidence (local, untracked): `.handoff/b100/PLAN-GB.md`,
 `.handoff/archive/1.1.2/b101/GB-B1-review*/`, HISTORY b101.
+Note (2026-12-24, ci-1223): the residual strict rows of (c) that spawn the tool in alloc-per-op-cli, -fixa, -fixb, -lb
+and -qa-b93 now re-run once on a sole selfCheck VOID (#255). They stay strict: a second VOID is red. Unchanged: cli B2
+R2.
 
 **#149 b107 FILLER 74 (b): a one-line mutant that kills under the self-test fake can have no real-node side effect (E5sd, A11).**
 The A11 mutant of shape-diff (one line dropped) is killed by the self-test fake, but on a real node it leaks only on
@@ -2350,6 +2362,9 @@ evidence/SHA256-drivers.txt, evidence/SHA256-probe.txt),
 `.handoff/research/post-1.0/neon-l9-verify/VERIFY-neon-l9.md`, `.handoff/PROPOSAL-deopt-dependent.md`. Unit l9-rung.
 (2026-12-14, l9-u1) Q-L9-ONESIDE-GC (a) is REPLACED by Q-N1214-ONESIDE (a), the same-event rule: see #252. The GC
 mechanism above stands.
+Corrected 2026-12-23 (#254): (a) and (b) are too narrow. A full GC can remove EVERY marking line of a function the
+driver does not use after it, the TurboFan one too (TURBOFAN on Node 22, TURBOFAN_JS on 24 and newer), on Node 22, 24,
+26 and 27.
 
 **#245 suite-run --self-test: the `--timeout 1` rows (P01-P03, S12) die when the host stalls the fake ~1 s, and a
 gate lost the failing line (narrowed in 1.5.1, Q-SRJ04-FIX option 1).** Gate ia152f (88fcde6 content, darwin, node
@@ -2436,6 +2451,39 @@ the old order with the same hold (2 s, then 8 and 20 s if that shows no red) rea
 process end by itself, every listener for its end must exist before the first wait. Tier: DETERMINISTIC rows; the probe
 counts are REPORTED. Evidence (local, untracked): `.handoff/l9-g2/ci-49229389997/`, `.handoff/ci-1214/evidence/t1/`,
 `.handoff/ci-1214/review/`.
+
+**#255 alloc-per-op: a strict row went red on the tool's own unreadable self-check, on CI (the class of #139 (c);
+mechanism seen locally, cause of the CI event UNCONFIRMED; fixed in the tests by one re-run).** Nightly 50611581467
+(ubuntu-latest, node latest = v26.15.1) failed one row, boxSize (test/alloc-per-op-fixb.test.mjs:294): `NO VERDICT:
+selfCheck: positive: VOID in window 0`, exit 2. CONFIRMED locally in 2 processes: four attempts in a row were rejected
+with no GC, most of them because code_space / trusted_space grew inside the bracket (V8 installing freshly compiled
+code). UNCONFIRMED for the CI event: its log has the text only, and a GC gives the same text. Not new in 26.15.1: VOID
+in 1 / 0 / 1 of 3599 / 3599 / 3598 processes on v26.8.2 / v26.13.1 / v26.15.1 (darwin and Linux arm64, busy host),
+rejected attempts per process within 0.97 to 1.04 of v26.13.1 in all nine lanes; one-sided 95 % bound for v26.15.1 0.13
+%. LEAD, found after the fact: the text is in 2 of 11 CI legs on v26.15.1 and 0 of 102 others. Fix (test only;
+src/alloc-per-op.mjs unchanged): test/alloc-per-op-rerun.mjs spawns the tool ONCE more on that exact reading (exit 2, no
+signal, exactly one NO VERDICT line, selfCheck's VOID text), with a note on stderr; the second result counts, whatever
+it is. The five files that spawn the tool go through it. Rows in alloc-per-op-fixb: [G-R once], [G-R twice], [G-R exact]
+(3 hits, 12 near misses), [G-R census]. Must-fail by exit code: with a tool that voids once per folder the 9d411a3 file
+is red and the new one green; with a tool that voids every time the new one is red. Price: a tool fault that shows as
+this reading with rate p now turns a strict row red at about p squared; the stderr note is its only trace, so a note
+that shows up often is a finding. Not covered: the cli row "B2 R2 exit guard" (its hook prints a second NO VERDICT
+line), the live probes of alloc-per-op-engine.test.mjs, the CI step `alloc-per-op --self-test`, a lane VOID. Rule:
+#214's, second use: re-run once on the exact named reading, never on any other. Ruled Q-W1223-APOVOID (a), the tool
+itself does not repeat its self-check (maintainer, 2026-12-24, main session). Tier: DETERMINISTIC rows; every rate is
+REPORTED. Line numbers at 9d411a3. Evidence (local, untracked): `.handoff/w1223/ci-1223/FINDING.md`,
+`.handoff/w1223/ci-1223/evidence/probe/`, `.handoff/w1223/ci-1223/evidence/touched/teeth.out`.
+
+**#257 l8-g4: a lost input must not read as a count of zero (measurement TRAP).** Where: the x64 capture for ir-diff (L8
+G4), caught in review before any hosted run. What happened: to shrink an artifact, a log was cut with `grep target LOG |
+gzip > OUT`. The pipeline's exit code is gzip's, so a failed grep left a valid, empty archive. The reader counted 0
+records in it. A must-fail control that EXPECTS 0 (a forged trace with no log record) then "fired" on no data, and the
+leg read KEEP. Law: a control whose expected reading is 0 proves nothing unless the input it read is shown to be
+non-empty. Store or read the input only when a line that is always there was found in it; else the run is unreadable,
+never 0. Proof: tools/fake-cap.sh replays stored runs through the real script: 3 of 7 rows red on the old line, 7 of 7
+green on the fixed one (REVIEW-l8-g4-r2.md). Same unit, same shape: an overall rule that read a leg WITHOUT output as
+"not run" said KEEP over a lost finding (REVIEW-l8-g4-r1.md, B1). Absence needs its own evidence (a job record), or it
+is PENDING. Evidence (local, untracked): `.handoff/w1223/l8-g4/`.
 
 ---
 
@@ -3636,3 +3684,19 @@ leading to a later minor, not a wrong verdict. Tier: REPORTED (one node, PRELIMI
 cases with fixed seeds; not a timing claim); the refusal itself is the shipped behaviour recorded in #170. Evidence
 (local, untracked): `.handoff/PROPOSAL-l13-fuzzing.md` (sections 1, 7), `.handoff/research/post-1.0/l13/PROGRESS.md`
 (rung 1 usefulness), `.handoff/NEXT.md` (l13-research block, FILLERS L1 / L2).
+
+**#254 deopt-diff: a full GC can hide an invalidation on every Node, and a pair where both sides collect then reads SAME
+(LIMIT, documented; plus two test TRAPS).** 2026-12-23, one darwin-arm64 host, busy, codes and text only. (a) LIMIT: a
+hot-loop driver, `gc()` once on both sides, then a prototype change on the before side only: `SAME (0 | 0)`, exit 0, on
+v22.23.5, v24.22.3, v26.8.2, v26.13.1 and v27.0.0-alpha.0.1.0; without the `gc()` all five read DIFF (1 | 0); with the
+same change on BOTH sides and the `gc()` on the after side only, DIFF (1 | 0), a false DIFF. With two `gc()` the line
+survives on v26 / v27 and is lost on v22 / v24. The null control cannot see it: every run of a side loses the same line.
+A driver that keeps the function and its object reachable after the GC keeps the TurboFan line on the four nodes tried
+(l9-docs, gc-variants.txt, case d). -h named Node 22 and only the DIFF; it now names 22 / 24 / 26 / 27 and both wrong
+readings (comment text only, no code line moved). (b) TRAP: `syntax error here;` is a VALID awk statement (three empty
+variables), so it is no planted "broken build" control for an awk program; `if then` is. (c) TRAP: gawk prints an awk
+syntax error on two lines, the source line first and `^ syntax error` on the next; a matcher that keeps only the first
+matching line is red on Linux and green on macOS. Join all matching lines. (d) The live pair l9-p5-proto / l9-p5-nomut
+is admitted to `npm test` (S-8): 20 of 20 exit 1 and 20 of 20 exit 0 on v26.8.2, one distinct stdout each, 40 of 40
+codes on the other four nodes. Evidence: `.handoff/w1223/l9-g3/evidence/{s8,gctext,b1,b2,g3b}/`,
+`.handoff/w1223/l9-docs/evidence/gc-variants.txt`, reviews in `.handoff/w1223/l9-g3/review/`.

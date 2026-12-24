@@ -241,8 +241,9 @@
 #   and "cannot resolve the directory of P (a link in the symlink chain of ARG)" (ARG = the --before value).
 # Not detected: a deopt or a dependent-code invalidation of an inlined function counts only for the compiled function
 #   named on the trace line (its caller); on Node 22 every dependency group prints the same reason
-#   (`code dependencies`), so switching between two groups on the same code reads SAME; on Node 22 a full GC between
-#   tier-up and the invalidation can remove the only marking line, so a pair where only one side collects reads DIFF;
+#   (`code dependencies`), so switching between two groups on the same code reads SAME; a full GC between tier-up and
+#   the invalidation can remove every marking line of a function the driver does not use after it (seen on Node 22,
+#   24, 26 and 27), so a pair where only one side collects can read DIFF, and one where both collect can read SAME;
 #   a marking line cut inside its first 23 bytes, or with its head lost, leaves no sign; a driver that itself prints
 #   trace-like text (`[bailout` / `[completed compiling ` / `[marking dependent code`) at line start is read as V8
 #   trace output, and one that prints `[marking dependent code` anywhere in a line can read NO-VERDICT for every fn; a

@@ -1,0 +1,7 @@
+[marking 0x06cce8144711 <JSFunction isPosixPathSeparator (sfi = 0x5b44241d759)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x06cce8144711 <JSFunction isPosixPathSeparator (sfi = 0x5b44241d759)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x06cce8144711 <JSFunction isPosixPathSeparator (sfi = 0x5b44241d759)> (target MAGLEV) - took 0.002, 0.076, 0.001 ms]
+[manually marking 0x2eb7da3b2ce9 <JSFunction target (sfi = 0x1a7bc35dbdd1)> for optimization to MAGLEV, ConcurrencyMode::kSynchronous]
+[compiling method 0x2eb7da3b2ce9 <JSFunction target (sfi = 0x1a7bc35dbdd1)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x2eb7da3b2ce9 <JSFunction target (sfi = 0x1a7bc35dbdd1)> (target MAGLEV) - took 0.000, 0.043, 0.002 ms]
+[marking dependent code 0x0377b32f4f59 <Code MAGLEV> (0x1a7bc35dbdd1 <SharedFunctionInfo target>) (opt id 1) for deoptimization, reason: dependent prototype chain changed]

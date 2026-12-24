@@ -1,0 +1,8 @@
+[marking 0x1a1d94144711 <JSFunction isPosixPathSeparator (sfi = 0x301633d9d759)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[compiling method 0x1a1d94144711 <JSFunction isPosixPathSeparator (sfi = 0x301633d9d759)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x1a1d94144711 <JSFunction isPosixPathSeparator (sfi = 0x301633d9d759)> (target MAGLEV) - took 0.003, 0.087, 0.001 ms]
+[marking 0x1a1d94144839 <JSFunction normalizeString (sfi = 0x301633d9d981)> for optimization to MAGLEV, ConcurrencyMode::kConcurrent, reason: hot and stable]
+[manually marking 0x09d150db2d19 <JSFunction target (sfi = 0x57ae60dbde1)> for optimization to TURBOFAN_JS, ConcurrencyMode::kSynchronous]
+[compiling method 0x09d150db2d19 <JSFunction target (sfi = 0x57ae60dbde1)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[completed compiling 0x09d150db2d19 <JSFunction target (sfi = 0x57ae60dbde1)> (target TURBOFAN_JS) - took 0.010, 0.285, 0.004 ms]
+[marking dependent code 0x2dd99a874f71 <Code TURBOFAN_JS> (0x057ae60dbde1 <SharedFunctionInfo target>) (opt id 1) for deoptimization, reason: dependent field type constness changed]
