@@ -61,11 +61,13 @@ the marking-dependent-code lines, parser only, and is NO-VERDICT on one it canno
 this line and publishes npm 1.7.0): the L9 deopt-dependent minor: deopt-diff counts dependent-code invalidations in its
 verdict (b798610; gates 512d977, docs 173dd85), and deopt-diff and bytecode-budget refuse forged function names
 (9d411a3; LEDGER #251, #253).
-Next: heap-count-diff, with the forged-name fixes of inlining-budget-diff, shape-diff, ic-diff and code-size-diff beside
-it (the order "L12, then L9" is the maintainer's, 2026-12-10; it amended Q-HCD-SLOT (a)).
-Planned, with no release slot ruled, after heap-count-diff: L8 ir-diff and L11 --d8 (G0 + G1 plans APPROVED 2026-12-11,
-.handoff/plan-l8-l3-l11/). L3 G1, `allocation-diff --ablate`, is in [Unreleased] with its docs (LEDGER #260).
-The guard fix F-H1
+1.8.0 RELEASED 2026-12-25 (release step prepared by lu-main-2; the maintainer tags v1.8.0 on the commit that carries
+this line and publishes npm 1.8.0): the heap-count-diff minor (LEDGER #232), with the function-name fixes of shape-diff,
+inlining-budget-diff, ic-diff and code-size-diff (LEDGER #258, #259, #261) and `allocation-diff --ablate` (L3 G1,
+LEDGER #260). The order "L12, then L9", then heap-count-diff is the maintainer's (2026-12-10; it amended
+Q-HCD-SLOT (a)).
+Next, with no release slot ruled: L8 ir-diff, L11 --d8 (G0 + G1 plans of both APPROVED 2026-12-11,
+.handoff/plan-l8-l3-l11/) and L3 G2, `deopt-diff --ablate` (.handoff/w1225/l3-g2-plan). The guard fix F-H1
 is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
 CI tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich
 research, Q-FH1-H2 (b), is DONE; its S1-DELTA fix shipped in 1.5.2); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
@@ -399,8 +401,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
      STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
      -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
      plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
-     (2026-12-11); planned in plan-hcd, shipped in [Unreleased] (the heap-count-diff minor; /release names the
-     version); count A/B run 2026-12-12, re-ruled Q-HCD-COUNTER (a) "Keep in-process";
+     (2026-12-11); planned in plan-hcd, shipped in 1.8.0;
+     count A/B run 2026-12-12, re-ruled Q-HCD-COUNTER (a) "Keep in-process";
      LEDGER #232.
      Its research burst lands the bash 3.2 port (R2-L5-1), a streaming count past the ~512 MiB string-length
      ceiling (readFileSync + JSON.parse, R2-L5-2) and a stated per-run cost before any planner pass.
@@ -465,7 +467,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   STATUS: research DONE 2026-12-10 (r-l3); PROPOSAL-l3-ablation.md RULED 6 / 6 (a) (Q-L3-SHAPE / -VERDICT /
   -INLONLY / -FLAGS / -LIVENESS / -SLOT); claims review APPROVED r3; Q-L3-SLOT's condition (L8 ruled) is met (L8 RULED
   2026-12-10); G0 + G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l3-v3.md); LEDGER #235.
-  DONE, in [Unreleased]: G1 `allocation-diff --ablate` (#260) and its half of G4 (README, llms.txt, 5 mocks cases).
+  DONE, shipped in 1.8.0: G1 `allocation-diff --ablate` (#260) and its half of G4 (README, llms.txt, 5 mocks cases).
   NEXT: G2 deopt-diff --ablate (planned, .handoff/w1225/l3-g2-plan), then G3a / G3b (command-line rows on a fake node;
   live rows, x64 capture), then the deopt-diff half of G4. Until G3b no test compares --ablate with a real node; the
   mocks cases do, outside `npm test`.
@@ -494,8 +496,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   STATUS: research DONE 2026-12-10 (r-hcd); PROPOSAL-heap-count-diff.md RULED 6 / 6 (a) (Q-HCD-COUNTER / -OSTATS /
   -QO / -COST / -BUILD / -SLOT); claims review APPROVED r3; slot after L12 and L9 (Q-HCD-SLOT amended 2026-12-10);
   plans APPROVED (review r4, .handoff/hcd/plans/PLAN-*-v4.md) and the G3 measure units B-U1a + B-COSTa APPROVED r2
-  (2026-12-11); planned in plan-hcd, shipped in [Unreleased] (the heap-count-diff minor; /release names the
-  version); count A/B run 2026-12-12, re-ruled Q-HCD-COUNTER (a) "Keep in-process";
+  (2026-12-11); planned in plan-hcd, shipped in 1.8.0;
+  count A/B run 2026-12-12, re-ruled Q-HCD-COUNTER (a) "Keep in-process";
   LEDGER #232.
 - L6 suite-wide runner: run the shipped bash tools over every package's drivers; store the
   REPORTED tables as a per-package baseline.

@@ -3,7 +3,12 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.8.0] - 2026-12-25
+
+Minor: heap-count-diff, a new tool (live objects per constructor at exit), and `allocation-diff --ablate` (one driver
+without and with one V8 flag). ic-diff and code-size-diff no longer read a function named `get /users` as `get`. These
+two, shape-diff and inlining-budget-diff now refuse a run in which a function name could pass as V8's own lines, with
+the limits below. Some runs of these four read differently from 1.7.0. No exit-code meaning changed.
 
 ic-diff and code-size-diff could judge the wrong function. Every release up to 1.7.0 read any function whose name starts
 with the asked name, a space and a slash as the asked function. An ordinary route table has such names:
@@ -96,7 +101,7 @@ again:
   (the maintainer's release run).
 - shape-diff `--self-test`: 314 -> 319 rows. New `test/shape-diff-names.test.mjs` (154) and
   `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as canned rows and on real nodes.
-- inlining-budget-diff `--self-test`: 113 -> 125 checks. New `test/ibd-names.test.mjs` (189): canned lines, mutants of
+- inlining-budget-diff `--self-test`: 113 -> 125 checks. New `test/ibd-names.test.mjs` (187): canned lines, mutants of
   the check and live rows.
 - bytecode-budget: rows for `--diff --context` stdout and the two NoCell capability stops, a line-break method name
   through `--max` and `--diff`, and a tool run whose time cap leaves no child behind. code-size-diff: new
@@ -107,6 +112,15 @@ again:
 - allocation-diff: `test/allocation-diff.test.mjs` 309 -> 355 tests and two rows in `test/build.test.mjs` for
   `--ablate`. 5 mocks cases `mocks/allocation-diff/ablate-*`; mocks are not in `npm test` (the maintainer's release
   run).
+- One local full `npm test` at cbfc0e8 + the `--ablate` docs + the 1.8.0 release-step files as they stood before the
+  README count paragraph, this bullet, LEDGER #263, the move of the release date to 2026-12-25, the Known limits bullets
+  of inlining-budget-diff (Documentation, below) and the 600 s limit of the next bullet (the release gate,
+  2026-12-24 22:04:10Z-22:55:28Z, node v26.8.2, macOS arm64, bash 3.2.57, 3078 s, load1 2.10 at start): 8560 tests,
+  8461 pass / 0 fail / 99 skip. It is the second run on these files: the first had one failure, in a test of an old
+  import-audit prototype that is not shipped (LEDGER #263). The 7352 of the 1.7.0 gate to 8560 is +1208; the ten
+  new test files are 1106 of them, the other 102 are rows in older test files. A measurement, not a guarantee.
+- `test/icsd-names-live.test.mjs`: one tool run may take 600 s, not 150 s. Five rows ran into the old limit on GitHub's
+  macOS runners (node 24 and 26, CI run 51629599988); such rows take 18 s to 55 s on an M4 Pro. No verdict was wrong.
 
 ### Documentation
 
@@ -115,6 +129,8 @@ again:
 - README.md and llms.txt describe `allocation-diff --ablate FLAG DRIVER`: what it answers, the flag forms it takes and
   what `SAME` does not prove; README.md also has an example with its output. Both add the refused `--ablate` FLAG to
   their list of refusals that come after a node start: it can cost up to four short node starts.
+- README and llms.txt, Known limits: inlining-budget-diff can read a function named `a>b`, `a@b` or `a (sfi` as `a`. The
+  code that compares the names is the same in 1.7.0.
 
 ## [1.7.0] - 2026-12-24
 

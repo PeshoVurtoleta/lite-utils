@@ -332,7 +332,7 @@ REPORTED, one run). Line numbers at 5ad23bd (src 44acb726). Evidence (local, unt
 `.handoff/RULINGS-audit-fix-150-144.md` items 2, 3, 6; `audit/2026-12-08-suite-run/orchestrator/TRIAGE.md` section 4.
 
 **#232 heap-count-diff (L5 research, r-hcd): a whole-snapshot JSON.parse cannot count a heap past the string limit
-(measurement trap; design declined; PROPOSAL RULED 6 / 6 (a); shipped in [Unreleased], the heap-count-diff minor).**
+(measurement trap; design declined; PROPOSAL RULED 6 / 6 (a); shipped in 1.8.0, the heap-count-diff minor).**
 (a) The research preload read the whole heap snapshot with readFileSync + JSON.parse, which throws past
 MAX_STRING_LENGTH (536,870,888 chars on node 26): a 655 MB snapshot gave NO-VERDICT (no `R ok`, string too long), so
 the tool could not serve the heaps where retention matters (R2-L5-2, reproduced r-hcd R2; the streaming counter read
@@ -370,7 +370,7 @@ word (Q-140-CHAIN). Tier: the counts (R1 parity, R2, R4-R6) are DETERMINISTIC ca
 and cost number is REPORTED on a PRELIMINARY host, bash 3.2.57, lock per batch; the in- vs out-of-process A/B is
 unmeasured. Evidence (local, untracked): `.handoff/PROPOSAL-heap-count-diff.md` (sections 5-7),
 `.handoff/research/post-1.0/hcd/` (INTAKE.md, PROGRESS.md, probes/, port/, evidence/r0 r1 r2 r3 r4a r4b r6 .log).
-Update (2026-12-23; it supersedes "Not built" and "unmeasured" above): the tool is in [Unreleased]. Plan rulings
+Update (2026-12-23; it supersedes "Not built" and "unmeasured" above): the tool shipped in 1.8.0. Plan rulings
 (maintainer, 2026-12-11; all (a); .handoff/hcd/RULINGS.md, 10 rulings over 11 Q-ids): a tie at bare reopens the count
 A/B; the counter is tested cut out between markers; the mocks-runner gate row; empty / duplicate --ctor names are
 refused, the preload counts on the main thread only and fd 3 is parsed strictly; the A/B runs before the slot; the
@@ -2602,6 +2602,20 @@ short warm-up calls) reads 0 -> 11 on the same node and DIFF on node 22, 24, 26 
 ablation needs a run on each node before a doc or a mock states its verdict; SAME says nothing about why. Tier: REPORTED
 (one run per flag, one node). Evidence (local, untracked):
 `.handoff/w1225/ablate-docs/evidence/{PREREG-mocks.txt,mocks1.log,mocks2.log,retired-driver.mjs,r1-mutants/run.log}`.
+
+**#263 import-audit-cli [T4]: one red in the 1.8.0 release gate, in the self-test of the old prototype (cause LIKELY,
+not proven).** The first full `npm test` on the 1.8.0 release files (2026-12-24, 8560 tests, 8460 pass / 1 fail / 99
+skip) had one extra row in the failing set of [T4], the prototype twin: S-1, the `--self-test` of
+`import-audit.prototype.sh` at 0d66b3c, with 1 of its 66 checks FAILED. The shipped import-audit passed all its rows in
+the same run. No file of the release step is read by [T4]; import-audit.sh, the test and the prototype are byte-equal to
+cbfc0e8, and the full run before it (d4901e7 + the changes that became cbfc0e8) had [T4] green. Likely cause: the drain
+stall at the 15 s bound, which [T4] can read without a re-run (#214, note of 2026-12-14); [T4] took 63.2 s, against 48.4
+s in the run before and 48.5 s in the one after; load on the host can explain that too. NOT proven: rowWhy() of the test
+cuts a line over 1000 characters in its middle, and the name of the failed check was in the cut part. The second run on
+the same bytes, on the maintainer's word (2026-12-24), had 0 failures and is the release gate. Not built: a rowWhy()
+that keeps every FAILED line of a self-test, and a named re-run for [T4]. Rule: a bounded failure text must keep the
+line that names the failure, or the red cannot be explained. Tier: REPORTED (1 red in 2 runs). Evidence (local,
+untracked): `.handoff/w1225/rel180/FINDING-run1.md`, `.handoff/w1225/rel180/gate-evidence-run1/`.
 
 ---
 

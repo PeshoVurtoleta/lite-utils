@@ -38,7 +38,7 @@ driver-pair tools (`heap-count-diff` is not one of them)
 over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.7.0), three ways:
+Install (version 1.8.0), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -1130,10 +1130,12 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 7352 tests (node:test), 7305 pass / 0 fail / 47 skip in one local run (2026-12-24, node v26.8.2, macOS
-arm64, /bin/bash 3.2.57, 2648 s, load1 2.20 at start; the 1.7.0 release gate, tree d4901e7 + the 1.7.0 release-step
-files as they stood before this count paragraph, the `get /users` bullets of Known limits (here and in llms.txt) and the
-CHANGELOG release-gate and Known limits bullets; a measurement, not a guarantee).
+`npm test` runs 8560 tests (node:test), 8461 pass / 0 fail / 99 skip in one local run (2026-12-24 UTC, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 3078 s, load1 2.10 at start; the 1.8.0 release gate, tree cbfc0e8 + the `--ablate` docs +
+the 1.8.0 release-step files as they stood before this count paragraph, the CHANGELOG release-gate bullet, LEDGER #263,
+the move of the release date to 2026-12-25, the `inlining-budget-diff` name bullet of Known limits (here, in llms.txt
+and in CHANGELOG) and the 600 s limit of `test/icsd-names-live.test.mjs`; a measurement, not a guarantee; the run before
+it on the same files had one failure, LEDGER #263).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -1154,8 +1156,8 @@ Test files of code-size-diff (new in 1.3.0; counted in the total above):
   not-reached or warm-up reason). 4 spawn-free control tests cover the checkers. The v22 / v24 lanes SKIP wherever
   `.handoff/nodes` is absent (CI, a fresh clone, a private copy without `CSDL_NODES_DIR`); only the running node's
   lanes run there, and an off-table node is codes-only. Off macOS arm64 the v22 / v24 lanes are codes-only.
-- `test/code-size-diff-wasm.test.mjs` (4): the documented Wasm limit, one replayed log and three live rows on the
-  running node (majors 22, 24 and 26; skipped on any other).
+- `test/code-size-diff-wasm.test.mjs` (4; new in 1.8.0): the documented Wasm limit, one replayed log and three live
+  rows on the running node (majors 22, 24 and 26; skipped on any other).
 - `test/code-size-diff-qa.test.mjs`: the qa gap rows an assertion map found: the hot awk rule's identity with the research prototype's, `--self-test` temp-dir retention, the mocks runner registration, and live-lane tier rows.
 
 Test files of the L13 gates (repo-only; run in `npm test`; counted in the total above). Counts are
@@ -1216,15 +1218,15 @@ Test files of the forged-name and invalidation checks (new in 1.7.0; repo-only; 
 - Helpers (no tests): `test/deopt-diff-l9-harness.mjs`. Also new, for other test files: `test/fd-kind.mjs` (audit-g1,
   audit-g2, audit-g5 and import-audit) and `test/alloc-per-op-rerun.mjs` (alloc-per-op).
 
-Test files of the function-name fixes made after 1.7.0 (repo-only):
+Test files of the function-name fixes (new in 1.8.0; repo-only; counted in the total above):
 
 - `test/code-size-diff-names.test.mjs` (133) and `test/ic-diff-names.test.mjs` (115): canned rows and mutants for
   function names that hold the asked name or V8's own row text. `test/icsd-names-live.test.mjs` (180): the same on real
   nodes.
 - `test/shape-diff-names.test.mjs` (154) and `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as
-  canned rows and on real nodes. `test/ibd-names.test.mjs` (189): canned lines, mutants of the check and live rows.
+  canned rows and on real nodes. `test/ibd-names.test.mjs` (187): canned lines, mutants of the check and live rows.
 
-Test files of heap-count-diff (new with the tool; repo-only):
+Test files of heap-count-diff (new in 1.8.0 with the tool; repo-only; counted in the total above):
 
 - `test/heap-count-diff-cli.test.mjs` (166): every refusal of the option section, the `--out` refusals, the
   `--v8-flags` allowlist rows, the accept rows (spawn budget) and one mutant per refusal family, on a fake node.
@@ -1343,6 +1345,11 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   `deopt-diff`, `inlining-budget-diff` (not with `--concurrent`) and `shape-diff` refuse such names, with the limits
   `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
   hold a comma (`code-size-diff`: a TAB too) (LEDGER #261).
+- `inlining-budget-diff` can take a `>`, `@`, TAB or ` (sfi` inside a function name for the end of the name, so a
+  function named `a>b`, `a@b` or `a (sfi` can be read as `--fn a`. If `a` itself never compiled, the tool can then read
+  `SAME` where the right answer is `NO-VERDICT` (seen on node 26.8.2 and 26.13.1, and with `--tiers turbo` on node
+  22.23.5, 24.22.3 and 27.0.0-alpha.0.1.0). A wrong `DIFF` is likely possible too (from the code, not tried). Rename
+  that function or leave it out of the driver.
 - `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)

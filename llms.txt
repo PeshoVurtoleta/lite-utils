@@ -17,7 +17,7 @@ This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports ser
 
 ## Status
 
-Version 1.7.0 (2026-12-24), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
+Version 1.8.0 (2026-12-25), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
 
 Install (instructions; pick one):
 
@@ -769,6 +769,9 @@ above) and only the ic-diff one has an id.
   inlining-budget-diff (not with `--concurrent`) and shape-diff refuse such names, with the limits `-h` names (#251,
   #253, #258, #259); ic-diff and code-size-diff refuse them too, and names with a comma (code-size-diff: a TAB too)
   (#261).
+- `inlining-budget-diff` names: a `>`, `@`, TAB or ` (sfi` inside a function name can be taken for its end, so `a>b`,
+  `a@b` or `a (sfi` can be read as `--fn a`; if `a` never compiled, it can then read `SAME`, not `NO-VERDICT` (seen on
+  node 26.8.2 and 26.13.1, and with `--tiers turbo` on node 22.23.5, 24.22.3 and 27.0.0-alpha.0.1.0).
 - `shape-diff` names: a property key, function or script name in V8's own trace form reads `NO-VERDICT` for every
   function; not detected: names inside a WebAssembly module, text the driver itself prints in V8's form (`-h`, Names;
   #258).
