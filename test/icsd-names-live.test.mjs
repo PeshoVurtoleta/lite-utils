@@ -24,7 +24,7 @@ const ROOTS = {
     ic: process.env.ICSDN_IC_ROOT || join(REPO, 'ic-diff.sh'),
     cs: process.env.ICSDN_CS_ROOT || join(REPO, 'code-size-diff.sh'),
 };
-const TOOL_CAP = 150000;
+const TOOL_CAP = 600000;   // one tool run: up to 55 s on an M4 Pro, over 150 s on GitHub's macOS (CI run 51629599988)
 const PROBE_CAP = 60000;
 const SIDE_BY_SIDE = 5;
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
