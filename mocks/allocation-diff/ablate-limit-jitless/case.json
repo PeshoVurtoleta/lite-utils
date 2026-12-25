@@ -1,0 +1,40 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "--ablate: --jitless makes FLAG void and the flag list does not show it",
+  "kind": "limit",
+  "claim": "allocation-diff -h: a FLAG that another flag makes void without changing its listed value is not seen, and can read SAME",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--jitless",
+    "--ablate",
+    "--no-turbo-escape",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "ablate  --no-turbo-escape  (node default: --turbo-escape)"
+      ],
+      [
+        "  SAME -- ablation did not change the zero / non-zero class (base "
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  DIFF --",
+      "NO-VERDICT",
+      "null control",
+      "run 1 young 0,",
+      "has no effect"
+    ]
+  }
+}

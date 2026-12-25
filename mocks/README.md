@@ -1,7 +1,7 @@
 # Known-Answer Corpus (`mocks/`) for `@zakkster/lite-utils`
 
 Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (ten tools, each with corpus cases).
-This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 278 real-V8 cases do NOT run inside `npm test`.
+This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 283 real-V8 cases do NOT run inside `npm test`.
 Only the deterministic runner self-test (`node mocks/run.mjs --self-test`, fake tool only) runs inside `npm test` via `test/mocks-runner.test.mjs`.
 
 Each subdirectory `mocks/<tool>/<case>/` holds one small, readable program pair (or single bench) plus a hand-written `case.json` written from the tool's documented claim before it is ever run.
@@ -96,7 +96,7 @@ done
 - [inlining-budget-diff](inlining-budget-diff/README.md) (17 cases)
 - [deopt-diff](deopt-diff/README.md) (25 cases)
 - [ic-diff](ic-diff/README.md) (20 cases)
-- [allocation-diff](allocation-diff/README.md) (15 cases)
+- [allocation-diff](allocation-diff/README.md) (20 cases)
 - [alloc-per-op](alloc-per-op/README.md) (14 cases)
 - [code-size-diff](code-size-diff/README.md) (22 cases)
 - [import-audit](import-audit/README.md) (93 cases; mode `audit`, verdicts `CLEAN` / `DIRTY` / `NO-VERDICT`)

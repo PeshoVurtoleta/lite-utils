@@ -1,0 +1,21 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "runner teeth: a deliberately wrong SAME expectation on --ablate must trip DIFF",
+  "kind": "teeth",
+  "claim": "mocks/README.md: runner teeth control verifies a real DIFF is caught when SAME is expected",
+  "teeth_got": "DIFF",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ablate",
+    "--no-turbo-escape",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "SAME"
+  }
+}

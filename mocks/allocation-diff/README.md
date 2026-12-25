@@ -1,6 +1,7 @@
-# `mocks/allocation-diff/` -- allocation-diff.sh (15 cases)
+# `mocks/allocation-diff/` -- allocation-diff.sh (20 cases)
 
-Young-generation GC event count diff and --zero gate.
+Young-generation GC event count diff, --zero gate and --ablate
+(one driver without and with one V8 flag; case mode `diff`).
 
 ```bash
 node mocks/run.mjs --node /opt/homebrew/bin/node --tool allocation-diff
@@ -9,6 +10,11 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool allocation-diff
 | Case | Kind | Class | Claim | Expect |
 |---|---|---|---|---|
 | `aa-alloc` | `aa` | A/A identical allocating driver in short vs long dir with non-zero Scavenges (AD-S1 + A7) | allocation-diff -h: byte-identical allocating drivers read SAME with matching non-zero young GCs; driver path length is not part of a record | `SAME` |
+| `ablate-diff-escape-analysis` | `change` | --ablate: a short-lived object that only escape analysis removes | allocation-diff -h: --ablate compares the zero / non-zero class of the two legs; different -> DIFF (an allocation TurboFan scalar-replaces is not an allocation) | `DIFF` |
+| `ablate-guard-no-effect` | `guard` | --ablate: the node takes FLAG in silence and keeps the old value | allocation-diff -h: a FLAG this node takes but does not apply exits 2 before any measured run (has no effect on this node) | `NO-VERDICT` |
+| `ablate-limit-jitless` | `limit` | --ablate: --jitless makes FLAG void and the flag list does not show it | allocation-diff -h: a FLAG that another flag makes void without changing its listed value is not seen, and can read SAME | `SAME` |
+| `ablate-same-object-escapes` | `same` | --ablate: the object is kept, so escape analysis has nothing to remove | allocation-diff -h: --ablate with a young GC in every run of both legs -> SAME | `SAME` |
+| `ablate-teeth-wrong-expect` | `teeth` | runner teeth: a deliberately wrong SAME expectation on --ablate must trip DIFF | mocks/README.md: runner teeth control verifies a real DIFF is caught when SAME is expected | `SAME (teeth_got=DIFF)` |
 | `bigint-alloc` | `change` | heap BigInt allocation in loop vs Smi Int32 (test262 BigInt) | allocation-diff -h: young-GC multiset in the marked window differs -> DIFF | `DIFF` |
 | `closure-escapes-loop` | `change` | per-iteration let closure in loop allocates vs Smi accumulator (test262 block-scope) | allocation-diff -h: young-GC multiset in the marked window differs -> DIFF | `DIFF` |
 | `guard-diff-driver-exits` | `guard` | diff-mode after driver fails to load and exits non-zero | allocation-diff -h: driver exiting non-zero in diff mode -> NO-VERDICT naming side and exit status | `NO-VERDICT` |

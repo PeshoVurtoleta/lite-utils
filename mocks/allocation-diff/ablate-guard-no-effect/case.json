@@ -1,0 +1,40 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "--ablate: the node takes FLAG in silence and keeps the old value",
+  "kind": "guard",
+  "claim": "allocation-diff -h: a FLAG this node takes but does not apply exits 2 before any measured run (has no effect on this node)",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ablate",
+    "--no-enable-allocation-folding",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "--ablate --no-enable-allocation-folding has no effect on this node: --v8-options shows --enable-allocation-folding with it"
+        ]
+      },
+      {
+        "stream": "stderr",
+        "all": [
+          "VERDICT NO-VERDICT"
+        ]
+      }
+    ],
+    "forbid": [
+      "  SAME --",
+      "  DIFF --",
+      "run 1 young",
+      "null control"
+    ]
+  }
+}

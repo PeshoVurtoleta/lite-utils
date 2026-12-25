@@ -1,0 +1,40 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "--ablate: a short-lived object that only escape analysis removes",
+  "kind": "change",
+  "claim": "allocation-diff -h: --ablate compares the zero / non-zero class of the two legs; different -> DIFF (an allocation TurboFan scalar-replaces is not an allocation)",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ablate",
+    "--no-turbo-escape",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "ablate  --no-turbo-escape  (node default: --turbo-escape)"
+      ],
+      [
+        "  base: run 1 young 0, old 0 in the window"
+      ],
+      [
+        "  DIFF -- ablation changed the window: base ZERO -> ablated NONZERO"
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  SAME --",
+      "NO-VERDICT",
+      "null control",
+      "has no effect"
+    ]
+  }
+}

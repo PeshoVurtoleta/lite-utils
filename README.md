@@ -142,7 +142,7 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 | `deopt-diff` | Which deopts and dependent-code invalidations did these functions have, before vs after? | driver, ref, file, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `ic-diff` | In which state did their inline-cache sites end? | driver | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `inlining-budget-diff` | Which inlining decisions did TurboFan and Maglev make? | driver (ref / file: lite-signal shaped) | SAME / DIFF / NO-VERDICT | STATISTICAL (budget report: REPORTED) |
-| `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
+| `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate, `--ablate` | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
 | `shape-diff` | Did the shapes, elements kinds or field representations of these functions' objects change, before vs after? | driver, `--self-test` | SAME / DIFF / NO-VERDICT | `--self-test` DETERMINISTIC; a verdict on a user driver STATISTICAL, REPORTED only |
 | `code-size-diff` | How many bytes of native code did V8 compile for these functions, per tier, before vs after? | diff (default), `--report`, `--self-test` | SAME / DIFF / NO-VERDICT; OK / NO-VERDICT (report) | fixtures and `--self-test` DETERMINISTIC; live lanes EXACT (DETERMINISTIC) on the repro-table nodes; a verdict on a user driver STATISTICAL; sizes REPORTED |
 | `import-audit` | What does importing this one module do to the process: globals, prototypes, handles, listeners, env? | one module, `--self-test` | CLEAN / DIRTY / NO-VERDICT | verdict DETERMINISTIC; young GCs REPORTED only |
@@ -351,17 +351,20 @@ inlining-budget-diff.sh [opts] --before FILE --after FILE             # lite-sig
 
 ## allocation-diff
 
-Young-generation GC EVENT COUNTS inside a marked window of a driver, one driver against another (diff) or one driver
-against none (`--zero`), on one node binary. Counts, never bytes.
+Young-generation GC EVENT COUNTS inside a marked window of a driver, one driver against another (diff), one driver
+against none (`--zero`), or one driver without and with one V8 flag (`--ablate`), on one node binary.
+Counts, never bytes.
 
 ```bash
 allocation-diff.sh [opts] DRIVER_BEFORE DRIVER_AFTER     # diff mode: SAME / DIFF
 allocation-diff.sh [opts] --zero DRIVER                  # gate mode: ZERO / NONZERO
+allocation-diff.sh [opts] --ablate FLAG DRIVER           # ablate mode: SAME / DIFF
 allocation-diff.sh --self-test
 ```
 
 - **Exit.** 0 `SAME` / `ZERO`, 1 `DIFF` / `NONZERO`, 2 `NO-VERDICT` (with `--zero`, a young GC in every run is `NONZERO`
-  even when the counts or kinds differ from run to run; a young GC in some runs only is `NO-VERDICT`).
+  even when the counts or kinds differ from run to run; a young GC in some runs only is `NO-VERDICT`). With `--ablate`,
+  0 is `SAME` and 1 is `DIFF`.
   A GC that lands between the guard's last profiler stop and the exit fence `@@LITE-MARK gcn` (count = trace + d,
   d within the guard's window match and within the GC lines after the fence) is accepted and REPORTED with the line
   `  <side>: run <k> guard count <c> = trace <g> + <d> GC line(s) after the exit fence (window <delta>)`
@@ -379,6 +382,61 @@ allocation-diff.sh --self-test
 - **Driver contract.** The driver marks the window with `fs.writeSync(1, '@@LITE-MARK start\n')` and the matching `end`
   marker, written after warm-up; never use `console.log` or `process.stdout` in the driver, and never make stdout
   non-blocking. A cold window over-reports.
+- **Ablate mode (`--ablate FLAG DRIVER`).** It answers questions like: is it escape analysis that keeps this window free
+  of garbage? It runs ONE driver in two legs: `base` (the script's own flags and `--v8-flags`) and `ablated` (the same,
+  then `FLAG` as the last V8 flag). Each leg is judged as `--zero` judges its driver: no young GC in any run is `ZERO`,
+  a young GC in every run is `NONZERO`, in some runs only is `NO-VERDICT`. Only the two classes are compared: equal is
+  `SAME` (exit 0), different is `DIFF` (exit 1). The counts are printed (REPORTED) and not judged: 3 GCs against 300 is
+  `SAME`.
+- **FLAG.** It is `--no-<bool>` for a flag this node has on by default, or `--<integer flag>=N`, with N a canonical
+  decimal (a minus sign is allowed) in the range of the flag's type and not the default. Everything else exits 2: a bool
+  that is off by default switched on, a float or maybe_bool flag, a no-op, a flag `--v8-flags` already sets, or one that
+  `--v8-flags` would refuse. `--ablate` does not go with `--zero`, and takes exactly one DRIVER.
+- **The node is asked.** A node can accept a flag in silence and keep the old value (e.g.
+  `--no-enable-allocation-folding`). So before any measured run the tool checks that the node took it, and else exits 2
+  with `--ablate FLAG has no effect on this node: --v8-options shows <value> with it` (or `with and without it`, e.g.
+  when `--v8-flags` holds an alias of FLAG).
+- **What `SAME` means.** `SAME` is NOT proof that FLAG does nothing, or that the optimization is unused. It means FLAG
+  did not change the class in this window on this node. The window may run a tier the flag does not govern (e.g. Maglev
+  code under `--no-turbo-escape`), or V8 may remove the same allocation in another way. An ablation can move the result
+  either way (switching inlining off can remove an allocation). A flag that another flag makes void without changing its
+  listed value (e.g. `--no-turbofan` under `--v8-flags --jitless`) is not seen, and can read `SAME`.
+- **Cost and files (`--ablate`).** At the default `--runs 5` the tool starts node 13 times, or 14 with `--v8-flags`
+  (diff mode: 12; `--zero`: 7). With `--out` the raw run files are in `raw/base` and `raw/ablated`.
+- **Example (`--ablate`).** Save this as `window.mjs`. It drops the object on purpose, because the question is whether
+  escape analysis removes it.
+
+  ```js
+  import fs from "node:fs";
+  function hot(i) { const p = { a: i, b: i + 1 }; return (p.a + p.b) | 0; }
+  function run(n) { let acc = 0; for (let i = 0; i < n; i++) acc = (acc + hot(i)) | 0; return acc; }
+  let sum = 0;
+  for (let k = 0; k < 3000; k++) sum = (sum + run(100)) | 0;
+  fs.writeSync(1, "@@LITE-MARK start\n");
+  sum = (sum + run(300000)) | 0;
+  fs.writeSync(1, "@@LITE-MARK end\n");
+  if (sum === 7) fs.writeSync(2, "");
+  ```
+
+  ```bash
+  ./node_modules/.bin/allocation-diff --ablate --no-turbo-escape window.mjs
+  ```
+
+  One run on node v26.8.2 (macOS arm64, 2026-12-24) ended with these lines, exit 1. The counts depend on the node
+  version:
+
+  ```text
+  ablate  --no-turbo-escape  (node default: --turbo-escape)
+
+    base: run 1 young 0, old 0 in the window; 9 GC line(s) before the fence, 7 after end; young per run 0,0,0,0,0
+    ablated: run 1 young 11 [Scavenge x11], old 0 in the window; 31 GC line(s) before the fence, 8 after end; young per run 11,11,11,11,11
+    DIFF -- ablation changed the window: base ZERO -> ablated NONZERO
+
+  VERDICT DIFF
+  ```
+
+  `DIFF` here means: as written, the window has no young GC (`ZERO`). With escape analysis off, the short-lived object
+  is allocated and there are young GCs (`NONZERO`).
 - **Tier.** The script logic is DETERMINISTIC (`--self-test`, 112 checks); a verdict on a user driver is STATISTICAL,
   and REPORTED only (this repository has no statistical host).
 - **Not detected.** Young allocation under one semi-space in the window, large-object and old-space allocation, and an
@@ -892,7 +950,7 @@ its own options, in its section above and in `suite-run -h`):
 | `--node BIN` | node binary (default `$NODE`, else `node`), resolved ONCE to an absolute path; refused before any spawn if it is not an executable file |
 | `--v8-flags STR` | extra V8 flags for every run; a runtime allowlist (V8 flags the node lists in `--v8-options`, minus log / trace / print / prof / perf / dump / snapshot / file flags); node options and the tool's own flags are refused |
 | `--out DIR` | keep the report and the raw per-run outputs in DIR |
-| `--runs N` | runs per side (import-audit: runs per audit, 2..20); run 1 vs runs 2..N is the null control (with `--zero`: young 0 vs young >= 1 per run) |
+| `--runs N` | runs per side (import-audit: runs per audit, 2..20); run 1 vs runs 2..N is the null control (with `--zero` / `--ablate`: young 0 vs young >= 1 per run) |
 | `--self-test` | canned checks (a fake node or canned text); `heap-count-diff` also runs 4 checks on a real node |
 | `-h`, `--help` | print the header text and exit 2 |
 
@@ -907,7 +965,7 @@ Defaults and limits:
 
 | Tool | `--runs` default | `--runs` range | Other defaults |
 |------|------------------|----------------|----------------|
-| `allocation-diff` | 5 | 2..20 | semi-space pinned to 1 MB |
+| `allocation-diff` | 5 | 2..20 | semi-space pinned to 1 MB; `--ablate` not with `--zero` |
 | `bytecode-budget` | 2 | 2..20 | `--max` value N is 1..9 digits; `--context` not with `--max`; `--slots` only with `--context` |
 | `deopt-diff` | 3 | 2..20 | |
 | `ic-diff` | 3 | 2..20 | |
@@ -1038,8 +1096,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
   SIGHUP) end exit 2 `NO-VERDICT` after killing the running child.
 - **Refuse before spawn.** An invalid argument exits 2 before any node is spawned or any file is written. Named
   exceptions: a `--v8-flags` value outside the allowlist is refused after one `--v8-options` read, `import-audit`
-  refuses a node major other than 24, 26, 27 after its one `node --version` read (no other spawn, no write), and some
-  `inlining-budget-diff` ref / file refusals come after node spawns (LEDGER #76).
+  refuses a node major other than 24, 26, 27 after its one `node --version` read (no other spawn, no write), some
+  `inlining-budget-diff` ref / file refusals come after node spawns (LEDGER #76), and an `allocation-diff --ablate` FLAG
+  refused against the node's flag list is refused after the `--version` and `--v8-options` spawns (1 spawn more, 2 with
+  `--v8-flags`, when the node does not hold the value).
 - **Allowlist, not denylist.** A V8 flag is accepted only if the node binary lists it, and never if it writes logs,
   traces, profiles or files, or would load code into the measured process.
 - **One node binary.** The `--node` file is resolved once; the version probe and every run use that one file.
@@ -1056,7 +1116,7 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
   never `DIFF`: a comparison that does not reproduce itself says nothing. The law is applied per question: in `--zero`
   the question is young 0 vs young >= 1, so only a run with young 0 against a run with young >= 1 is `NO-VERDICT`
   (`null control: run k differs from run 1 (--zero: run 1 young a | run k young b)`); young in every run with differing
-  counts or kinds is `NONZERO`.
+  counts or kinds is `NONZERO`. Each `--ablate` leg follows the same rule.
 - **Counts, not bytes.** `allocation-diff` counts young-GC events; it cannot tell you how many bytes a window
   allocated. `alloc-per-op` is the bytes tool, for on-heap bytes per op of a synchronous lane.
 - **The frozen "before".** Ref and file modes refuse a `--before` that is the live, tracked file: comparing a build with
@@ -1267,6 +1327,9 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 - A refusal can print a name that git, readlink or a PATH lookup resolved; a newline or CR in such a name, behind a
   symlink with a clean name (or in a PATH directory), reaches stderr inside that one refusal (exit 2; the last line is
   still `VERDICT NO-VERDICT`) (LEDGER #122).
+- `allocation-diff --ablate`: `SAME` is not proof that FLAG does nothing or that the optimization is unused (the window
+  may run a tier the flag does not govern). A flag that another flag makes void without changing its listed value (e.g.
+  `--no-turbofan` under `--v8-flags --jitless`) is not seen, and can read `SAME` (see its section).
 - `NODE_NO_WARNINGS` is not stripped by `allocation-diff`; a warning-heavy driver can shift the GC count (LEDGER #84).
 - `inlining-budget-diff` leaves its `--out` directory behind after a refusal, and a rerun on a non-empty one is refused:
   use a fresh `--out` (LEDGER #76, #80).

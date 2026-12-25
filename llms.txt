@@ -50,7 +50,9 @@ After an npm install the commands are in `./node_modules/.bin/`:
 - A refused argument exits 2 before any node is spawned, with these named
   exceptions: a `--v8-flags` flag outside the allowlist is refused after one
   `node --v8-options` read; import-audit reads `node --version` once (a node major other than 24, 26, 27 is refused
-  right after it; no other spawn, no write); ibd refuses some mode errors after its probes.
+  right after it; no other spawn, no write); ibd refuses some mode errors after its probes; an allocation-diff
+  `--ablate` FLAG refused against the node's flag list is refused after the `--version` and `--v8-options` spawns
+  (1 spawn more, 2 with `--v8-flags`, when the node does not hold the value).
 - An unknown option exits 2 with a did-you-mean hint.
 
 ## Tools
@@ -59,7 +61,8 @@ Shared options (each tool's own `-h` is the authority for its subset):
 `--node BIN` (default `$NODE`, else `node`; resolved once to an absolute
 path), `--v8-flags STR` (runtime allowlist of V8 flags; log / trace / print /
 prof flags and node options are refused), `--out DIR` (keep the report and raw
-runs), `--runs N` (runs per side; run 1 vs the later runs is the null control; with --zero: young 0 vs young >= 1 per run),
+runs), `--runs N` (runs per side; run 1 vs the later runs is the null control; with --zero / --ablate: young 0 vs
+young >= 1 per run),
 `--self-test`, `-h`. The nine bash tools strip NODE_OPTIONS, NODE_V8_COVERAGE,
 NODE_COMPILE_CACHE and NODE_REDIRECT_WARNINGS from every spawn (alloc-per-op's one --expose-gc respawn inherits the
 environment).
@@ -203,9 +206,28 @@ change? Counts of GC events, never bytes.
 
     allocation-diff.sh [opts] DRIVER_BEFORE DRIVER_AFTER     # diff: SAME / DIFF
     allocation-diff.sh [opts] --zero DRIVER                  # gate: ZERO / NONZERO
+    allocation-diff.sh [opts] --ablate FLAG DRIVER           # ablate: SAME / DIFF
     allocation-diff.sh --self-test
 
-- Diff mode only plus `--zero`; no ref mode and no file mode.
+- Diff mode plus `--zero` and `--ablate`; no ref mode and no file mode.
+- `--ablate FLAG DRIVER`: is it escape analysis (or another optimization) that keeps this window free of garbage?
+  ONE driver, two legs: `base` (the script's flags and `--v8-flags`) and `ablated` (the same plus FLAG). Each leg is
+  judged as `--zero`: no young GC in any run = ZERO, one in every run = NONZERO, in some runs only = NO-VERDICT.
+  Only the classes are compared: equal = SAME (exit 0), different = DIFF (exit 1). Counts are REPORTED, not judged
+  (3 GCs against 300 is SAME).
+- FLAG: `--no-<bool>` for a flag on by default, or `--<integer flag>=N` (canonical decimal, a minus sign allowed, in
+  the range of the flag's type, not the default). Everything else exits 2: a bool that is off by default switched
+  on, a float or maybe_bool flag, a no-op, a flag `--v8-flags` already sets or would refuse. Not with `--zero`;
+  exactly one DRIVER.
+- The node is asked whether it took the value: if not, exit 2 before any measured run with
+  `--ablate FLAG has no effect on this node: --v8-options shows <value> with it` (or `with and without it`, e.g. when
+  `--v8-flags` holds an alias of FLAG).
+- SAME is NOT proof that FLAG does nothing or that the optimization is unused: the class did not change in this window
+  on this node. The window may run a tier the flag does not govern, or V8 may remove the same allocation in another way.
+  An ablation can move the result either way (inlining off can remove an allocation). A flag made void by another flag
+  with its listed value unchanged (e.g. `--no-turbofan` under `--v8-flags --jitless`) is not seen, and can read SAME.
+- `--ablate` at `--runs 5`: 13 node starts, 14 with `--v8-flags` (diff 12, `--zero` 7). With `--out`: `raw/base` and
+  `raw/ablated`.
 - Exit 0 SAME or ZERO, 1 DIFF or NONZERO, 2 NO-VERDICT. With --zero a young GC in every run is NONZERO even when
   the counts differ from run to run (`NONZERO -- young GC(s) in the window in every run (young per run <y1>,<y2>,..)`);
   a young GC in some runs only is NO-VERDICT (`null control: run k differs from run 1 (--zero: run 1 young a | run k young b)`).
@@ -654,6 +676,8 @@ above) and only the ic-diff one has an id.
   the V8 14.x numbering, so it gives verdicts (#128).
 - #122: a refusal may print a name that git, readlink or a PATH lookup resolved; a CR or newline in it (behind a
   symlink with a clean name, or in a PATH directory) reaches stderr inside that refusal; exit 2.
+- allocation-diff `--ablate`: SAME is not proof that FLAG does nothing (the window may run a tier the flag does not
+  govern), and a flag made void by another one (e.g. `--jitless`), its listed value unchanged, can read SAME.
 - #84: allocation-diff does not strip NODE_NO_WARNINGS (it strips four other names); it can move the GC count.
 - #76 (1), #80: inlining-budget-diff leaves its `--out` contents behind after some refusals; a rerun needs a fresh
   `--out`.

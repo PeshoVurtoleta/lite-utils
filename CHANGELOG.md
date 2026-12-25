@@ -104,11 +104,17 @@ again:
 - ic-diff `--self-test`: 85 -> 95 rows, code-size-diff: 104 -> 119. New `test/ic-diff-names.test.mjs` (115),
   `test/code-size-diff-names.test.mjs` (133) and `test/icsd-names-live.test.mjs` (180). The recorded node 26.8.2 logs
   are made again and keep their source rows.
+- allocation-diff: `test/allocation-diff.test.mjs` 309 -> 355 tests and two rows in `test/build.test.mjs` for
+  `--ablate`. 5 mocks cases `mocks/allocation-diff/ablate-*`; mocks are not in `npm test` (the maintainer's release
+  run).
 
 ### Documentation
 
 - `-h` of ic-diff and code-size-diff: a comma or a line break (code-size-diff: a TAB too) in ANY function name of the
   program makes the tool refuse, for every `--fn` (V8 writes names raw).
+- README.md and llms.txt describe `allocation-diff --ablate FLAG DRIVER`: what it answers, the flag forms it takes and
+  what `SAME` does not prove; README.md also has an example with its output. Both add the refused `--ablate` FLAG to
+  their list of refusals that come after a node start: it can cost up to four short node starts.
 
 ## [1.7.0] - 2026-12-24
 

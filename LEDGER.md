@@ -2588,6 +2588,21 @@ green on the fixed one (REVIEW-l8-g4-r2.md). Same unit, same shape: an overall r
 "not run" said KEEP over a lost finding (REVIEW-l8-g4-r1.md, B1). Absence needs its own evidence (a job record), or it
 is PENDING. Evidence (local, untracked): `.handoff/w1223/l8-g4/`.
 
+**#262 allocation-diff --ablate: an example driver that shows no effect (measurement trap; expectation WRONG twice;
+cause narrowed by a flag sweep).** The first README example for `--ablate --no-turbo-escape` was expected to read DIFF
+and read SAME (0 | 0) on node v26.8.2. The driver builds `{ a: i, b: i + 1 }` with i masked to 0..1023 and returns the
+sum of both fields. The next guess, "the window runs Maglev code", was wrong too: `hot` and `run` reached TURBOFAN_JS
+before `start`, and the window stayed at 0 young GCs also with `--no-maglev`. So TurboFan code can be free of this
+allocation with escape analysis off. A flag sweep on the same node (one run each for 49 default-on flags picked by name,
+such as inlining, elimination, escape and Maglev; young bytes in the window) brings it back (4160 B -> 12,004,536 B)
+only when `--no-turbo-inlining`, `--no-turbo-load-elimination` or `--no-turboshaft` is added to `--no-turbo-escape`: so
+probably load elimination on the inlined code removes it as well. Why it does not do so in the shipped example is
+UNKNOWN. The example now shipped (the research kernel ea2 with other variable names: no mask, `| 0` on the sum, 3000
+short warm-up calls) reads 0 -> 11 on the same node and DIFF on node 22, 24, 26 and 27. Rule: a new driver for an
+ablation needs a run on each node before a doc or a mock states its verdict; SAME says nothing about why. Tier: REPORTED
+(one run per flag, one node). Evidence (local, untracked):
+`.handoff/w1225/ablate-docs/evidence/{PREREG-mocks.txt,mocks1.log,mocks2.log,retired-driver.mjs,r1-mutants/run.log}`.
+
 ---
 
 ## E. Process lessons

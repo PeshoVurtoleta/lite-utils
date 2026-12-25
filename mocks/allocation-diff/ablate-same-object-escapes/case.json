@@ -1,0 +1,38 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "diff",
+  "class": "--ablate: the object is kept, so escape analysis has nothing to remove",
+  "kind": "same",
+  "claim": "allocation-diff -h: --ablate with a young GC in every run of both legs -> SAME",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--ablate",
+    "--no-turbo-escape",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "ablate  --no-turbo-escape  (node default: --turbo-escape)"
+      ],
+      [
+        "  SAME -- ablation did not change the zero / non-zero class (base "
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  DIFF --",
+      "NO-VERDICT",
+      "null control",
+      "run 1 young 0,",
+      "has no effect"
+    ]
+  }
+}
