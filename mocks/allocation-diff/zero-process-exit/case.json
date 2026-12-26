@@ -1,0 +1,37 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "zero",
+  "class": "a driver ending in process.exit(0) still has its guard count read at exit",
+  "kind": "change",
+  "claim": "allocation-diff: a driver that ends with process.exit(0) still gets the guard count at exit, so a clean window -> ZERO",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--zero",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "ZERO",
+    "text": [
+      [
+        "  ZERO --",
+        "no young GC in the window"
+      ],
+      [
+        "  driver: run 1 young 0, old 0 in the window"
+      ],
+      [
+        "VERDICT ZERO"
+      ]
+    ],
+    "forbid": [
+      "NONZERO",
+      "NO-VERDICT",
+      "the guard did not count",
+      "null control"
+    ]
+  }
+}

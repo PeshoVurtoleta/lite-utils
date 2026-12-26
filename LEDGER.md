@@ -2646,6 +2646,18 @@ that keeps every FAILED line of a self-test, and a named re-run for [T4]. Rule: 
 line that names the failure, or the red cannot be explained. Tier: REPORTED (1 red in 2 runs). Evidence (local,
 untracked): `.handoff/w1225/rel180/FINDING-run1.md`, `.handoff/w1225/rel180/gate-evidence-run1/`.
 
+**#266 allocation-diff outside mutant pass (neon p2 s1): the surviving one-line mutants get rows (TEST
+only).** (a) Mechanism, verified 2026-12-08 at e9617bc: 15 of 22 one-line mutants survived the gate set, 5 more died
+only on text / sha pins; marker given twice, guard count missing in run k >= 2, the --concurrent-recompilation arm,
+`read -r`, the report.txt -f test, `10#`, four grammar fields, the GC kind in the null control and the DIFF multiset,
+the guard's MinorMarkSweep and process.exit() counts, and five report / reason lines had no behavioural row. (b) The
+shipped tool gives the right verdict on every one of these inputs, so no engine line moves. (c) Measurement trap: a
+comment-line pin calibration finds no anchor pins; "fail-open" by VERDICT line counts die() refusals. (d) Node 22:
+--minor-ms reads NO-VERDICT, the guard counts 0 (v8.GCProfiler reports a Minor Mark-Sweep as gcType "Unknown" there),
+Q-P2S1-MMS22 (a). (e) Five twins (the report / reason lines) cannot flip an exit code; their rows compare the changed
+line and the byte equality of the rest instead. Evidence (local, untracked):
+`.handoff/research/post-1.0/neon-p2s1-verify/`, `.handoff/w1225/fixes-1224/p2s1/`.
+
 ---
 
 ## E. Process lessons

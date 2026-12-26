@@ -1,0 +1,35 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "zero",
+  "class": "a second @@LITE-MARK end line triggers the guard",
+  "kind": "guard",
+  "claim": "allocation-diff -h: a marker given twice -> NO-VERDICT",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--zero",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  NO-VERDICT -- driver:",
+        "unparseable --trace-gc output in run 1:",
+        "@@LITE-MARK end given twice"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "NONZERO",
+      "null control"
+    ]
+  }
+}

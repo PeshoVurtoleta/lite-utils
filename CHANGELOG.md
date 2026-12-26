@@ -36,6 +36,8 @@ again:
   `test/ibd-scope.test.mjs` +6.
 - The nightly workflow ends with a job `verdict` (`.github/nightly-verdict.mjs`, not shipped) that says in words whether a
   test failed or GitHub had no machine for a leg. New `test/nightly-verdict.test.mjs` (73); `test/pack.test.mjs` +3.
+- allocation-diff: rows for 20 one-line mutants that no row caught (355 -> 399 tests), and six new cases in `mocks/`
+  (283 -> 289). The tool does not change.
 
 ## [1.8.0] - 2026-12-25
 

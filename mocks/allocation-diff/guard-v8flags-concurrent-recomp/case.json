@@ -1,0 +1,42 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "zero",
+  "class": "--v8-flags refuses a flag the script itself sets (concurrent recompilation)",
+  "kind": "guard",
+  "claim": "allocation-diff -h: --v8-flags must not set a flag the script pins -> NO-VERDICT",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--zero",
+    "--v8-flags",
+    "--concurrent-recompilation",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "--v8-flags must not set --concurrent-recompilation:",
+          "the script sets"
+        ]
+      },
+      {
+        "stream": "stderr",
+        "all": [
+          "VERDICT NO-VERDICT"
+        ]
+      }
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "NONZERO",
+      "null control"
+    ]
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "zero",
+  "class": "--zero with --v8-flags --minor-ms counts Minor Mark-Sweep young GCs as NONZERO",
+  "kind": "change",
+  "claim": "allocation-diff -h: --zero with young GC in the window in every run -> NONZERO",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--zero",
+    "--v8-flags",
+    "--minor-ms",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NONZERO",
+    "text": [
+      [
+        "  NONZERO --",
+        "young GC(s) in the window"
+      ],
+      [
+        "  driver: run 1 young",
+        "[Minor Mark-Sweep x"
+      ],
+      [
+        "VERDICT NONZERO"
+      ]
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "run 1 young 0,",
+      "Scavenge",
+      "NO-VERDICT",
+      "null control"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "  NO-VERDICT -- driver:",
+          "the guard did not count"
+        ],
+        [
+          "VERDICT NO-VERDICT"
+        ]
+      ],
+      "forbid": [
+        "  ZERO --",
+        "VERDICT ZERO",
+        "NONZERO",
+        "null control",
+        "unparseable --trace-gc"
+      ]
+    }
+  }
+}

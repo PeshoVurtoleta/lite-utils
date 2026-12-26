@@ -14,7 +14,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync, rmSync, readdirSync, existsSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync, rmSync, readdirSync, existsSync, symlinkSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, basename } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -1290,6 +1290,38 @@ const RF = [
         }),
         [['node-not-found-fallback', [['NODE_RES=$(command -v -- "$NODE_BIN" 2>/dev/null) || die "node binary not found: $NODE_BIN"',
             'NODE_RES=$(command -v -- "$NODE_BIN" 2>/dev/null) || NODE_RES=$NODE_BIN']]]]],
+    // AD-07 / AD-16: two refusals whose removal gives a wrong ZERO. The run on znRig's node comes FIRST (exit and
+    // VERDICT: the mutant dies there on 0 ZERO), then refused() (0 spawns, 0 mktemp, 0 entries) on the logging rig.
+    ['--v8-flags --concurrent-recompilation (the script pins its --no- form) -> refused, "the script sets ... itself"',
+        (script) => {
+            withZn((g) => {
+                const r = g.run(script, [g.NO, '--runs', '2', '--v8-flags', '--concurrent-recompilation', '--zero', g.drv.z0]);
+                assert.deepEqual([r.status, p2Verdict(r)], [2, 'NO-VERDICT'], `got ${r.status} ${p2Verdict(r)}\n${r.out}`);
+            }, [], ['  --concurrent-recompilation (optimizing hot functions asynchronously on a separate thread)', '        type: bool  default: --concurrent-recompilation']);
+            withRig((g) => refused(g, script, ['--node', g.node, '--v8-flags', '--concurrent-recompilation', '--zero', g.z],
+                '--v8-flags must not set --concurrent-recompilation: the script sets --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation --no-allocation-site-pretenuring itself'));
+        },
+        [['own-refuse-no-concurrent', [['*trace-gc*|*concurrent-recompilation*)', '*trace-gc*)']], false, /^got 0 ZERO\n/]]],
+    // The FIFO is held open 'r+' by this process, so a mutant's write to it never blocks. A directory is refused by
+    // the same line, but it alone gives no exit flip: without the -f test the hard-link line right after refuses it.
+    ['--out DIR whose report.txt is a FIFO or a directory -> refused, "cannot write <DIR>/report.txt"',
+        (script) => {
+            const withFifo = (o, fn) => {
+                const p = join(o, 'report.txt'); mkdirSync(o);
+                capSync('mkfifo', [p], { env: ENV }, 30000, 'mkfifo report.txt');
+                const fd = openSync(p, 'r+');
+                try { fn(); } finally { closeSync(fd); }
+            };
+            withZn((g) => withFifo(join(g.d, 'of'), () => {
+                const r = g.run(script, [g.NO, '--runs', '2', '--out', join(g.d, 'of'), '--zero', g.drv.z0]);
+                assert.deepEqual([r.status, p2Verdict(r)], [2, 'NO-VERDICT'], `got ${r.status} ${p2Verdict(r)}\n${r.out}`);
+            }));
+            withRig((g) => withFifo(join(g.d, 'of'), () => {
+                const od = join(g.d, 'od'); mkdirSync(join(od, 'report.txt'), { recursive: true });
+                for (const o of [join(g.d, 'of'), od]) refused(g, script, ['--node', g.node, '--out', o, '--zero', g.z], `--out: cannot write ${o}/report.txt`);
+            }));
+        },
+        [['out-report-no-f', [['( -f "$OUT/report.txt" && -w "$OUT/report.txt" )', '( -w "$OUT/report.txt" )']], false, /^got 0 ZERO\n/]]],
 ];
 for (const [label, fn, teeth] of RF) {
     test(`allocation-diff refused: ${label}`, { skip }, () => { fn(SCRIPT); });
@@ -1297,10 +1329,10 @@ for (const [label, fn, teeth] of RF) {
     test(`allocation-diff refused: ${label}: revert checks (${teeth.map((x) => x[0]).join(', ')}) each fail the row`, { skip }, (t) => {
         const dir = mkdtempSync(join(tmpdir(), 'ad-t-'));
         try {
-            for (const [n, edits, nonRoot] of teeth) {
+            for (const [n, edits, nonRoot, want] of teeth) {
                 if (nonRoot && ROOTUSER) { t.diagnostic(`teeth ${n}: skipped (root reads a mode 000 file)`); continue; }
                 const p = variant(dir, n, edits);   // outside throws: a bad anchor is a row error, never a kill
-                assert.throws(() => fn(p), (e) => { if (capErr(e)) throw e; t.diagnostic(`teeth ${n}: ${e.message.split('\n')[0]}`); return e instanceof assert.AssertionError; }, `teeth ${n}`);
+                assert.throws(() => fn(p), (e) => { if (capErr(e)) throw e; t.diagnostic(`teeth ${n}: ${e.message.split('\n')[0]}`); return e instanceof assert.AssertionError && (!want || want.test(e.message)); }, `teeth ${n}`);
             }
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
@@ -1707,6 +1739,78 @@ test('allocation-diff Q-RL-PRETEN live L2 (A2 control): D-F64 (no allocation in 
     const how = l2Ok(r);
     if (how === 'guard1') t.diagnostic('L2 accepted guard NO-VERDICT (Q-B97-L2ROW (a)): ' + r.L.find((l) => l.startsWith('  NO-VERDICT -- ')));
 });
+// AD-14 / AD-15 (this runner's own node; GC counts and exits, no clock): two branches of the guard's count that no
+// other row reads. An outcome that is not named here is red.
+//   AD-14 --minor-ms (young GCs are Minor Mark-Sweep). Node 22: exit 2, "the guard did not count" (count < trace:
+//         its GCProfiler does not report these GCs as MinorMarkSweep). Other majors: exit 1 NONZERO, or liveLost1.
+//   AD-15 process.exit(0) in the driver: 'beforeExit' never fires, so the 1st profiler is read on exit. Exit 0
+//         ZERO, or liveLost1 with no window-match suffix (delta reads 0 after process.exit(), -h R6).
+// liveLost1 = exit 2 whose ONLY NO-VERDICT is "trace lost 1 GC line" (trace = count - 1): one GC between the gcn
+// write and the count read, the flake Q-B97-L2ROW (a) accepts in L2 above. A larger loss is red: one GC does not
+// explain it.
+const LIVE_V22 = /^v22\./.test(process.version);
+const liveV = (r) => [r.status, r.L.filter((l) => l.startsWith('VERDICT ')).join('|'), r.L.filter((l) => l.startsWith('  NO-VERDICT -- ')).length];
+function liveLost1(r, suffix) {
+    assert.deepEqual(liveV(r), [2, 'VERDICT NO-VERDICT', 1], r.msg);
+    const x = guardNv(r.stdout);
+    assert.ok(x && x.c !== null && x.c === x.g + 1, 'the only NO-VERDICT is "trace lost 1 GC line"\n' + r.msg);
+    if (!suffix) assert.ok(x.reason.endsWith(`trace ${x.g})`), 'no window-match suffix\n' + r.msg);
+}
+// the outcome of both twins, and of AD-14 on node 22
+function liveUncounted(r) {
+    assert.deepEqual(liveV(r), [2, 'VERDICT NO-VERDICT', 1], r.msg);
+    const x = guardNv(r.stdout);
+    assert.ok(x && x.c !== null && x.c < x.g, 'the only NO-VERDICT is "the guard did not count"\n' + r.msg);
+}
+function liveBase(r, head, countsRe) {
+    assert.equal(r.L.filter((l) => l.startsWith(head)).length, 1, 'the head line\n' + r.msg);
+    assert.equal(r.L.filter((l) => countsRe.test(l)).length, 1, 'the counts line\n' + r.msg);
+    assert.deepEqual([r.left, r.drv], [[], ['driver.js']], 'A3\n' + r.msg);
+}
+function mmsOk(r) {
+    liveBase(r, 'mode    zero  runs 2  v8 flags --minor-ms --trace-gc ', /^ {2}driver: run 1 young [1-9]\d* \[Minor Mark-Sweep x[1-9]\d*\], old 0 in the window; /);
+    if (LIVE_V22) { liveUncounted(r); return; }
+    if (r.status === 2) { liveLost1(r, true); return; }
+    assert.deepEqual(liveV(r), [1, 'VERDICT NONZERO', 0], r.msg);
+}
+function pexitOk(r) {
+    liveBase(r, 'mode    zero  runs 2  v8 flags --trace-gc ', /^ {2}driver: run 1 young 0, old 0 in the window; .*; young per run 0,0$/);
+    if (r.status === 2) { liveLost1(r, false); return; }
+    assert.deepEqual(liveV(r), [0, 'VERDICT ZERO', 0], r.msg);
+}
+const liveMms = (script) => g3Live(script, A1_LIVE_DRIVER, ['--zero', '--runs', '2', '--v8-flags', '--minor-ms']);
+const livePexit = (script) => g3Live(script, G3_F64 + 'process.exit(0);\n', ['--zero', '--runs', '2']);
+const LIVE_TEETH = [
+    ['M-mms-uncounted', [["const t = st[i].gcType;\n    if (t === 'Scavenge' || t === 'MinorMarkSweep' ||", "const t = st[i].gcType;\n    if (t === 'Scavenge' ||"]]],
+    ['M-pexit-uncounted', [['  if (gcnP !== null) n += gcnCount(gcnP.stop().statistics);\n', '']]],
+];
+const liveSaw = (r) => r.L.filter((l) => /^(VERDICT| {2}(NO-VERDICT|NONZERO|ZERO) --)/.test(l)).join(' / ');
+function liveTwin(t, i, run, ok) {
+    const dir = mkdtempSync(join(tmpdir(), 'ad-lvt-'));
+    try {
+        const r = run(variant(dir, ...LIVE_TEETH[i]));
+        t.diagnostic(`${LIVE_TEETH[i][0]}: ${liveSaw(r)}`);
+        liveUncounted(r);
+        assert.deepEqual([r.left, r.drv], [[], ['driver.js']], 'A3\n' + r.msg);
+        assert.throws(() => ok(r), assert.AssertionError);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+test('allocation-diff AD-14 live: D-YOUNG --zero --runs 2 --v8-flags --minor-ms -> NONZERO on Minor Mark-Sweep (or only "trace lost 1 GC line"); node 22: NO-VERDICT "the guard did not count"', { skip: G3_SKIP }, (t) => {
+    const r = liveMms(SCRIPT);
+    emitDiag(t, r); t.diagnostic(liveSaw(r));
+    mmsOk(r);
+});
+test('allocation-diff AD-14 live twin (M-mms-uncounted, MinorMarkSweep out of gcnCount): NO-VERDICT "the guard did not count", the row fails', { skip: G3_SKIP || (LIVE_V22 ? 'node 22: the unmutated root already reads "the guard did not count" here, so the twin shows nothing' : false) }, (t) => {
+    liveTwin(t, 0, liveMms, mmsOk);
+});
+test('allocation-diff AD-15 live: D-F64 ending in process.exit(0), --zero --runs 2 -> ZERO (or only "trace lost 1 GC line", no window-match suffix); young 0,0, old 0', { skip: G3_SKIP }, (t) => {
+    const r = livePexit(SCRIPT);
+    emitDiag(t, r); t.diagnostic(liveSaw(r));
+    pexitOk(r);
+});
+test('allocation-diff AD-15 live twin (M-pexit-uncounted, the 1st profiler not read on exit): NO-VERDICT "the guard did not count", the row fails', { skip: G3_SKIP }, (t) => {
+    liveTwin(t, 1, livePexit, pexitOk);
+});
 // the canned pin (no spawn): fixtures from the b96 CI sighting (.handoff/evidence/b96-ci/137420421262-ubuntu-node26-failed.log
 // :4928-4936, verbatim; its cut first line taken from a local node v26.8.2 run's head line 1)
 const L2_CI = ['allocation-diff  node v26.8.2  /opt/homebrew/bin/node  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)',
@@ -2068,13 +2172,16 @@ const ZN_DRV = [
 ];
 const ZN_V8O = ['  --expose-gc (expose gc extension)', '        type: bool  default: --no-expose-gc',
     '  --allow-natives-syntax (allow natives syntax)', '        type: bool  default: --no-allow-natives-syntax'];
-function znRig() {
+// extra = more driver tuples, a 5th field { file: text } writes more files beside driver.js:
+// nocount.<n> = run n writes no guard count, rc.<n> = run n exits with that code. v8o = more --v8-options lines.
+// run(.., env): merged last.
+function znRig(extra = [], v8o = []) {
     const d = mkdtempSync(join(tmpdir(), 'ad-zn-'));
     const bash = process.env.BASH && process.env.BASH.startsWith('/') ? process.env.BASH : '/bin/bash';
     const fk = join(d, 'fk'); const dr = join(d, 'dr');
     for (const x of [fk, dr, join(d, 'cwd'), join(d, 'tmp')]) mkdirSync(x);
     writeFileSync(join(fk, 'node'), [`#!${bash}`, 'd=$(dirname "$0")',
-        "case \"$1\" in --version) echo v26.8.2; exit 0 ;; --v8-options) printf '%s\\n' " + ZN_V8O.map((l) => `'${l}'`).join(' ') + '; exit 0 ;; esac',
+        "case \"$1\" in --version) echo v26.8.2; exit 0 ;; --v8-options) printf '%s\\n' " + [...ZN_V8O, ...v8o].map((l) => `'${l}'`).join(' ') + '; exit 0 ;; esac',
         'c="$d/$(basename "$PWD").n"; n=$(( $(cat "$c" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$c"',
         'req=""; pv=""', 'for a in "$@"; do if [ "$pv" = --require ]; then req=$a; fi; pv=$a; done',
         'if [ -f "./trace.$n.txt" ]; then tf="./trace.$n.txt"; else tf=./trace.txt; fi', 'cat "$tf"',
@@ -2083,26 +2190,28 @@ function znRig() {
         // `<count>` the 6643647 root reads (as in a1Rig)
         '  if [[ $(<"$req") == *"function gcnMatch("* ]]; then two=" 0"; else two=""; fi',
         "  if [ -f ./count ]; then c=$(cat ./count); else c=$(awk '$0 == \"@@LITE-MARK gcn\" { exit } /\\[[0-9]+:0x/ { c++ } END { printf \"%d\", c }' \"$tf\"); fi",
+        '  if [ -f "./nocount.$n" ]; then exit 0; fi',
         '  printf "%s%s\\n" "$c" "$two" >&3',
-        'fi', 'exit 0', ''].join('\n'));
+        'fi', 'if [ -f "./rc.$n" ]; then exit "$(cat "./rc.$n")"; fi', 'exit 0', ''].join('\n'));
     chmodSync(join(fk, 'node'), 0o755);
     const drv = {};
-    for (const [name, text, per = {}, cnt] of ZN_DRV) {
+    for (const [name, text, per = {}, cnt, files = {}] of [...ZN_DRV, ...extra]) {
         const p = join(dr, name); mkdirSync(p);
         writeFileSync(join(p, 'driver.js'), '');
         writeFileSync(join(p, 'trace.txt'), text + '\n');
         for (const [k, t] of Object.entries(per)) writeFileSync(join(p, `trace.${k}.txt`), t + '\n');
         if (cnt !== undefined) writeFileSync(join(p, 'count'), cnt + '\n');
+        for (const [k, t] of Object.entries(files)) writeFileSync(join(p, k), t);
         drv[name] = join(p, 'driver.js');
     }
-    const run = (script, args) => {
+    const run = (script, args, env = {}) => {
         for (const f of readdirSync(fk)) if (f.endsWith('.n')) rmSync(join(fk, f));
-        const r = capSync('bash', [script, ...args], { encoding: 'utf8', cwd: join(d, 'cwd'), env: { ...ENV, TMPDIR: join(d, 'tmp') } }, 120000, `${AD_RUN} ${basename(script)}`);
+        const r = capSync('bash', [script, ...args], { encoding: 'utf8', cwd: join(d, 'cwd'), env: { ...ENV, TMPDIR: join(d, 'tmp'), ...env } }, 120000, `${AD_RUN} ${basename(script)}`);
         return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: r.stdout + r.stderr, L: r.stdout.split('\n') };
     };
     return { d, drv, run, NO: '--node=' + join(fk, 'node'), done: () => rmSync(d, { recursive: true, force: true }) };
 }
-function withZn(fn) { const g = znRig(); try { return fn(g); } finally { g.done(); } }
+function withZn(fn, extra, v8o) { const g = znRig(extra, v8o); try { return fn(g); } finally { g.done(); } }
 // [cell, args (after --node), exit, VERDICT] -- exit / verdict as the 6643647 root gives them (the GA-B1a golden rc list)
 const ZN_M = [
     ['d-3v3', ['--runs', '3', 'y3', 'y3b'], 0, 'SAME'], ['d-3v5', ['--runs', '3', 'y3', 'y5'], 1, 'DIFF'],
@@ -2361,10 +2470,154 @@ test('allocation-diff Q-ADZ-NC precedence: revert check (M-orderO, the --zero cl
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+// --- P2 rows (outside mutant pass, verified 2026-12-08; AD-01..AD-22): conditions of the root that no self-test row and no row above
+// decides, on znRig's fake node. ORACLE: the text of src/allocation-diff.sh, never what the script printed. Row:
+// exit, the one VERDICT word (stdout + stderr), the exact line once, stderr, an empty TMPDIR. Twin: the root and a
+// copy with ONE edit in the same rig (same paths); the copy must give exactly `mut` ([exit, VERDICT]) and must fail
+// the row check. AD-18..AD-22 are report rows: no edit of those conditions changes the exit code, so the rule "judge
+// by the exit code" cannot be met. `same` stands in for it: the copy's stdout and report.txt equal the root's byte
+// for byte, but for the one listed edit.
+const P2_ZM = l2Edit(ZN_LS, [[' ms: Scavenge ', ' ms: Minor Mark-Sweep ']]);
+const P2_UP = '  NO-VERDICT -- driver: unparseable --trace-gc output in run 1: ';
+const p2T = (...l) => l.join('\n');
+const p2Bad = (from, to) => p2T(l2Edit(ZN_LS, [[from, to]]), A1_ST, A1_END, ZN_LS, A1_GCN);
+const p2Zero = (id, what, trace, reason, edit) => ({ id, what, drv: [['x', trace]], args: ['--runs', '2', '--zero', 'x'], rc: 2, v: 'NO-VERDICT',
+    line: P2_UP + reason, edit, mut: [0, 'ZERO'] });
+const P2_END2 = ['else if (st == 2) x("@@LITE-MARK end given twice"); ', ''];
+const P2_BEGIN = 'BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0; a = 0 }\n';
+// AD-21: an awk whose GC_AWK run drains stdin, makes run.out read-only (so the append after it fails too) and exits 5
+function p2AwkShim(g) {
+    const sd = join(g.d, 'shim'); mkdirSync(sd, { recursive: true });
+    const real = capSync('bash', ['-c', 'command -v awk'], { encoding: 'utf8', env: ENV }, 30000, 'command -v awk').stdout.trim();
+    assert.ok(real.startsWith('/') && !real.includes("'"), `awk not found: "${real}"`);
+    writeFileSync(join(sd, 'awk'), ['#!/bin/sh', 'case "$1" in *"function x(why)"*) cat >/dev/null; chmod 444 "$TMPDIR"/allocation-diff.*/run.out; exit 5 ;; esac',
+        `exec '${real}' "$@"`, ''].join('\n'));
+    chmodSync(join(sd, 'awk'), 0o755);
+    return { PATH: sd + ':' + ENV.PATH };
+}
+const P2_ROWS = [
+    p2Zero('AD-01', 'a second start marker inside the window', p2T(A1_ST, A1_ST, A1_END, ZN_LS, A1_GCN), '@@LITE-MARK start given twice or after @@LITE-MARK end',
+        ['if (st != 0) x("@@LITE-MARK start given twice', 'if (st > 1) x("@@LITE-MARK start given twice']),
+    p2Zero('AD-02', 'a second end marker', p2T(A1_ST, A1_END, A1_END, ZN_LS, A1_GCN), '@@LITE-MARK end given twice', P2_END2),
+    p2Zero('AD-02b', 'a young GC between two end markers (without the check: a wrong ZERO)', p2T(A1_ST, A1_END, ZN_LS, A1_END, ZN_LS, A1_GCN), '@@LITE-MARK end given twice', P2_END2),
+    p2Zero('AD-03', 'GC line grammar: an isolate address that is not hex', p2Bad('0x7966000000]', '0x79g6000000]'), A1_GRAM,
+        [String.raw`0x[0-9a-f]+\] +[0-9]+ ms: [A-Z]`, String.raw`0x[0-9a-z]+\] +[0-9]+ ms: [A-Z]`]),
+    p2Zero('AD-04', 'GC line grammar: a time that is not an integer', p2Bad(' 39 ms: ', ' 39.5 ms: '), A1_GRAM, ['+[0-9]+ ms: [A-Z]', '+[0-9.]+ ms: [A-Z]']),
+    p2Zero('AD-05', 'GC line grammar: a pooled size that is not a number', p2Bad('pooled: 0.0 MB', 'pooled: ?.0 MB'), A1_GRAM, ['pooled: [0-9.]+ MB', 'pooled: [0-9.?]+ MB']),
+    p2Zero('AD-06', 'GC line grammar: a pause that is not a number', p2Bad('0.48 / 0.00 ms', '0.48 / x ms'), A1_GRAM, [String.raw`\/ [0-9.]+ ms +`, String.raw`\/ [0-9.x]+ ms +`]),
+    { id: 'AD-08', what: String.raw`--v8-flags '--expose\-gc': the backslash is kept, the flag refused by name, no driver run`,
+        args: ['--runs', '2', '--v8-flags', String.raw`--expose\-gc`, '--zero', 'z0'], rc: 2, v: 'NO-VERDICT',
+        err: String.raw`allocation-diff: --v8-flags must not set --expose\-gc: only V8 tuning flags of this node binary are accepted (node's own options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)` + '\nVERDICT NO-VERDICT\n',
+        more: (r) => assert.deepEqual([r.stdout, r.ran], ['', []], 'no report, no driver run'),
+        edit: ['read -r -a V8_EXTRA', 'read -a V8_EXTRA'], mut: [0, 'ZERO'] },
+    { id: 'AD-10', what: 'run 2 writes no guard count', drv: [['x', ZN_Z0, {}, undefined, { 'nocount.2': '' }]], args: ['--runs', '2', '--zero', 'x'], rc: 2, v: 'NO-VERDICT',
+        line: '  NO-VERDICT -- driver: no guard count in run 2',
+        edit: ['if [[ -z "$c" ]]; then JWHY=', 'if [[ -z "$c" ]]; then if ((i > 0)); then continue; fi; JWHY='], mut: [0, 'ZERO'] },
+    { id: 'AD-12', what: 'null control: run 1 a Scavenge, run 2 a Minor Mark-Sweep, equal counts (canned: every run of a call gets one flag set, so no real input is known)',
+        drv: [['x', znWin(ZN_LS), { 2: znWin(P2_ZM) }]], args: ['--runs', '2', 'x', 'y1'], rc: 2, v: 'NO-VERDICT',
+        line: '  NO-VERDICT -- before: null control: run 2 differs from run 1 (2 kind(s) differ, first: run 1 x0 | run 2 x1  Minor Mark-Sweep)',
+        edit: [String.raw`/^[YO] /{ print "*\t" substr($0, 3) }`, String.raw`/^[YO] /{ print "*\tgc" }`], mut: [0, 'SAME'] },
+    { id: 'AD-13', what: 'before a Scavenge, after a Minor Mark-Sweep, equal counts (canned: both sides get one flag set, so no real input is known)',
+        drv: [['x', znWin(P2_ZM)]], args: ['--runs', '2', 'y1', 'x'], rc: 1, v: 'DIFF',
+        line: '  DIFF -- young-GC multiset in the window differs (before 1 | after 1)',
+        edit: ['if [[ "$MSB" == "$MSA" ]]; then', 'if [[ "$YB" == "$YA" ]]; then'], mut: [0, 'SAME'] },
+    { id: 'AD-17', what: '--runs 08 is read as decimal 8', args: ['--runs', '08', '--zero', 'z0'], rc: 0, v: 'ZERO',
+        line: '  driver: run 1 young 0, old 0 in the window; 2 GC line(s) before the fence, 2 after end; young per run 0,0,0,0,0,0,0,0',
+        more: (r) => assert.equal(r.L.filter((l) => l.startsWith('mode    zero  runs 8  v8 flags ')).length, 1, r.out),
+        edit: [' && RUNS=$((10#$RUNS)) && [[ $RUNS -ge 2', ' && [[ $RUNS -ge 2'], mut: [2, 'NO-VERDICT'],
+        mutErr: "allocation-diff: --runs must be an integer in [2, 20] (null control), got '08'\nVERDICT NO-VERDICT\n" },
+    { id: 'AD-18', what: 'report row: the per-kind DIFF line is in report.txt too, report.txt = stdout', args: ['--runs', '2', '--out', 'OUT', 'y3', 'y1'], rc: 1, v: 'DIFF',
+        line: '    before=3 after=1  Scavenge', more: (r) => assert.equal(r.report, r.stdout, 'report.txt = stdout'),
+        edit: ['do say "  $l"; done < <(awk "$MSDIFF_AWK"', 'do echo "  $l"; done < <(awk "$MSDIFF_AWK"'], mut: [1, 'DIFF'],
+        same: { report: ['    before=3 after=1  Scavenge\n', ''] } },
+    { id: 'AD-19', what: 'report row: run 1 exits 3 -> no counts line', drv: [['x', ZN_Z0, {}, undefined, { 'rc.1': '3' }]], args: ['--runs', '2', '--zero', 'x'], rc: 2, v: 'NO-VERDICT',
+        line: '  NO-VERDICT -- driver: driver exited 3 in run 1', more: (r) => assert.equal(count(r.stdout, '  driver: run 1 '), 0, r.out),
+        edit: ['side_line() { if [[ "$2" == 0 ]]', 'side_line() { if [[ -n "$2" ]]'], mut: [2, 'NO-VERDICT'],
+        same: { stdout: ['  NO-VERDICT -- driver: driver exited 3 in run 1\n', '  driver: run 1 young 0, old 0 in the window; 2 GC line(s) before the fence, 2 after end; young per run -,0\n  NO-VERDICT -- driver: driver exited 3 in run 1\n'] } },
+    { id: 'AD-20', what: 'report row: run 2 exits 3 -> "-" in young per run', drv: [['x', znWin(ZN_LS), { 2: znWin(znRep(ZN_LS, 2)) }, undefined, { 'rc.2': '3' }]],
+        args: ['--runs', '2', '--zero', 'x'], rc: 2, v: 'NO-VERDICT', line: '  NO-VERDICT -- driver: driver exited 3 in run 2',
+        more: (r) => assert.equal(r.L.filter((l) => l.startsWith('  driver: run 1 ') && l.endsWith('; young per run 1,-')).length, 1, r.out),
+        edit: ['if [[ "$RUN_RC" == 0 ]]; then y=$(ycount "$RUN_TX"); else y=-; fi', 'y=$(ycount "$RUN_TX")'], mut: [2, 'NO-VERDICT'],
+        same: { stdout: ['; young per run 1,-\n', '; young per run 1,2\n'] } },
+    { id: 'AD-21', what: 'report row: the record awk and the append both fail -> awk is named', env: p2AwkShim, args: ['--runs', '2', '--zero', 'z0'], rc: 2, v: 'NO-VERDICT',
+        skip: ROOTUSER ? 'euid 0 appends to a mode 0444 file: the second failure cannot be set up' : false,
+        line: '  NO-VERDICT -- driver: cannot read driver output in run 1 (awk exited 5)',
+        edit: ["if [[ $ar != 0 && $RUN_RC != *' '* ]]", 'if [[ $ar != 0 ]]'], mut: [2, 'NO-VERDICT'],
+        same: { stdout: ['(awk exited 5)', '(append exited 1)'] } },
+    { id: 'AD-22', what: 'report row: no end and no gcn marker -> the missing end is named first', drv: [['x', p2T(A1_ST, ZN_LS)]], args: ['--runs', '2', '--zero', 'x'], rc: 2, v: 'NO-VERDICT',
+        line: P2_UP + 'no @@LITE-MARK end', edit: ['; else if (!se) x("no @@LITE-MARK end")', ''], mut: [2, 'NO-VERDICT'],
+        same: { stdout: [P2_UP + 'no @@LITE-MARK end\n', P2_UP + "no @@LITE-MARK gcn (the tool's exit fence)\n"] } },
+];
+const P2_EDITS = P2_ROWS.map((w) => ['M-' + w.id, [w.edit]]);
+const P2_BROKEN = [['M-broken-bash', [[VERLINE, 'if then\n' + VERLINE]]], ['M-broken-awk', [[P2_BEGIN, 'function (\n' + P2_BEGIN]]]];
+// the VERDICT word(s) of a run, stdout and stderr (a refusal prints it on stderr)
+function p2Verdict(r) { return r.out.split('\n').filter((l) => l.startsWith('VERDICT ')).map((l) => l.slice(8)).join('|'); }
+function p2Run(g, w, script) {
+    const out = join(g.d, 'out');
+    rmSync(out, { recursive: true, force: true });   // the same --out path for the root and the copy
+    const r = g.run(script, [g.NO, ...w.args.map((x) => (x === 'OUT' ? out : g.drv[x] || x))], w.env ? w.env(g) : {});
+    r.left = readdirSync(join(g.d, 'tmp'));
+    r.ran = readdirSync(join(g.d, 'fk')).filter((f) => f.endsWith('.n'));
+    r.report = existsSync(join(out, 'report.txt')) ? readFileSync(join(out, 'report.txt'), 'utf8') : null;
+    return r;
+}
+function p2Check(w, r) {
+    assert.deepEqual([r.status, p2Verdict(r)], [w.rc, w.v], `${w.id}: exit, VERDICT\n${r.out}`);
+    assert.equal(r.stderr, w.err || '', `${w.id}: stderr`);
+    if (w.line) assert.equal(r.L.filter((l) => l === w.line).length, 1, `${w.id}: want one "${w.line}"\n${r.out}`);
+    if (w.line && w.rc === 2) assert.equal(r.L.filter((l) => l.startsWith('  NO-VERDICT -- ')).length, 1, `${w.id}: one NO-VERDICT line\n${r.out}`);
+    assert.deepEqual(r.left, [], `${w.id}: left in TMPDIR`);
+    if (w.more) w.more(r);
+}
+// the twin judge; its two refusals of a wrong copy are named, so the broken-build control can tell why it refused
+function p2Twin(g, w, copy) {
+    const a = p2Run(g, w, SCRIPT);
+    p2Check(w, a);
+    const b = p2Run(g, w, copy);
+    assert.deepEqual([b.status, p2Verdict(b)], w.mut, `P2 twin verdict: ${w.id}\n${b.out}`);
+    if (w.mutErr) assert.ok(b.stderr.endsWith(w.mutErr), `P2 twin text: ${w.id}\n${b.stderr}`);
+    if (w.same) {
+        const ed = (k) => (w.same[k] ? l2Edit(a[k], [w.same[k]]) : a[k]);
+        assert.deepEqual([b.stdout, b.report, b.stderr], [ed('stdout'), ed('report'), a.stderr], `P2 twin text: ${w.id}`);
+    }
+    assert.deepEqual(b.left, [], `${w.id} twin: left in TMPDIR`);
+    assert.throws(() => p2Check(w, b), assert.AssertionError, `${w.id}: the row check passes on the copy`);
+    return b;
+}
+function p2Copy(name, edits, fn) {
+    const dir = mkdtempSync(join(tmpdir(), 'ad-p2t-'));
+    try { fn(variant(dir, name, edits)); } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+for (let i = 0; i < P2_ROWS.length; i++) {
+    const w = P2_ROWS[i];
+    test(`allocation-diff P2 ${w.id}: ${w.what} -> exit ${w.rc} ${w.v}`, { skip: skip || w.skip }, () => {
+        withZn((g) => p2Check(w, p2Run(g, w, SCRIPT)), w.drv);
+    });
+    test(`allocation-diff P2 ${w.id} twin: one edit -> exit ${w.mut[0]} ${w.mut[1]}${w.same ? ', only the listed text differs' : ''}, the row fails`, { skip: skip || w.skip }, () => {
+        p2Copy(...P2_EDITS[i], (p) => withZn((g) => p2Twin(g, w, p), w.drv));
+    });
+}
+test('allocation-diff P2 control: a well-formed GC line before start is accepted -> exit 0 ZERO (AD-03..AD-06 are refused for the one bad field)', { skip }, () => {
+    const w = { id: 'AD-03..06 control', args: ['--runs', '2', '--zero', 'x'], rc: 0, v: 'ZERO', line: '  ZERO -- no young GC in the window (every run equal to run 1)' };
+    withZn((g) => p2Check(w, p2Run(g, w, SCRIPT)), [['x', p2T(ZN_LS, A1_ST, A1_END, ZN_LS, A1_GCN)]]);
+});
+test('allocation-diff P2 control: the twin judge refuses a copy that does not parse (bash, awk) for AD-10, AD-17 and AD-22', { skip }, (t) => {
+    for (const [name, edits] of P2_BROKEN) {
+        p2Copy(name, edits, (p) => {
+            for (const w of P2_ROWS.filter((x) => ['AD-10', 'AD-17', 'AD-22'].includes(x.id))) {
+                withZn((g) => {
+                    assert.match(p2Run(g, w, p).stderr, /syntax error/, `${name}: the copy must not parse`);
+                    assert.throws(() => p2Twin(g, w, p), (e) => { if (capErr(e)) throw e; t.diagnostic(`${name} ${w.id}: ${e.message.split('\n')[0]}`); return e instanceof assert.AssertionError && /^P2 twin (verdict|text): /.test(e.message); }, `${name} ${w.id}`);
+                }, w.drv);
+            }
+        });
+    }
+});
+
 // --- anchors: every edit this file makes (mutants, wiring, Y7, -h and refusal teeth, the g3 live teeth) matches EXACTLY once in the script
 test('allocation-diff anchors: every mutant / wiring / Y7 / teeth anchor matches exactly once in allocation-diff.sh', () => {
     const all = [...MUTANTS.map((m) => [m[0], m[3]]), ...EW, Y7, ...HELP_TEETH, ...RF.flatMap((r) => r[2]), ...A1_TEETH, ...A1_OPEN_TEETH, A1_LIVE_TEETH,
-        ['M-preten-pin-live', M_PRETEN_PIN], ['M-worker-live', M_WORKER], ['M-r8-live', M_R8], ['M-orderO', M_ORDER_O]];
+        ['M-preten-pin-live', M_PRETEN_PIN], ['M-worker-live', M_WORKER], ['M-r8-live', M_R8], ['M-orderO', M_ORDER_O], ...LIVE_TEETH, ...P2_EDITS, ...P2_BROKEN];
     assert.ok(all.length >= MUTANTS.length + 20);
     for (const [name, edits] of all) {
         for (const [from, to] of edits) {

@@ -1,0 +1,42 @@
+{
+  "tool": "allocation-diff.sh",
+  "mode": "zero",
+  "class": "--v8-flags keeps a backslash in a flag token and refuses the token",
+  "kind": "guard",
+  "claim": "allocation-diff -h: --v8-flags accepts only V8 tuning flags of this node -> NO-VERDICT",
+  "files": {
+    "drv": "driver.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--zero",
+    "--v8-flags",
+    "--expose\\-gc",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      {
+        "stream": "stderr",
+        "all": [
+          "--v8-flags must not set --expose\\-gc:",
+          "only V8 tuning flags of this node binary are accepted"
+        ]
+      },
+      {
+        "stream": "stderr",
+        "all": [
+          "VERDICT NO-VERDICT"
+        ]
+      }
+    ],
+    "forbid": [
+      "  ZERO --",
+      "VERDICT ZERO",
+      "NONZERO",
+      "null control"
+    ]
+  }
+}
