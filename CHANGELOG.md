@@ -38,6 +38,9 @@ again:
   test failed or GitHub had no machine for a leg. New `test/nightly-verdict.test.mjs` (73); `test/pack.test.mjs` +3.
 - allocation-diff: rows for 20 one-line mutants that no row caught (355 -> 399 tests), and six new cases in `mocks/`
   (283 -> 289). The tool does not change.
+- CI and the nightly run the test files on macOS in two halves, one job each (`node --test-shard`; a whole job took up to
+  224 of its 240 minutes). ubuntu is unchanged. New `test/ci-parts.test.mjs` (8) fails when a part has no job;
+  `test/nightly-verdict.test.mjs` +1. LEDGER #267.
 
 ## [1.8.0] - 2026-12-25
 

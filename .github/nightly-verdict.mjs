@@ -1,5 +1,5 @@
 // .github/nightly-verdict.mjs -- the job `verdict` of nightly.yml: says in words what the night means. Not shipped.
-// It reads the job list of this run, gives each of the four legs one word, and prints one result line:
+// It reads the job list of this run, gives each of the six legs one word, and prints one result line:
 //   GREEN      completed, success, at least one step, a runner name
 //   RED        conclusion failure
 //   NO RUNNER  cancelled AND 0 steps AND an empty runner name: GitHub never gave the leg a machine
@@ -11,10 +11,12 @@ import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const LEGS = [
-    'nightly (ubuntu-latest, node latest)',
-    'nightly (ubuntu-latest, node 22)',
-    'nightly (macos-latest, node latest)',
-    'nightly (macos-latest, node 22)',
+    'nightly (ubuntu-latest, node latest, part 1/1)',
+    'nightly (ubuntu-latest, node 22, part 1/1)',
+    'nightly (macos-latest, node latest, part 1/2)',
+    'nightly (macos-latest, node latest, part 2/2)',
+    'nightly (macos-latest, node 22, part 1/2)',
+    'nightly (macos-latest, node 22, part 2/2)',
 ];
 const OWN_JOB = 'verdict';
 const [GREEN, RED, NO_RUNNER, UNKNOWN] = ['GREEN', 'RED', 'NO RUNNER', 'UNKNOWN'];

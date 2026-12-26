@@ -3,8 +3,9 @@
 # root tool (ten bash + one node tool), and the --fixtures self-tests of bytecode-budget and deopt-diff. No quiet
 # lock, no timed gate (the alloc-per-op --self-test step is untimed: it gates its verdict rows, not a timing).
 # Matrix: node 22 / 24 / 26 x ubuntu-latest (bash 5, case-sensitive FS; uutils coreutils and a NUL-clean awk as
-# of 2026-11) and macos-latest (/bin/bash 3.2, case-insensitive APFS, BSD userland), plus one node 26.8.2 leg per
-# OS: 8 legs. No Windows: ten of the eleven commands are bash. The provenance step prints the awk / tr / mktemp / env /
+# of 2026-11) and macos-latest (/bin/bash 3.2, case-insensitive APFS, BSD userland), plus node 26.8.2 on both: 8 legs.
+# A macOS leg is two jobs, each with one half of the test files (matrix.part): 12 jobs.
+# No Windows: ten of the eleven commands are bash. The provenance step prints the awk / tr / mktemp / env /
 # ps flavour and whether env EXECs the program (the driver runs' `$!`, b72 CI-HANG).
 # fetch-depth 0: the parity / teeth rows read `git show <commit>:<file>`. The pins live in the test files only:
 # GitHub Actions sets CI=true, and under CI=true every history row (the pinned-commit rows of
@@ -41,7 +42,7 @@ defaults:
 
 jobs:
   test:
-    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    name: test (${{ matrix.os }}, node ${{ matrix.node }}, part ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     # macOS 240, ubuntu 180 (Q-S20-CITIME (a); 80% watch line: macOS 192 min, ubuntu 144): the macOS legs ran
     # 145.6-162.2 min wall in run 47401302988 (4585ee6, the first green 8-leg run after G2-G4; ubuntu 61.9-97.8).
@@ -52,12 +53,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        node: ['22', '24', '26']
-        include:
-          - os: ubuntu-latest
-            node: '26.8.2'
-          - os: macos-latest
-            node: '26.8.2'
+        node: ['22', '24', '26', '26.8.2']
+        # K/N = part K of N of the test files. macOS runs in two parts: whole, a job took 185 to 224 of its 240 minutes
+        # (runs 51705534381, 51705543028, 51778378187; 3 files at a time was no faster, run 51888960243). ubuntu runs whole.
+        part: ['1/1', '1/2', '2/2']
+        exclude:
+          - { os: ubuntu-latest, part: '1/2' }
+          - { os: ubuntu-latest, part: '2/2' }
+          - { os: macos-latest, part: '1/1' }
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -130,8 +133,15 @@ jobs:
       # the pins live in the test files only: under CI=true a pinned-commit row whose commit is missing FAILS
       - name: full history (not a shallow clone)
         run: test "$(git rev-parse --is-shallow-repository)" = false
+      # `npm test` for one part of the test files: the command of package.json with --test-shard=K/N added, run by npm
+      # (npm exec sets NODE, PATH and npm_execpath as npm test does; npm_command and npm_lifecycle_event differ and
+      # npm_config_call is new). node sorts the files and gives part K every N-th one, so a new file
+      # is in exactly one part and no list needs an edit. test/ci-parts.test.mjs checks that no part is missing.
       - name: npm test
-        run: npm test
+        run: |
+          cmd=$(node -p "require('./package.json').scripts.test.replace(/^node --test /, '$&--test-shard=${{ matrix.part }} ')")
+          echo "$cmd"
+          npm exec -c "$cmd"
       # C-MAWK (Q-G3-MAWK (a)): the 5 import-audit row files and (C-MAWK A32) the awk-unit file
       # test/import-audit-awk-units.test.mjs again, mawk first on PATH via IA_TEST_AWK_DIR (the row helper,
       # test/import-audit-rows.mjs awkDir, fails closed unless that awk's -W version says mawk). ubuntu only:

@@ -1,8 +1,9 @@
 # nightly.yml -- lite-utils daily run on the newest node and the engines floor (.handoff/PLAN-ci.md, burst 35;
 # ruling Q-CI-2). The same DETERMINISTIC steps as ci.yml (keep the two step lists in sync; ten bash + one node tool
 # self-test), on node 'latest' and node 22 (check-latest: the newest 22.x every night) x ubuntu-latest /
-# macos-latest. 'latest' is the first entry of nodejs.org/dist/index.json, an alpha / prerelease when one is
-# newest, kept on purpose (Q-B78-LATEST: the nightly is an early-warning signal). A failure turns the nightly
+# macos-latest; a macOS leg is two jobs, each with one half of the test files (as ci.yml). 'latest' is the first
+# entry of nodejs.org/dist/index.json, an alpha / prerelease when one is newest, kept on purpose (Q-B78-LATEST: the
+# nightly is an early-warning signal). A failure turns the nightly
 # red; it is never a required check for a push. GitHub runs a schedule only from the default branch and pauses it
 # after 60 days without repository activity (re-enable in the Actions tab).
 # History: as in ci.yml, the pins live in the test files (under CI=true a pinned-commit row FAILS when its commit
@@ -32,7 +33,7 @@ defaults:
 
 jobs:
   test:
-    name: nightly (${{ matrix.os }}, node ${{ matrix.node }})
+    name: nightly (${{ matrix.os }}, node ${{ matrix.node }}, part ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     # macOS 240, ubuntu 180 (Q-S20-CITIME (a), as ci.yml; 80% watch line: macOS 192 min, ubuntu 144): the macOS legs
     # of ci.yml run 47401302988 (4585ee6, the first green 8-leg run after G2-G4) ran 145.6-162.2 min wall.
@@ -44,6 +45,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: ['latest', '22']
+        # K/N = part K of N of the test files. macOS runs in two parts: whole, a job took 185 to 224 of its 240 minutes
+        # (runs 51705534381, 51705543028, 51778378187; 3 files at a time was no faster, run 51888960243). ubuntu runs whole.
+        part: ['1/1', '1/2', '2/2']
+        exclude:
+          - { os: ubuntu-latest, part: '1/2' }
+          - { os: ubuntu-latest, part: '2/2' }
+          - { os: macos-latest, part: '1/1' }
     steps:
       - name: checkout
         uses: actions/checkout@v7
@@ -76,8 +84,15 @@ jobs:
       # the pins live in the test files only: under CI=true a pinned-commit row whose commit is missing FAILS
       - name: full history (not a shallow clone)
         run: test "$(git rev-parse --is-shallow-repository)" = false
+      # `npm test` for one part of the test files: the command of package.json with --test-shard=K/N added, run by npm
+      # (npm exec sets NODE, PATH and npm_execpath as npm test does; npm_command and npm_lifecycle_event differ and
+      # npm_config_call is new). node sorts the files and gives part K every N-th one, so a new file
+      # is in exactly one part and no list needs an edit. test/ci-parts.test.mjs checks that no part is missing.
       - name: npm test
-        run: npm test
+        run: |
+          cmd=$(node -p "require('./package.json').scripts.test.replace(/^node --test /, '$&--test-shard=${{ matrix.part }} ')")
+          echo "$cmd"
+          npm exec -c "$cmd"
       # C-MAWK as ci.yml (Q-G3-MAWK (a); Q-S3-NIGHTLYMAWK (a)): the 5 import-audit row files and (C-MAWK A32)
       # test/import-audit-awk-units.test.mjs again, mawk first on PATH via IA_TEST_AWK_DIR, then
       # `bash import-audit.sh --self-test` with the same mawk shim first on PATH (C-MAWK A28,

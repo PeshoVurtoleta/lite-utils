@@ -1820,7 +1820,7 @@ to 86.1 min) and 2.94 to 2.98 on 60 ubuntu legs (59.2 to 115.0 min): 113 legs, 9
 12-23. node --test runs cores - 1 files at once, so the legs drew machines with 3 or 5 cores; the core counts are
 INFERRED, no log prints them. Rule: before a macOS time is called a regression, divide the summed test time by the wall
 time. research-ci-time.yml (started by hand) prints the core count and measures 3 files at once on 3 cores; its reading
-is fixed in its header (Q-N1214-CITIME (a)). Tier: REPORTED. Evidence (local, untracked):
+is fixed in its header (Q-N1214-CITIME (a)). Result: #267. Tier: REPORTED. Evidence (local, untracked):
 `.handoff/w1223/ci-1223/evidence/nightly/parallel.tsv`.
 
 **#264 nightly: a cancelled leg can mean "GitHub had no machine"; the job `verdict` says which (Q-W1223-NORUNNER (a)).**
@@ -1833,6 +1833,18 @@ an empty runner_name, all three. The time is NO signature: seven of these runs g
 exit 1: nothing was tested (not part of the ruling; fail closed). Not seen yet: the job on GitHub itself. Tier:
 DETERMINISTIC (`test/nightly-verdict.test.mjs`, replayed job lists); the census is REPORTED. Evidence (local,
 untracked): `.handoff/w1225/fixes-1224/verdict/evidence/api/`.
+
+**#267 CI: 3 test files at a time on macOS DECLINED; the macOS legs run in two halves instead.** At 8ae775b (8560 tests)
+a whole macOS job took 185 to 224 min of its 240 min limit (runs 51705534381, 51705543028, 51778378187; 5 jobs). The
+experiment of research-ci-time.yml (run 51888960243, 3 cores, node 26, 3 files at a time instead of node's default 2) was
+green with all three slots full (factor 2.96) and still took 209.6 min for `npm test`: the sum of the file times rose to
+619.4 min, against about twice the wall time (360 to 440 min) of the 2-slot jobs. The tests compete for the cores. One
+sample on a shared host. Instead: `matrix.part` with node's --test-shard (every second file of the sorted list), two jobs
+per macOS leg, ubuntu whole. What a split must not do is lose files in silence: `test/ci-parts.test.mjs` fails when a part
+has no job. Cost: 8 macOS jobs per push instead of 4, so more jobs that can find no machine (#264). The halves are not
+balanced by time and shift when a file is added; simulated with the file times above the longer one is about 105 to 130
+min (an estimate). What would re-open: a runner with more cores, or halves past 192 min. Tier: the gate DETERMINISTIC, the
+times REPORTED. Evidence (local, untracked): `.handoff/w1225/ci-time-51888960243/`.
 
 ---
 
