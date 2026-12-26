@@ -11,6 +11,8 @@
 //     G4b --concurrent: an extra line naming m0 -> DIFF, exit 1.
 //     G6  --fn m0,m1: the noise in the second fn's unit -> DIFF; G6c the same under --concurrent (a line naming m1).
 //     G7 / G7s the noise in a caller unit whose only line naming m0 is newer V8's `INLINE m0` / `SKIP m0` -> DIFF.
+//     G8 / G9 / G10 one unit [h@ML], V8 15.6 SKIP lines: the names file belongs to its own side (--only-fn SAME, default guard
+//         exit 2, --concurrent NO-VERDICT); each has a mutant that reads the before side's names for the after side -> exit 1.
 //     G5  (opt-in, LITEUTILS_IBD_LIVE=1, real node; V8 14.6.*, else the probe's notier / blind rc 2) the
 //         reproduction: one driver in a short dir and in a dir two 110-character names deep -> SAME, exit 0; a
 //         real-DIFF control (helper grown past the bytecode limit) -> DIFF.
@@ -104,6 +106,8 @@ const NOISE = ['== Inlining 0x5 <SharedFunctionInfo isPosixPathSeparator>',
 const M0 = (extra = []) => unitOf('m0', '0x1', [HELPER, ...extra]);
 const CALLER = (extra = []) => unitOf('caller', '0x7', [NAMES_M0, ...extra]);
 const NS = unitOf('normalizeString', '0x9', NOISE);
+const SK = (n) => 'SKIP   ' + n.padEnd(30) + ' big function';   // V8 15.6: the callee is read from the names file, by line number
+const H = (...names) => unitOf('h', '0x8', names.map(SK));
 const FIX = {
     G1: { before: M0(), after: [...M0(), ...NS] },
     G2: { before: M0(), after: M0(NOISE) },
@@ -114,6 +118,9 @@ const FIX = {
     G6c: { fn: 'm0,m1', conc: true, before: unitOf('m0', '0x1', [NAMES_M0, NAMES_M1]), after: unitOf('m0', '0x1', [NAMES_M0, NAMES_M1, NAMES_M1]) },
     G7: { before: [...M0(), ...unitOf('caller', '0x7', ['INLINE ' + 'm0'.padEnd(30) + ' size (12)'])], after: [...M0(), ...unitOf('caller', '0x7', ['INLINE ' + 'm0'.padEnd(30) + ' size (12)', ...NOISE])] },
     G7s: { before: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)'])], after: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)', ...NOISE])] },
+    G8: { only: true, before: H('x', 'm0'), after: H('m0') },
+    G9: { before: H('m0'), after: H('x') },
+    G10: { conc: true, before: H('x', 'm0'), after: H('m0') },
 };
 
 function runFix(build, key, fake = FAKE) {
@@ -126,7 +133,7 @@ function runFix(build, key, fake = FAKE) {
         writeFileSync(join(dir, 'b.trace'), fx.before.join('\n') + '\n');
         writeFileSync(join(dir, 'a.trace'), fx.after.join('\n') + '\n');
         const args = [build.path, '--node', node, '--fn', fx.fn || 'm0', '--tiers', 'maglev', '--runs', '2', '--no-bytecode',
-            ...(fx.conc ? ['--concurrent'] : []), '--out', join(dir, 'out'), 'b.trace', 'a.trace'];
+            ...(fx.conc ? ['--concurrent'] : []), ...(fx.only ? ['--only-fn'] : []), '--out', join(dir, 'out'), 'b.trace', 'a.trace'];
         const r = capSync('bash', args, { cwd: dir, env: { ...ENV, TMPDIR: tmp }, encoding: 'utf8', killSignal: 'SIGKILL', maxBuffer: 1 << 26 }, CAP, `${build.name} ${key}`);
         const out = (r.stdout || '') + (r.stderr || '');
         return { rc: r.status, out, verdicts: out.split('\n').filter((l) => /^VERDICT /.test(l)), tier: out.split('\n').filter((l) => /^ {2}all decision lines: /.test(l)) };
@@ -152,6 +159,12 @@ const CHECK = {
         assert.deepEqual(o.tier, ['  all decision lines: DIFF -- 2 line(s) differ  (lines before/after run 1: 2/4)'], o.out); },
     G7s: (o) => { assert.equal(o.rc, 1, o.out); assert.deepEqual(o.verdicts, ['VERDICT DIFF'], o.out);
         assert.deepEqual(o.tier, ['  all decision lines: DIFF -- 2 line(s) differ  (lines before/after run 1: 2/4)'], o.out); },
+    G8: (o) => { assert.equal(o.rc, 0, o.out); assert.deepEqual(o.verdicts, ['VERDICT SAME'], o.out);
+        assert.ok(o.out.includes('  m0 (--only-fn): SAME -- identical multiset  (lines before/after run 1: 1/1)\n'), o.out); },
+    G9: (o) => { assert.equal(o.rc, 2, o.out); assert.deepEqual(o.verdicts, ['VERDICT NO-VERDICT'], o.out);
+        assert.ok(o.out.includes('  m0: NO-VERDICT -- no trace of m0 in after run 1 '), o.out); },
+    G10: (o) => { assert.equal(o.rc, 2, o.out); assert.deepEqual(o.verdicts, ['VERDICT NO-VERDICT'], o.out);
+        assert.deepEqual(o.tier, [`  all decision lines: NO-VERDICT -- ${WHY4}  (lines before/after run 1: 2/1)`], o.out); },
 };
 const NAME = {
     G1: 'G1 extra decision lines in a unit that involves no fn ([normalizeString@ML]) -> SAME exit 0',
@@ -163,6 +176,9 @@ const NAME = {
     G6c: 'G6c --fn m0,m1 --concurrent: an extra line naming m1, the second fn -> DIFF exit 1',
     G7: 'G7 the noise in a caller unit whose only m0 line is "INLINE m0" (newer V8) -> DIFF exit 1',
     G7s: 'G7s the noise in a caller unit whose only m0 line is "SKIP m0" (newer V8) -> DIFF exit 1',
+    G8: 'G8 --only-fn, before SKIP x + SKIP m0, after SKIP m0 -> SAME exit 0',
+    G9: 'G9 before SKIP m0, after SKIP x: the after side holds no m0 -> NO-VERDICT exit 2',
+    G10: 'G10 --concurrent, before SKIP x + SKIP m0, after SKIP m0: no differing line names m0 -> NO-VERDICT exit 2',
 };
 function red(check, obs, msg) {
     try { check(obs); } catch (e) {
@@ -196,18 +212,25 @@ const MUTANTS = [
     ['the --concurrent NO-VERDICT block without $CONCURRENT == 1', 'if [[ $v == DIFF && -z $fn && $CONCURRENT == 1 ]]', 'if [[ $v == DIFF && -z $fn ]]', ['G3']],   // not G2: hit() has u == g, so every line of [m0@ML] names a fn for only == 2
     ['pass 1 marks a unit by u == g only', 'pass == 1 { for (i = 1; i <= nt; i++) if (hit(T[i])) inv[U] = 1; next }',
         'pass == 1 { for (i = 1; i <= nt; i++) if (u == T[i]) inv[U] = 1; next }', ['G3']],
-    ['hit() without u == g (a unit compiling fn is not marked)', ' || u == g || ', ' || ', ['G2']],
+    ['hit() without u == g (a unit compiling fn is not marked)', 'return u == g || names(', 'return names(', ['G2']],
     ['the default scope is the whole trace again', 'pass == 1 { for (i = 1; i <= nt; i++) if (hit(T[i])) inv[U] = 1; next }',
         'pass == 1 { print; next }', ['G1']],
     ['pass 1 reads only the first fn', 'pass == 1 { for (i = 1; i <= nt; i++)', 'pass == 1 { for (i = 1; i <= 1; i++)', ['G6']],
     ['the default scope gets the comma-joined --fn', 'else awk -v fns="${TARGETS[*]}"', 'else awk -v fns="$FNS"', ['G6', 'G6c']],
-    ['hit() without the SKIP / INLINE clause', ' || ((f[1] == "SKIP" || f[1] ~ /^INLINE/) && f[2] == g) }', ' }', ['G7', 'G7s']],
-    ['hit() without SKIP', '(f[1] == "SKIP" || f[1] ~ /^INLINE/) && f[2] == g)', '(f[1] ~ /^INLINE/) && f[2] == g)', ['G7s']],
+    ['hit() without the SKIP / INLINE clause', 'if (c != "") return c == g', 'if (c != "") return 0', ['G7', 'G7s']],
+    ['hit() without SKIP', 'if (c != "") return c == g', 'if (c != "") return c == g && l !~ /^SKIP /', ['G7s']],
+    // the names file of the other side: a wrong DIFF, exit 1 (the 5th field: the exit is checked, so a crash is no kill)
+    ['judge reads the before names on both sides', 'nam="$OUT/stage/$tier.$side.$k.names"', 'nam="$OUT/stage/$tier.before.$k.names"', ['G8'], 1],
+    ['the guard reads the before names on both sides', '"$GUARD_AWK" pass=col "$OUT/stage/$tier.$side.$k.names"',
+        '"$GUARD_AWK" pass=col "$OUT/stage/$tier.before.$k.names"', ['G9'], 1],
+    ['only == 2 reads the before names on both sides', 'pass=col "$OUT/stage/$tier.after.1.names"', 'pass=col "$OUT/stage/$tier.before.1.names"', ['G10'], 1],
 ];
-for (const [mn, from, to, rows] of MUTANTS) {
+for (const [mn, from, to, rows, rc] of MUTANTS) {
     for (const k of rows) {
         test(`${NAME[k]} [mutant: ${mn} -> red]`, { skip }, () => {
-            red(CHECK[k], runFix(mutant(mn.replace(/[^a-z0-9]+/gi, '-'), from, to), k), `the mutant "${mn}" passes ${k}: the row has no teeth`);
+            const o = runFix(mutant(mn.replace(/[^a-z0-9]+/gi, '-'), from, to), k);
+            if (rc) { assert.equal(o.rc, rc, o.out); assert.deepEqual(o.verdicts, ['VERDICT DIFF'], o.out); }
+            red(CHECK[k], o, `the mutant "${mn}" passes ${k}: the row has no teeth`);
         });
     }
 }

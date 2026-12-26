@@ -19,7 +19,8 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'inlining-bud
 // fv1-132 B1 (F-V1 anon-column self-test rows): CHECKS 92 -> 101.
 // fv1-132 B2 (Maglev probe self-test rows, Q-FV1-HOW (a)): CHECKS 101 -> 113.
 // ibd-names (function names that hold V8 text, 12 self-test rows): CHECKS 113 -> 125.
-const CHECKS = 125;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
+// ibd-token (--fn matches a whole function name, 8 self-test rows): CHECKS 125 -> 133.
+const CHECKS = 133;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 
 // The child env (deopt-diff-stage.test.mjs form): none of the 6 GIT_* location vars ref / file mode refuses, no editor vars,
@@ -280,6 +281,26 @@ const MUTANTS = [
     ['nullctl-last-only', 'for k in $(seq 2 "$RUNS"); do', 'for k in $RUNS; do', 'null control (fake node): --runs 4'],
     ['nullctl-maglev-off', 'if [[ -z "$v" ]] && ! cmp -s', 'if [[ -z "$v" && $tier == turbo ]] && ! cmp -s', 'null control (fake node): maglev, before run 2'],
     ['nullctl-only-fn-off', 'if [[ -z "$v" ]] && ! cmp -s', 'if [[ -z "$v" && -z $fn ]] && ! cmp -s', 'null control (fake node): --only-fn, after run 2'],
+    // ibd-token (Q-IBDN-TOKEN (a)): one mutant per ending of a name in NAME_AWK (the old first-byte rule, or the ending of
+    // another line form), plus the unit tag, the TABs, the names file, the caller and the names-file check of run_trace. The
+    // last number = how many self-test rows go red in all, so a build that does not even parse is no kill (control below)
+    ['token-first-gt', 'n = lastpos(s, ">}")', 'n = index(s, ">")', 'token: a name ends at the last >} of its line', 1],
+    ['token-first-brace', 'n = lastpos(s, ">}")', 'n = index(s, ">}")', 'token: a name ends at the last >} of its line', 1],
+    // also red: 'guard: read.set matches' (its line says "size (S) >= max-size (100)")
+    ['token-last-gt', 'n = lastpos(s, ">}")', 'n = lastpos(s, ">")', 'token: a plain name is found in', 2],
+    ['token-eq-first-gt', 'n = lastpos(s, ">")', 'n = index(s, ">")', 'token: a name in == Inlining ends at the last >', 1],
+    ['token-vector-ending', '  if (cc) sub(/ for inlining with 0x[0-9a-f]* [{]0x[0-9a-f]* <FeedbackVector\\[[0-9]+\\]>[}] \\([^<>]*\\)$/, "", s)\n', '',
+        'token: a plain name is found in', 1],
+    // also red: the two --concurrent rows whose only line naming the fn names it as the caller (unit "*")
+    ['token-no-caller', ' || sfi(l, 2) == g }', ' }', 'token: a plain name is found in', 3],
+    ['token-unit-first-sfi', 'j = lastpos(r, " (sfi = 0x")', 'j = index(r, " (sfi")', "token: a unit name ends at the last ' (sfi = 0x'", 1],
+    ['token-tag-first-at', 'function base(u) { sub(/@(TF|ML|[?])(-OSR)?(#[0-9]+)?$/, "", u)', 'function base(u) { sub(/@.*/, "", u)',
+        'token: a unit tag is cut from the end', 1],
+    ['token-want-anywhere', '("@" want "(-OSR)?(#[0-9]+)?$")', '("@" want)', 'token: a unit tag is cut from the end', 1],
+    ['token-unit-tab', '  gsub(/\\t/, " ", nm)\n', '', 'token: a TAB in a name', 1],
+    ['token-turbo-tab', 'l = trim(l); gsub(/\\t/, " ", l)', 'l = trim(l)', 'token: a TAB in a name', 1],
+    ['token-column-first-word', 'print cal > nam }', '{ split(cal, q, " "); print q[1] > nam } }', "token: V8 15.6 name column: 'a b' is not a", 1],
+    ['token-names-unchecked', ' || [[ $nd -ne $nn ]]; then', '; then', 'token (fake node): a names file that cannot be opened', 1],
 ];
 
 // ---- Q-IBD-ENV (U3 B3): the top-of-file unset, seen from every node spawn ----
@@ -475,7 +496,8 @@ test('inlining-budget-diff -h: the Turbolev refusals, header absent = off, the r
     assert.equal(countOf(k, 'exit 0'), 0, 'no exit 0 wording in Known limits');
 });
 
-for (const [name, from, to, failing] of MUTANTS) {
+const failLines = (out) => out.split('\n').filter((l) => l.startsWith('FAIL '));
+for (const [name, from, to, failing, reds] of MUTANTS) {
     test(`inlining-budget-diff --self-test MUST FAIL on mutant ${name}`, { skip }, () => {
         const dir = mkdtempSync(join(tmpdir(), `ibd-${name}-`));
         try {
@@ -493,9 +515,20 @@ for (const [name, from, to, failing] of MUTANTS) {
             assert.match(r.stdout, /^self-test: \d+ check\(s\) FAILED$/m);
             assert.ok(r.stdout.split('\n').some((l) => l.startsWith('FAIL ') && l.includes(failing)),
                 `mutant ${name}: expected a FAIL line naming "${failing}"\n${r.stdout}`);
+            if (reds) assert.equal(failLines(r.stdout).length, reds, `mutant ${name}: red rows\n${failLines(r.stdout).join('\n')}`);
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 }
+test('inlining-budget-diff --self-test: a build whose name rule does not parse (a planted `function (`) reads as a crash, not as a token mutant kill', { skip }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ibd-token-broken-'));
+    try {
+        const r = mutSelfTest(dir, 'token-broken', "NAME_AWK='\nfunction lastpos(", "NAME_AWK='\nfunction (");
+        assert.equal(r.status, 1, r.stdout + r.stderr);
+        assert.match(r.stderr, /syntax error/);
+        const n = failLines(r.stdout).length, most = Math.max(...MUTANTS.map((m) => m[4] || 0));
+        assert.ok(n > 20 && n > 5 * most, `${n} red rows: the count of a token mutant (at most ${most}) must not fit a broken build`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 // Q-B71-TMPLEAK row: the probe-no-rm mutant's self-test, run through mutSelfTest (the SAME runner as the MUST FAIL rows), leaves
 // its leaked probe files IN the mutant's own dir (>= 1 inlining-budget-diff.* there: the private TMPDIR is honored, so none

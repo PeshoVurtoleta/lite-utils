@@ -5,8 +5,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+inlining-budget-diff could judge the wrong function. Every release up to 1.8.0 can read a function named `a>b`, `a@b`
+or `a (sfi`, or one with a TAB after the `a`, as `--fn a` (measured on 1.8.0; the same match is in the code of every
+release since 1.0.0). On V8 15.6 (node 27 alpha, with `--v8-flags=--maglev-non-eager-inlining`) that includes `a b`,
+so the getter `get g` counted for `--fn get`. If your driver defines functions with such names, run the comparison
+again:
+
+| Up to 1.8.0 | Now | When |
+|------|-----|------|
+| SAME or DIFF | NO-VERDICT | `a` never compiled, only the look-alike did |
+| DIFF | SAME | `a` did not change, only the look-alike did |
+
+### Fixed
+
+- inlining-budget-diff: `--fn` matches the whole printed function name, which ends at V8's own last ending in the line.
+  The guard, the scope of the verdict and the budget rows use one rule. The budget report prints such names whole, and
+  `--out DIR` holds one more file per tier, side and run, `stage/<tier>.<side>.<run>.names`. Output for ordinary names
+  is unchanged. Still read as `a`: a function named ` a` in a Maglev trace (README, Known limits); `-h` lists every name
+  that cannot be told apart. Root `inlining-budget-diff.sh` sha256-8 fdf4b40c -> dcf14ce3; `--self-test` 125 -> 133
+  checks. Tier: deterministic. LEDGER #265.
+
+### Documentation
+
+- README and llms.txt, Known limits: the bullet on names in inlining-budget-diff now names only what is left.
+
 ### Tests
 
+- New `test/ibd-token.test.mjs`: 54 look-alike rows (53 on five node versions, one with a fake node), exit 2 now and
+  exit 0 on 1.8.0's tool, with controls. `test/ibd-names.test.mjs` +10, `test/inlining-budget-diff.test.mjs` +14,
+  `test/ibd-scope.test.mjs` +6.
 - The nightly workflow ends with a job `verdict` (`.github/nightly-verdict.mjs`, not shipped) that says in words whether a
   test failed or GitHub had no machine for a leg. New `test/nightly-verdict.test.mjs` (73); `test/pack.test.mjs` +3.
 

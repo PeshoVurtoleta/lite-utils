@@ -67,8 +67,12 @@
 #     once can end here too.
 #     Not excluded: a name whose first line ends as V8 ends every line it prints that name in (its last line can then
 #     be made to pass too). That needs a function V8 prints in few forms of line: marked and never compiled, only
-#     rejected (either tier), or only inlined (Maglev).
+#     rejected (either tier), only inlined (Maglev), or a Wasm function.
 #     --concurrent is not checked (V8's threads cut lines there): a line break in a name can add or hide a decision.
+#     --fn matches the whole printed name: `a>b`, `a b`, `a@b` or `a (sfi` is never `a`. Not told apart: functions of
+#     one name; names that differ only by a colour code, by a TAB for a blank, by blanks in front (Maglev), or by
+#     blanks or CRs at an end (V8 15.6); and a name that holds `<SharedFunctionInfo b` in a `Not inlining` line
+#     (under --concurrent in any line).
 #
 # Budget report (REPORTED from run 1, NEVER part of the verdict):
 #   * bytecode length of each <fn> (from --print-bytecode; a torn stream prints ?) and every limit it crosses;
@@ -104,7 +108,8 @@
 # node 26 / V8 14.6 passes). Use --tiers turbo there. A failed probe run (node exits non-zero, glue, a background
 # compile) is NO-VERDICT, exit 2.
 # Artifacts: raw/ dec/ bud/ ms/ under the out dir, plus all.<tier>.diff.txt (<fn>.<tier>.diff.txt with
-# --only-fn), budget.<tier>.tsv (every unit, both sides) and report.txt (this output).
+# --only-fn), budget.<tier>.tsv (every unit, both sides) and report.txt (this output). stage/*.names has one line per
+# line of the dec/ file: the callee name of a V8 15.6 INLINE / SKIP line, else empty.
 #   The last budget.<tier>.tsv column is the TurboFan budget-model check ("-" under --concurrent): ok = the summed charged
 #   inline sizes equal V8's last printed "Budget used"; ok(+N after last print) = inlines happened
 #   after the last print; MISMATCH = V8 printed MORE than the model charged (the model is wrong for
@@ -174,16 +179,47 @@ unset CDPATH   # before the prologue: SELF, every cd and every "cd X && pwd" joi
 # awk programs (POSIX awk: mawk, gawk, BSD awk)
 # ---------------------------------------------------------------------------------------------
 
-# raw trace -> dec (unit TAB normalized decision line) + bud (budget events, raw numbers); exit 3 when a Maglev INLINE /
-# SKIP line does not fit the name column
+# The one name rule, put in FRONT of NORMALIZE / GUARD / SCOPE / BUDGET. V8 prints a function name raw, so a name ends
+# at the LAST ending V8 prints for it in that line, never at the first byte that looks like one: `a>b`, `a>}b`, `a b`,
+# `a@b` and `a (sfi` are not `a`. The endings: `>}` in a decision line, `>` in `== Inlining` (the line ends there),
+# ` (sfi = 0x` in a compile line. A unit key is NAME@TIER[-OSR][#N], written by NORMALIZE_AWK: its tag is cut from the
+# END.
 # shellcheck disable=SC2016
-NORMALIZE_AWK='
-function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
-function sfi(s,   i, r, j) {                     # first <SharedFunctionInfo NAME> in s
-  i = index(s, "<SharedFunctionInfo"); if (i == 0) return "?"
-  r = substr(s, i + 19); if (substr(r, 1, 1) == ">") return "(anon)"
-  r = substr(r, 2); j = index(r, ">"); return (j > 0) ? substr(r, 1, j - 1) : "?"
+NAME_AWK='
+function lastpos(s, e,   n, m, t, i) {           # position of the last e in s, 0 = none
+  if (index(s, e) == 0) return 0
+  n = 0                                          # characters cut in front; halving s keeps a long line linear
+  while ((m = int(length(s) / 2)) >= length(e)) {
+    t = substr(s, m + 1)
+    if (index(t, e) > 0) { n += m; s = t } else s = substr(s, 1, m + length(e) - 1)
+  }
+  while ((i = index(s, e)) > 0) { n += i; s = substr(s, i + 1) }
+  return n
 }
+# the name in the k-th <SharedFunctionInfo NAME> of a decision line (1 = the callee, 2 = the caller of "into"); no
+# name = "(anon)", no such text = "?"
+function sfi(s, k,   i, n, eq, cc) {
+  eq = (s ~ /^== Inlining /); cc = (s ~ /^Cannot consider /)
+  while (k-- > 0) { i = index(s, "<SharedFunctionInfo"); if (i == 0) return "?"; s = substr(s, i + 19) }
+  i = index(s, "<SharedFunctionInfo"); if (i > 0) s = substr(s, 1, i - 1)
+  # "Cannot consider NAME>} for inlining with <FeedbackVector[N]>} (reason: R)": its own second ending goes first
+  if (cc) sub(/ for inlining with 0x[0-9a-f]* [{]0x[0-9a-f]* <FeedbackVector\[[0-9]+\]>[}] \([^<>]*\)$/, "", s)
+  if (eq) n = lastpos(s, ">")
+  else n = lastpos(s, ">}")
+  return (n == 0) ? "?" : (n == 1) ? "(anon)" : substr(s, 2, n - 2)
+}
+function base(u) { sub(/@(TF|ML|[?])(-OSR)?(#[0-9]+)?$/, "", u); return u }
+# does decision line l name g? c = its line of the names file: the callee of a V8 15.6 INLINE / SKIP line, else empty
+function names(l, c, g) { if (c != "") return c == g; return sfi(l, 1) == g || sfi(l, 2) == g }
+'
+
+# raw trace -> dec (unit TAB normalized decision line) + bud (budget events, raw numbers) + nam (one line per dec
+# line: the name in the name column of a V8 15.6 INLINE / SKIP line, else empty; in dec only a space ends that name);
+# exit 3 when a Maglev INLINE / SKIP line does not fit the name column. A TAB in a name is written as a space: a TAB
+# ends a field
+# shellcheck disable=SC2016
+NORMALIZE_AWK=$NAME_AWK'
+function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
 function num_after(s, re, skip) { return match(s, re) ? substr(s, RSTART + skip, RLENGTH - skip) : "" }
 function addr(l,   o, c) {                       # collapse V8 addresses only: a 0x at line start or after a space, { or (
   # (the only address contexts in real traces; Q-B62-ADDR); after any other byte, ASCII or not, it is part of a name (h0x1)
@@ -224,7 +260,7 @@ function reason_of(l,   p) {
   if ((p = index(l, "}: ")) > 0) return substr(l, p + 3)
   return ""
 }
-function emit(l) { print unit "\t" l > dec }
+function emit(l) { print unit "\t" l > dec; if (nam != "") print cal > nam }
 function ev(s) { print s > bud }
 BEGIN { unit = (tag == 1) ? "?" : "*"; greedy = 0 }
 {
@@ -236,7 +272,8 @@ l ~ /^\[compiling method / {
   greedy = 0; cn = ""
   if (tag != 1) next
   nm = ""; i = index(l, "<JSFunction ")
-  if (i > 0) { r = substr(l, i + 12); j = index(r, " (sfi"); if (j > 1) nm = substr(r, 1, j - 1) }
+  if (i > 0) { r = substr(l, i + 12); j = lastpos(r, " (sfi = 0x"); if (j > 1) nm = substr(r, 1, j - 1) }
+  gsub(/\t/, " ", nm)
   if (nm == "") nm = "(anon)"
   t = (l ~ /target MAGLEV/) ? "ML" : (l ~ /target TURBOFAN/) ? "TF" : "?"
   if (l ~ /\) OSR/) t = t "-OSR"
@@ -254,7 +291,7 @@ l ~ /^\[(completed compiling|aborted|bailout)/ {
 }
 l ~ /^\[/ { next }
 tier == "turbo" {
-  l = trim(l)
+  l = trim(l); gsub(/\t/, " ", l)
   # One "Inlining small function(s)" marker covers EVERY Inlining line of that call site (a polymorphic small site
   # prints two), so greedy stays set until the next Considering / Budget used / compile boundary. Every regular
   # inline follows a "Budget used:" line, so it is never counted as small.
@@ -264,16 +301,17 @@ tier == "turbo" {
   if (l ~ /^- target: /) {
     sz = num_after(l, "bytecode size: [0-9]+", 15); if (sz == "") sz = "?"
     ex = num_after(l, "inlined bytecode size: [0-9]+", 23); if (ex == "") ex = 0
-    ev("C\t" unit "\t" sfi(l) "\t" sz "\t" ex "\t" cn); next
+    ev("C\t" unit "\t" sfi(l, 1) "\t" sz "\t" ex "\t" cn); next
   }
   if (l ~ /^Inlining small function/) { greedy = 1; next }
-  if (l ~ /^Inlining 0x/) ev("I\t" unit "\t" sfi(l) "\t" greedy)
-  else if (l ~ /^(Cannot consider|Not inlining|Not considering) /) ev("X\t" unit "\t" sfi(l) "\t" reason_of(l))
+  if (l ~ /^Inlining 0x/) ev("I\t" unit "\t" sfi(l, 1) "\t" greedy)
+  else if (l ~ /^(Cannot consider|Not inlining|Not considering) /) ev("X\t" unit "\t" sfi(l, 1) "\t" reason_of(l))
   n = norm_turbo(l)
   if (n ~ /^(Inlining 0x|Cannot consider |Not inlining |Not considering )/) emit(n)
   next
 }
 tier == "maglev" {
+  cal = ""
   eager = (index(l, "\342\232\241") > 0)          # U+26A1: eager INLINE on newer V8
   sub(/^[^A-Za-z=]+/, "", l)
   # newer V8 INLINE / SKIP, read by column BEFORE the space collapse (Q-FV1-ANON, Q-FV1-LONGNAME): cols 1-7 the
@@ -291,8 +329,8 @@ tier == "maglev" {
   gsub(/[ \t]+/, " ", l); l = trim(l)
   split(l, f, " ")
   if (l ~ /^greedy inlining /) greedy = 1
-  else if (l ~ /^== Inlining /) { ev("I\t" unit "\t" sfi(l) "\t" greedy); greedy = 0 }
-  else if (l ~ /^cannot inline /) { greedy = 0; ev("X\t" unit "\t" sfi(l) "\t" reason_of(l)) }
+  else if (l ~ /^== Inlining /) { ev("I\t" unit "\t" sfi(l, 1) "\t" greedy); greedy = 0 }
+  else if (l ~ /^cannot inline /) { greedy = 0; ev("X\t" unit "\t" sfi(l, 1) "\t" reason_of(l)) }
   else if (l ~ /^INLINE /) { ev("I\t" unit "\t" cal "\t" eager); if (eager) l = "INLINE(eager)" substr(l, 7) }
   else if (l ~ /^SKIP /) ev("X\t" unit "\t" cal "\t" substr(l, length(cal) + 7))
   else if (l ~ /^[Gg]enerated [0-9]+ nodes\. (small|regular)_budget \+= [0-9]+ ~~> [0-9]+/)
@@ -305,12 +343,13 @@ tier == "maglev" {
 END { if (bad) exit 3 }
 '
 
-# dec file -> 0 if the run carries evidence about fn (exact name; read never matches read.set)
+# names file + dec file (`pass=col NAMES pass=1 DEC`) -> 0 if the run carries evidence about fn (the whole name: read
+# never matches read.set, a never matches a>b)
 # shellcheck disable=SC2016
-GUARD_AWK='
-BEGIN { tok = "SharedFunctionInfo " fn ">" }
-{ u = $0; sub(/\t.*/, "", u); sub(/@.*/, "", u); l = $0; sub(/^[^\t]*\t/, "", l); split(l, f, " ") }
-index(l, tok) > 0 || u == fn || ((f[1] == "SKIP" || f[1] ~ /^INLINE/) && f[2] == fn) { found = 1; exit }
+GUARD_AWK=$NAME_AWK'
+pass == "col" { C[FNR] = $0 ""; next }
+{ u = $0; sub(/\t.*/, "", u); l = $0; sub(/^[^\t]*\t/, "", l) }
+base(u) == fn || names(l, C[FNR], fn) { found = 1; exit }
 END { exit !found }
 '
 
@@ -326,17 +365,18 @@ END { exit !f }
 # append failure outranks node's: a TMPDIR that is full can be why node failed (Q-B60-TMPFULL)
 bc_rc() { if [[ $3 != 0 ]]; then BC_RC="awk:$3"; elif [[ $2 != 0 ]]; then BC_RC="tr:$2"; elif [[ $4 != 0 ]]; then BC_RC="append:$4"; else BC_RC=$1; fi; }
 
-# dec file -> lines in scope. only=1: the lines naming fn / made while compiling fn. only=0 (the default scope; the dec
-# file is given twice, as `pass=1 FILE pass=2 FILE`): every line of each compile unit that involves a named fn (-v fns,
-# space separated): pass 1 marks the units with a line naming a fn, or compiling one; pass 2 prints their lines. A unit
-# that involves no named fn is never part of the verdict: node compiles its own functions (normalizeString, node:path)
-# or not with the LENGTH of the driver's path, which differs between the two sides. only=2 (--concurrent, one unit "*"):
-# the lines that name a fn (-v fns)
+# names file (`pass=col NAMES`, first) + dec file -> lines in scope. only=1 (`pass=1 DEC`): the lines naming fn / made
+# while compiling fn. only=0 (the default scope; the dec file is given twice, `pass=1 DEC pass=2 DEC`): every line of
+# each compile unit that involves a named fn (-v fns, space separated): pass 1 marks the units with a line naming a
+# fn, or compiling one; pass 2 prints their lines. A unit that involves no named fn is never part of the verdict: node
+# compiles its own functions (normalizeString, node:path) or not with the LENGTH of the driver's path, which differs
+# between the two sides. only=2 (--concurrent, one unit "*"; `pass=2 DEC`): the lines that name a fn (-v fns)
 # shellcheck disable=SC2016
-SCOPE_AWK='
-function hit(g) { return index(l, "SharedFunctionInfo " g ">") > 0 || u == g || ((f[1] == "SKIP" || f[1] ~ /^INLINE/) && f[2] == g) }
+SCOPE_AWK=$NAME_AWK'
+function hit(g) { return u == g || names(l, C[FNR], g) }
 BEGIN { nt = split(fns, T, " ") }
-{ U = $0; sub(/\t.*/, "", U); u = U; sub(/@.*/, "", u); l = $0; sub(/^[^\t]*\t/, "", l); split(l, f, " ") }
+pass == "col" { C[FNR] = $0 ""; next }
+{ U = $0; sub(/\t.*/, "", U); u = base(U); l = $0; sub(/^[^\t]*\t/, "", l) }
 only == 1 { if (hit(fn)) print; next }
 pass == 1 { for (i = 1; i <= nt; i++) if (hit(T[i])) inv[U] = 1; next }
 only == 2 {
@@ -510,8 +550,7 @@ END {
 
 # bud(before run 1) + bud(after run 1) -> per-unit budget rows (TSV) for every unit
 # shellcheck disable=SC2016
-BUDGET_AWK='
-function base(u) { sub(/@.*/, "", u); return u }
+BUDGET_AWK=$NAME_AWK'
 { k = $1; u = $2 }
 k == "K" { units[side, u] = 1; ord[side, ++nu[side]] = u; next }
 k != "K" && !((side, u) in units) { units[side, u] = 1; ord[side, ++nu[side]] = u }
@@ -532,7 +571,7 @@ END {
     sd = (s == 1) ? "before" : "after"
     for (i = 1; i <= nu[sd]; i++) {
       u = ord[sd, i]; if (seen[sd, u]++) continue
-      if (u !~ ("@" want) && u != "?" && u != "*") continue
+      if (u !~ ("@" want "(-OSR)?(#[0-9]+)?$") && u != "?" && u != "*") continue
       charged = 0; unk = 0
       for (j = 1; j <= ni[sd, u]; j++) { nm = nsmall[sd, u, j]; z = csz[sd, u, nm]; if (z ~ /^[0-9]+$/) charged += z; else unk = 1 }
       # want (not the unit name) decides the tier: under --concurrent every unit is "*", which names no tier.
@@ -572,7 +611,7 @@ END {
 # --self-test: canned node 26 / newer-V8 text through the same awk programs
 # ---------------------------------------------------------------------------------------------
 self_test() {
-  local d; d=$(mktemp -d)
+  local d P0="$PATH"; d=$(mktemp -d)
   local fails=0 oks=0
   check() { if [[ "$2" == "$3" ]]; then oks=$((oks + 1)); echo "ok   $1"; else echo "FAIL $1"; echo "     want: $3"; echo "     got:  $2"; fails=$((fails + 1)); fi; }
   local ESC=$'\033' XM=$'\xe2\x9d\x8c' CK=$'\xe2\x9c\x85' MG=$'\xf0\x9f\x94\x8d'   # U+274C U+2705 U+1F50D
@@ -645,7 +684,8 @@ EOF
     "$A4${ESC}[93m${MG} TRY    ${ESC}[0m${ESC}[96m$PC Score:   0.01, Node: n18${ESC}[0m" "$A4$IN$PC ${ESC}[0m" \
     "$A4          Generated 16 nodes. regular_budget += 84 ~~> 84${ESC}[0m" \
     "${TT}11a6f4b716c1 $PH (target MAGLEV) - took 0.000, 0.917, 0.016 ms]" >"$d/v27"
-  awk -v tier=maglev -v tag=1 -v dec="$d/v27.dec" -v bud="$d/v27.bud" "$NORMALIZE_AWK" "$d/v27" && rc2=0 || rc2=$?
+  awk -v tier=maglev -v tag=1 -v dec="$d/v27.dec" -v bud="$d/v27.bud" -v nam="$d/v27.nam" "$NORMALIZE_AWK" "$d/v27" \
+    && rc2=0 || rc2=$?
   check "maglev V8 15.6 (real bytes): colour / [ML:n] / emoji stripped, PUSH and TRY dropped: 4 dec lines, rc 0" \
     "$rc2|$(wc -l <"$d/v27.dec" | tr -d ' ')|$(grep -cE 'PUSH|TRY' "$d/v27.dec" || true)" "0|4|0"
   check "maglev V8 15.6: an eager INLINE (U+26A1) reads INLINE(eager) + the callee from the name column" \
@@ -663,10 +703,11 @@ EOF
     "$(printf 'ibdProbeHost@ML\tregular\t84\t84')"
   local g v27g="" v27s=""
   for g in ibdProbeCallee top Small; do
-    awk -v fn="$g" "$GUARD_AWK" "$d/v27.dec" && v27g="${v27g}hit|" || v27g="${v27g}miss|"
+    awk -v fn="$g" "$GUARD_AWK" pass=col "$d/v27.nam" pass=1 "$d/v27.dec" && v27g="${v27g}hit|" || v27g="${v27g}miss|"
   done
   for g in Small top; do
-    v27s="$v27s$(awk -v fns="$g" -v only=0 "$SCOPE_AWK" pass=1 "$d/v27.dec" pass=2 "$d/v27.dec" | wc -l | tr -d ' ')|"
+    v27s="$v27s$(awk -v fns="$g" -v only=0 "$SCOPE_AWK" pass=col "$d/v27.nam" pass=1 "$d/v27.dec" \
+      pass=2 "$d/v27.dec" | wc -l | tr -d ' ')|"
   done
   check "guard V8 15.6: a named callee is evidence; Small (the 1st word of an anon line's reason) is not" "$v27g" \
     "hit|hit|miss|"
@@ -1195,6 +1236,87 @@ EOF
   printf '%s\n' '#!/bin/sh' 'case "$*" in *"function whole("*) exit 2 ;; esac' "exec \"$(command -v awk)\" \"\$@\"" >"$d/shim2/awk"; chmod +x "$d/shim2/awk"
   check "names (fake node): a failing name scan is refused (exit 2, named die), never read as clean" \
     "$(PATH="$d/shim2:$PATH"; refusal "$d" 'cannot scan .* for function names that hold V8 text' "${A[@]}" --out "$d/o-nm4" "$fk/before.trace" "$fk/same.trace")" "2|1"
+
+  # ibd-token (Q-IBDN-TOKEN (a)): --fn matches a whole name, which ends at V8's own LAST ending. One row per ending
+  nz() { # tag tier line... -> $d/nz.dec, .bud, .nam
+    local g="$1" t="$2"; shift 2; rm -f "$d/nz.dec" "$d/nz.bud" "$d/nz.nam"; printf '%s\n' "$@" >"$d/nz"
+    awk -v tier="$t" -v tag="$g" -v dec="$d/nz.dec" -v bud="$d/nz.bud" -v nam="$d/nz.nam" "$NORMALIZE_AWK" "$d/nz"
+    touch "$d/nz.dec" "$d/nz.bud" "$d/nz.nam"
+  }
+  gd() { awk -v fn="$1" "$GUARD_AWK" pass=col "$d/nz.nam" pass=1 "$d/nz.dec" && echo hit || echo miss; }
+  dn() { awk -F '\t' -v fn="$1" -v t="@$2" "$DONE_AWK" "$d/nz.bud" && echo hit || echo miss; }
+  sc() { # fn -> the number of lines in the default scope
+    awk -v fns="$1" -v only=0 "$SCOPE_AWK" pass=col "$d/nz.nam" pass=1 "$d/nz.dec" pass=2 "$d/nz.dec" \
+      | wc -l | tr -d ' '
+  }
+  bg() { # fn k -> the units of the TurboFan budget rows: k=1 those that involve fn, k=0 all
+    awk -v fn="$1" -v want=TF -v tfcum=920 -v mgcum=920 -v scale=1.2 -F '\t' "$BUDGET_AWK" \
+      side=before "$d/nz.bud" side=after "$d/nz.bud" \
+      | awk -F '\t' -v k="$2" '$1 == "before" && (k == 0 || $3 == 1) { printf "%s;", $2 }'
+  }
+  nf() { awk -F '\t' '{ printf "%s;", NF }' "$d/nz.dec"; }
+  local t NB='a>}b' NX='a>} for inlining x' NT=$'a\tb' AF=' for inlining' TO="${TC/), mode:/) OSR, mode:}"
+  local LF='Inlining 0x7 {0x8 <SharedFunctionInfo leaf>} into 0x5 {0x6 <SharedFunctionInfo oth>}'
+  local NV='a>} for inlining with 0x1 {0x2 <FeedbackVector[3]'
+  nz 1 turbo "$TC" "  - target: ${NS/nm/a>b}, bytecode size: 9" "Inlining ${NS/nm/a>b} into ${HS/m0/a>b}" \
+    "Inlining ${NS/nm/$NB} into $HS" "Cannot consider ${NS/nm/$NX}$AF (no bytecode)" \
+    "Inlining $HS into ${NS/nm/$NV} (inside try-block)" "$TE"
+  check "token: a name ends at the last >} of its line: a>b, a>}b and 'a>} for inlining x' are not a, in any place" \
+    "$(gd a)|$(gd 'a>b')|$(gd "$NB")|$(gd "$NX")|$(cut -f1,3 "$d/nz.bud" | grep '^[CIX]' | tr '\t\n' ':;')|$(
+      bg a 1)|$(bg 'a>b' 1)" "miss|hit|hit|hit|C:a>b;I:a>b;I:a>}b;X:a>} for inlining x;I:m0;||m0@TF;"
+  nz 1 maglev "$MLC" '== Inlining 0x3 <SharedFunctionInfo a>b>' "== Inlining 0x3 <SharedFunctionInfo $NB>" "$MLE"
+  check "token: a name in == Inlining ends at the last > of the line: a>b and a>}b are not a" \
+    "$(gd a)|$(gd 'a>b')|$(gd "$NB")|$(cut -f3 "$d/nz.bud" | tr '\n' ';')" "miss|hit|hit|m0;a>b;a>}b;m0;"
+  nz 1 turbo "${TC/m0/a (sfi}" "$LF" "${TE/m0/a (sfi}"
+  check "token: a unit name ends at the last ' (sfi = 0x': unit 'a (sfi' is no decision and no whole compile of a" \
+    "$(gd a)|$(dn a TF)|$(gd 'a (sfi')|$(dn 'a (sfi' TF)" "miss|miss|hit|hit"
+  nz 1 turbo "${TC/m0/a@b}" "$LF" "${TE/m0/a@b}" "${MLC/m0/a@TF}" "$LF" "${MLE/m0/a@TF}" \
+    "${TC/m0/a@ML#2}" "$LF" "${TE/m0/a@ML#2}"
+  check "token: a unit tag is cut from the end: a@b@TF, a@TF@ML, a@ML#2@TF are not a; a@TF@ML is no TurboFan unit" \
+    "$(gd a)|$(sc a)|$(gd 'a@b')|$(sc 'a@TF')|$(cut -f1 "$d/nz.dec" | tr '\n' ';')|$(bg a 0)|$(bg a 1)" \
+    "miss|0|hit|1|a@b@TF;a@TF@ML;a@ML#2@TF;|a@b@TF;a@ML#2@TF;|"
+  nz 1 turbo "${TC/m0/$NT}" "$LF" "${TE/m0/$NT}"; x="$(gd a)|$(nf)|$(cut -f1 "$d/nz.dec")"
+  nz 1 turbo "$TC" "Inlining ${NS/nm/$NT} into $HS" "$TE"
+  check "token: a TAB in a name (unit, TurboFan callee) is written as a space, so it ends no field: not a" \
+    "$x|$(gd a)|$(nf)|$(grep '^I' "$d/nz.bud" | tr '\t' ';')" "miss|2;|a b@TF|miss|2;|I;m0@TF;a b;0"
+  nz 1 maglev "$MLC" "$(printf 'SKIP   %-30s big function' 'a b')" "$MLE" \
+    "${MLC/m0/m1}" "$(printf 'SKIP   %-30s big function' a)" "${MLE/m0/m1}"
+  check "token: V8 15.6 name column: 'a b' is not a; its decision line keeps its bytes" \
+    "$(sc a)|$(sc 'a b')|$(tr '\n' ';' <"$d/nz.nam")|$(head -1 "$d/nz.dec" | tr '\t' ';')" \
+    "1|1|a b;a;|m0@ML;SKIP a b big function"
+  g=0   # controls: the name nm is found in every form V8 prints it in; tag 0 = no unit, so only the line can name it
+  for t in "Inlining $NS into $HS" "Inlining $HS into $NS" "Inlining $NS into $HS (inside try-block)" \
+    "Cannot consider $NS$AF (no bytecode)" "Cannot consider $NS$AF with 0x5 {0x6 <FeedbackVector[12]>} (reason: x)" \
+    "Not considering $NS$AF (feedback vector changed)" \
+    "Not inlining $NS into $HS because source positions are missing." \
+    "Not inlining $NS because constructor is not constructable."; do
+    nz 0 turbo "$t"; [[ $(gd nm) != hit ]] || g=$((g + 1))
+  done
+  x="$g"; g=0
+  for t in '== Inlining 0x4 <SharedFunctionInfo nm>' "  greedy inlining $NS: small function, skipping max-depth" \
+    "  cannot inline $NS: big function, size (331) >= max-size (100)" "$(printf 'INLINE %-30s' nm)" \
+    "$(printf 'SKIP   %-30s big function, size (331) >= max-size (100)' nm)"; do
+    nz 0 maglev "$t"; [[ $(gd nm) != hit ]] || g=$((g + 1))
+  done
+  x="$x|$g"; g=0
+  ky() { [[ "$(gd nm) $(cut -f1 "$d/nz.dec")" != "hit $1" ]] || g=$((g + 1)); }   # nm is found, in the unit key $1
+  nz 1 turbo "${TC/m0/nm}" "$LF"; ky nm@TF
+  nz 1 turbo "${TC/m0/nm}" "${TC/m0/nm}" "$LF"; ky 'nm@TF#2'
+  nz 1 turbo "${TO/m0/nm}" "$LF"; ky nm@TF-OSR
+  check "token: a plain name is found in 8 TurboFan lines, 5 Maglev lines and 3 unit keys" "$x|$g" "8|5|3"
+  mkdir -p "$d/shim3"   # an awk that breaks the names file: dir = cannot be opened, gone, cut = one line short
+  # shellcheck disable=SC2016
+  printf '%s\n' '#!/bin/sh' "w='$(command -v awk)'" \
+    'case "$*" in *"function norm_turbo("*) ;; *) exec "$w" "$@" ;; esac' \
+    'for a; do case "$a" in nam=*) f=${a#nam=} ;; esac; done' '[ "$NAMF" != dir ] || mkdir "$f"; "$w" "$@" || exit' \
+    'case $NAMF in gone) rm "$f" ;; cut) sed "\$d" "$f" >"$f.t" && mv "$f.t" "$f" ;; esac' >"$d/shim3/awk"
+  chmod +x "$d/shim3/awk"; x=""
+  for g in dir gone cut whole; do
+    x="$x/$(NAMF="$g" PATH="$d/shim3:$P0" refusal "$d" '^inlining-budget-diff: cannot normalize ' "${A[@]}" \
+      --out "$d/o-nf-$g" "$fk/before.trace" "$fk/same.trace")"
+  done
+  check "token (fake node): a names file that cannot be opened, is gone or a line short: exit 2; a whole one passes" \
+    "$x" "/2|1/2|1/2|1/0|0"
   rm -rf "$d"; echo
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
@@ -1365,7 +1487,8 @@ fi
 # ---------------------------------------------------------------------------------------------
 TAG=1; [[ $CONCURRENT == 1 ]] && TAG=0   # concurrent compiles interleave: unit attribution is off
 run_trace() { # tier side k driver
-  local flag glue whole b raw="$OUT/raw/$1.$2.$3.txt"
+  local flag glue whole b nd nn raw="$OUT/raw/$1.$2.$3.txt"
+  local dec="$OUT/dec/$1.$2.$3.tsv" nam="$OUT/stage/$1.$2.$3.names"
   if [[ $1 == turbo ]]; then flag=--trace-turbo-inlining; else flag=--trace-maglev-inlining; fi
   local -a cmd=("$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} --trace-opt "$flag")
   [[ $CONCURRENT == 1 ]] || cmd+=(--no-concurrent-recompilation)
@@ -1388,19 +1511,24 @@ run_trace() { # tier side k driver
       "text in a name, or two threads that print at once; rename that function"
   fi
   tr '\000' '?' <"$raw" |
-    awk -v tier="$1" -v tag="$TAG" -v dec="$OUT/dec/$1.$2.$3.tsv" -v bud="$OUT/bud/$1.$2.$3.tsv" "$NORMALIZE_AWK" ||
+    awk -v tier="$1" -v tag="$TAG" -v dec="$dec" -v bud="$OUT/bud/$1.$2.$3.tsv" -v nam="$nam" "$NORMALIZE_AWK" ||
     die "cannot normalize $raw: a Maglev INLINE / SKIP line outside V8's name column (kind in cols 1-7, the callee in" \
       "8-37, a space at 38: a callee name over 30 chars, or driver output that starts INLINE / SKIP), or a failed read"
-  touch "$OUT/dec/$1.$2.$3.tsv" "$OUT/bud/$1.$2.$3.tsv"
+  touch "$dec" "$OUT/bud/$1.$2.$3.tsv" "$nam"
+  # the guard and the scope read a V8 15.6 callee by LINE NUMBER from the names file: one line per dec line, or die
+  if ! nd=$(wc -l <"$dec") || ! nn=$(wc -l <"$nam") || [[ $nd -ne $nn ]]; then
+    die "cannot normalize $raw: $nam does not hold one line per line of $dec (a failed write)"
+  fi
 }
 
 # judge TIER KEY FN: multiset per run (FN empty = all lines), null control, then before vs after
 judge() {
-  local tier=$1 key=$2 fn=$3 v="" why="" shown="" side k nb na n label
+  local tier=$1 key=$2 fn=$3 v="" why="" shown="" side k nb na n label dec nam
   for k in $(seq 1 "$RUNS"); do
     for side in before after; do
-      if [[ -n $fn ]]; then awk -v fn="$fn" -v only=1 "$SCOPE_AWK" "$OUT/dec/$tier.$side.$k.tsv"
-      else awk -v fns="${TARGETS[*]}" -v only=0 "$SCOPE_AWK" pass=1 "$OUT/dec/$tier.$side.$k.tsv" pass=2 "$OUT/dec/$tier.$side.$k.tsv"
+      dec="$OUT/dec/$tier.$side.$k.tsv" nam="$OUT/stage/$tier.$side.$k.names"
+      if [[ -n $fn ]]; then awk -v fn="$fn" -v only=1 "$SCOPE_AWK" pass=col "$nam" pass=1 "$dec"
+      else awk -v fns="${TARGETS[*]}" -v only=0 "$SCOPE_AWK" pass=col "$nam" pass=1 "$dec" pass=2 "$dec"
       fi | multiset >"$OUT/ms/$key.$tier.$side.$k.txt"
     done
   done
@@ -1414,8 +1542,10 @@ judge() {
     # --concurrent merges every compile into one unit "*", so the default scope cannot leave node's own units out: a DIFF
     # with no differing line that names a fn is NO-VERDICT (this check can only turn DIFF into NO-VERDICT)
     if [[ $v == DIFF && -z $fn && $CONCURRENT == 1 ]] \
-      && cmp -s <(awk -v fns="${TARGETS[*]}" -v only=2 "$SCOPE_AWK" "$OUT/dec/$tier.before.1.tsv" | multiset) \
-                <(awk -v fns="${TARGETS[*]}" -v only=2 "$SCOPE_AWK" "$OUT/dec/$tier.after.1.tsv" | multiset); then
+      && cmp -s <(awk -v fns="${TARGETS[*]}" -v only=2 "$SCOPE_AWK" pass=col "$OUT/stage/$tier.before.1.names" \
+        pass=2 "$OUT/dec/$tier.before.1.tsv" | multiset) \
+        <(awk -v fns="${TARGETS[*]}" -v only=2 "$SCOPE_AWK" pass=col "$OUT/stage/$tier.after.1.names" \
+          pass=2 "$OUT/dec/$tier.after.1.tsv" | multiset); then
       v=NO-VERDICT; why="--concurrent attributes no compile, and no line that differs names a fn (node's own functions compile or not with the driver's path length)"
     fi
   fi
@@ -1505,7 +1635,9 @@ for tier in "${TIER_LIST[@]}"; do
     g=ok
     for k in $(seq 1 "$RUNS"); do
       for side in before after; do
-        if [[ $g == ok ]] && ! awk -v fn="$fn" "$GUARD_AWK" "$OUT/dec/$tier.$side.$k.tsv" \
+        if [[ $g == ok ]] \
+          && ! awk -v fn="$fn" "$GUARD_AWK" pass=col "$OUT/stage/$tier.$side.$k.names" \
+            pass=1 "$OUT/dec/$tier.$side.$k.tsv" \
           && ! awk -F '\t' -v fn="$fn" -v t="@$([[ $tier == turbo ]] && echo TF || echo ML)" "$DONE_AWK" "$OUT/bud/$tier.$side.$k.tsv"; then
           g="$side run $k"
         fi

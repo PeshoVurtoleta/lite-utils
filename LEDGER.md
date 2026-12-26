@@ -1414,6 +1414,24 @@ script ids, 0 texts that do not end in their url. Not covered: a garbage collect
 write a move row there (never seen; NO-VERDICT). Two functions with the SAME name are still one target in ic-diff. Tier:
 DETERMINISTIC. Evidence (local, untracked): `.handoff/w1224/icsd-names/`.
 
+**#265 inlining-budget-diff: `--fn a` matched part of a printed name (FIX, verdict-affecting).**
+2026-12-25, one darwin-arm64 host, exit codes and text only. (a) Mechanism: V8 prints a function name raw, and the
+tool ended it at the FIRST byte that looks like an ending (`>`, `@`, ` (sfi`, a TAB, a blank in the V8 15.6 name
+column), so `a>b`, `a@b` or `a (sfi` counted for `--fn a`. Measured on fdf4b40c (1.8.0): a never-compiled `a` read
+`guard ok` and SAME on v26.8.2 and v26.13.1 with default tiers (6 of 16 cells each) and on v22.23.5, v24.22.3 and
+v27.0.0-alpha.0.1.0 with `--tiers turbo` (8 of 16 each); with `a` equal on both sides and only `a>b` or `a@b` changed,
+DIFF (v26.8.2). The match is in the code of every release since 1.0.0. (b) Rule: a name ends at the LAST ending V8
+prints for it in that line, a unit tag is cut from the END, and a name in a column goes to a side file whose line
+count is checked against the decision lines; guard, scope and budget rows share one function. (c) TRAP, found in
+review: an extra cut made for ONE line form (`Cannot consider NAME .. for inlining with <FeedbackVector[N]>}`) ran on
+every line and let a written name through; a rule for one line form is anchored to that form. (d) TRAP: a side file
+that belongs to the wrong side (before / after) passed every row; each reader has a row and a mutant now (ibd-scope
+G8, G9, G10). (e) LIMIT, own unit (Q-IBDN-BLANK, maintainer 2026-12-25: fix it separately): Maglev lines have their
+blanks folded before the name is read, so ` a` still reads as `a`: SAME with `--tiers maglev`, DIFF with default
+tiers, on v26.8.2 and v26.13.1. The other `--fn` tools answered right for these names (one probe, v22.23.5 and
+v26.8.2; ic-diff only on v26.8.2). Tier: DETERMINISTIC (`--self-test`, `test/ibd-token.test.mjs`,
+`test/ibd-scope.test.mjs`). Evidence (local, untracked): `.handoff/w1225/fixes-1224/{ibd-token,blank-names}/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

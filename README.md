@@ -1345,11 +1345,10 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   `deopt-diff`, `inlining-budget-diff` (not with `--concurrent`) and `shape-diff` refuse such names, with the limits
   `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
   hold a comma (`code-size-diff`: a TAB too) (LEDGER #261).
-- `inlining-budget-diff` can take a `>`, `@`, TAB or ` (sfi` inside a function name for the end of the name, so a
-  function named `a>b`, `a@b` or `a (sfi` can be read as `--fn a`. If `a` itself never compiled, the tool can then read
-  `SAME` where the right answer is `NO-VERDICT` (seen on node 26.8.2 and 26.13.1, and with `--tiers turbo` on node
-  22.23.5, 24.22.3 and 27.0.0-alpha.0.1.0). A wrong `DIFF` is likely possible too (from the code, not tried). Rename
-  that function or leave it out of the driver.
+- `inlining-budget-diff` folds blanks in a Maglev trace: a function named ` a` (a blank or TAB in front) reads as
+  `--fn a`; on V8 15.6 also blanks or a CR at either end. The result can be a wrong `SAME` (`--tiers maglev`) or a wrong
+  `DIFF` (default tiers too; both seen on node 26.8.2). Rename that function. `-h` lists the other names that cannot be
+  told apart.
 - `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)

@@ -5,6 +5,9 @@
 // error is the control (it must read as a crash, never as a kill). LIVE: real nodes; every row first proves that the
 // line it is about stands at a line start in the trace. Every expectation is derived from the rules and the measured
 // print forms, never from a run of the build under test.
+// S14 (ibd-token): text after a `- target:` end, and a reason holding `x> y` in the off, recompilation, Cannot consider
+// and FeedbackCell forms. V8 never prints `>` there, so each is refused. Regression pins: WHOLE_AWK is unchanged by
+// ibd-token; the teeth are the W23 mutants, one per row.
 // IBD_ROOT=<path> runs the live TOOL rows against another build (must-fail proof: the frozen 9d411a3 root).
 // NODES under CSDL_NODES_DIR (default <repo>/.handoff/nodes), v26.8.2 at /opt/homebrew/bin/node (IBD_NODE_2682).
 // A node that is not there is a NAMED skip; with none of them the PATH node is the one column. IBD_AWK picks the awk.
@@ -424,6 +427,21 @@ Cannot consider 0x3 {0x4 <SharedFunctionInfo a>} for inlining (no bytecode)
 [compiling method 0x1 <JSFunction h (sfi = 0x2)> (target MAGLEV), mode: ConcurrencyMode::kSynchronous]
 [ML:1]   Generated 1 nodes.
 [evicting optimized code marked for deoptimization (dependency change) for h]
+@@ S14.target|turbo|2:C2
+[compiling method 0x1 <JSFunction host (sfi = 0x2)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+  - target: 0x3 {0x4 <SharedFunctionInfo a>}, bytecode size: 84 x>
+@@ S14.off-reason|turbo|2:C2
+[compiling method 0x1 <JSFunction host (sfi = 0x2)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[disabled optimization for 0x1 <SharedFunctionInfo a>, reason: x> y]
+@@ S14.recompile-reason|turbo|2:C2
+[compiling method 0x1 <JSFunction host (sfi = 0x2)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+[marking 0x1 <JSFunction a (sfi = 0x2)> for optimized recompilation because x> y]
+@@ S14.cannot-reason|turbo|2:C2
+[compiling method 0x1 <JSFunction host (sfi = 0x2)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+Cannot consider 0x3 {0x4 <SharedFunctionInfo a>} for inlining (x> y)
+@@ S14.cell-reason|turbo|2:C1
+[compiling method 0x1 <JSFunction host (sfi = 0x2)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]
+Cannot consider 0x3 {0x4 <FeedbackCell[one closure]>} for inlining (x> y)
 `;
 
 // `id :: from :: to :: killing row :: the mutant's answer on that row`. from occurs exactly once in the program;
@@ -494,6 +512,11 @@ W19.cannot-consider :: ( with [^()]*)? \([^<>]*\)$/ :: ( with [^()]*)? \([^<>]*\
 W20 :: (Begin|Finished) compiling method .* using Maglev$/) return 0 :: (Begin|Finished) compiling method nomatch$/) return 0 :: S13.begin-finished :: 2:C1
 W21 :: (completed compiling|aborted|bailout) :: (completed compiling|aborted) :: S13.bailout :: clean
 W22 :: else if (n ~ /^\[/) next :: else if (n ~ /^\[nomatch/) next :: S13.bracket :: 3:C1
+W23.target :: [0-9]+)?)$/ :: [0-9]+)?)/ :: S14.target :: clean
+W23.off :: if (k == "off") return s ~ />, reason: [^<>]* :: if (k == "off") return s ~ />, reason: .* :: S14.off-reason :: clean
+W23.recompile :: |optimized recompilation because [^<>]* :: |optimized recompilation because .* :: S14.recompile-reason :: clean
+W23.cannot :: ( with [^()]*)? \([^<>]*\)$/ :: ( with [^()]*)? \(.*\)$/ :: S14.cannot-reason :: clean
+W23.cell :: <FeedbackCell\[[a-z ]+\]>[}] for inlining \([^<>]*\)$/ :: <FeedbackCell\[[a-z ]+\]>[}] for inlining \(.*\)$/ :: S14.cell-reason :: clean
 `;
 
 const CONTROLS = [
