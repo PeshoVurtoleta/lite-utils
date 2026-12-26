@@ -7,6 +7,10 @@
 # after 60 days without repository activity (re-enable in the Actions tab).
 # History: as in ci.yml, the pins live in the test files (under CI=true a pinned-commit row FAILS when its commit
 # is missing); the history step only refuses a shallow clone. Hidden-death detection is node >= 24 only.
+# The last job, `verdict` (nightly only, .github/nightly-verdict.mjs; Q-W1223-NORUNNER (a)), says in words what the
+# night means: a failed leg, a leg that never got a machine (NOT TESTED), an answer it can not read, or all green. It
+# hides nothing: a run in which a leg got no machine still ends red (failure) as a whole: that leg was cancelled.
+# A leg cancelled by hand before it got a machine reads as NO RUNNER too.
 
 name: nightly
 
@@ -126,3 +130,17 @@ jobs:
         run: bash bytecode-budget.sh --self-test --fixtures test/fixtures/bytecode-budget/node-26.8.2
       - name: deopt-diff --self-test --fixtures (node 26.8.2 traces)
         run: bash deopt-diff.sh --self-test --fixtures test/fixtures/deopt-diff/node-26.8.2
+  verdict:
+    name: verdict
+    needs: test
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: nightly verdict
+        run: node .github/nightly-verdict.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

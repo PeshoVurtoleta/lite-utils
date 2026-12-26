@@ -1,0 +1,670 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": 158544380121,
+      "run_id": 51321132606,
+      "workflow_name": "nightly",
+      "head_branch": "main",
+      "run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/runs/51321132606",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVfimac8AAAAk6ftA2Q",
+      "head_sha": "9d411a337ced70b9e6bcbbc84a977ff2f412261f",
+      "url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/jobs/158544380121",
+      "html_url": "https://github.com/PeshoVurtoleta/lite-utils/actions/runs/51321132606/job/158544380121",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T11:29:14Z",
+      "started_at": "2026-12-23T11:29:22Z",
+      "completed_at": "2026-12-23T13:07:05Z",
+      "name": "nightly (ubuntu-latest, node latest)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-23T11:29:23Z",
+          "completed_at": "2026-12-23T11:29:24Z"
+        },
+        {
+          "name": "checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-23T11:29:24Z",
+          "completed_at": "2026-12-23T11:29:26Z"
+        },
+        {
+          "name": "setup node",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-23T11:29:26Z",
+          "completed_at": "2026-12-23T11:29:31Z"
+        },
+        {
+          "name": "provenance",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-23T11:29:31Z",
+          "completed_at": "2026-12-23T11:29:31Z"
+        },
+        {
+          "name": "macOS bash on PATH is /bin/bash",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-12-23T11:29:31Z",
+          "completed_at": "2026-12-23T11:29:31Z"
+        },
+        {
+          "name": "full history (not a shallow clone)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-23T11:29:31Z",
+          "completed_at": "2026-12-23T11:29:31Z"
+        },
+        {
+          "name": "npm test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-23T11:29:31Z",
+          "completed_at": "2026-12-23T13:03:12Z"
+        },
+        {
+          "name": "import-audit rows (mawk first)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 8,
+          "started_at": "2026-12-23T13:03:12Z",
+          "completed_at": "2026-12-23T13:04:18Z"
+        },
+        {
+          "name": "allocation-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-23T13:04:18Z",
+          "completed_at": "2026-12-23T13:04:50Z"
+        },
+        {
+          "name": "bytecode-budget --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-23T13:04:50Z",
+          "completed_at": "2026-12-23T13:04:58Z"
+        },
+        {
+          "name": "code-size-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-23T13:04:58Z",
+          "completed_at": "2026-12-23T13:05:06Z"
+        },
+        {
+          "name": "deopt-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-12-23T13:05:06Z",
+          "completed_at": "2026-12-23T13:05:25Z"
+        },
+        {
+          "name": "ic-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-12-23T13:05:25Z",
+          "completed_at": "2026-12-23T13:05:37Z"
+        },
+        {
+          "name": "import-audit --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-23T13:05:37Z",
+          "completed_at": "2026-12-23T13:05:44Z"
+        },
+        {
+          "name": "inlining-budget-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-23T13:05:44Z",
+          "completed_at": "2026-12-23T13:05:55Z"
+        },
+        {
+          "name": "shape-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-23T13:05:55Z",
+          "completed_at": "2026-12-23T13:06:04Z"
+        },
+        {
+          "name": "suite-run --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-23T13:06:04Z",
+          "completed_at": "2026-12-23T13:06:33Z"
+        },
+        {
+          "name": "alloc-per-op --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-12-23T13:06:33Z",
+          "completed_at": "2026-12-23T13:06:34Z"
+        },
+        {
+          "name": "bytecode-budget --self-test --fixtures (node 26.8.2 captures)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-12-23T13:06:34Z",
+          "completed_at": "2026-12-23T13:06:43Z"
+        },
+        {
+          "name": "deopt-diff --self-test --fixtures (node 26.8.2 traces)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-12-23T13:06:43Z",
+          "completed_at": "2026-12-23T13:07:02Z"
+        },
+        {
+          "name": "Post setup node",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-12-23T13:07:02Z",
+          "completed_at": "2026-12-23T13:07:02Z"
+        },
+        {
+          "name": "Post checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 40,
+          "started_at": "2026-12-23T13:07:02Z",
+          "completed_at": "2026-12-23T13:07:03Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 41,
+          "started_at": "2026-12-23T13:07:03Z",
+          "completed_at": "2026-12-23T13:07:03Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/check-runs/158544380121",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000008248,
+      "runner_name": "GitHub Actions 1000008248",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 158544380756,
+      "run_id": 51321132606,
+      "workflow_name": "nightly",
+      "head_branch": "main",
+      "run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/runs/51321132606",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVfimac8AAAAk6ftDVA",
+      "head_sha": "9d411a337ced70b9e6bcbbc84a977ff2f412261f",
+      "url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/jobs/158544380756",
+      "html_url": "https://github.com/PeshoVurtoleta/lite-utils/actions/runs/51321132606/job/158544380756",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "created_at": "2026-12-23T11:29:14Z",
+      "started_at": "2026-12-23T11:29:14Z",
+      "completed_at": "2026-12-23T11:44:18Z",
+      "name": "nightly (macos-latest, node latest)",
+      "steps": [
+
+      ],
+      "check_run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/check-runs/158544380756",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": 0,
+      "runner_name": "",
+      "runner_group_id": 0,
+      "runner_group_name": ""
+    },
+    {
+      "id": 158544380775,
+      "run_id": 51321132606,
+      "workflow_name": "nightly",
+      "head_branch": "main",
+      "run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/runs/51321132606",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVfimac8AAAAk6ftDZw",
+      "head_sha": "9d411a337ced70b9e6bcbbc84a977ff2f412261f",
+      "url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/jobs/158544380775",
+      "html_url": "https://github.com/PeshoVurtoleta/lite-utils/actions/runs/51321132606/job/158544380775",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T11:29:14Z",
+      "started_at": "2026-12-23T11:29:18Z",
+      "completed_at": "2026-12-23T14:20:40Z",
+      "name": "nightly (macos-latest, node 22)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-23T11:29:19Z",
+          "completed_at": "2026-12-23T11:29:21Z"
+        },
+        {
+          "name": "checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-23T11:29:21Z",
+          "completed_at": "2026-12-23T11:29:25Z"
+        },
+        {
+          "name": "setup node",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-23T11:29:25Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "provenance",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "macOS bash on PATH is /bin/bash",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 5,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "full history (not a shallow clone)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "npm test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T14:15:35Z"
+        },
+        {
+          "name": "import-audit rows (mawk first)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-12-23T14:15:35Z",
+          "completed_at": "2026-12-23T14:15:35Z"
+        },
+        {
+          "name": "allocation-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-23T14:15:35Z",
+          "completed_at": "2026-12-23T14:16:41Z"
+        },
+        {
+          "name": "bytecode-budget --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-23T14:16:41Z",
+          "completed_at": "2026-12-23T14:16:57Z"
+        },
+        {
+          "name": "code-size-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-23T14:16:57Z",
+          "completed_at": "2026-12-23T14:17:12Z"
+        },
+        {
+          "name": "deopt-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-12-23T14:17:12Z",
+          "completed_at": "2026-12-23T14:17:46Z"
+        },
+        {
+          "name": "ic-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-12-23T14:17:46Z",
+          "completed_at": "2026-12-23T14:18:10Z"
+        },
+        {
+          "name": "import-audit --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-23T14:18:10Z",
+          "completed_at": "2026-12-23T14:18:21Z"
+        },
+        {
+          "name": "inlining-budget-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-23T14:18:21Z",
+          "completed_at": "2026-12-23T14:18:44Z"
+        },
+        {
+          "name": "shape-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-23T14:18:44Z",
+          "completed_at": "2026-12-23T14:18:58Z"
+        },
+        {
+          "name": "suite-run --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-23T14:18:58Z",
+          "completed_at": "2026-12-23T14:19:39Z"
+        },
+        {
+          "name": "alloc-per-op --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-12-23T14:19:39Z",
+          "completed_at": "2026-12-23T14:19:41Z"
+        },
+        {
+          "name": "bytecode-budget --self-test --fixtures (node 26.8.2 captures)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-12-23T14:19:41Z",
+          "completed_at": "2026-12-23T14:19:58Z"
+        },
+        {
+          "name": "deopt-diff --self-test --fixtures (node 26.8.2 traces)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-12-23T14:19:58Z",
+          "completed_at": "2026-12-23T14:20:34Z"
+        },
+        {
+          "name": "Post setup node",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-12-23T14:20:34Z",
+          "completed_at": "2026-12-23T14:20:34Z"
+        },
+        {
+          "name": "Post checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 40,
+          "started_at": "2026-12-23T14:20:34Z",
+          "completed_at": "2026-12-23T14:20:35Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 41,
+          "started_at": "2026-12-23T14:20:35Z",
+          "completed_at": "2026-12-23T14:20:38Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/check-runs/158544380775",
+      "labels": [
+        "macos-latest"
+      ],
+      "runner_id": 1000008249,
+      "runner_name": "GitHub Actions 1000008249",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    },
+    {
+      "id": 158544380789,
+      "run_id": 51321132606,
+      "workflow_name": "nightly",
+      "head_branch": "main",
+      "run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/runs/51321132606",
+      "run_attempt": 1,
+      "node_id": "CR_kwDOVfimac8AAAAk6ftDdQ",
+      "head_sha": "9d411a337ced70b9e6bcbbc84a977ff2f412261f",
+      "url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/actions/jobs/158544380789",
+      "html_url": "https://github.com/PeshoVurtoleta/lite-utils/actions/runs/51321132606/job/158544380789",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-23T11:29:14Z",
+      "started_at": "2026-12-23T11:29:21Z",
+      "completed_at": "2026-12-23T12:53:27Z",
+      "name": "nightly (ubuntu-latest, node 22)",
+      "steps": [
+        {
+          "name": "Set up job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 1,
+          "started_at": "2026-12-23T11:29:21Z",
+          "completed_at": "2026-12-23T11:29:22Z"
+        },
+        {
+          "name": "checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 2,
+          "started_at": "2026-12-23T11:29:22Z",
+          "completed_at": "2026-12-23T11:29:24Z"
+        },
+        {
+          "name": "setup node",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 3,
+          "started_at": "2026-12-23T11:29:24Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "provenance",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 4,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "macOS bash on PATH is /bin/bash",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 5,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "full history (not a shallow clone)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 6,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T11:29:27Z"
+        },
+        {
+          "name": "npm test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 7,
+          "started_at": "2026-12-23T11:29:27Z",
+          "completed_at": "2026-12-23T12:50:42Z"
+        },
+        {
+          "name": "import-audit rows (mawk first)",
+          "status": "completed",
+          "conclusion": "skipped",
+          "number": 8,
+          "started_at": "2026-12-23T12:50:42Z",
+          "completed_at": "2026-12-23T12:50:42Z"
+        },
+        {
+          "name": "allocation-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 9,
+          "started_at": "2026-12-23T12:50:42Z",
+          "completed_at": "2026-12-23T12:51:15Z"
+        },
+        {
+          "name": "bytecode-budget --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 10,
+          "started_at": "2026-12-23T12:51:15Z",
+          "completed_at": "2026-12-23T12:51:22Z"
+        },
+        {
+          "name": "code-size-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 11,
+          "started_at": "2026-12-23T12:51:22Z",
+          "completed_at": "2026-12-23T12:51:31Z"
+        },
+        {
+          "name": "deopt-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 12,
+          "started_at": "2026-12-23T12:51:31Z",
+          "completed_at": "2026-12-23T12:51:49Z"
+        },
+        {
+          "name": "ic-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 13,
+          "started_at": "2026-12-23T12:51:49Z",
+          "completed_at": "2026-12-23T12:52:02Z"
+        },
+        {
+          "name": "import-audit --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 14,
+          "started_at": "2026-12-23T12:52:02Z",
+          "completed_at": "2026-12-23T12:52:08Z"
+        },
+        {
+          "name": "inlining-budget-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 15,
+          "started_at": "2026-12-23T12:52:08Z",
+          "completed_at": "2026-12-23T12:52:19Z"
+        },
+        {
+          "name": "shape-diff --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 16,
+          "started_at": "2026-12-23T12:52:19Z",
+          "completed_at": "2026-12-23T12:52:28Z"
+        },
+        {
+          "name": "suite-run --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 17,
+          "started_at": "2026-12-23T12:52:28Z",
+          "completed_at": "2026-12-23T12:52:56Z"
+        },
+        {
+          "name": "alloc-per-op --self-test",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 18,
+          "started_at": "2026-12-23T12:52:56Z",
+          "completed_at": "2026-12-23T12:52:57Z"
+        },
+        {
+          "name": "bytecode-budget --self-test --fixtures (node 26.8.2 captures)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 19,
+          "started_at": "2026-12-23T12:52:57Z",
+          "completed_at": "2026-12-23T12:53:05Z"
+        },
+        {
+          "name": "deopt-diff --self-test --fixtures (node 26.8.2 traces)",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 20,
+          "started_at": "2026-12-23T12:53:05Z",
+          "completed_at": "2026-12-23T12:53:24Z"
+        },
+        {
+          "name": "Post setup node",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 39,
+          "started_at": "2026-12-23T12:53:24Z",
+          "completed_at": "2026-12-23T12:53:24Z"
+        },
+        {
+          "name": "Post checkout",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 40,
+          "started_at": "2026-12-23T12:53:24Z",
+          "completed_at": "2026-12-23T12:53:25Z"
+        },
+        {
+          "name": "Complete job",
+          "status": "completed",
+          "conclusion": "success",
+          "number": 41,
+          "started_at": "2026-12-23T12:53:25Z",
+          "completed_at": "2026-12-23T12:53:25Z"
+        }
+      ],
+      "check_run_url": "https://api.github.com/repos/PeshoVurtoleta/lite-utils/check-runs/158544380789",
+      "labels": [
+        "ubuntu-latest"
+      ],
+      "runner_id": 1000008251,
+      "runner_name": "GitHub Actions 1000008251",
+      "runner_group_id": 0,
+      "runner_group_name": "GitHub Actions"
+    }
+  ]
+}

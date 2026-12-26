@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Tests
+
+- The nightly workflow ends with a job `verdict` (`.github/nightly-verdict.mjs`, not shipped) that says in words whether a
+  test failed or GitHub had no machine for a leg. New `test/nightly-verdict.test.mjs` (73); `test/pack.test.mjs` +3.
+
 ## [1.8.0] - 2026-12-25
 
 Minor: heap-count-diff, a new tool (live objects per constructor at exit), and `allocation-diff --ablate` (one driver

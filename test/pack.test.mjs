@@ -15,7 +15,10 @@
 //   A6b every shipped .mjs root: line 1 `#!/usr/bin/env node`, the A4 byte / tag rules, every literal module specifier
 //      (static import, export-from, literal `import('...')`) starts `node:`, and no `createRequire` token (zero deps).
 //   A7 ci.yml and nightly.yml each hold exactly one `<interp> <target> --self-test` step per WANT_BIN target, named
-//      `<bin> --self-test`, the interpreter set by the extension (.sh bash, .mjs node). Pure regex, no spawn.
+//      `<bin> --self-test`, the interpreter set by the extension (.sh bash, .mjs node). Pure regex, no spawn. No job
+//      has an if: or a continue-on-error:, but for one line `if: ${{ always() }}` in the job `verdict` of nightly.yml.
+//   A7v (Q-W1223-NORUNNER (a)) nightly.yml: `verdict` is one job, the last one, with `needs: test` and that if: line.
+//      The history rows do not call it (the old files have no such job). No spawn.
 //   A7m (C-MAWK A8, A32) ci.yml and nightly.yml each hold one `import-audit rows (mawk first)` step right after npm
 //      test: the exact `if:`, a run: body byte-identical in both, `export IA_TEST_AWK_DIR` and the test -f loop
 //      present, its fs=(...) == FILES of test/import-audit-rows.mjs + test/import-audit-awk-units.test.mjs, node --test
@@ -36,7 +39,10 @@
 // import-audit, shape-diff or suite-run step; b105 G-X B1 TASK 2) and the 4ba780b ci.yml (the 1.2.1 release: no
 // code-size-diff, heap-count-diff, import-audit or suite-run step; csd-130g G3) as history rows like the above,
 // and plants a `bash` interpreter for the .mjs, a duplicated step, a renamed step, a removed step, a run line with no
-// name line, a key after run: and a job-level if:. The f2d04b7 rows (A7_IA_SHA, the 1.3.2 release, the last before
+// name line, a key after run: and a job-level if:; and, on the live nightly.yml, `if: ${{ always() }}` on `test`,
+// that line doubled or `if: false` on `verdict`, a continue-on-error on either job, and a `verdict` job in ci.yml:
+// 1 finding each. A7v plants no `verdict`, no needs, no if: and a job after it: 1 finding each.
+// The f2d04b7 rows (A7_IA_SHA, the 1.3.2 release, the last before
 // import-audit; ia-140 G5) are history rows too: A1 packs WANT_FILES minus heap-count-diff.sh, import-audit.sh and
 // suite-run.sh, A2 flags exactly bin / files / description (its version finding filtered out, so no release moves the
 // row), A3 installs exactly the old 8 .bin entries, and A7 flags its ci.yml and its nightly.yml each for exactly the
@@ -425,13 +431,36 @@ const RUN_RE = /^ +run: (\S+) (\S+) --self-test[ \t]*$/gm;
 function selfTestSteps(yaml) {
     return [...yaml.matchAll(STEP_RE)].map((m) => ({ name: m[2], interp: m[3], target: m[4], line: lineAt(yaml, m.index) + 1 }));
 }
+// a workflow text -> its jobs in file order, { head, lines: [{ text, at }] }; at = the offset of the line. A job starts
+// at any line of indent 2 below `jobs:`, so an unusual spelling still ends the job before it.
+function jobsOf(yaml) {
+    const jobs = [];
+    let at = 0;
+    let on = false;
+    for (const text of yaml.split('\n')) {
+        if (/^[^\s#]/.test(text)) on = text === 'jobs:';
+        else if (on && /^ {2}[^\s#]/.test(text)) jobs.push({ head: text, lines: [] });
+        else if (on && jobs.length > 0) jobs[jobs.length - 1].lines.push({ text, at });
+        at += text.length + 1;
+    }
+    return jobs;
+}
+const VERDICT_HEAD = '  verdict:';
+const VERDICT_IF = '    if: ${{ always() }}';
+// the offset of the one allowed job-level if: line (nightly.yml, job `verdict`, its first such line), else -1
+function allowedIfAt(file, yaml) {
+    if (file !== WF[1]) return -1;
+    const job = jobsOf(yaml).find((j) => j.head === VERDICT_HEAD);
+    return job?.lines.find((l) => l.text === VERDICT_IF)?.at ?? -1;
+}
 function selfTestProblems(file, yaml) {
     const p = [];
     const steps = selfTestSteps(yaml);
     const runs = [...yaml.matchAll(RUN_RE)].length;
     if (runs !== steps.length) p.push(`${file}: ${runs} self-test run lines, ${steps.length} with a "- name:" line right above`);
     for (const m of yaml.matchAll(/^( *)run: \S+ \S+ --self-test[ \t]*\n(?:[ \t]*(?:#[^\n]*)?\n)*\1(?!run:|#)\S/gm)) p.push(`${file}:${lineAt(yaml, m.index)} a self-test step has a key after run:`);
-    for (const m of yaml.matchAll(/^ {4}(?:if|continue-on-error):/gm)) p.push(`${file}:${lineAt(yaml, m.index)} a job-level ${m[0].trim()}`);
+    const okIf = allowedIfAt(file, yaml);
+    for (const m of yaml.matchAll(/^ {4}(?:if|continue-on-error):/gm)) if (m.index !== okIf) p.push(`${file}:${lineAt(yaml, m.index)} a job-level ${m[0].trim()}`);
     for (const [bin, target] of Object.entries(WANT_BIN)) {
         const mine = steps.filter((s) => s.target === target);
         if (mine.length !== 1) { p.push(`${file}: ${target}: ${mine.length} self-test steps, want 1`); continue; }
@@ -819,6 +848,63 @@ test('A7 controls: a planted `bash alloc-per-op.mjs`, a duplicated step, a renam
         assert.equal(p.length, 1, `${label}: ${p.join('\n')}`);
         assert.match(p[0], re, label);
     }
+});
+test('A7 controls, the one allowed if: line: always() on the test job, the line doubled or `if: false` on verdict, '
+    + 'continue-on-error on either job and a verdict job in ci.yml are each flagged once', () => {
+    const [ci, y] = WF.map((f) => readFileSync(join(ROOT, f), 'utf8'));
+    const sub = (from, to) => {
+        assert.equal(y.split(from).length - 1, 1, `live nightly.yml: control anchor ${JSON.stringify(from)}`);
+        return y.split(from).join(to);
+    };
+    const TEST_ON = '    runs-on: ${{ matrix.os }}\n';
+    const OK = `${VERDICT_IF}\n`;
+    const COE = '    continue-on-error: true\n';
+    const cases = [
+        ['always() on test', WF[1], sub(TEST_ON, TEST_ON + OK), /:\d+ a job-level if:$/],
+        ['the line moved to test', WF[1], sub(OK, '').split(TEST_ON).join(TEST_ON + OK), /:\d+ a job-level if:$/],
+        ['if: false on verdict', WF[1], sub(OK, '    if: false\n'), /:\d+ a job-level if:$/],
+        ['the line doubled', WF[1], sub(OK, OK + OK), /:\d+ a job-level if:$/],
+        ['continue-on-error on test', WF[1], sub(TEST_ON, TEST_ON + COE), /:\d+ a job-level continue-on-error:$/],
+        ['continue-on-error on verdict', WF[1], sub(OK, OK + COE), /:\d+ a job-level continue-on-error:$/],
+        ['verdict in ci.yml', WF[0], `${ci}${VERDICT_HEAD}\n    needs: test\n${OK}    runs-on: ubuntu-latest\n`,
+            /:\d+ a job-level if:$/],
+    ];
+    for (const [label, file, text, re] of cases) {
+        const p = selfTestProblems(file, text);
+        assert.equal(p.length, 1, `${label}: ${p.join('\n')}`);
+        assert.ok(p[0].startsWith(`${file}:`), `${label}: ${p[0]}`);
+        assert.match(p[0], re, label);
+    }
+});
+// A7v: nightly.yml -> problems of its job `verdict`; without the if: line GitHub skips the job when a leg is not green
+function verdictProblems(yaml) {
+    const jobs = jobsOf(yaml);
+    const mine = jobs.filter((j) => j.head === VERDICT_HEAD);
+    if (mine.length !== 1) return [`${WF[1]}: ${mine.length} jobs named verdict, want 1`];
+    const p = [];
+    if (jobs[jobs.length - 1] !== mine[0]) p.push(`${WF[1]}: verdict is not the last job`);
+    for (const want of ['    needs: test', VERDICT_IF]) {
+        const n = mine[0].lines.filter((l) => l.text === want).length;
+        if (n !== 1) p.push(`${WF[1]}: verdict has ${n} lines "${want.trim()}", want 1`);
+    }
+    return p;
+}
+test('A7v nightly.yml: verdict is one job, the last one, with needs: test and if: ${{ always() }}', () => {
+    assert.deepEqual(verdictProblems(readFileSync(join(ROOT, WF[1]), 'utf8')), []);
+});
+test('A7v controls: no verdict job, no needs, no if: and a job after it are each flagged once', () => {
+    const y = readFileSync(join(ROOT, WF[1]), 'utf8');
+    const sub = (from, to) => {
+        assert.equal(y.split(from).length - 1, 1, `live nightly.yml: control anchor ${JSON.stringify(from)}`);
+        return y.split(from).join(to);
+    };
+    const cases = [
+        ['no job', y.slice(0, y.indexOf(`\n${VERDICT_HEAD}\n`) + 1), `${WF[1]}: 0 jobs named verdict, want 1`],
+        ['no needs', sub('    needs: test\n', ''), `${WF[1]}: verdict has 0 lines "needs: test", want 1`],
+        ['no if', sub(`${VERDICT_IF}\n`, ''), `${WF[1]}: verdict has 0 lines "if: \${{ always() }}", want 1`],
+        ['a job after it', `${y}  other:\n    runs-on: ubuntu-latest\n`, `${WF[1]}: verdict is not the last job`],
+    ];
+    for (const [label, text, want] of cases) assert.deepEqual(verdictProblems(text), [want], label);
 });
 const haveA7 = capSync('git', ['cat-file', '-e', `${A7_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7').status === 0
     ? true : `commit ${A7_SHA} not available (shallow clone?)`;

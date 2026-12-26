@@ -1805,6 +1805,17 @@ time. research-ci-time.yml (started by hand) prints the core count and measures 
 is fixed in its header (Q-N1214-CITIME (a)). Tier: REPORTED. Evidence (local, untracked):
 `.handoff/w1223/ci-1223/evidence/nightly/parallel.tsv`.
 
+**#264 nightly: a cancelled leg can mean "GitHub had no machine"; the job `verdict` says which (Q-W1223-NORUNNER (a)).**
+Census of the 17 nightly runs 2026-12-08 .. 12-24 (jobs API, read 2026-12-24): 8 runs had one or two macOS legs without
+a runner (48094377944, 48367569056, 49682893080, 49832179004, 50036897093, 51047756165, 51321132606, 51575548720), 3 had
+a failed test (48873641538, 49151017096, 50611581467), 6 were green. Signature: conclusion `cancelled` AND 0 steps AND
+an empty runner_name, all three. The time is NO signature: seven of these runs gave up after 15 min 01 s to 15 min 04 s,
+48367569056 after 2 h 58 min. A leg cancelled by hand before it got a machine has the same signature. (b)
+`needs.test.result` is one word for the whole matrix and can not tell the legs apart. (c) All legs without a runner =
+exit 1: nothing was tested (not part of the ruling; fail closed). Not seen yet: the job on GitHub itself. Tier:
+DETERMINISTIC (`test/nightly-verdict.test.mjs`, replayed job lists); the census is REPORTED. Evidence (local,
+untracked): `.handoff/w1225/fixes-1224/verdict/evidence/api/`.
+
 ---
 
 ## D. Test-gate lessons
