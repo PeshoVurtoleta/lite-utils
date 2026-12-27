@@ -1033,6 +1033,9 @@ const HELP_LINES = [
     // b37 Q-H1 (maintainer ruling "Say 'at the latest'"): the shared MD-46 refusal sentence, as wrapped in this -h
     '                     snapshot / file flags. Refused, exit 2 at the latest after one --v8-options read and before any',
     '                     measured run: every node option (--run, --test, --watch, --check, --inspect, --cpu-prof,',
+    // Q-P2S1-MMS22 (a): the node 22 exception of --minor-ms (row AD-14 below runs it)
+    '                     On node 22 a run with --minor-ms is always NO-VERDICT: its GC profiler does not name a Minor',
+    '                     Mark-Sweep, so the guard cannot count it.',
     '  exits 2 before any node is spawned and before anything is written, except a --v8-flags flag outside the allowlist',
     // l3-g1: --ablate (its usage line, what SAME claims, the effect check, its known gap, where each refusal stops)
     '  allocation-diff.sh [opts] --ablate FLAG DRIVER           ablate mode: SAME / DIFF',
@@ -2405,6 +2408,11 @@ const ZN_HELP = [
         '#   with --ablate one more with FLAG (and one without it when --v8-flags is given; a failing one exits 2 the same way),',
         '#   then 2 x runs driver runs, --ablate included (1 x runs with --zero): runs 5 -> 12 spawns (7 with --zero, 13 with',
         '#   --ablate, 14 with --ablate and --v8-flags), runs 3 -> 8 (5, 9, 10).'])],
+    // d8-g1 (Q-P2S1-MMS22 (a)): the node 22 --minor-ms sentence at the end of --v8-flags; carries its preceding line
+    [znH(["#                      --snapshot-blob, ...), every string-valued V8 flag, and the tool's own flags above."]),
+     znH(["#                      --snapshot-blob, ...), every string-valued V8 flag, and the tool's own flags above.",
+        '#                      On node 22 a run with --minor-ms is always NO-VERDICT: its GC profiler does not name a Minor',
+        '#                      Mark-Sweep, so the guard cannot count it.'])],
 ];
 const znVerdict = (r) => r.L.filter((l) => l.startsWith('VERDICT ')).join('|');
 function znParity(oldP, newP) {

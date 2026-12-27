@@ -69,6 +69,8 @@
 #                      snapshot / file flags. Refused, exit 2 at the latest after one --v8-options read and before any
 #                      measured run: every node option (--run, --test, --watch, --check, --inspect, --cpu-prof,
 #                      --snapshot-blob, ...), every string-valued V8 flag, and the tool's own flags above.
+#                      On node 22 a run with --minor-ms is always NO-VERDICT: its GC profiler does not name a Minor
+#                      Mark-Sweep, so the guard cannot count it.
 #   --out DIR          keep DIR/report.txt, DIR/raw/<side>/run.<k>.txt (the raw stdout of run k) and
 #                      DIR/raw/<side>/run.<k>.err (its stderr); <side> = before / after, driver with
 #                      --zero, base / ablated with --ablate.

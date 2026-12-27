@@ -59,6 +59,9 @@ This also covers a real burst of that size when it hits only one window. If your
 
 - README and llms.txt, Known limits: the bullet on names in inlining-budget-diff now names only what is left.
 - README and llms.txt: ir-diff (its section, the driver shape, Known limits); tool counts eleven / twelve.
+- allocation-diff `-h`: on node 22 a run with `--v8-flags --minor-ms` is always NO-VERDICT, because the GC profiler of
+  node 22 does not name a Minor Mark-Sweep. The behaviour is not new; only the help text is. No code line changes.
+  Root `allocation-diff.sh` sha256-8 404f2728 -> b56ed024.
 
 ### Documented limits
 
@@ -79,7 +82,7 @@ This also covers a real burst of that size when it hits only one window. If your
 - The nightly workflow ends with a job `verdict` (`.github/nightly-verdict.mjs`, not shipped) that says in words whether a
   test failed or GitHub had no machine for a leg. New `test/nightly-verdict.test.mjs` (73); `test/pack.test.mjs` +3.
 - allocation-diff: rows for 20 one-line mutants that no row caught (355 -> 399 tests), and six new cases in `mocks/`
-  (283 -> 289). The tool does not change.
+  (283 -> 289). These rows change no line of the tool.
 - CI and the nightly run the test files on macOS in two halves, one job each (`node --test-shard`; a whole job took up to
   224 of its 240 minutes). ubuntu is unchanged. New `test/ci-parts.test.mjs` (8) fails when a part has no job;
   `test/nightly-verdict.test.mjs` +1. LEDGER #267.

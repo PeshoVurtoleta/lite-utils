@@ -3,7 +3,7 @@
   "mode": "zero",
   "class": "--zero with --v8-flags --minor-ms counts Minor Mark-Sweep young GCs as NONZERO",
   "kind": "change",
-  "claim": "allocation-diff -h: --zero with young GC in the window in every run -> NONZERO",
+  "claim": "allocation-diff -h: --zero with young GC in the window in every run -> NONZERO; on node 22 a run with --minor-ms is always NO-VERDICT (the guard cannot count a Minor Mark-Sweep)",
   "files": {
     "drv": "driver.mjs"
   },
