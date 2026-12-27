@@ -7,6 +7,9 @@
 //   A6     row 1 in-process (no --expose-gc); rows 2-4 inside ONE `node --expose-gc` child (C-8)
 //   A7     live children (B1 part: measureLane on f64 / box; B2 part: selfCheck, fenceCheck, injected controls)
 //   A8     live child: runSelfTestLanes() against the TASK 6 table
+//   T1 T2  pure: rowVerdict, one high judged window (NEXT-BLOCK apo-false-fail, Q-APO-LONE (a)); T7 pure part, the same
+//          rule at max 0 as selfCheck's empty lane uses it (Q-APO-SELFCHECK (a))
+//   T6 T7  live children with a scripted old_space step: runSelfTestLanes() and selfCheck()
 // B2 exports (fenceCheck, selfCheck, CONTROLS, SELF_TEST_LANES, runSelfTestLanes) may not exist yet: their rows FAIL BY NAME.
 // Caps go only through capSync (spawn-cap.mjs); no raw cap anywhere in this file (spawn-cap.test.mjs S5 census).
 import { test, after } from 'node:test';
@@ -1045,4 +1048,172 @@ test('E11 (child ret): after 3 measureLane cycles on fresh lanes held only by a 
     assert.equal(o.settleMax, 20);
     assert.ok(Array.isArray(o.iters) && o.iters.length === 3 && o.iters.every((x) => Number.isInteger(x) && x >= 1 && x <= o.settleMax), 'iters ' + JSON.stringify(o.iters));
     assert.deepEqual(o.alive, [0, 0, 0], 'alive ' + JSON.stringify(o.alive) + ' iters ' + JSON.stringify(o.iters));
+});
+
+// ================= T1 / T2 rowVerdict (NEXT-BLOCK apo-false-fail, Q-APO-LONE (a)) =================
+// rowVerdict(windows, max, band): a FAIL by the old rule (gateVerdict of the peak of windows 1..K-1) is NO VERDICT when
+// exactly one judged window is FAIL on its own and that reading x has x - (4 x hiFixed + hiRel x x) <= max.
+// band (1e6, 1e4): lo 0.0032, hiFixed 0.524288, hiRel 0.001; 4 x hiFixed = 2.097152.
+// band (1e5, 1e4): lo 0.0032, hiFixed 10.48576; 4 x hiFixed = 41.94304.
+// A row whose verdict changes also asserts the old rule, so the change itself is pinned.
+function lone() {
+    const { rowVerdict, gateVerdict, summarize, bandOf } = mod();
+    assert.equal(typeof rowVerdict, 'function', 'rowVerdict is not exported');
+    const oldRule = (w, max, band) => gateVerdict(summarize(w).peak, max, band);
+    return { rowVerdict, oldRule, b6: bandOf(1e6, 1e4), b5: bandOf(1e5, 1e4) };
+}
+function changed(w, max, band) {   // old FAIL, new NO VERDICT
+    const { rowVerdict, oldRule } = lone();
+    assert.equal(oldRule(w, max, band), 'FAIL', `old rule, ${JSON.stringify(w)} max ${max}`);
+    assert.equal(rowVerdict(w, max, band), 'NO VERDICT', `rowVerdict, ${JSON.stringify(w)} max ${max}`);
+}
+function same(w, max, band, want) {
+    const { rowVerdict, oldRule } = lone();
+    assert.equal(oldRule(w, max, band), want, `old rule, ${JSON.stringify(w)} max ${max}`);
+    assert.equal(rowVerdict(w, max, band), want, `rowVerdict, ${JSON.stringify(w)} max ${max}`);
+}
+test('T1 rowVerdict: one high judged window of 4 is NO VERDICT (old rule FAIL); window 0 high is not counted; a second window above max but inside the band does not count as high', () => {
+    const { b6 } = lone();
+    // hand: 0.704144 - (0.524288 + 0.000704) = 0.179 > 0 FAIL alone; 0.704144 - (2.097152 + 0.000704) < 0.
+    changed([0, 0, 0, 0, 0.704144], 0, b6);
+    // window 0 = 9 is FAIL on its own; counted, there would be two high windows (and the peak 9 is above the limit).
+    changed([9, 0, 0, 0, 0.704144], 0, b6);
+    // 0.3 > max 0 but 0.3 - (0.524288 + 0.0003) < 0: not FAIL on its own, so exactly one window is high.
+    changed([0, 0, 0.3, 0, 0.704144], 0, b6);
+});
+test('T1 rowVerdict: two high judged windows stay FAIL [regression pin]', () => {
+    const { b6 } = lone();
+    same([0, 0, 0, 0.704144, 0.704144], 0, b6, 'FAIL');
+});
+test('T1 rowVerdict: a null or non-finite judged window is NO VERDICT beside a high one; all-zero at max 1 is PASS', () => {
+    const { rowVerdict, b6 } = lone();
+    for (const bad of [null, NaN, Infinity]) assert.equal(rowVerdict([0, bad, 0.704144, 0.704144], 0, b6), 'NO VERDICT', `window ${String(bad)}`);
+    same([0, 0, 0], 1, b6, 'PASS');
+});
+test('T2 rowVerdict: the recorded rows C1, C2, box, old, nlo keep FAIL [regression pin]', () => {
+    const { b6, b5 } = lone();
+    same([0.1, 73.4, 0, 73.4, 73.4], 10, b5, 'FAIL');                                     // C1: 3 high windows
+    same([0, 0, 0, 16, 16], 1, b6, 'FAIL');                                               // C2: 2 high windows
+    // box / old / nlo: readings of one recorded self-test (.handoff/w1226/apo-false-fail/raw), each at its own cell.
+    same([16.133728, 16, 16, 16, 16], 4, b6, 'FAIL');
+    same([24.094, 24, 24, 24, 24], 4, b5, 'FAIL');
+    same([160.098, 160.0128, 160.0128, 160.0128, 160.0128], 10, b5, 'FAIL');
+});
+test('T2 rowVerdict K 3, n 1e6, max 1: [0, 5, 5] FAIL; [0, 0, 2.5] NO VERDICT (old FAIL); [0, 0, 5] FAIL (above 4 x the band)', () => {
+    const { b6 } = lone();
+    same([0, 5, 5], 1, b6, 'FAIL');
+    changed([0, 0, 2.5], 1, b6);      // hand: 2.5 - (2.097152 + 0.0025) = 0.400 <= 1
+    same([0, 0, 5], 1, b6, 'FAIL');   // hand: 5 - (2.097152 + 0.005) = 2.898 > 1
+});
+test('T2 rowVerdict C1 at K 3 keeps FAIL (the size limit) [regression pin]', () => {
+    const { b5 } = lone();
+    same([0.1, 73.4, 0], 10, b5, 'FAIL');   // hand: 73.4 - (41.94304 + 0.0734) = 31.4 > 10
+});
+test('T2 rowVerdict edge at n 1e6, max 0: a lone 2.099 is NO VERDICT (old FAIL), a lone 2.1 is FAIL (2.097152 / 0.999 = 2.09925); at n 1e5, max 0.05: 42.03 and 42.04', () => {
+    const { b6, b5 } = lone();
+    changed([0, 0, 2.099], 0, b6);
+    same([0, 0, 2.1], 0, b6, 'FAIL');
+    changed([0, 0, 42.03], 0.05, b5);      // hand: (41.94304 + 0.05) / 0.999 = 42.0351
+    same([0, 0, 42.04], 0.05, b5, 'FAIL');
+});
+test('T2 rowVerdict known loss: [16.0065, 16.2930, 16.0000] at max 15.75 is NO VERDICT (old FAIL)', () => {
+    const { b6 } = lone();
+    // hand: judged 16.293 and 16.0; only 16.293 is FAIL alone (16.0 - 0.540 = 15.46), and 16.293 - 2.113 <= 15.75.
+    changed([16.0065, 16.2930, 16.0000], 15.75, b6);
+});
+test('T7 pure: the empty-lane rule rowVerdict(windows, 0, band): one 0.7 window is not FAIL (old FAIL); two 0.7 windows or one 2.5 window are FAIL', () => {
+    const { b6 } = lone();
+    changed([0, 0, 0.7, 0, 0], 0, b6);
+    same([0, 0, 0.7, 0.7, 0], 0, b6, 'FAIL');
+    same([0, 0, 2.5, 0, 0], 0, b6, 'FAIL');   // hand: 2.5 - (2.097152 + 0.0025) = 0.400 > 0
+});
+
+// ================= T6 / T7 live: a scripted old_space step =================
+// KNOB: gc() calls without arguments are counted (measureLane makes one per window) and the heap-read count restarts at
+// each. A sandwich attempt is 3 brackets x 2 reads, so read 4 of every 6 is the measured bracket's after-read; in the
+// windows named in HIT that read gets `add` bytes on old_space. Every attempt fires, so a re-run does not lose the step.
+// 7000 B x 100 sub-windows / n 1e6 = 0.7 B/op; 25000 B gives 2.5 B/op. A large negative `add` rejects every attempt (VOID).
+// The adding code runs on EVERY read (it adds 0 outside HIT): code that first runs inside the window under test is compiled
+// there, and that compile alone put 0.09 to 0.35 B/op into the window. V8 can still add a step of its own, so the peaks below
+// are bounded by the rule (a lone reading above loneMax is FAIL), not by a guess about how quiet the heap is.
+const STEP_KNOB = [
+    "import v8 from 'node:v8';",
+    'const orig = v8.getHeapSpaceStatistics, realGc = globalThis.gc;',
+    'let G = 0, R = 0, HIT = [], ADD = 0, N = {};',
+    'globalThis.gc = function () { if (arguments.length !== 0) return realGc(arguments[0]); G++; R = 0; return realGc(); };',
+    'v8.getHeapSpaceStatistics = () => {',
+    '  const l = orig(); R++; N[G] = R;',
+    '  const a = R % 6 === 4 && HIT.includes(G) ? ADD : 0;',
+    "  for (const s of l) if (s.space_name === 'old_space') s.space_used_size += a;",
+    '  return l;',
+    '};',
+    'const arm = (hit, add) => { G = 0; R = 0; N = {}; HIT = hit; ADD = add; };',
+];
+const loneMax = (band) => 4 * band.hiFixed / (1 - band.hiRel);   // at --max 0: x - (4 x hiFixed + hiRel x x) <= 0; 2.09925 at n 1e6
+const T6_BODY = [...STEP_KNOB,
+    'arm([25], 7000);',
+    'const rows = M.runSelfTestLanes();',
+    'console.log(JSON.stringify({ rows, gcs: G, reads25: N[25] }));',
+];
+test('T6 live: runSelfTestLanes with a 0.7 B/op step in window 4 of the refusal row only: refusal NO VERDICT, ok true (old rule FAIL); every row ok', (ctx) => {
+    const o = live('t6', T6_BODY);
+    ctx.diagnostic(`T6 gcs ${o.gcs} reads25 ${o.reads25} rows ${JSON.stringify(o.rows.map((r) => [r.name, r.peak, r.verdict, r.ok, r.retries, r.voids]))}`);
+    const { gateVerdict, bandOf } = mod();
+    // gc() calls: 7 rows x 5 windows; refusal is row 5, its windows are calls 21..25, call 25 its window 4.
+    // Window 4 on purpose: on node 24 a natural step of this row lands there, on top of the planted one, so it cannot make a
+    // second high window.
+    assert.equal(o.gcs, 35, 'gc() calls without arguments');
+    assert.ok(o.reads25 >= 600, `window 25 read ${o.reads25} heap listings, 100 sandwiches x 6 expected`);
+    const ref = o.rows.find((r) => r.name === 'refusal');
+    assert.ok(ref, 'a refusal row exists');
+    assert.equal(ref.voids, 0);
+    assert.ok(ref.peak >= 0.7 && ref.peak < loneMax(bandOf(1e6, 1e4)), `refusal peak ${ref.peak} (0.7 B/op scripted)`);
+    assert.equal(gateVerdict(ref.peak, 0, bandOf(1e6, 1e4)), 'FAIL', 'the old rule on this peak');
+    assert.equal(ref.verdict, 'NO VERDICT', `refusal ${JSON.stringify(ref)}`);
+    assert.equal(ref.ok, true);
+    assert.deepEqual(o.rows.filter((r) => r.ok !== true), [], 'no other row misses');
+});
+// selfCheck(1e6, 5, 2e5, 1e4): the box lane is gc() calls 1..5, the empty lane 6..10; call 8 is its window 2.
+const T7_BODY = [...STEP_KNOB,
+    'const run = (hit, add) => { arm(hit, add); const r = M.selfCheck(1e6, 5, 2e5, 1e4);',
+    '  return { ok: r.ok, misses: r.misses, windows: r.empty.windows, peak: r.empty.peak, voids: r.empty.voids, gcs: G, reads8: N[8] }; };',
+    'console.log(JSON.stringify({ one: run([8], 7000), two: run([8, 9], 7000), big: run([8], 25000), void_: run([8], -1e9) }));',
+];
+const t7 = () => live('t7', T7_BODY);
+const t7say = (ctx, k, o) => ctx.diagnostic(`T7 ${k} ok ${o.ok} gcs ${o.gcs} reads8 ${o.reads8} peak ${o.peak} voids ${o.voids} windows ${JSON.stringify(o.windows)} negative ${JSON.stringify(o.misses.negative)}`);
+test('T7 live: selfCheck with a 0.7 B/op step in one judged window of the empty lane is ok true (old: peak outside the band, ok false)', (ctx) => {
+    const o = t7().one;
+    t7say(ctx, 'one', o);
+    const { bandOf } = mod();
+    const band = bandOf(1e6, 1e4);
+    assert.equal(o.gcs, 10, 'gc() calls without arguments');
+    assert.ok(o.reads8 >= 600, `window 8 read ${o.reads8} heap listings`);
+    assert.equal(o.voids, 0);
+    assert.ok(o.peak >= 0.7 && o.peak < loneMax(band), `empty peak ${o.peak}`);
+    assert.ok(o.peak > band.hiFixed + band.hiRel * o.peak, 'the old bound on this peak is a miss');
+    assert.equal(o.misses.negative, '');
+    assert.equal(o.ok, true, JSON.stringify(o.misses));
+});
+test('T7 live: a 0.7 B/op step in two judged windows of the empty lane stays ok false, misses.negative [regression pin]', (ctx) => {
+    const o = t7().two;
+    t7say(ctx, 'two', o);
+    assert.equal(o.gcs, 10);
+    assert.equal(o.windows.slice(1).filter((x) => x >= 0.7).length, 2, JSON.stringify(o.windows));
+    assert.equal(o.ok, false);
+    assert.match(o.misses.negative, /^negative:/);
+});
+test('T7 live: one judged window at 2.5 B/op (above 4 x the band) stays ok false, misses.negative [regression pin]', (ctx) => {
+    const o = t7().big;
+    t7say(ctx, 'big', o);
+    assert.ok(o.peak >= 2.5, `empty peak ${o.peak}`);
+    assert.equal(o.ok, false);
+    assert.match(o.misses.negative, /^negative:/);
+});
+test('T7 live: a VOID (null) window of the empty lane stays ok false, misses.negative naming window 2 [regression pin]', (ctx) => {
+    const o = t7().void_;
+    t7say(ctx, 'void_', o);
+    assert.equal(o.windows[2], null, JSON.stringify(o.windows));
+    assert.ok(o.voids >= 1);
+    assert.equal(o.ok, false);
+    assert.match(o.misses.negative, /^negative: VOID in window 2/);
 });

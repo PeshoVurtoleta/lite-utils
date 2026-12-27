@@ -2,7 +2,8 @@
 // alloc-per-op.mjs -- steady-state on-heap bytes per op of a synchronous lane (main isolate), LiteUtils.
 // Engine (G1): paired S2 brackets (space_used_size of the four SPACES, plus the four XSPACES added into the old /
 // large slots, around one drive), the band4 sandwich (twin z1, measured r, twin z2; accept iff z1 === z2 and no
-// per-space delta < 0 or NaN; a GC VOIDs), PEAK = max of windows 1..K-1, and the Q-AP-BAND (a) refusal band.
+// per-space delta < 0 or NaN; a GC VOIDs), PEAK = max of windows 1..K-1, the Q-AP-BAND (a) refusal band, and the
+// lone-window rule (rowVerdict): one judged window alone, up to 4 x hiFixed above --max, is NO VERDICT, not FAIL.
 // Importing this file has no side effects.
 // MIT (c) Zahary Shinikchiev <shinikchiev@yahoo.com>
 import v8 from 'node:v8';
@@ -266,6 +267,32 @@ export function gateVerdict(peak, max, band) {
     return 'NO VERDICT';
 }
 
+// :rowVerdict
+// Q-APO-LONE (a): the gate verdict of one lane row: gateVerdict of its peak, except that a FAIL carried by ONE judged
+// window (1..K-1) alone is NO VERDICT while that window is small, because one-off heap growth can land in one window.
+// The cost: a real excess that small, seen in one window only, is NO VERDICT too. "High" = gateVerdict of that window
+// alone is FAIL. Two high windows, or one with x - (LONE_HI_X x hiFixed + hiRel x x) > max, stay FAIL. A null or
+// non-finite judged window is NO VERDICT (the peak is null). Not used by A/B.
+// LONE_HI_X: not exported; not one of the S-A36 constants (`:CONSTANTS` is unchanged).
+const LONE_HI_X = 4;
+// The index of the lone small high window, or -1 (the row's verdict is then gateVerdict of its peak). rowVerdict and
+// report() both read it, so the printed reason cannot disagree with the verdict.
+function loneHighAt(windows, max, band) {
+    if (gateVerdict(summarize(windows).peak, max, band) !== 'FAIL') return -1;
+    let at = -1;
+    for (let k = 1; k < windows.length; k++) {
+        if (gateVerdict(windows[k], max, band) !== 'FAIL') continue;
+        if (at >= 0) return -1;
+        at = k;
+    }
+    if (at < 0) return -1;
+    const x = windows[at];
+    return x - (LONE_HI_X * band.hiFixed + band.hiRel * x) <= max ? at : -1;
+}
+export function rowVerdict(windows, max, band) {
+    return loneHighAt(windows, max, band) >= 0 ? 'NO VERDICT' : gateVerdict(summarize(windows).peak, max, band);
+}
+
 // :abVerdict
 // Q-AP-BAND (a): delta = peakB - peakA; E = lo + hiFixed + hiRel x max(peakA, peakB) (hi at the LARGER peak);
 // SAME iff |delta| + E <= tol; DIFF iff |delta| - E > tol; else NO VERDICT. Non-finite input is NO VERDICT.
@@ -293,8 +320,11 @@ export function fenceCheck(Profiler = v8.GCProfiler) {
 // Cold. Measures the positive control (a 16 B box lane), the negative control (the empty lane), then the fence, at the
 // caller's cell; ignores --max / --tol. bandOf runs AFTER both measureLane calls, so measureLane's refusal (it names
 // the argument) is the one reported. ok iff no VOID and every window finite in BOTH rows (window 0 included, C-11),
-// box peak >= POS_MIN_BPO, empty peak in [-lo, hiFixed + hiRel x peak], fence recorded >= forced, and ctl.Profiler is
-// the live v8.GCProfiler (the one bracketS2 uses; a caller that replaced v8.GCProfiler passes Profiler: v8.GCProfiler).
+// box peak >= POS_MIN_BPO, empty peak >= -lo and rowVerdict(empty windows, 0, band) not FAIL (Q-APO-SELFCHECK (a): two
+// judged windows above hiFixed + hiRel x reading miss, one alone misses only above LONE_HI_X x hiFixed + hiRel x
+// reading; scRowMiss runs first, since rowVerdict alone would let a VOID pass as NO VERDICT), fence recorded >= forced,
+// and ctl.Profiler is the live v8.GCProfiler (the one bracketS2 uses; a caller that replaced v8.GCProfiler passes
+// Profiler: v8.GCProfiler).
 // A non-finite number anywhere is a miss (null is not zero). Each control is judged on its own (S-A43): misses =
 // { positive, negative, fence }, each '' or that control's reason, which STARTS with its name; reason = the first
 // non-empty miss in that order; ok iff reason === ''.
@@ -343,7 +373,7 @@ export function selfCheck(n, windows, warm, sub, ctl = CONTROLS) {
     if (neg !== '') neg = 'negative: ' + neg;
     else {
         const hi = band.hiFixed + band.hiRel * empty.peak;
-        if (!(empty.peak >= -band.lo && empty.peak <= hi)) {
+        if (!(empty.peak >= -band.lo) || rowVerdict(empty.windows, 0, band) === 'FAIL') {
             neg = 'negative: empty peak ' + empty.peak + ' B/op outside [' + (-band.lo) + ', ' + hi + ']';
         }
     }
@@ -425,7 +455,7 @@ export const SELF_TEST_LANES = Object.freeze([
 ]);
 
 // :runSelfTestLanes
-// Cold. Measures every SELF_TEST_LANES row in order; verdict = gateVerdict(peak, max, bandOf(n, sub)), except a row
+// Cold. Measures every SELF_TEST_LANES row in order; verdict = rowVerdict(windows, max, bandOf(n, sub)), except a row
 // with any VOID window (window 0 included) is NO VERDICT (C-11, fail closed). ok = want.includes(verdict). It does
 // not call selfCheck (G2's --self-test does, first: C-20).
 export function runSelfTestLanes() {
@@ -433,7 +463,7 @@ export function runSelfTestLanes() {
     for (let k = 0; k < SELF_TEST_LANES.length; k++) {
         const L = SELF_TEST_LANES[k];
         const r = measureLane(L.make(L), L.n, L.windows, L.warm, L.sub);
-        const verdict = r.voids !== 0 ? 'NO VERDICT' : gateVerdict(r.peak, L.max, bandOf(L.n, L.sub));
+        const verdict = r.voids !== 0 ? 'NO VERDICT' : rowVerdict(r.windows, L.max, bandOf(L.n, L.sub));
         rows.push({ name: L.name, verdict, want: L.want.slice(), ok: L.want.includes(verdict),
             peak: r.peak, retries: r.retries, voids: r.voids });
     }
@@ -651,6 +681,8 @@ const USAGE = [
     'Refusal band (lo = 32 / S, hi = hiFixed + 0.001 x peak, hiFixed = 524288 / N): a --max below lo, or a',
     '  --tol below lo + hiFixed, is refused before any spawn, naming the smallest accepted value. Below',
     '  --n 1000000 hiFixed is doubled (PRELIMINARY), in hi and in the --tol floor.',
+    '--max: a window is high when it alone is above --max + hi. Exactly one high judged window, at most 4 x hiFixed',
+    '  + 0.001 x its reading above --max, is NO VERDICT; two, or a bigger one, are FAIL.',
     'A/B: the same path twice (after realpath) is refused; a hard link or a case variant counts as a copy; an',
     '  A/A check needs a copied bench.',
     'Scope: on-heap bytes of the main isolate only: the four SPACES new_space, old_space, large_object_space',
@@ -812,7 +844,7 @@ async function run(o, reals) {
         const lanes = [];
         for (const row of out.benches[0].rows) {
             const hi = Number.isFinite(row.peak) ? band.hiFixed + band.hiRel * row.peak : null;
-            const verdict = !fenceOk || laneVerdictNV(row) ? 'NO VERDICT' : gateVerdict(row.peak, o.max, band);
+            const verdict = !fenceOk || laneVerdictNV(row) ? 'NO VERDICT' : rowVerdict(row.windows, o.max, band);
             lanes.push({ lane: row.lane, peak: row.peak, lo: band.lo, hi, verdict });
             if (verdict === 'NO VERDICT') nv = true;
             if (verdict === 'FAIL') bad = true;
@@ -871,7 +903,8 @@ async function runSelfTest(o) {
 
 // :report
 // Cold. The reasons go to stderr; with --json only the JSON line (exactly the BRIEF key set) is printed, else the text
-// report. `verdicts` false (a selfCheck miss, C-15) prints no verdict line.
+// report. `verdicts` false (a selfCheck miss, C-15) prints no verdict line. A NO VERDICT gate lane that is not VOID and
+// has no fence miss names its reason: the lone high window (loneHighAt), else the band.
 function num(x) { return typeof x === 'number' && Number.isFinite(x) ? x.toFixed(4) : 'null'; }
 function short(x) { return typeof x === 'number' && Number.isFinite(x) ? String(Number(x.toPrecision(6))) : 'null'; }
 
@@ -900,11 +933,15 @@ function report(o, out, reasons, verdicts) {
     }
     for (const r of reasons) L.push('NO VERDICT: ' + r);
     if (verdicts && out.gate) {
+        const nvWhy = (g, row) => {
+            const w = loneHighAt(row.windows, out.gate.max, out.band);
+            return w >= 0 ? 'one high window: w ' + w : 'within band -' + short(g.lo) + '/+' + short(g.hi);
+        };
         let why = '';
         for (const g of out.gate.lanes) {
             const row = out.benches[0].rows.find((x) => x.lane === g.lane);
             if (g.verdict === 'NO VERDICT' && why === '' && g.hi !== null && row && row.voids === 0) {
-                why = ' (within band -' + short(g.lo) + '/+' + short(g.hi) + ': lane ' + g.lane + ')';
+                why = ' (' + nvWhy(g, row) + ': lane ' + g.lane + ')';
             }
         }
         if (out.gate.verdict !== 'NO VERDICT') why = '';
@@ -914,7 +951,7 @@ function report(o, out, reasons, verdicts) {
         for (const g of out.gate.lanes) {
             const row = out.benches[0].rows.find((x) => x.lane === g.lane);
             const band = g.verdict !== 'NO VERDICT' ? '' : row && row.voids !== 0 ? ' (VOID)' : fenceMiss ? ' (fence)' :
-                g.hi === null ? '' : ' (within band -' + short(g.lo) + '/+' + short(g.hi) + ')';
+                g.hi === null || !row ? '' : ' (' + nvWhy(g, row) + ')';
             L.push('  ' + g.lane.padEnd(24) + num(g.peak).padStart(12) + '  ' + g.verdict + band);
         }
     }

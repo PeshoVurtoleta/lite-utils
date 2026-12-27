@@ -1440,6 +1440,31 @@ tiers, on v26.8.2 and v26.13.1. The other `--fn` tools answered right for these 
 v26.8.2; ic-diff only on v26.8.2). Tier: DETERMINISTIC (`--self-test`, `test/ibd-token.test.mjs`,
 `test/ibd-scope.test.mjs`). Evidence (local, untracked): `.handoff/w1225/fixes-1224/{ibd-token,blank-names}/`.
 
+**#269 alloc-per-op: a clean lane read FAIL from a block V8 had reserved, not allocated (FIX, verdict-affecting;
+Q-APO-LONE (a), Q-APO-SELFCHECK (a), maintainer 2026-12-26).** CI job 159836963086 (8ae775b, macOS, node v24.24.0):
+self-test row `refusal` (truth 0) read peak 0.704144 B/op, above hiFixed 0.524288: FAIL, want NO VERDICT. 1 in 3,453 CI
+self-test runs since 2026-11-18. (a) Mechanism, from 24.22.3 and 26.8.2; the data fit this reading: when a concurrent
+compile finishes inside a bracket, V8 takes whole free blocks of code, trusted and old space, and used_size counts all
+of a block; one more minor GC gives most of it back (median 197 KB to 3.9 KB, 355 KB to 1.3 KB). That the CI event is
+the same is inferred: its windows were not printed and the FAIL was not reproduced. (b) Rule: a judged window is high
+when it FAILs on its own; exactly one high window, no more than 4 x hiFixed + 0.001 x its reading above --max, is NO
+VERDICT; two, or a bigger one, are FAIL. selfCheck judges its empty lane the same way. The band, the bracket and A/B are
+unchanged; the 4 is the maintainer's ruling, not a measured constant (largest jump seen: 1,760,240 B in a window 0). (c)
+LOST, on purpose: a real burst of 0.5 to 2 MB (1 to 4 MB below --n 1000000) that hits only one window, a lane that
+allocates in only one judged window (up to about 42 B/op at --n 100000), and a lane just above --max that failed only by
+a jump on top. NO VERDICT, never PASS. (d) TRAP: "one high window alone is no FAIL" sounds harmless, but at --windows 3
+it takes the FAIL from the tool's own C1 lane (3,009 of 3,216 recorded rows); the size limit keeps it in all 3,216.
+Judge a softer rule at the smallest setting too. (e) TRAP: the November cross-check behind #136 (c) said window 0
+absorbs these steps at --n 1000000. False, and #215 had already recorded one in window 1 (+0.293 B/op). (f) The step was
+in exactly one judged window in 57 of 57 rows of clean lanes; 4 rows of allocating lanes had a small step in two. (g)
+DECLINED: a wider band for everybody, a forced --no-concurrent-recompilation, a softer test only. NOT DONE: a third heap
+read after one more minor GC would remove most of the cause, but changes the frozen bracket (own research, 8-leg
+capture, new freeze). The pin hand(10.54872) === 'FAIL' of #137 (b) is NO VERDICT now (one lone high window); its place
+at the size limit is held by 42.03 and 42.04. Lesson: a harness that is compiled while it measures shows up in its own
+signal; used_size is not allocated size. Tier: DETERMINISTIC for the rule (engine, fixb and cli rows); the rates are
+REPORTED (one host, plus CI logs). Evidence (local, untracked): `.handoff/w1226/apo-false-fail/`,
+`.handoff/w1227/apo-lone/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

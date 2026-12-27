@@ -16,6 +16,17 @@ again:
 | SAME or DIFF | NO-VERDICT | `a` never compiled, only the look-alike did |
 | DIFF | SAME | `a` did not change, only the look-alike did |
 
+alloc-per-op could say FAIL for a lane that allocates nothing. When V8 finishes compiling a function in the background
+during a measured window, the heap reading jumps by a few hundred KB that nobody allocated. Seen once in 3,453 self-test
+runs on CI (a reading of 0.704 B/op where the truth is 0). Now one high window alone is NO VERDICT, exit 2:
+
+| Up to 1.8.0 | Now | When |
+|------|-----|------|
+| FAIL | NO VERDICT | exactly one of windows 1..K-1 is above `--max` plus the band, and it is no more than about 2 MB above `--max` in that window (4 MB below `--n 1000000`) |
+
+This also covers a real burst of that size when it hits only one window. If your lane allocates in rare bursts, raise
+`--windows` so that more than one window sees one.
+
 ### Added
 
 - ir-diff (`ir-diff.sh`, `bin: ir-diff`, the eleventh tool and the eleventh bash root): the operations that cost
@@ -36,6 +47,13 @@ again:
   is unchanged. Still read as `a`: a function named ` a` in a Maglev trace (README, Known limits); `-h` lists every name
   that cannot be told apart. Root `inlining-budget-diff.sh` sha256-8 fdf4b40c -> dcf14ce3; `--self-test` 125 -> 133
   checks. Tier: deterministic. LEDGER #265.
+- alloc-per-op: a gate lane is FAIL when at least two judged windows are above `--max` plus the band, or when one is
+  above `--max` by more than `4 x hiFixed + 0.001 x` its reading. One smaller high window alone is NO VERDICT, and the
+  text names it: `(one high window: w 4)`. PASS, the band, the A/B mode, the measurement and the keys of `--json` are
+  unchanged. The self-check before each run judges its empty lane by the same rule, so one such jump no longer stops
+  the run. A run with one such lane and one `FAIL` lane now exits 2, not 1, because `NO VERDICT` of any lane wins; the
+  `FAIL` lane still prints `FAIL`. Root `alloc-per-op.mjs` sha256-8 4c16982b -> 176bbcef. Tier: deterministic (the
+  rule, on recorded and planted windows). LEDGER #269.
 
 ### Documentation
 
@@ -68,6 +86,10 @@ again:
 - A process number that macOS gave to another program no longer reads "still alive" (two false alarms in full local runs
   on 2026-12-26). The checks ask for the start time too: new `test/pid-identity.mjs`, `test/pid-identity.test.mjs` (35);
   ten existing test files changed, their test counts did not. LEDGER #268.
+- alloc-per-op: 17 new tests: the rule on recorded and hand-computed windows, one and two high windows on the
+  real command line, and the self-check and self-test with a planted step. 3 rows of the 60,000-byte control now expect
+  NO VERDICT where only one window is high. In a test that plants a heap step, the planting code must run from the first
+  read: V8 compiles code that first runs inside the measured window there, and that alone added up to 0.35 B/op.
 
 ## [1.8.0] - 2026-12-25
 

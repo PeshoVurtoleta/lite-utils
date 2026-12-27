@@ -3,7 +3,7 @@
   "mode": "apogate",
   "class": "boxing lane exceeds --max gate (AP-C1)",
   "kind": "change",
-  "claim": "alloc-per-op -h: peak B/op above --max + hi -> FAIL",
+  "claim": "alloc-per-op -h: two judged windows above --max + hi (or one above --max + 4 x hiFixed + 0.001 x its reading) -> FAIL",
   "files": {
     "bench": {
       "src": "bench.mjs",

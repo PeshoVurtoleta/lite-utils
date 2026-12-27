@@ -522,7 +522,12 @@ Question: how many ON-HEAP BYTES does one op of a synchronous lane allocate, ste
 - Refusal band: lo = 32 / S, hi = hiFixed + 0.001 x peak, hiFixed = 524288 / N, doubled below --n 1000000
   (PRELIMINARY). A `--max` below lo, or a `--tol` below lo + hiFixed, is refused before any spawn (corner --tol floor
   at --n 100000 --sub 10000: 10.48896). The floor (empty lane) is printed and never subtracted; null after a selfCheck
-  miss. A rejected sub-window is retried (at most 3): a retry calls the lane again. The same path twice as A and B (after realpath) is refused; a hard link or a case variant counts as a copy.
+  miss. One high window alone: a judged window (never window 0) is high when it is above --max + hi on its own. Two are
+  FAIL; exactly one is FAIL only above --max + 4 x hiFixed + 0.001 x its reading (about 2 MB in that window, 4 MB below
+  --n 1000000), else NO VERDICT, exit 2, text `(one high window: w 4)`, no --json key. So a real burst of 0.5 to 2 MB (1
+  to 4 MB below --n 1000000) that hits only one window is NO VERDICT, never PASS; raise --windows for rare bursts. Not
+  used in A/B. One NO VERDICT lane makes the run exit 2 even beside a FAIL lane, whose own line still says FAIL.
+  A rejected sub-window is retried (at most 3): a retry calls the lane again. The same path twice as A and B (after realpath) is refused; a hard link or a case variant counts as a copy.
 - Scope: on-heap bytes, main isolate. Reads new_space, old_space, large_object_space, new_large_object_space;
   code_space and trusted_space count into old_space, code_large_object_space and trusted_large_object_space into
   large_object_space; read_only_space and the shared spaces are not read. Off-heap ArrayBuffer memory and Worker

@@ -5,6 +5,8 @@
 // fenceafter / scmiss / spawn-spy are reused read-only. Caps go only through capSync (spawn-cap S5 census).
 // Each row's title ends with SNAP-red or SNAP-green (the old code's verdict on it). A-B1..A-B6 are SNAP-red and stay red on
 // the live src until batch B1 lands; A-B7 / A-B8 are SNAP-green by design (test gap / doc pin).
+// T3 (NEXT-BLOCK apo-false-fail, Q-APO-LONE (a)): one high judged window is NO VERDICT exit 2; SNAP = 4c16982b
+// (.handoff/w1227/apo-lone/frozen/alloc-per-op.4c16982b.mjs). The same rule moves the A-B6 oneoff FAIL edge to 42.035.
 // SNAP per row family: A-B1..A-B6 (incl. the A-B6 oneoff row) -> SNAP = the b93 pre-fix-B src, dc8e634 / 3fe6d649
 // (.handoff/b93/frozen/alloc-per-op.src.dc8e634.3fe6d649.mjs); b95-E1 / b95-F1 / b95-F1 v2 -> SNAP = 65e500c (the b96 frozen copy).
 // b95 / b96 U8 (PLAN-GB TASKS 4, 6, 7): the A-B6 oneoff verdict derives from the row's own peak (Q-B95-AB6F (a)), and a VOID
@@ -257,19 +259,22 @@ test('A-B6 oneoff knob pin (no spawn): on M.sandwich with a scripted heap whose 
 });
 // Q-B95-AB6F (a): band.hiFixed is asserted first (the M-BAND / SNAP-red teeth, independent of the background). The expected
 // verdict comes from the row's own peak with hand constants (hiFixed 2 x 524288 / 1e5 = 10.48576, hiRel 0.001; PASS is
-// impossible above --max 0.05 because peak > 5.9): FAIL iff peak - (10.48576 + 0.001 x peak) > 0.05, else NO VERDICT. A
-// background one-off of up to about 4.5 B/op on top of the step lands on either side of that edge.
+// impossible above --max 0.05 because peak > 5.9). The step is in one judged window only, so Q-APO-LONE (a) applies:
+// FAIL iff peak - (4 x 10.48576 + 0.001 x peak) > 0.05 (peak above 42.035), else NO VERDICT.
 // Q-B96-AB6VOID (a): a VOID row (any VOID window) is NO VERDICT exit 2 regardless of peak.
-const hand = (peak) => (peak - (10.48576 + 0.001 * peak) > 0.05 ? 'FAIL' : 'NO VERDICT');
+const hand = (peak) => (peak - (4 * 10.48576 + 0.001 * peak) > 0.05 ? 'FAIL' : 'NO VERDICT');
 const expected = (row) => (row.voids !== 0 ? 'NO VERDICT' : hand(row.peak));
-test('A-B6 oneoff hand pin (no spawn): hand(10.54872) === FAIL (10.54872 - 10.49630872 = 0.0524 > 0.05) [regression pin]', () => {
-    assert.equal(hand(10.54872), 'FAIL');
+test('A-B6 oneoff hand pin (no spawn): a lone high window: hand(10.54872) and hand(42.03) === NO VERDICT, hand(42.04) === FAIL (42.04 - 41.98508 = 0.0549 > 0.05) [regression pin]', () => {
+    assert.equal(hand(10.54872), 'NO VERDICT');
+    assert.equal(hand(42.03), 'NO VERDICT');
+    assert.equal(hand(42.04), 'FAIL');
 });
-test('A-B6 oneoff VOID pin (no spawn): expected({ voids: 1, peak: 11 }) === NO VERDICT (a VOID row above the 10.5463 band edge), twin expected({ voids: 0, peak: 11 }) === FAIL (Q-B96-AB6VOID (a)) [regression pin]', () => {
-    assert.equal(expected({ voids: 1, peak: 11 }), 'NO VERDICT');
-    assert.equal(expected({ voids: 0, peak: 11 }), 'FAIL');
+test('A-B6 oneoff VOID pin (no spawn): expected({ voids: 1, peak: 43 }) === NO VERDICT (a VOID row above the 42.035 edge), twin expected({ voids: 0, peak: 43 }) === FAIL (Q-B96-AB6VOID (a)); expected({ voids: 0, peak: 11 }) === NO VERDICT [regression pin]', () => {
+    assert.equal(expected({ voids: 1, peak: 43 }), 'NO VERDICT');
+    assert.equal(expected({ voids: 0, peak: 43 }), 'FAIL');
+    assert.equal(expected({ voids: 0, peak: 11 }), 'NO VERDICT');
 });
-test('A-B6 oneoff: a 600000 B window-1 step (60000 B on each of its 10 accepted measured brackets) in a clean lane at --n 100000 --max 0.05: band.hiFixed === 2 x 524288 / 1e5 first; a VOID row is NO VERDICT exit 2; else knob peak > 5.9, then the lane verdict and exit match hand(peak) (NO VERDICT exit 2, or FAIL exit 1 above the band edge) (kills M-BAND; M-LE / M-OFF are killed by the engine A1 rows) [SNAP-red (b93 dc8e634 / 3fe6d649): hiFixed 5.24288]', (t) => {
+test('A-B6 oneoff: a 600000 B window-1 step (60000 B on each of its 10 accepted measured brackets) in a clean lane at --n 100000 --max 0.05: band.hiFixed === 2 x 524288 / 1e5 first; a VOID row is NO VERDICT exit 2; else knob peak > 5.9, then the lane verdict and exit match hand(peak) (NO VERDICT exit 2, or FAIL exit 1 above the lone-window edge 42.035) (kills M-BAND; M-LE / M-OFF are killed by the engine A1 rows) [SNAP-red (b93 dc8e634 / 3fe6d649): hiFixed 5.24288]', (t) => {
     const dir = mkdir();
     const hook = benchFile(dir, 'oneoff.mjs', ONEOFF);
     const b = benchFile(dir, 'stepped.mjs', 'const f64 = new Float64Array(2);\nconst SIG = globalThis.APC_SIG;\n' +
@@ -284,10 +289,70 @@ test('A-B6 oneoff: a 600000 B window-1 step (60000 B on each of its 10 accepted 
     if (row.voids === 0) assert.ok(row.peak > 5.9, `the knob: the stand-in step is seen (${JSON.stringify(row)})\n${why(r)}`);
     const want = expected(row);
     if (row.voids !== 0) t.diagnostic(`A-B6 oneoff VOID branch: ${JSON.stringify(row)}`);
-    else if (want === 'FAIL') t.diagnostic(`A-B6 oneoff FAIL branch: peak ${row.peak} is above the band edge (step + background one-off > 10.5463 B/op)`);
+    else if (want === 'FAIL') t.diagnostic(`A-B6 oneoff FAIL branch: peak ${row.peak} is above the lone-window edge (step + background one-off > 42.035 B/op)`);
     else t.diagnostic(`A-B6 oneoff NO VERDICT branch: peak ${row.peak} retries ${row.retries}`);
     assert.deepEqual(j.gate.lanes.map((g) => g.verdict), [want], why(r));
     assert.equal(r.status, want === 'FAIL' ? 1 : 2, why(r));
+});
+
+// ================= T3: one high judged window (NEXT-BLOCK apo-false-fail, Q-APO-LONE (a)) =================
+// The A-B6 oneoff knob with 200000 B for 60000 B: 10 accepted measured brackets x 200000 B = 2000000 B / 1e5 ops = 20 B/op
+// in each window it fires in. --max 0.05, hiFixed 10.48576: 20 is FAIL on its own (20 - 10.506 > 0.05) and under the
+// lone-window edge 42.035. K[0] === 2 is window 1, K[0] === 3 window 2 (--windows 3 has judged windows 1 and 2).
+function stepKnob(fires) {
+    let src = ONEOFF;
+    for (const [from, to] of [['* 60000', '* 200000'], ['(K[0] === 2)', fires]]) {
+        assert.equal(src.split(from).length, 2, `the knob anchor ${from} exists exactly once`);
+        src = src.split(from).join(to);
+    }
+    return src;
+}
+function stepRun(fires, json) {
+    const dir = mkdir();
+    const hook = benchFile(dir, 'step.mjs', stepKnob(fires));
+    const b = benchFile(dir, 'stepped.mjs', 'const f64 = new Float64Array(2);\nconst SIG = globalThis.APC_SIG;\n' +
+        'export const lanes = { k: (i) => { f64[i & 1] = i + 0.5; SIG[0] = SIG[0] + 1; } };\n');
+    return run([...(json ? ['--json'] : []), ...CELL5, '--max', '0.05', b], dir, { nodeFlags: ['--import', pathToFileURL(hook).href] }).r;
+}
+function stepRow(r, high) {   // the lane row: no VOID, exactly the windows in `high` read about 20 B/op (null is not zero)
+    const j = lastJson(r);
+    const row = j.benches[0].rows[0];
+    assert.equal(row.voids, 0, why(r));
+    for (const w of [1, 2]) {
+        const x = row.windows[w];
+        assert.ok(Number.isFinite(x), `window ${w} is a number\n${why(r)}`);
+        if (high.includes(w)) assert.ok(x > 19.9 && x < 42, `window ${w} holds the step: ${x}`);
+        else assert.ok(x < 10.5, `window ${w} is not high on its own (band edge 10.546; a one-off V8 step may add to it): ${x}`);
+    }
+    return j;
+}
+for (const [w, fires] of [[1, '(K[0] === 2)'], [2, '(K[0] === 3)']]) {
+    test(`T3 one window: 20 B/op in window ${w} only, --max 0.05: exit 2, gate and lane NO VERDICT, no new --json key, text "(one high window: w ${w})" and "(one high window: w ${w}: lane k)" [SNAP-red (4c16982b): exit 1 FAIL]`, () => {
+        const r = stepRun(fires, true);
+        const j = stepRow(r, [w]);
+        assert.equal(r.status, 2, why(r));
+        assert.equal(j.gate.verdict, 'NO VERDICT', why(r));
+        assert.deepEqual(j.gate.lanes.map((g) => g.verdict), ['NO VERDICT'], why(r));
+        assert.deepEqual(Object.keys(j.gate.lanes[0]).sort(), ['hi', 'lane', 'lo', 'peak', 'verdict'], why(r));
+        assert.deepEqual(Object.keys(j).sort(), ['arch', 'band', 'benches', 'floor', 'gate', 'isolate', 'n', 'node', 'platform', 'pointer_compression', 'scope', 'signal', 'span', 'sub', 'v8', 'warm', 'windows'], why(r));
+        const t = stepRun(fires, false);
+        assert.equal(t.status, 2, why(t));
+        const lines = String(t.stdout).split('\n');
+        const gate = lines.find((l) => l.startsWith('gate --max 0.05 (peak B/op): '));
+        assert.ok(gate, `a gate line\n${why(t)}`);
+        assert.ok(gate.endsWith(`: NO VERDICT (one high window: w ${w}: lane k)`), `gate line ${gate}`);
+        const lane = lines.find((l) => /^ {2}k +\S+ {2}NO VERDICT/.test(l));
+        assert.ok(lane, `a lane line\n${why(t)}`);
+        assert.ok(lane.endsWith(`NO VERDICT (one high window: w ${w})`), `lane line ${lane}`);
+        assert.ok(!String(t.stdout).includes('within band'), why(t));
+    });
+}
+test('T3 two windows: 20 B/op in windows 1 and 2, --max 0.05: exit 1, gate and lane FAIL [regression pin]', () => {
+    const r = stepRun('((K[0] === 2) | (K[0] === 3))', true);
+    const j = stepRow(r, [1, 2]);
+    assert.equal(r.status, 1, why(r));
+    assert.equal(j.gate.verdict, 'FAIL', why(r));
+    assert.deepEqual(j.gate.lanes.map((g) => g.verdict), ['FAIL'], why(r));
 });
 
 // ================= A-B7 (U7): fable's rows (audit fable/fixes.diff, cross-opus-a); SNAP-green by design (test gap) =================

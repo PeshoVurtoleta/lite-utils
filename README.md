@@ -825,7 +825,7 @@ alloc-per-op --self-test [--json]                # the engine controls and the s
   except that a `--lane NAME` is checked after the bench loads (so `setup()` has run); a dash-led NAME is a name.
 - **Exit.** 0 `PASS` / `SAME` / a table; 1 `FAIL` / `DIFF` / `ONLY-A` / `ONLY-B`; 2 `NO VERDICT` or a refused
   argument. `--self-test`: 0 when every row is ok, 1 when a row misses, 2 when the selfCheck misses. A statistic inside
-  the refusal band is `NO VERDICT`, never a guess. It prints a `gate --max B (peak B/op): <verdict>` or
+  the refusal band is `NO VERDICT`, never a guess, and so is one high window alone (below). It prints a `gate --max B (peak B/op): <verdict>` or
   `A/B --tol B (peak B/op): <verdict>` line, not a `VERDICT <v>` line: take the exit code (or `--json`). A table
   run has no verdict field in `--json`; its NO VERDICT (for example a fence miss) is exit 2 plus the stderr line.
   A GC inside a sub-window VOIDs it: a lane that allocates more than new space holds per sub-window (on the order
@@ -840,6 +840,17 @@ alloc-per-op --self-test [--json]                # the engine controls and the s
   in the `--tol` floor: at `--n 100000 --sub 10000` the corner `--tol` floor is 10.48896 (was 5.24608). The floor (the
   empty-lane reading) is reported and never subtracted, and is null (`null` in text) after a selfCheck miss. A rejected sub-window is retried (at most 3 re-runs); a retried
   sub-window calls the lane again, so a lane with side effects sees extra calls.
+- **One high window alone.** With `--max`, a window is high when it is above `--max + hi` on its own (window 0 never
+  counts). Two or more high windows are `FAIL`. Exactly one is `FAIL` only when it is above `--max` by more than
+  `4 x hiFixed + 0.001 x` its reading, about 2 MB in that window (4 MB below `--n 1000000`); a smaller one is
+  `NO VERDICT`, exit 2, and the text names it: `(one high window: w 4)`. The reason: when V8 finishes a background
+  compile inside a window, the heap reading can jump by a few hundred KB that no lane allocated. What this loses: a real
+  burst of 0.5 to 2 MB (1 to 4 MB below `--n 1000000`) that hits only one window is no longer a `FAIL`, nor is a lane
+  that allocates in only one of the judged windows, up to that size, or one that is only just above `--max`. They are
+  `NO VERDICT`, never `PASS`. For rare bursts raise `--windows`, so that more than one window sees one. In `--json` the
+  reason is not a key: compare the `windows` of the row with `--max`. A/B does not use this rule; the self-check that
+  runs before every measurement uses it for its empty lane. As before, one `NO VERDICT` lane makes the whole run exit 2
+  even when another lane is `FAIL`; the line of that lane still says `FAIL`.
 - **A/B.** The same path twice (after realpath) is refused; a hard link or a case variant counts as a copy; an A/A
   check needs a copied bench.
 - **Scope.** On-heap bytes of the main isolate only. The tool reads the four spaces `new_space`, `old_space`,
@@ -1400,6 +1411,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   occurrence falls inside it, by every rule. The default `--warm` covers constructor, class-field and literal shapes.
   `--sub` below 1000 under-reads on node v22, hence the floor of 1000. A retried sub-window calls the lane again, so a
   lane with side effects sees extra calls; the floor is reported and never subtracted.
+- `alloc-per-op --max`: a burst of 0.5 to 2 MB (1 to 4 MB below `--n 1000000`) that hits only one measured window is
+  NO VERDICT, not FAIL: it cannot be told apart from memory V8 reserves when a background compile ends.
 - `alloc-per-op`: a bench that replaces `v8.GCProfiler` gets a fence miss, exit 2: replaced at import or in `setup()`,
   selfCheck misses (`selfCheck: fence: ...`, no lane measured, floor null); replaced by a lane during the run, every
   lane verdict is NO VERDICT and stderr says `fence (after): v8.GCProfiler was replaced during the run`. A prototype
