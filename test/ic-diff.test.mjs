@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { capSync, armGroup, noTimeout } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'ic-diff.sh');
-const C = 95;   // icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
+const C = 103;   // icd-move: 95 -> 103 (rows 96-103 = MV1-MV8, appended last; row 14 has a new label). icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
 const PAR = 6;  // mutant self-tests in flight at once
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 // the host environment never reaches the script (NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
@@ -34,7 +34,7 @@ for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE
 // the delete alone is undone at every spawn; an own key holding undefined is never passed on: the child sees none
 ENV.NODE_V8_COVERAGE = undefined;
 
-// The 95 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
+// The 103 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
 const ROW = [null,
     /*  1 */ 'A1 records: mono fn=get',
     /*  2 */ 'A1 records: the LAST',
@@ -132,6 +132,15 @@ const ROW = [null,
     /* 93 */ 'SN8 ',
     /* 94 */ 'SN9 ',
     /* 95 */ 'SN10 ',
+    // icd-move: a code-move from a start the log has not named, appended last
+    /* 96 */ 'MV1 ',
+    /* 97 */ 'MV2 ',
+    /* 98 */ 'MV3 ',
+    /* 99 */ 'MV4 ',
+    /* 100 */ 'MV5 ',
+    /* 101 */ 'MV6 ',
+    /* 102 */ 'MV7 ',
+    /* 103 */ 'MV8 ',
 ];
 
 function selfTest(path) {
@@ -252,9 +261,10 @@ const B2 = [
     ["M11", [13], "optimized-code IC kept",
         [["if (ck[h] == \"12\" || ck[h] == \"13\") {",
           "if (0) {"]]],
-    ["M-move-unknown", [14], "code-move from an unknown start ignored",
-        [["if (!h) { x(\"code-move from an unknown start\"); next }",
-          "if (!h) next"]]],
+    // icd-move: the anchor follows the new branch (an unknown start makes an unknown entry, no X at the code-move line)
+    ["M-move-unknown", [14, 97], "code-move from an unknown start ignored",
+        [["if (!h || ck[h] == \"?\") {",
+          "if (!h) next\n  if (ck[h] == \"?\") {"]]],
     ["M-nf11", [15], "IC field count unchecked",
         [["if (NF != 11) { x(\"IC line not 11 fields\"); next }",
           ""]]],
@@ -507,6 +517,47 @@ const NEW = [
     // b123 Q-B123-H (a): H dropped from the state allowlist (the HEAD 388d7c0 behaviour: a P->H line reads X)
     ['M-H-st', [84, 85], 'IC state H removed from the allowlist ST',
         [['split("X 0 1 P ^ H N D G", t, " ")', 'split("X 0 1 P ^ N D G", t, " ")']]],
+    // icd-move (PLAN-icmove-v1 MUTANTS + ADDENDUM-1 item 2): where unknown moved code starts and ends, and what names it
+    ['M-mv-nochunk', [96], 'the chunk rows are never read: unknown code always runs to 2^53',
+        [['if (p >= ks[j] && p < ke[j]) return ke[j]', 'if (0) return ke[j]']]],
+    ['M-mv-coderange', [98], 'a new,CodeRange row counts as a memory chunk',
+        [['$1 == "new" && $2 == "MemoryChunk" {', '$1 == "new" && $2 ~ /^(MemoryChunk|CodeRange)$/ {']]],
+    ['M-mv-forget', [98], 'an unreadable new,MemoryChunk row is skipped, older chunks stay trusted',
+        [['  else nk = 0\n', '']]],
+    ['M-mv-oldchunk', [99], 'the OLDEST chunk row that holds the address counts',
+        [['for (j = nk; j >= 1; j--) if (p >= ks[j]', 'for (j = 1; j <= nk; j++) if (p >= ks[j]']]],
+    ['M-mv-edge', [99], 'a chunk that ends exactly at the address holds it',
+        [['if (p >= ks[j] && p < ke[j]) return', 'if (p >= ks[j] && p <= ke[j]) return']]],
+    ['M-mv-older', [97], 'the next start of an OLDER live entry ends the range too',
+        [['add(p, room(p) - p, "?", "", "", "");', 'e = room(p); for (i = 1; i <= n; i++) if (lv[i] && cs[i] > p && cs[i] < e) e = cs[i]; add(p, e - p, "?", "", "", "");']]],
+    ['M-mv-nocut', [101], 'a later start inside the range does not end it',
+        [['    if (cs[u] < s && s < ce[u]) ce[u] = s\n', '']]],
+    ['M-mv-named', [100], 'a later entry at the start does not name it',
+        [['    if (cs[u] == s) { lv[u] = 0; continue }\n', '']]],
+    ['M-mv-zero', [100], 'an entry of size 0 names it',
+        [['if (nu && z > 0) cut(s);', 'if (nu) cut(s);']]],
+    ['M-mv-higher', [102], 'a later entry clears every unknown at or above its start',
+        [['if (cs[u] == s) { lv[u] = 0; continue }', 'if (s <= cs[u]) { lv[u] = 0; continue }']]],
+    ['M-mv-cover', [102], 'a later entry clears an unknown whose start it covers from below',
+        [['function cut(s,   j, m, u) {', 'function cut(s, z,   j, m, u) {'],
+         ['if (nu && z > 0) cut(s);', 'if (nu && z > 0) cut(s, z);'],
+         ['if (cs[u] == s) { lv[u] = 0; continue }', 'if (s <= cs[u] && cs[u] < s + z) { lv[u] = 0; continue }']]],
+    ['M-mv-again', [103], 'unknown code moved again keeps its size (the known-code branch)',
+        [['if (!h || ck[h] == "?") {', 'if (!h) {']]],
+    ['M-mv-oldlive', [103], 'unknown code moved again stays live at its old address',
+        [['    if (h) lv[h] = 0\n', '']]],
+    ['M-mv-accept', [14, 97], 'an IC line in unknown code is skipped, no X',
+        [['if (ck[h] == "?") { x("IC pc in moved code the log had not announced (code-move from an unknown start)"); next }', 'if (ck[h] == "?") next']]],
+    ['M-mv-grow', [96], 'a later start above the range moves its end up',
+        [['if (cs[u] < s && s < ce[u]) ce[u] = s', 'if (cs[u] < s) ce[u] = s']]],
+    ['M-mv-below', [96], 'a newer chunk row above the address ends the range',
+        [['if (p >= ks[j] && p < ke[j]) return', 'if (p < ke[j]) return']]],
+    ['M-mv-chunktext', [98], 'the size of a chunk row is not checked',
+        [[' && $4 ~ /^[0-9]+$/ && length($4) <= 15 && $4 > 0) { ks[++nk]', ') { ks[++nk]']]],
+    ['M-mv-chunk0', [98], 'a chunk row of size 0 counts as readable',
+        [['length($4) <= 15 && $4 > 0) { ks[++nk]', 'length($4) <= 15) { ks[++nk]']]],
+    ['M-mv-zerofrom', [103], 'a move finds an entry of size 0 at its old address',
+        [['if (lv[i] && cs[i] == p && ce[i] > p) { h = i; break }', 'if (lv[i] && cs[i] == p) { h = i; break }']]],
 ];
 const MUTANTS = [...B2, ...NEW];
 assert.equal(B2.length, 61, 'the B2 table holds mutants.py\'s 62 rows minus M-sigwin');
@@ -595,7 +646,7 @@ MUTANTS.forEach(([name, rows, desc], i) => {
     });
 });
 
-test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 94 ok, the FAILED summary', { skip }, async () => {
+test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 102 ok, the FAILED summary', { skip }, async () => {
     assertWired(await wires()[0]);
 });
 test('ic-diff --self-test exit wiring: revert checks (unmutated copy, rc dropped, summary ignoring fails) each fail the assertion', { skip }, async () => {
@@ -636,7 +687,7 @@ const HELP_LINES = [
 // every X reason and every NO-VERDICT reason the plan names (A2, A5 D-c, A9 coder extras), as -h words them
 const HELP_HAS = [
     'unresolved pc (no code-creation holds it: compile cache or user snapshot code?)',
-    'IC pc in optimized code (Maglev / Turbofan, kind <12|13>)', 'code-move from an unknown start', 'code-move does not parse',
+    'IC pc in optimized code (Maglev / Turbofan, kind <12|13>)', 'IC pc in moved code the log had not announced (code-move from an unknown start)', 'code-move does not parse',
     'IC line not 11 fields', 'IC line does not parse', 'IC state outside X01P^HNDG', 'code-creation does not parse',
     'code kind outside the allowlist: <type,kind>', 'unknown IC kind <$1>', 'unknown event <$1>',
     'driver exited <rc> in run <k>', 'no IC log (no isolate-0x*-*-run.log written) in run <k>',
@@ -1157,13 +1208,16 @@ test(`ic-diff NOCASE control: BASHOPTS unset -> exit 1, VERDICT DIFF on the live
 // skipped when unreachable, FAILS under CI_STRICT (CI=true). Red on old: the H site reads X 'IC state outside X01P^NDG'.
 // Parity: on inputs WITHOUT state H the live root and 388d7c0 print byte-identical stdout / stderr / exit / spawn argv,
 // the refusal text X01P^NDG -> X01P^HNDG excepted (cell q shows the rename is the ONLY change); the self-test ok labels
-// of rows 1-83 are the old 83 labels, the same rename excepted.
+// of rows 1-83 are the old 83 labels, the same rename and row 14 excepted (icd-move: its cell 1 needs an IC line in the
+// moved code now; both labels are pinned as literals).
 const B123_OLD = '388d7c0';
 const B123_OLD8 = '2dfe6507';
 const b123Have = skip ? 'skip' : (capSync('git', ['cat-file', '-e', `${B123_OLD}^{commit}`], { cwd: NC_PKG, env: ENV, encoding: 'utf8' }, 30000, 'git cat-file ic b123').status === 0
     ? true : `commit ${B123_OLD} not available (shallow clone?)`);
 const B123_SKIP = skip || (b123Have === true || NC_STRICT ? false : b123Have);
 const b123Map = (s) => s.split('X01P^NDG').join('X01P^HNDG');
+const B123_OLD14 = 'ok A2 a code-move from an unknown start -> X; one with 4 fields -> X \'code-move does not parse\'';
+const B123_NEW14 = 'ok A2 a code-move from an unknown start, then an IC line in the moved code -> X; one with 4 fields -> X \'code-move does not parse\'';
 // icsd-names C8: the live root adds --log-source-code (argv, `mode` line). Taken out of the NEW side only, and asserted to be
 // there once in every trace argv; kept apart from b123Map, whose changes `renamed` counts
 const noSrcFlag = (s) => s.split(' --log-source-code').join('');
@@ -1212,14 +1266,16 @@ test(`ic-diff Q-B123-H parity: inputs without H -> byte-identical to ${B123_OLD}
         assert.equal(renamed, 1, 'exactly the state-Q cell carries the renamed refusal text');
     } finally { g.done(); rmSync(dir, { recursive: true, force: true }); }
 });
-test(`ic-diff Q-B123-H parity: the ${B123_OLD} self-test ok labels = the live rows 1-83 (the refusal text renamed only); rows 84 / 85 = HM1 / HM2`, { skip: B123_SKIP }, () => {
+test(`ic-diff Q-B123-H parity: the ${B123_OLD} self-test ok labels = the live rows 1-83 (the refusal text renamed, row 14 relabelled by icd-move, nothing else); rows 84 / 85 = HM1 / HM2`, { skip: B123_SKIP }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'icd-b123s-'));
     try {
         const ro = selfTest(b123OldRoot(dir));
         assert.equal(ro.status, 0, ro.stdout + ro.stderr);
         const lo = okLines(ro.stdout), ln = okLines(base().stdout);
         assert.equal(lo.length, 83);
-        assert.deepEqual(ln.slice(0, 83), lo.map(b123Map));
+        assert.equal(lo[13], B123_OLD14);
+        assert.equal(ln[13], B123_NEW14);
+        assert.deepEqual(ln.slice(0, 83), lo.map((l, i) => (i === 13 ? B123_NEW14 : b123Map(l))));
         assert.ok(ln[83].startsWith('ok ' + ROW[84]) && ln[84].startsWith('ok ' + ROW[85]), ln.slice(83).join('\n'));
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });

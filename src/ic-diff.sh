@@ -102,13 +102,16 @@
 #   base = the script's file name (the site key itself uses the full path: two same-named scripts never merge); key
 #   `[]` at the keyed kinds (Keyed*, StoreInArrayLiteralIC), so a per-run Symbol hash never reaches the null control.
 #   An IC pc is joined NEWEST-FIRST to the live code-creation entry whose [start, start+size) holds it; code-move
-#   moves an entry; sfi-move is ignored.
+#   moves an entry; sfi-move is ignored. A code-move from a start the log has not named (V8 was still creating that
+#   code when the GC ran) makes its new address unknown code: up to the next start a LATER row gives, else to the end
+#   of the newest new,MemoryChunk row that holds it, else to the end of the address space (an unreadable such row
+#   or one of size 0 drops every chunk known so far). A code-creation at that start names it; an IC pc in it before is X.
 # X (global: an X line makes every fn of that run NO-VERDICT; the first is named, then `(+<m> more X line(s))`), each
 #   followed by ` at log line <n>`. A hex field (IC pc, code-creation start, code-move from / to) is wider than
 #   `0x` + 13 digits when it has more than 15 bytes (awk sums it in a double, exact to 2^53):
 #   unresolved pc (no code-creation holds it: compile cache or user snapshot code?)
 #   IC pc in optimized code (Maglev / Turbofan, kind <12|13>)
-#   code-move from an unknown start
+#   IC pc in moved code the log had not announced (code-move from an unknown start)
 #   code-move does not parse                      (NF not 3, or from / to not 0x-hex or too wide)
 #   IC line not 11 fields                         (a torn or glued line)
 #   IC line does not parse                        (pc not 0x-hex or too wide, line / col not decimal, or a TAB)
@@ -187,6 +190,12 @@ unset CDPATH   # before the prologue: SELF, every cd and every "cd X && pwd" joi
 # Every code-creation entry is kept; an IC line's pc is joined NEWEST-FIRST to the live entry whose
 # [start, start+size) holds it (addresses only ever compared as numbers, never printed); code-move re-adds the newest
 # live entry starting at `from` at `to`; sfi-move is ignored.
+# No live entry starts at `from`, or only an unknown one: `to` starts an entry of kind "?" (unknown code; an IC pc in it
+# is X). It ends at room(to): the end of the newest new,MemoryChunk row that holds `to` (start ks, end ke, nk rows; an
+# unreadable such row forgets them all), else 2^53. UN = the unknown entries, nu of them (0 = add() does no extra
+# work). cut(s) runs for every later entry with a size: one that starts exactly at an unknown start names
+# it, one that starts inside its range ends the range there. A KNOWN older entry never shortens the range, and an entry
+# that covers the unknown start from below does not name it: both would only guess, so both stay unknown.
 # Which entry belongs to fn is decided at its code-source-info row, never from the name alone (V8 writes function names
 # raw, so a name can hold any text). owner() is only the "maybe" test: the name starts with fn + " /" or fn + " file:///".
 # bind() decides: the name must be exactly fn + " " + the url of the script (URL, by script id) + ":<line>:<col>".
@@ -230,7 +239,18 @@ function bind(u,   p, r) {                          # the waiting entry PI is co
   r = PT
   if (!sub(/:[0-9]+:[0-9]+$/, "", r) || substr(r, length(r) - length(u)) != " " u) x("the script text of a code-creation is not its script\047s url")
 }
-function add(s, z, k, f, b, p) { n++; cs[n] = s; ce[n] = s + z; ck[n] = k; cf[n] = f; cb[n] = b; cp[n] = p; lv[n] = 1 }
+function room(p,   j) { for (j = nk; j >= 1; j--) if (p >= ks[j] && p < ke[j]) return ke[j]; return 9007199254740992 }
+function cut(s,   j, m, u) {                        # a new entry starts at s: what it says about the unknown entries
+  for (j = 1; j <= nu; j++) {
+    u = UN[j]
+    if (!lv[u]) continue
+    if (cs[u] == s) { lv[u] = 0; continue }
+    if (cs[u] < s && s < ce[u]) ce[u] = s
+    UN[++m] = u
+  }
+  nu = m + 0
+}
+function add(s, z, k, f, b, p) { if (nu && z > 0) cut(s); n++; cs[n] = s; ce[n] = s + z; ck[n] = k; cf[n] = f; cb[n] = b; cp[n] = p; lv[n] = 1 }
 BEGIN {
   FS = ","; NF_N = split(fns, FNS, ","); PN = -1   # no row yet: 0 would be the row above line 1
   split("code-creation code-source-info delete heap-available heap-capacity new script-source v8-platform v8-version code-move sfi-move", t, " ")
@@ -252,6 +272,7 @@ $1 in IC {
   p = hex($2); h = 0
   for (i = n; i >= 1; i--) if (lv[i] && p >= cs[i] && p < ce[i]) { h = i; break }
   if (!h) { x("unresolved pc (no code-creation holds it: compile cache or user snapshot code?)"); next }
+  if (ck[h] == "?") { x("IC pc in moved code the log had not announced (code-move from an unknown start)"); next }
   if (ck[h] == "12" || ck[h] == "13") { x("IC pc in optimized code (Maglev / Turbofan, kind " ck[h] ")"); next }
   if (cf[h] == "") next
   key = (substr($1, 1, 5) == "Keyed" || $1 == "StoreInArrayLiteralIC") ? "[]" : $9
@@ -264,6 +285,10 @@ $1 == "script-source" {
   if ($2 in URL) { x("two script-source rows for one script id"); next }
   URL[$2] = $3; if (PN == NR - 1) PN = NR
   next
+}
+$1 == "new" && $2 == "MemoryChunk" {
+  if (NF == 4 && $3 ~ /^0x[0-9a-fA-F]+$/ && length($3) <= 15 && $4 ~ /^[0-9]+$/ && length($4) <= 15 && $4 > 0) { ks[++nk] = hex($3); ke[nk] = ks[nk] + $4 }
+  else nk = 0
 }
 ($1 == "new" || $1 == "delete") && /^(new|delete),[A-Za-z]+,0x[0-9a-fA-F]+(,[0-9]+)?$/ { if (PN == NR - 1) PN = NR; next }
 $1 == "code-source-info" {
@@ -287,8 +312,11 @@ $1 == "code-creation" {
 $1 == "code-move" {
   if (NF != 3 || $2 !~ /^0x[0-9a-fA-F]+$/ || $3 !~ /^0x[0-9a-fA-F]+$/ || length($2) > 15 || length($3) > 15) { x("code-move does not parse"); next }
   p = hex($2); h = 0
-  for (i = n; i >= 1; i--) if (lv[i] && cs[i] == p) { h = i; break }
-  if (!h) { x("code-move from an unknown start"); next }
+  for (i = n; i >= 1; i--) if (lv[i] && cs[i] == p && ce[i] > p) { h = i; break }
+  if (!h || ck[h] == "?") {
+    if (h) lv[h] = 0
+    p = hex($3); add(p, room(p) - p, "?", "", "", ""); UN[++nu] = n; next
+  }
   lv[h] = 0; add(hex($3), ce[h] - cs[h], ck[h], cf[h], cb[h], cp[h]); next
 }
 $1 in EV { next }
@@ -480,9 +508,9 @@ EOF
   check "A2 an IC pc in Maglev (kind 12) or Turbofan (kind 13) code of get -> X 'IC pc in optimized code'" \
     "$(rec get "$MONO"$'\n''LoadIC,0x117c09fb0,98610,3,12,1,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-creation,JS,13,98620,0x117c0a400,64,get file:///w/drv-mono.js:2:13,0x29a78805a970,*'$'\n''LoadIC,0x117c0a410,98630,3,12,1,1,0x29a78805c239,x,,')" \
     "S get|LoadIC|drv-mono.js:3:12|x|1||;X IC pc in optimized code (Maglev / Turbofan, kind 12) at log line 27;#X IC pc in optimized code (Maglev / Turbofan, kind 13) at log line 20;"
-  check "A2 a code-move from an unknown start -> X; one with 4 fields -> X 'code-move does not parse'" \
-    "$(rec get "$H"$'\n''code-move,0x3bcd762b6990,0x3bcd762b7930')#$(rec get "$H"$'\n''code-move,0x3bcd762b6930,0x3bcd762b7930,1')" \
-    "X code-move from an unknown start at log line 18;#X code-move does not parse at log line 18;"
+  check "A2 a code-move from an unknown start, then an IC line in the moved code -> X; one with 4 fields -> X 'code-move does not parse'" \
+    "$(rec get "$H"$'\n''code-move,0x3bcd762b6990,0x3bcd762b7930'$'\n''LoadIC,0x3bcd762b7931,98551,3,12,0,1,0x29a78805c239,x,,')#$(rec get "$H"$'\n''code-move,0x3bcd762b6930,0x3bcd762b7930,1')" \
+    "X IC pc in moved code the log had not announced (code-move from an unknown start) at log line 19;#X code-move does not parse at log line 18;"
   check "A2 a 10-field IC line, and two IC lines glued into one (18 fields) -> X 'IC line not 11 fields'" \
     "$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,x,')#$(rec get "$H"$'\n''LoadIC,0x3bcd762b6930,98551,3,12,0,1,0x29a78805c239,xLoadIC,0x3bcd762b6930,98552,3,12,1,P,0x29a78805c239,x,,')" \
     "X IC line not 11 fields at log line 18;#X IC line not 11 fields at log line 18;"
@@ -862,6 +890,41 @@ EOF
   done
   check "SN10 all 6 trace argvs and the mode line hold --log-ic --log-source-code; --v8-flags --no-log-source-code / --log_source_code -> exit 2, 0 spawns, 0 mktemp" \
     "$o" "1|VERDICT DIFF|9|1|6|1#2|VERDICT NO-VERDICT|0|0|1#2|VERDICT NO-VERDICT|0|0|1"
+
+  # --- MV: a code-move from a start the log has not named (V8 logs such code only after the GC). Raw rows; mw = lines
+  # 1-6 (P0, get at A, its code-source-info row), then the row's own. U0 = the unknown `to`, below get's OLDER entry at A;
+  # BIG holds U0 and A, SMALL (it ends at ..6400) holds U0 only
+  local U0=0x3bcd762b6000 U4=0x3bcd762b6400 MVX BIG SMALL
+  mw() { rw "$P0" "$G" "$I" "$@"; }                                     # ROW... -> records of fn get
+  um() { printf 'code-move,0x3bcd762b9990,%s' "$1"; }                   # TO: the start 0x3bcd762b9990 is never named
+  pc() { printf 'LoadIC,%s,1,3,12,0,1,0x5,x,,' "$1"; }                  # PC: an IC line there
+  oc() { cc "$1" "other $U:9:1"; }                                      # START: code of another function
+  BIG='new,MemoryChunk,0x3bcd76280000,262144'; SMALL='new,MemoryChunk,0x3bcd762b0000,25600'
+  MVX='X IC pc in moved code the log had not announced (code-move from an unknown start) at log line'
+  check "MV1 the unknown code ends with its memory chunk: an IC line of get above the chunk -> get's record, no X; the same with a newer chunk row and a later start above get" \
+    "$(mw 'new,MemoryChunk,0x3bcd76200000,262144' "$(um 0x3bcd76201000)" "$L")#$(mw 'new,MemoryChunk,0x3bcd76200000,262144' 'new,MemoryChunk,0x3bcd90000000,8192' "$(um 0x3bcd76201000)" "$(oc $B)" "$(si $B 7)" "$L")" "$REC#$REC"
+  check "MV2 an IC line in the unknown code -> X: at get's OLDER entry (it does not end the range), at the first and at the last byte; one byte past the chunk -> X 'unresolved pc'" \
+    "$(mw "$BIG" "$(um $U0)" "$L")#$(mw "$BIG" "$(um $U0)" "$(pc $U0)")#$(mw "$BIG" "$(um $U0)" "$(pc 0x3bcd762bffff)")#$(mw "$BIG" "$(um $U0)" "$(pc 0x3bcd762c0000)")" \
+    "$MVX 9;#$MVX 9;#$MVX 9;#X unresolved pc (no code-creation holds it: compile cache or user snapshot code?) at log line 9;"
+  check "MV3 no chunk row, only a new,CodeRange row, or a new,MemoryChunk row after a readable one with a wide address, a size that is no number or size 0 -> the unknown code has no end: X" \
+    "$(mw "$(um $U0)" "$L")#$(mw 'new,CodeRange,0x3bcd762b0000,25600' "$(um $U0)" "$L")#$(mw "$SMALL" 'new,MemoryChunk,0x003bcd76280000,262144' "$(um $U0)" "$L")#$(mw "$SMALL" 'new,MemoryChunk,0x3bcd76280000,x' "$(um $U0)" "$L")#$(mw "$SMALL" 'new,MemoryChunk,0x3bcd76280000,0' "$(um $U0)" "$L")" \
+    "$MVX 8;#$MVX 9;#$MVX 10;#$MVX 10;#$MVX 10;"
+  check "MV4 the NEWEST chunk row that holds the new address counts: small then big -> X; big then small -> get's record; big then one that ends exactly at the address -> X" \
+    "$(mw "$SMALL" "$BIG" "$(um $U0)" "$L")#$(mw "$BIG" "$SMALL" "$(um $U0)" "$L")#$(mw "$BIG" 'new,MemoryChunk,0x3bcd762b0000,24576' "$(um $U0)" "$L")" \
+    "$MVX 10;#$REC#$MVX 10;"
+  check "MV5 a later code-creation at the new address names it: other code, or get itself -> get's record; one of size 0, or an IC line BEFORE the code-creation -> X" \
+    "$(mw "$BIG" "$(um $U0)" "$(oc $U0)" "$(si $U0 7)" "$L")#$(mw "$BIG" "$(um $U0)" "$(cc $U0 "get $U:2:13")" "$(si $U0 7)" "$(pc $U0)")#$(mw "$BIG" "$(um $U0)" "code-creation,JS,10,1,$U0,0,other $U:9:1,0x1,~" "$(si $U0 7)" "$L")#$(mw "$BIG" "$(um $U0)" "$L" "$(oc $U0)" "$(si $U0 7)")" \
+    "$REC#$REC#$MVX 11;#$MVX 9;"
+  check "MV6 the next start a LATER row gives ends the unknown code: a code-creation above it -> get's record, one byte below that start -> X; known code moved above it -> get's record" \
+    "$(mw "$BIG" "$(um $U0)" "$(oc $U4)" "$(si $U4 7)" "$L")#$(mw "$BIG" "$(um $U0)" "$(oc $U4)" "$(si $U4 7)" "$(pc 0x3bcd762b63ff)")#$(mw "$(oc $B)" "$(si $B 7)" "$BIG" "$(um $U0)" "code-move,$B,0x3bcd762b6800" "$L")" \
+    "$REC#$MVX 11;#$REC"
+  check "MV7 two unknown codes: naming the lower one keeps the higher one (either order) -> X, naming both -> get's record; code that covers an unknown start from below does not name it: an IC line in that code -> no X, above it -> X" \
+    "$(mw "$BIG" "$(um $U0)" "$(um $U4)" "$(oc $U0)" "$(si $U0 7)" "$L")#$(mw "$BIG" "$(um $U4)" "$(um $U0)" "$(oc $U0)" "$(si $U0 7)" "$L")#$(mw "$BIG" "$(um $U0)" "$(um $U4)" "$(oc $U0)" "$(si $U0 7)" "$(oc $U4)" "$(si $U4 7)" "$L")#$(mw "$BIG" "$(um $U0)" "code-creation,JS,10,1,0x3bcd762b5ff0,32,other $U:9:1,0x1,~" "$(si 0x3bcd762b5ff0 7)" "$(pc 0x3bcd762b6004)")#$(mw "$BIG" "$(um $U0)" "code-creation,JS,10,1,0x3bcd762b5ff0,32,other $U:9:1,0x1,~" "$(si 0x3bcd762b5ff0 7)" "$(pc 0x3bcd762b6040)")" \
+    "$MVX 12;#$MVX 12;#$REC##$MVX 11;"
+  o='new,MemoryChunk,0x3bcd90000000,8192'; x="code-move,$U0,0x3bcd90001000"
+  check "MV8 unknown code moved again: its old range is free -> get's record; an IC line at its new address -> X; its new range ends with the new chunk -> get's record above that; moved again after a code-creation of size 0 at its start: still unknown -> X" \
+    "$(mw "$BIG" "$o" "$(um $U0)" "$x" "$L")#$(mw "$BIG" "$o" "$(um $U0)" "$x" "$(pc 0x3bcd90001004)")#$(rw "$P0" "$(cc 0x3bcd90003000 "get $U:2:13")" "$(si 0x3bcd90003000 7)" "$BIG" "$o" "$(um $U0)" "$x" "$(pc 0x3bcd90003000)")#$(mw "$SMALL" "$(um $U0)" "code-creation,JS,10,1,$U0,0,other $U:9:1,0x1,~" "$(si $U0 7)" "code-move,$U0,0x3bcd762b6800" "$L")" \
+    "$REC#$MVX 11;#$REC#$MVX 12;"
 
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1

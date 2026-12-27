@@ -12,6 +12,8 @@
 // fail-closed arms are rows of their own, and one reaches the root (a missing staged log reads NO-VERDICT). Two twins
 // take source-info rows away from the real logs: the root then reads NO-VERDICT, never SAME or DIFF.
 // ICDF_ROOT=<path> points the rows at another root (revert checks).
+// fixtures/ic-diff/node-26.8.2-move/ is a cut of ONE real log whose code V8 moved (w1227 icd-move; its PROVENANCE.txt); its
+// row also runs the root before the fix, `git show d29aa93:ic-diff.sh` (skip when unreachable, FAIL when CI=true).
 // Spawns: capSync only, TOOL_CAP per root run. cwd and TMPDIR are private `icdf-` dirs, removed in `finally`.
 // Env: NODE, NODE_OPTIONS, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS and the editor variables are dropped;
 // NODE_V8_COVERAGE = undefined (node re-adds a deleted key).
@@ -30,6 +32,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = process.env.ICDF_ROOT || join(HERE, '..', 'ic-diff.sh');
 const FX = join(HERE, 'fixtures', 'ic-diff');
 const LOGDIR = join(FX, 'node-26.8.2');
+const MOVEDIR = join(FX, 'node-26.8.2-move');
 const REPLAY = join(FX, 'replay-node.sh');
 const TOOL_CAP = 300000;
 const PREFIX = 'icdf-';
@@ -125,14 +128,14 @@ function stage(dir, side, driver, entries) {
   return join(d, 'driver.js');
 }
 const runs = (drv, ks) => ks.map((k) => `${drv}.run${k}.log`);
-function runRoot(dir, args, what, extraEnv) {
+function runRoot(dir, args, what, extraEnv, root = ROOT) {
   const env = cleanEnv({ TMPDIR: dir, ...(extraEnv || {}) });
-  const r = capSync('/bin/bash', [ROOT, '--node', REPLAY, '--runs', '3', ...args], { cwd: dir, env, encoding: 'utf8' }, TOOL_CAP, what);
+  const r = capSync('/bin/bash', [root, '--node', REPLAY, '--runs', '3', ...args], { cwd: dir, env, encoding: 'utf8' }, TOOL_CAP, what);
   return { status: r.status, out: r.stdout, err: r.stderr };
 }
 const verdicts = (out) => out.split('\n').filter((l) => /^VERDICT /.test(l));
 const has = (out, line) => out.split('\n').includes(line);
-// src/ic-diff.sh:372 / :374 (the SAME / DIFF lines), header :149 (`  before=<a> after=<b>  <V>`), :155-156 (NO-VERDICT form)
+// src/ic-diff.sh:400 / :402 (the SAME / DIFF lines), header :152 (`  before=<a> after=<b>  <V>`), :158-159 (NO-VERDICT form)
 const SAME_LINE = '  get: SAME -- identical IC multiset (before 1 | after 1 site(s))';
 const DIFF_LINE = '  get: DIFF -- IC multiset differs (before 1 | after 1 site(s))';
 const V_MONO = `get${TB}LoadIC${TB}x${TB}1`;
@@ -238,7 +241,7 @@ test('DIFF: mono vs poly -> exit 1, the DIFF line and the two before= / after= l
   assert.ok(has(r.out, `  before=1 after=0  ${V_MONO}`), r.out);
   assert.ok(has(r.out, `  before=0 after=1  ${V_POLY}`), r.out);
   assert.deepEqual(verdicts(r.out), ['VERDICT DIFF']);
-  // header :150 `ic-diff  node <ver>  <abs node>  (...)`
+  // header :153 `ic-diff  node <ver>  <abs node>  (...)`
   assert.ok(r.out.split('\n')[0].startsWith(`ic-diff  node ${PROV.node}  ${REPLAY}  (`), r.out.split('\n')[0]);
 }));
 
@@ -250,17 +253,17 @@ test('DIFF twin: the 3 poly logs with the get site final state P -> 1 -> mono vs
   assert.deepEqual(verdicts(r.out), ['VERDICT SAME']);
 }));
 
-test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:350)', () => withTmp((d) => {
+test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:378)', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'nosuch', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [1, 2, 3]))], 'icdf-nosuch');
   assert.equal(r.status, 2, r.out + r.err);
   const why = "no IC site of 'nosuch' in run 1 (no such name, never called, or no feedback vector yet: try --v8-flags=--no-lazy-feedback-allocation)";
-  // header :135 "per side, the first that applies": both sides name it
+  // header :138 "per side, the first that applies": both sides name it
   assert.ok(has(r.out, `  nosuch: NO-VERDICT -- before: ${why}`), r.out);
   assert.ok(has(r.out, `  nosuch: NO-VERDICT -- after: ${why}`), r.out);
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 
-test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:345); before passes', () => withTmp((d) => {
+test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:373); before passes', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', ['mono.run1.log', 'poly.run1.log', 'mono.run2.log'])], 'icdf-nc');
   assert.equal(r.status, 2, r.out + r.err);
   assert.ok(r.out.split('\n').some((l) => l.startsWith('  get: NO-VERDICT -- after: null control: run 2 differs from run 1 (')), r.out);
@@ -324,6 +327,106 @@ test('NO-VERDICT twin: ONE code-source-info row of get removed from one AFTER lo
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 
+// ---- code that V8 moved (w1227 icd-move) ------------------------------------------------------------------------------
+// Derived by hand from the 38 lines of node-26.8.2-move/veb.run.log (line numbers are the fixture's own):
+//   delete: line 17 creates it at 0x79280af89b8, size 1285 -> [..89b8, ..8ebd) holds the pcs of lines 27-30
+//     (..8a29 KeyedLoadIC, ..8a93 KeyedStoreIC, ..8cef LoadIC, ..8cf5 StoreIC) = 4 sites, each final 1.
+//   drvDel: line 15 creates it at 0x79280af8870, size 73 -> [..8870, ..88b9) holds the pcs of lines 31, 32, 37, 38
+//     (..887e, ..888a, ..88aa, ..88b3) = 4 sites, each final 1.
+//   line 24: code-move from 0x115f0eb80, a start no earlier row gave (the other 3 moves have one) -> the root before the
+//     fix reads X 'code-move from an unknown start at log line 24'. Line 33 names the new start 0x115f8eb80 (drvMax,
+//     size 616), so 0x115f8eb84 is unnamed moved code before line 33 and drvMax code after line 34.
+const MOVE_OLD = 'd29aa93';
+const MOVE_OLD8 = '2c1bea27';
+const MOVE_LOG = readFileSync(join(MOVEDIR, 'veb.run.log'), 'latin1');
+// one edited copy of the log: fn gets the lines array; the edit must change something
+function moveEdit(fn) {
+  const lines = MOVE_LOG.split('\n');
+  fn(lines);
+  const text = lines.join('\n');
+  assert.notEqual(text, MOVE_LOG, 'the edit changed nothing');
+  return Buffer.from(text, 'latin1');
+}
+// swap `from` for `to` in the fixture line `no` (1-based), which must start with `head`
+function swapIn(lines, no, head, from, to) {
+  assert.ok(lines[no - 1].startsWith(head), `line ${no}: ${lines[no - 1]}`);
+  lines[no - 1] = lines[no - 1].replace(from, to);
+}
+
+test('moved code (real log): a code-move from an unknown start no longer voids the run -- A/A SAME with 4 sites per fn; an edited state -> DIFF; an IC in the moved code before its naming -> X, after it -> judged; the old root reads exit 2 on all four', (t) => withTmp((d) => {
+  const prov = parseProv(readFileSync(join(MOVEDIR, 'PROVENANCE.txt'), 'utf8'));
+  assert.equal(prov.files.size, 1);
+  assert.deepEqual(identityProblems(MOVEDIR, prov), []);
+  const src = sourceRows(MOVE_LOG);
+  assert.deepEqual(src.problems, []);
+  assert.equal(src.pairs.length, 8, '6 creations before the moves, 2 after');
+
+  const base = Buffer.from(MOVE_LOG, 'latin1');
+  const toP = moveEdit((l) => swapIn(l, 27, 'KeyedLoadIC,0x79280af8a29,', ',0,1,', ',0,P,'));
+  const early = moveEdit((l) => swapIn(l, 29, 'LoadIC,0x79280af8cef,', '0x79280af8cef', '0x115f8eb84'));
+  const late = moveEdit((l) => {
+    assert.ok(l[33].startsWith('code-source-info,0x115f8eb80,'), l[33]);
+    assert.ok(l[28].startsWith('LoadIC,0x79280af8cef,'), l[28]);
+    l.splice(34, 0, l[28].replace('0x79280af8cef', '0x115f8eb84'));
+  });
+  let cell = 0;
+  // BEFORE is always 3 copies of the fixture; AFTER 3 copies of `after`. The driver.js is a stand-in (the replay ignores it)
+  const run = (after, root) => {
+    const c = join(d, `c${++cell}`);
+    mkdirSync(c);
+    const a = stage(c, 'a', 'mono', [base, base, base]);
+    const b = stage(c, 'b', 'mono', [after, after, after]);
+    return runRoot(c, ['--fn', 'delete,drvDel', a, b], `icdf-move-${cell}`, undefined, root);
+  };
+  const same = (fn) => `  ${fn}: SAME -- identical IC multiset (before 4 | after 4 site(s))`;
+
+  const aa = run(base);
+  assert.equal(aa.status, 0, aa.out + aa.err);
+  assert.ok(has(aa.out, same('delete')) && has(aa.out, same('drvDel')), aa.out);
+  assert.deepEqual(verdicts(aa.out), ['VERDICT SAME']);
+
+  const p = run(toP);
+  assert.equal(p.status, 1, p.out + p.err);
+  assert.ok(has(p.out, `  before=1 after=0  delete${TB}KeyedLoadIC${TB}[]${TB}1`), p.out);
+  assert.ok(has(p.out, `  before=0 after=1  delete${TB}KeyedLoadIC${TB}[]${TB}P`), p.out);
+  assert.ok(has(p.out, same('drvDel')), p.out);
+  assert.deepEqual(verdicts(p.out), ['VERDICT DIFF']);
+
+  const x = run(early);
+  assert.equal(x.status, 2, x.out + x.err);
+  const why = 'IC pc in moved code the log had not announced (code-move from an unknown start) at log line 29';
+  for (const fn of ['delete', 'drvDel']) assert.ok(has(x.out, `  ${fn}: NO-VERDICT -- after: unreadable IC log in run 1: ${why}`), x.out);
+  assert.equal(x.out.includes(' -- before: '), false, x.out);
+  assert.deepEqual(verdicts(x.out), ['VERDICT NO-VERDICT']);
+
+  const k = run(late);
+  assert.equal(k.status, 0, k.out + k.err);
+  assert.ok(has(k.out, same('delete')) && has(k.out, same('drvDel')), k.out);
+  assert.deepEqual(verdicts(k.out), ['VERDICT SAME']);
+
+  // the old column: the same four stagings, the root before the fix
+  const have = capSync('git', ['cat-file', '-e', `${MOVE_OLD}^{commit}`], { cwd: join(HERE, '..'), env: cleanEnv(), encoding: 'utf8' }, 60000, 'icdf-move-cat-file').status === 0;
+  if (!have) {
+    assert.notEqual(process.env.CI, 'true', `commit ${MOVE_OLD} not available (CI=true: a history row fails, never skips)`);
+    t.skip(`old column not run: commit ${MOVE_OLD} not available (shallow clone?)`);
+    return;
+  }
+  const g = capSync('git', ['show', `${MOVE_OLD}:ic-diff.sh`], { cwd: join(HERE, '..'), env: cleanEnv(), maxBuffer: 1 << 26 }, 60000, 'icdf-move-show');
+  assert.equal(g.status, 0, String(g.stderr));
+  assert.equal(createHash('sha256').update(g.stdout).digest('hex').slice(0, 8), MOVE_OLD8);
+  const old = join(d, 'ic-diff.old.sh');
+  writeFileSync(old, g.stdout);
+  const unknown = 'unreadable IC log in run 1: code-move from an unknown start at log line 24';
+  for (const [name, after] of [['A/A', base], ['1 -> P', toP], ['early', early], ['late', late]]) {
+    const r = run(after, old);
+    assert.equal(r.status, 2, `${name}\n${r.out}${r.err}`);
+    for (const side of ['before', 'after']) {
+      assert.ok(r.out.split('\n').some((l) => l.startsWith(`  delete: NO-VERDICT -- ${side}: ${unknown}`)), `${name} ${side}\n${r.out}`);
+    }
+    assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT'], name);
+  }
+}));
+
 // ---- the replay node fails closed -----------------------------------------------------------------------------------
 function replay(cwd, args, env) {
   const r = capSync('/bin/bash', [REPLAY, ...args], { cwd, env: cleanEnv(env), encoding: 'utf8' }, 60000, 'icdf-replay');
@@ -370,7 +473,7 @@ test('replay node: exit 9 with a named stderr line on every argv it must not ans
 test('replay fail-closed through the root: AFTER staged with only run.1.log -> the replay exits 9 on run 2, the root reads NO-VERDICT (driver exited 9 in run 2), never a verdict', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', runs('mono', [1]))], 'icdf-missing');
   assert.equal(r.status, 2, r.out + r.err);
-  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:330
+  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:358
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 

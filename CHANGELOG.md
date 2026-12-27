@@ -60,6 +60,16 @@ This also covers a real burst of that size when it hits only one window. If your
   the run. A run with one such lane and one `FAIL` lane now exits 2, not 1, because `NO VERDICT` of any lane wins; the
   `FAIL` lane still prints `FAIL`. Root `alloc-per-op.mjs` sha256-8 4c16982b -> 176bbcef. Tier: deterministic (the
   rule, on recorded and planted windows). LEDGER #269.
+- ic-diff: a garbage collection during the run no longer turns every function into NO-VERDICT. When V8 moves code that
+  it is still creating, the log names the move first and the code a few lines later; ic-diff gave up at the move
+  (`code-move from an unknown start`). Now it marks the new address as unknown code and refuses only when an IC line
+  points into it before the log names it. The unknown code ends at the next start a later log line gives, else at the
+  end of its memory chunk, else nowhere. The refusal reads `IC pc in moved code the log had not announced (code-move
+  from an unknown start)`. So a run that was NO-VERDICT for this reason can now be SAME or DIFF; a run that had a
+  verdict keeps it, unless its log moves code of size 0 (in none of our recorded logs): NO-VERDICT now. On 10 recorded
+  node 26 logs with this refusal, all 10 are now read, with the same records as before for the functions asked for.
+  Node 22 and 24 stay NO-VERDICT, as `-h` says. Root `ic-diff.sh` sha256-8 2c1bea27 -> fc8259c5; `--self-test` 95 ->
+  103 checks. Tier: deterministic. LEDGER #271.
 
 ### Documentation
 
@@ -102,6 +112,9 @@ This also covers a real burst of that size when it hits only one window. If your
   real command line, and the self-check and self-test with a planted step. 3 rows of the 60,000-byte control now expect
   NO VERDICT where only one window is high. In a test that plants a heap step, the planting code must run from the first
   read: V8 compiles code that first runs inside the measured window there, and that alone added up to 0.35 B/op.
+- ic-diff: 8 self-test rows (MV1-MV8) and one changed row for moved code, 19 new one-line mutants, and a recorded node
+  26.8.2 log cut to the lines that matter (`test/fixtures/ic-diff/node-26.8.2-move/`): NO-VERDICT on 1.8.0's tool,
+  SAME or DIFF now, and still NO-VERDICT when an IC line points into the unknown code.
 
 ## [1.8.0] - 2026-12-25
 

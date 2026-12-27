@@ -1488,6 +1488,34 @@ survived the whole offline self-test as "exactly one blank"; the live rows that 
 names (48 of 48 cells, v22.23.5 and v26.8.2). Tier: DETERMINISTIC (`--self-test`, `test/ibd-blank.test.mjs`, 25 mutants
 in `test/inlining-budget-diff.test.mjs`). Evidence (local, untracked): `.handoff/w1227/ibd-blank/`.
 
+**#271 ic-diff: one code-move from an unknown start refused every function (FIX, verdict-affecting; Q-M1-ICMOVE (a),
+maintainer).** (a) Mechanism, from 14 raw logs (10 of node 26, 4 of node 24), 17 unknown moves: the moved object is code
+V8 was still creating when the GC ran. In 17 of 17 a code-creation at exactly the new address follows 5 to 15 lines
+later. (b) Rule: the new address becomes unknown code (kind "?"); an IC pc in it before it is named is X, `IC pc in
+moved code the log had not announced (code-move from an unknown start)`. (c) Where it ends: "end of the address space"
+alone would have kept 7 of the 14 logs refused, because bytecode lies above it; V8 logs the chunk
+(`new,MemoryChunk,<start>,<size>`) that holds the new address in 17 of 17, so the end is the next start a LATER row
+gives, else the end of the newest such chunk row, else 2^53. (d) Stricter than the ruling's words "next known object":
+an OLDER known entry does not end the range, because V8 logs nothing when code dies, so that entry may be gone. Also: an
+unreadable chunk row, or one of size 0, drops every chunk known so far; an entry of size 0 names nothing and no move
+finds it; and code that covers the unknown start from below does not name it. (e) TRAP, found on paper by the planner:
+"a later entry that covers the unknown start clears it" is fail-open when that entry is itself unknown (its end is only
+an upper bound). (f) TRAP: skipping an unreadable chunk row is not neutral: an older, shorter chunk row can then hold
+the address and end the range too early. (g) Result: the 10 node 26 logs give the same 70 records as before and no X
+line; the 4 node 24 logs stay X, `code kind outside the allowlist` (node 22 / 24 are refused by design, -h). Live, node
+v26.8.2, a driver that makes V8 collect while it compiles, the same file on both sides: 1.8.0 refused 5 of 10 runs for
+this reason, the new root gave SAME in 10 of 10, 6 of them with unknown moves. (h) LIMIT: if V8 puts the object in a
+chunk it did not log and an older chunk row holds that address, the range can end too early; not seen in 17 cases, not
+checked in V8's source. (i) TRAP, found by the review on hand-made logs: "an entry of size 0 names nothing" was true for
+naming but not for the move lookup, and a chunk row of size 0 counted as readable; both gave a verdict where the old
+tool refused. A rule about an odd row has to hold at every place that reads such rows. (j) LIMIT: an IC line BEFORE an
+unknown move, at the old place of the moved object, where a dead entry of the judged function still stands, counts for
+that function (SAME on a hand-made log, refused before). In all 17 recorded cases the object was named only after its
+move. Ruled Q-ICM-OLDPLACE (a) (maintainer 2026-12-27): refuse it when the old address lies inside code the log has
+named; a follow-up after 1.9.0. NOT DONE: shape-diff has the same refusal (src/shape-diff.sh:1399). Tier: DETERMINISTIC
+(self-test rows MV1-MV8, mutants, the cut log); the counts are REPORTED (14 logs and 20 live runs, one darwin-arm64
+host, 2026-12-27). Evidence (local, untracked): `.handoff/w1227/icd-move/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

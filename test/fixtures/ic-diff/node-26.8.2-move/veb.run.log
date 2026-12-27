@@ -1,0 +1,38 @@
+v8-version,14,6,202,34,-node.28,0
+v8-platform,macos,macos
+new,CodeRange,0x115e9c000,0
+new,MemoryChunk,0x115f00000,262144
+script-source,82,file:///w/veb.mjs,
+script-source,113,file:///w/LogLogN.js,
+code-creation,JS,11,117691,0x115f0c760,744,drvSuc file:///w/veb.mjs:15:16,0x3dacaea19af8,^
+code-source-info,0x115f0c760,82,794,900,,,
+code-creation,JS,11,117702,0x115f0ca80,5008,predecessor file:///w/LogLogN.js:1837:16,0x31e0fa61d70,^
+code-source-info,0x115f0ca80,113,73418,76938,,,
+code-creation,JS,10,118346,0x79280af7710,50,drvMax file:///w/veb.mjs:18:16,0x3dacaea19bd0,~
+code-source-info,0x79280af7710,82,1111,1166,,,
+code-creation,JS,11,118493,0x115f0de40,744,drvPre file:///w/veb.mjs:16:16,0x3dacaea19b40,^
+code-source-info,0x115f0de40,82,916,1024,,,
+code-creation,JS,10,119164,0x79280af8870,73,drvDel file:///w/veb.mjs:13:16,0x3dacaea19a68,~
+code-source-info,0x79280af8870,82,579,667,,,
+code-creation,JS,10,119244,0x79280af89b8,1285,delete file:///w/LogLogN.js:1595:11,0x31e0fa61ce0,~
+code-source-info,0x79280af89b8,113,65980,70281,,,
+new,MemoryChunk,0x115f40000,262144
+new,MemoryChunk,0x115f80000,262144
+code-move,0x115f0c760,0x115f8c760
+code-move,0x115f0ca80,0x115f8ca80
+code-move,0x115f0de40,0x115f8de40
+code-move,0x115f0eb80,0x115f8eb80
+delete,MemoryChunk,0x7b42d22400
+delete,MemoryChunk,0x7b42d27400
+KeyedLoadIC,0x79280af8a29,120830,1616,28,0,1,0x2fdac959efb1,5,,
+KeyedStoreIC,0x79280af8a93,120844,1623,22,0,1,0x2fdac959efb1,5,,
+LoadIC,0x79280af8cef,120852,1691,9,0,1,0x031e0fa671b9,_size,,
+StoreIC,0x79280af8cf5,120857,1691,19,0,1,0x031e0fa671b9,_size,,
+LoadIC,0x79280af887e,120872,13,67,0,1,0x031e0fa671b9,delete,,
+KeyedLoadIC,0x79280af888a,120881,13,78,0,1,0x2fdac959efb1,14,,
+code-creation,JS,11,120887,0x115f8eb80,616,drvMax file:///w/veb.mjs:18:16,0x3dacaea19bd0,^
+code-source-info,0x115f8eb80,82,1111,1166,,,
+code-creation,JS,11,120942,0x115f4bf80,7632,delete file:///w/LogLogN.js:1595:11,0x31e0fa61ce0,^
+code-source-info,0x115f4bf80,113,65980,70281,,,
+KeyedLoadIC,0x79280af88aa,121316,13,89,0,1,0x2fdac959efb1,0,,
+KeyedStoreIC,0x79280af88b3,121320,13,97,0,1,0x2fdac959efb1,0,,
