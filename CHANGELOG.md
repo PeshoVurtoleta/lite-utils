@@ -6,15 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 inlining-budget-diff could judge the wrong function. Every release up to 1.8.0 can read a function named `a>b`, `a@b`
-or `a (sfi`, or one with a TAB after the `a`, as `--fn a` (measured on 1.8.0; the same match is in the code of every
-release since 1.0.0). On V8 15.6 (node 27 alpha, with `--v8-flags=--maglev-non-eager-inlining`) that includes `a b`,
-so the getter `get g` counted for `--fn get`. If your driver defines functions with such names, run the comparison
-again:
+or `a (sfi`, or one with a TAB after the `a`, or with a blank in front of it (Maglev), as `--fn a` (measured on 1.8.0;
+the same match is in the code of every release since 1.0.0). On V8 15.6 (node 27 alpha, with
+`--v8-flags=--maglev-non-eager-inlining`) that includes `a b`, so the getter `get g` counted for `--fn get`. If your
+driver defines functions with such names, run the comparison again:
 
 | Up to 1.8.0 | Now | When |
 |------|-----|------|
 | SAME or DIFF | NO-VERDICT | `a` never compiled, only the look-alike did |
 | DIFF | SAME | `a` did not change, only the look-alike did |
+| SAME or DIFF | NO-VERDICT | V8 15.6: the run also prints a function `a ` (a blank at the end) |
 
 alloc-per-op could say FAIL for a lane that allocates nothing. When V8 finishes compiling a function in the background
 during a measured window, the heap reading jumps by a few hundred KB that nobody allocated. Seen once in 3,453 self-test
@@ -44,9 +45,14 @@ This also covers a real burst of that size when it hits only one window. If your
 - inlining-budget-diff: `--fn` matches the whole printed function name, which ends at V8's own last ending in the line.
   The guard, the scope of the verdict and the budget rows use one rule. The budget report prints such names whole, and
   `--out DIR` holds one more file per tier, side and run, `stage/<tier>.<side>.<run>.names`. Output for ordinary names
-  is unchanged. Still read as `a`: a function named ` a` in a Maglev trace (README, Known limits); `-h` lists every name
-  that cannot be told apart. Root `inlining-budget-diff.sh` sha256-8 fdf4b40c -> dcf14ce3; `--self-test` 125 -> 133
-  checks. Tier: deterministic. LEDGER #265.
+  is unchanged. `-h` lists every name that cannot be told apart. Root `inlining-budget-diff.sh` sha256-8 fdf4b40c ->
+  dcf14ce3; `--self-test` 125 -> 133 checks. Tier: deterministic. LEDGER #265.
+- inlining-budget-diff: in a Maglev trace, blanks, TABs and CRs at an end of a function name, and runs of blanks inside
+  it, now belong to the name. Before, a function named ` a` counted for `--fn a`: a wrong `SAME` (`--tiers maglev`) or a
+  wrong `DIFF` (default tiers too), both measured on 1.8.0 with node 26.8.2. On V8 15.6 (node 27 alpha) `a ` prints as
+  `a`: with `--fn a` that is `NO-VERDICT`, exit 2, when another line of the run prints `a ` whole. Output for ordinary
+  names is unchanged. Root `inlining-budget-diff.sh` sha256-8 dcf14ce3 -> 2b41164a; `--self-test` 133 -> 145 checks.
+  Tier: deterministic. LEDGER #270.
 - alloc-per-op: a gate lane is FAIL when at least two judged windows are above `--max` plus the band, or when one is
   above `--max` by more than `4 x hiFixed + 0.001 x` its reading. One smaller high window alone is NO VERDICT, and the
   text names it: `(one high window: w 4)`. PASS, the band, the A/B mode, the measurement and the keys of `--json` are
@@ -79,6 +85,9 @@ This also covers a real burst of that size when it hits only one window. If your
 - New `test/ibd-token.test.mjs`: 54 look-alike rows (53 on five node versions, one with a fake node), exit 2 now and
   exit 0 on 1.8.0's tool, with controls. `test/ibd-names.test.mjs` +10, `test/inlining-budget-diff.test.mjs` +14,
   `test/ibd-scope.test.mjs` +6.
+- New `test/ibd-blank.test.mjs` (65): names with a blank, TAB or CR at an end on node 26.8.2 and the node 27 alpha (54
+  live rows, skipped by name where that node is absent) and 11 rows with a fake node; 29 of the 65 fail on the tool as
+  it was before. `test/inlining-budget-diff.test.mjs` +25 mutants.
 - The nightly workflow ends with a job `verdict` (`.github/nightly-verdict.mjs`, not shipped) that says in words whether a
   test failed or GitHub had no machine for a leg. New `test/nightly-verdict.test.mjs` (73); `test/pack.test.mjs` +3.
 - allocation-diff: rows for 20 one-line mutants that no row caught (355 -> 399 tests), and six new cases in `mocks/`

@@ -69,10 +69,16 @@
 #     be made to pass too). That needs a function V8 prints in few forms of line: marked and never compiled, only
 #     rejected (either tier), only inlined (Maglev), or a Wasm function.
 #     --concurrent is not checked (V8's threads cut lines there): a line break in a name can add or hide a decision.
-#     --fn matches the whole printed name: `a>b`, `a b`, `a@b` or `a (sfi` is never `a`. Not told apart: functions of
-#     one name; names that differ only by a colour code, by a TAB for a blank, by blanks in front (Maglev), or by
-#     blanks or CRs at an end (V8 15.6); and a name that holds `<SharedFunctionInfo b` in a `Not inlining` line
-#     (under --concurrent in any line).
+#     --fn matches the whole printed name: `a>b`, `a b`, ` a`, `a@b` or `a (sfi` is never `a`. Not told apart:
+#     functions of one name; names that differ only by a colour code or by a TAB for a blank; and a name that holds
+#     `<SharedFunctionInfo b` in a `Not inlining` line (under --concurrent in any line).
+#     V8 15.6 pads the name in an INLINE / SKIP line with blanks, so `a ` (blanks at the end) prints there as `a`.
+#     A run (also under --concurrent) is NO-VERDICT, exit 2 ("a function name that ends in blanks reads as a --fn
+#     name"), when such a line prints a --fn name and a `<JSFunction NAME (sfi = 0x` or
+#     `<SharedFunctionInfo NAME>, reason: ` text of that run holds it with blanks at its end. Not told apart there:
+#     `a ` when the run has no such text; `b` and `b ` when --fn names neither; a callee named with blanks only and
+#     an anonymous one; a name over 30 bytes whose 31st byte is a blank and its first 30 bytes without the blanks at
+#     their end (`a`, 30 blanks, `x` reads as `a`).
 #
 # Budget report (REPORTED from run 1, NEVER part of the verdict):
 #   * bytecode length of each <fn> (from --print-bytecode; a torn stream prints ?) and every limit it crosses;
@@ -254,10 +260,33 @@ function names(l, c, g) { if (c != "") return c == g; return sfi(l, 1) == g || s
 # raw trace -> dec (unit TAB normalized decision line) + bud (budget events, raw numbers) + nam (one line per dec
 # line: the name in the name column of a V8 15.6 INLINE / SKIP line, else empty; in dec only a space ends that name);
 # exit 3 when a Maglev INLINE / SKIP line does not fit the name column. A TAB in a name is written as a space: a TAB
-# ends a field
+# ends a field; every other byte of a name is kept, blanks and CRs too, but the name column loses the blanks at its
+# end (V8 pads it with them). So exit 4 when such a column reads as a --fn name (-v fns, space separated) that another
+# line of the trace holds whole with blanks at its end
 # shellcheck disable=SC2016
 NORMALIZE_AWK=$NAME_AWK'
 function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
+# a Maglev line with every run of blanks folded to one, but the bytes of the name in it kept (a TAB as a space). A
+# line with no name, or cut before the ending of its name, is folded whole
+function fold(s,   i, n, b, c) {
+  b = ""; i = index(s, "<SharedFunctionInfo")
+  if (i > 0) {
+    b = substr(s, 1, i + 18); c = substr(s, i + 19); gsub(/[ \t]+/, " ", b)
+    n = lastpos(c, (b ~ /^== Inlining /) ? ">" : ">}")
+    if (n > 0) { s = substr(c, n); c = substr(c, 1, n - 1); gsub(/\t/, " ", c); b = b c }
+    else b = ""
+  }
+  gsub(/[ \t]+/, " ", s); sub(/[ \r]+$/, "", s)
+  return b s
+}
+# blk[NAME] = 1 when line s holds, between the first b and the last e, NAME and then only blanks. A --fn name
+# holds no blank, so the first blank ends it. The second return and p > 1 only save work: no --fn name is empty
+function tailed(s, b, e,   p) {
+  if ((p = index(s, b)) == 0) return
+  s = substr(s, p + length(b)); if ((p = lastpos(s, e)) == 0) return
+  s = substr(s, 1, p - 1); p = index(s, " ")
+  if (p > 1 && substr(s, p) !~ /[^ ]/) blk[substr(s, 1, p - 1)] = 1
+}
 function num_after(s, re, skip) { return match(s, re) ? substr(s, RSTART + skip, RLENGTH - skip) : "" }
 function addr(l,   o, c) {                       # collapse V8 addresses only: a 0x at line start or after a space, { or (
   # (the only address contexts in real traces; Q-B62-ADDR); after any other byte, ASCII or not, it is part of a name (h0x1)
@@ -300,11 +329,15 @@ function reason_of(l,   p) {
 }
 function emit(l) { print unit "\t" l > dec; if (nam != "") print cal > nam }
 function ev(s) { print s > bud }
-BEGIN { unit = (tag == 1) ? "?" : "*"; greedy = 0 }
+BEGIN {
+  unit = (tag == 1) ? "?" : "*"; greedy = 0
+  n = split(fns, f, " "); for (i = 1; i <= n; i++) ask[f[i]] = 1
+}
 {
   l = $0
   gsub(/\033\[[0-9;]*[mK]/, "", l)               # ANSI colours (newer Maglev tracer)
   sub(/^\[(ML|TLV):[0-9]+\] */, "", l)            # --trace-with-compilation-id prefix
+  tailed(l, "<JSFunction ", " (sfi = 0x"); tailed(l, "<SharedFunctionInfo ", ">, reason: ")
 }
 l ~ /^\[compiling method / {
   greedy = 0; cn = ""
@@ -355,16 +388,17 @@ tier == "maglev" {
   # newer V8 INLINE / SKIP, read by column BEFORE the space collapse (Q-FV1-ANON, Q-FV1-LONGNAME): cols 1-7 the
   # kind, 8-37 the callee name left-aligned in a 30-col field (all blank = an anonymous callee, as sfi() reads it), col
   # 38 a space or the end. Any other framing (a longer name, driver text starting INLINE / SKIP) sets bad; END exits 3
-  # (no early exit: see GLUE_AWK)
+  # (no early exit: see GLUE_AWK). Only the blanks at the end of the field are padding: the rest is the name
   if (l ~ /^(INLINE|SKIP)[ \t]/) {
     k = substr(l, 1, 7)
     if ((k != "INLINE " && k != "SKIP   ") || length(l) < 37 || (length(l) > 37 && substr(l, 38, 1) != " ")) {
       bad = 1; next
     }
-    cal = trim(substr(l, 8, 30)); gsub(/[ \t]+/, " ", cal); if (cal == "") cal = "(anon)"
-    l = k cal " " substr(l, 39)
-  }
-  gsub(/[ \t]+/, " ", l); l = trim(l)
+    cal = substr(l, 8, 30); sub(/ +$/, "", cal); if (cal == "") cal = "(anon)"
+    gsub(/\t/, " ", cal); col[cal] = 1
+    l = substr(l, 39); gsub(/[ \t]+/, " ", l); l = trim(l)
+    l = ((k == "INLINE ") ? k : "SKIP ") cal ((l == "") ? "" : " " l)
+  } else l = fold(l)
   split(l, f, " ")
   if (l ~ /^greedy inlining /) greedy = 1
   else if (l ~ /^== Inlining /) { ev("I\t" unit "\t" sfi(l, 1) "\t" greedy); greedy = 0 }
@@ -378,7 +412,7 @@ tier == "maglev" {
   if (n ~ /^(== Inlining|greedy inlining|cannot inline|SKIP |INLINE|Small budget exhausted|Main budget exhausted)/) emit(n)
   next
 }
-END { if (bad) exit 3 }
+END { if (bad) exit 3; for (g in blk) if ((g in col) && (g in ask)) exit 4 }
 '
 
 # names file + dec file (`pass=col NAMES pass=1 DEC`) -> 0 if the run carries evidence about fn (the whole name: read
@@ -1526,9 +1560,11 @@ EOF
     "$(PATH="$d/shim2:$PATH"; refusal "$d" 'cannot scan .* for function names that hold V8 text' "${A[@]}" --out "$d/o-nm4" "$fk/before.trace" "$fk/same.trace")" "2|1"
 
   # ibd-token (Q-IBDN-TOKEN (a)): --fn matches a whole name, which ends at V8's own LAST ending. One row per ending
-  nz() { # tag tier line... -> $d/nz.dec, .bud, .nam
-    local g="$1" t="$2"; shift 2; rm -f "$d/nz.dec" "$d/nz.bud" "$d/nz.nam"; printf '%s\n' "$@" >"$d/nz"
-    awk -v tier="$t" -v tag="$g" -v dec="$d/nz.dec" -v bud="$d/nz.bud" -v nam="$d/nz.nam" "$NORMALIZE_AWK" "$d/nz"
+  local nr=0 AS=""   # nz: awk's exit code; the --fn names it is given
+  nz() { # tag tier line... -> $d/nz.dec, .bud, .nam, nr
+    local g="$1" t="$2"; shift 2; rm -f "$d/nz.dec" "$d/nz.bud" "$d/nz.nam"; printf '%s\n' "$@" >"$d/nz"; nr=0
+    awk -v tier="$t" -v tag="$g" -v fns="$AS" -v dec="$d/nz.dec" -v bud="$d/nz.bud" -v nam="$d/nz.nam" \
+      "$NORMALIZE_AWK" "$d/nz" || nr=$?
     touch "$d/nz.dec" "$d/nz.bud" "$d/nz.nam"
   }
   gd() { awk -v fn="$1" "$GUARD_AWK" pass=col "$d/nz.nam" pass=1 "$d/nz.dec" && echo hit || echo miss; }
@@ -1605,6 +1641,70 @@ EOF
   done
   check "token (fake node): a names file that cannot be opened, is gone or a line short: exit 2; a whole one passes" \
     "$x" "/2|1/2|1/2|1/0|0"
+
+  # ibd-blank: blanks and CRs at an end of a name, and a run of blanks inside it, belong to the name
+  dc() { cut -f2 "$d/nz.dec" | tr '\r\n' '!;'; }   # the decision lines, a CR as !
+  ix() { grep '^[IX]' "$d/nz.bud" | tr '\t\r\n' ',!;'; }
+  na() { tr '\r\n' '!;' <"$d/nz.nam"; }
+  cl() { printf '%s %-30s%b' "$1" "$2" "$3"; }   # INLINE | 'SKIP  ' name rest: a V8 15.6 column line
+  local GS='greedy inlining 0x {0x <SharedFunctionInfo' SF=': small function, skipping max-depth' TA=$'\ta'
+  local BR='big function, size (331) >= max-size (100)' BN='big function, size (S) >= max-size (100)'
+  nz 1 maglev "$MLC" '==  Inlining 0x3 <SharedFunctionInfo  a>' "$MLE"
+  check "blank: a blank in front of a name in == Inlining is kept: ' a' is not a; the text before it is folded" \
+    "$(gd a)|$(gd ' a')|$(dc)|$(ix)" "miss|hit|== Inlining 0x <SharedFunctionInfo  a>;|I,m0@ML, a,0;"
+  nz 1 maglev "$MLC" "  cannot  inline ${NS/nm/ a}: big  ${BR#big }" \
+    $'  cannot inline 0x3 {0x4 <SharedFunctionInfo  a\r' "$MLE"
+  x='cannot inline 0x {0x <SharedFunctionInfo'   # the 2nd line is cut before its name ends: folded whole, once
+  check "blank: a blank in front of a name in cannot inline is kept: ' a' is not a; the reason is folded" \
+    "$(gd a)|$(gd ' a')|$(dc)|$(ix)" "miss|hit|$x  a>}: $BN;$x a;|X,m0@ML, a,$BR;X,m0@ML,?,;"
+  nz 1 maglev "$MLC" "  greedy  inlining ${NS/nm/ a}: small  function, skipping max-depth" "$MLE"
+  check "blank: a blank in front of a name in greedy inlining is kept: ' a' is not a" \
+    "$(gd a)|$(gd ' a')|$(dc)" "miss|hit|$GS  a>}$SF;"
+  nz 1 maglev "$MLC" "  greedy inlining ${NS/nm/$TA}$SF" "$MLE"
+  check "blank: a TAB in front of a name in a Maglev line is written as a space and ends no field" \
+    "$(gd a)|$(gd ' a')|$(nf)|$(dc)" "miss|hit|2;|$GS  a>}$SF;"
+  nz 1 maglev "$MLC" "$(cl 'SKIP  ' ' a' ' big  function')" "$MLE"
+  check "blank: V8 15.6 name column: a blank in front is kept: ' a' is not a; the reason is folded" \
+    "$(sc a)|$(gd ' a')|$(na)|$(dc)|$(ix)" "0|hit| a;|SKIP  a big function;|X,m0@ML, a,big function;"
+  nz 1 maglev "$MLC" "$(cl INLINE $'a\r' '')" "$(cl 'SKIP  ' b ' big function\r')" "$MLE"
+  check "blank: V8 15.6 name column: a CR at the end of a name is kept; one at the end of the line is no part of it" \
+    "$(gd a)|$(gd $'a\r')|$(dc)|$(ix)" \
+    "miss|hit|INLINE a!;SKIP b big function;|I,m0@ML,a!,0;X,m0@ML,b,big function;"
+  nz 1 maglev "$MLC" "$(cl INLINE "$TA" ' x')" "$(cl INLINE $'a\t' ' x')" "$MLE"
+  check "blank: V8 15.6 name column: a TAB at an end of a name is kept as a space: neither name is a" \
+    "$(sc a)|$(na)|$(nf)|$(dc)" "0| a;a ;|2;2;|INLINE  a x;INLINE a  x;"
+  nz 1 maglev "$MLC" "  greedy inlining ${NS/nm/a  b}$SF" "$MLE"; x="$(gd 'a  b')|$(gd 'a b')"
+  nz 1 maglev "$MLC" "$(cl INLINE 'a  b' ' x')" "$MLE"
+  check "blank: 'a  b' (two blanks) is not 'a b', in a line and in the name column" \
+    "$x|$(gd 'a  b')|$(gd 'a b')" "hit|miss|hit|miss"
+  nz 1 maglev "$MLC" "$(cl 'SKIP  ' b ' big function')" 'Main budget exhausted (940 > 920)' "$MLE"
+  x=$(awk -v fn=b -v only=1 "$SCOPE_AWK" pass=col "$d/nz.nam" pass=1 "$d/nz.dec" | wc -l | tr -d ' ')
+  check "blank: the name of a column line does not carry over to the next line" "$(na)|$x" "b;;|1"
+  local CA CB; local -a WB=("${WL[0]/nm/a }" "${MLC/m0/a  }" "${MLE/m0/a }" "${WL[16]/nm/a }")
+  CA=$(cl 'SKIP  ' a ' big function'); CB=$(cl 'SKIP  ' b ' big function'); AS=a; g=0
+  for x in "${WB[@]}"; do
+    for t in 0 1; do
+      nz "$t" maglev "$x" "$MLC" "$CA" "$MLE"; [[ $nr != 4 ]] || g=$((g + 1))
+      nz "$t" maglev "$MLC" "$CA" "$MLE" "$x"; [[ $nr != 4 ]] || g=$((g + 1))
+    done
+  done
+  check "blank: 'a ' whole (marking, compiling, completed, disabled) and a in the name column: exit 4" "$g" 16
+  x=""   # controls: one condition of that rule is not met in each (the 5th line has no <JSFunction text)
+  for t in a $'a \t' 'a b' ' a '; do nz 1 maglev "${WL[0]/nm/$t}" "$MLC" "$CA" "$MLE"; x="$x$nr"; done
+  nz 1 maglev '12345678901a  (sfi = 0x2)' "$MLC" "$CA" "$MLE"; x="$x$nr"
+  nz 1 maglev "${WB[0]}" "$MLC" "$CB" "$MLE"; x="$x$nr"
+  AS=m0; nz 1 maglev "${WB[0]}" "$MLC" "$CA" "$MLE"; x="$x$nr"; AS=""
+  check "blank: no exit 4 for a whole a, a + blank + TAB, 'a b', ' a ', driver text, a column without a, or --fn m0" \
+    "$x" 0000000
+  printf '%s\n' "$MLC" "$CA" "$MLE" >"$fk/ta.trace"; printf '%s\n' "$MLC" "$CA" "$MLE" "${WB[0]}" >"$fk/tb.trace"
+  bl() { # out fn args.. -> refusal() of the pair ta / tb
+    local o="$1" f="$2"; shift 2
+    refusal "$d" '^inlining-budget-diff: a function name that ends in blanks reads as a --fn name' \
+      --tiers maglev --no-bytecode --fn "$f" --out "$d/o-$o" "$@" "$fk/ta.trace" "$fk/tb.trace"
+  }
+  check "blank (fake node): 'a ' that prints as a: exit 2 for --fn m0,a and a --concurrent; --fn m0 is SAME" \
+    "$(bl bl1 m0,a)/$(bl bl2 a --concurrent)/$(fkr bl3 maglev m0 ta.trace tb.trace)" \
+    "2|1/2|1/0|VERDICT SAME|  guard ok: m0"
   rm -rf "$d"; echo
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
@@ -1892,7 +1992,7 @@ fi
 # ---------------------------------------------------------------------------------------------
 TAG=1; [[ $CONCURRENT == 1 ]] && TAG=0   # concurrent compiles interleave: unit attribution is off
 run_trace() { # tier side k driver
-  local flag glue whole b nd nn raw="$OUT/raw/$1.$2.$3.txt"
+  local flag glue whole b nd nn rc=0 raw="$OUT/raw/$1.$2.$3.txt"
   local dec="$OUT/dec/$1.$2.$3.tsv" nam="$OUT/stage/$1.$2.$3.names"
   if [[ $1 == turbo ]]; then flag=--trace-turbo-inlining; else flag=--trace-maglev-inlining; fi
   local -a cmd=("$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} --trace-opt "$flag")
@@ -1916,7 +2016,11 @@ run_trace() { # tier side k driver
       "text in a name, or two threads that print at once; rename that function"
   fi
   tr '\000' '?' <"$raw" |
-    awk -v tier="$1" -v tag="$TAG" -v dec="$dec" -v bud="$OUT/bud/$1.$2.$3.tsv" -v nam="$nam" "$NORMALIZE_AWK" ||
+    awk -v tier="$1" -v tag="$TAG" -v fns="${TARGETS[*]}" -v dec="$dec" -v bud="$OUT/bud/$1.$2.$3.tsv" -v nam="$nam" \
+      "$NORMALIZE_AWK" || rc=$?
+  [[ $rc != 4 ]] || die "a function name that ends in blanks reads as a --fn name ($raw): V8 pads its name column" \
+    "with blanks; rename that function"
+  [[ $rc == 0 ]] ||
     die "cannot normalize $raw: a Maglev INLINE / SKIP line outside V8's name column (kind in cols 1-7, the callee in" \
       "8-37, a space at 38: a callee name over 30 chars, or driver output that starts INLINE / SKIP), or a failed read"
   touch "$dec" "$OUT/bud/$1.$2.$3.tsv" "$nam"

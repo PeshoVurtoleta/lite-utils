@@ -1465,6 +1465,29 @@ signal; used_size is not allocated size. Tier: DETERMINISTIC for the rule (engin
 REPORTED (one host, plus CI logs). Evidence (local, untracked): `.handoff/w1226/apo-false-fail/`,
 `.handoff/w1227/apo-lone/`.
 
+**#270 inlining-budget-diff: a name that starts or ends with a blank is its own name (FIX, verdict-affecting;
+Q-IBDN-BLANK (a), maintainer 2026-12-25: fix it separately).** 2026-12-27, one darwin-arm64 host plus one Linux VM, exit
+codes and text only. Closes limit (e) of #265. (a) Mechanism: the awk that normalizes a trace folded the blanks of every
+Maglev line before the name was read, and trimmed V8 15.6's name column at both ends. So ` a`, a TAB before `a` and, on
+15.6, blanks, TABs or a CR at either end counted for `--fn a`. Measured on dcf14ce3 (and on 1.8.0's fdf4b40c for ` a`),
+v26.8.2: `a` never compiled, SAME with `--tiers maglev` (right: NO-VERDICT); `a` unchanged, DIFF with both tier sets
+(right: SAME). On v27.0.0-alpha.0.1.0 with --maglev-non-eager-inlining all 8 forms were wrong in both cases. (b) Rule:
+only the text around a name is folded; the bytes of the name are kept, a TAB as a space. In the 15.6 column only the
+blanks at the end are padding. (c) `a ` against `a` in that column cannot be told apart. The run is refused (exit 2)
+when the column prints a --fn name and a marking, compiling, completed or disabled-optimization line of the same run
+holds that name whole with blanks at its end. Chosen over a stated limit because it costs ordinary names nothing: over
+5,247 recorded traces, each asked for every name in its own column, it never fires. (The census of #259 cannot show
+that: it runs only the whole-name check, which did not change.) (d) LIMITS, in `-h`: `a ` when no such line exists; `b`
+and `b ` when --fn asks for neither; a name of blanks only against an anonymous one; a name over 30 bytes whose 31st
+byte is a blank, which reads as its first 30 bytes without the blanks at their end (Q-IBD-30GO (a), maintainer
+2026-12-27: fix it in its own unit). (e) TRAP: the first `-h` text said "a name of 30 bytes" for that last limit. It was
+measured with one 30-byte name only; `a`, 30 blanks, `x` reads as `a` too. A limit found with one example is a class:
+vary the length before writing it down. (f) TRAP: a condition can be held by live rows alone. "All the rest is blank"
+survived the whole offline self-test as "exactly one blank"; the live rows that caught it skip on a host without node
+27. Judge a mutant on the rows every host runs. (g) Looked at in passing: bytecode-budget `--context` is right for these
+names (48 of 48 cells, v22.23.5 and v26.8.2). Tier: DETERMINISTIC (`--self-test`, `test/ibd-blank.test.mjs`, 25 mutants
+in `test/inlining-budget-diff.test.mjs`). Evidence (local, untracked): `.handoff/w1227/ibd-blank/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

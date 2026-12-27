@@ -20,7 +20,8 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'inlining-bud
 // fv1-132 B2 (Maglev probe self-test rows, Q-FV1-HOW (a)): CHECKS 101 -> 113.
 // ibd-names (function names that hold V8 text, 12 self-test rows): CHECKS 113 -> 125.
 // ibd-token (--fn matches a whole function name, 8 self-test rows): CHECKS 125 -> 133.
-const CHECKS = 133;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
+// ibd-blank (blanks at an end of a function name, 12 self-test rows): CHECKS 133 -> 145.
+const CHECKS = 145;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 
 // The child env (deopt-diff-stage.test.mjs form): none of the 6 GIT_* location vars ref / file mode refuses, no editor vars,
@@ -286,8 +287,9 @@ const MUTANTS = [
     // last number = how many self-test rows go red in all, so a build that does not even parse is no kill (control below)
     ['token-first-gt', 'n = lastpos(s, ">}")', 'n = index(s, ">")', 'token: a name ends at the last >} of its line', 1],
     ['token-first-brace', 'n = lastpos(s, ">}")', 'n = index(s, ">}")', 'token: a name ends at the last >} of its line', 1],
-    // also red: 'guard: read.set matches' (its line says "size (S) >= max-size (100)")
-    ['token-last-gt', 'n = lastpos(s, ">}")', 'n = lastpos(s, ">")', 'token: a plain name is found in', 2],
+    // also red: 'guard: read.set matches'
+    // (its line says "size (S) >= max-size (100)"), as does the one of 'blank: .. cannot inline'
+    ['token-last-gt', 'n = lastpos(s, ">}")', 'n = lastpos(s, ">")', 'token: a plain name is found in', 3],
     ['token-eq-first-gt', 'n = lastpos(s, ">")', 'n = index(s, ">")', 'token: a name in == Inlining ends at the last >', 1],
     ['token-vector-ending', '  if (cc) sub(/ for inlining with 0x[0-9a-f]* [{]0x[0-9a-f]* <FeedbackVector\\[[0-9]+\\]>[}] \\([^<>]*\\)$/, "", s)\n', '',
         'token: a plain name is found in', 1],
@@ -299,8 +301,42 @@ const MUTANTS = [
     ['token-want-anywhere', '("@" want "(-OSR)?(#[0-9]+)?$")', '("@" want)', 'token: a unit tag is cut from the end', 1],
     ['token-unit-tab', '  gsub(/\\t/, " ", nm)\n', '', 'token: a TAB in a name', 1],
     ['token-turbo-tab', 'l = trim(l); gsub(/\\t/, " ", l)', 'l = trim(l)', 'token: a TAB in a name', 1],
-    ['token-column-first-word', 'print cal > nam }', '{ split(cal, q, " "); print q[1] > nam } }', "token: V8 15.6 name column: 'a b' is not a", 1],
+    // also red: the blank rows on ' a', on a TAB at an end and on 'a  b' in the name column
+    ['token-column-first-word', 'print cal > nam }', '{ split(cal, q, " "); print q[1] > nam } }', "token: V8 15.6 name column: 'a b' is not a", 4],
     ['token-names-unchecked', ' || [[ $nd -ne $nn ]]; then', '; then', 'token (fake node): a names file that cannot be opened', 1],
+    // ibd-blank: the Maglev fold and the V8 15.6 name column keep the bytes of a name, and exit 4 (an `a ` printed as a). The
+    // last number = red self-test rows in all. No row, equivalent: `i > 0` in fold() (no decision line has a >} or starts
+    // "== Inlining" without <SharedFunctionInfo), the 2nd return and `p > 1` in tailed() (they could only record an empty name)
+    ['blank-eq-ending', 'b ~ /^== Inlining /', '0', 'blank: a blank in front of a name in == Inlining', 1],
+    ['blank-cannot-folded', '    if (n > 0) { s = substr(c, n);', '    if (b ~ /^cannot /) n = 0\n    if (n > 0) { s = substr(c, n);',
+        'blank: a blank in front of a name in cannot inline', 1],
+    // also red: the TAB row and the 'a  b' row, both on a greedy line
+    ['blank-greedy-folded', '    if (n > 0) { s = substr(c, n);', '    if (b ~ /^greedy /) n = 0\n    if (n > 0) { s = substr(c, n);',
+        'blank: a blank in front of a name in greedy inlining', 3],
+    ['blank-cut-line', '    else b = ""\n', '', 'blank: a blank in front of a name in cannot inline', 1],
+    ['blank-cut-cr', 'sub(/[ \\r]+$/, "", s)', 'sub(/ +$/, "", s)', 'blank: a blank in front of a name in cannot inline', 1],
+    ['blank-name-tab', 'gsub(/\\t/, " ", c);', '', 'blank: a TAB in front of a name in a Maglev line', 1],
+    ['blank-col-front', 'sub(/ +$/, "", cal)', 'gsub(/^ +| +$/, "", cal)', 'name column: a blank in front is kept', 1],
+    ['blank-col-rest', 'l = substr(l, 39); gsub(/[ \\t]+/, " ", l);', 'l = substr(l, 39);', 'name column: a blank in front is kept', 1],
+    ['blank-col-cr', 'sub(/ +$/, "", cal)', 'sub(/[ \\r]+$/, "", cal)', 'name column: a CR at the end of a name is kept', 1],
+    ['blank-col-tab-front', 'sub(/ +$/, "", cal)', 'gsub(/^\\t+| +$/, "", cal)', 'name column: a TAB at an end of a name', 1],
+    ['blank-col-tab-end', 'sub(/ +$/, "", cal)', 'sub(/[ \\t]+$/, "", cal)', 'name column: a TAB at an end of a name', 1],
+    ['blank-col-inner', 'gsub(/\\t/, " ", cal);', 'gsub(/[ \\t]+/, " ", cal);', "blank: 'a  b' (two blanks) is not 'a b'", 1],
+    ['blank-col-stale', '  cal = ""\n  eager =', '  eager =', 'blank: the name of a column line does not carry over', 1],
+    ['blank-vector-ending-any', 'if (cc) sub(/ for inlining with', 'sub(/ for inlining with', 'token: a name ends at the last >} of its line', 1],
+    ['blank-tail-no-compile', 'tailed(l, "<JSFunction ", " (sfi = 0x"); ', '', "blank: 'a ' whole (marking", 2],
+    ['blank-tail-no-disabled', '; tailed(l, "<SharedFunctionInfo ", ">, reason: ")', '', "blank: 'a ' whole (marking", 1],
+    ['blank-tail-no-start', 'if ((p = index(s, b)) == 0) return', 'p = index(s, b)', 'blank: no exit 4 for a whole a', 1],
+    ['blank-tail-any-rest', 'if (p > 1 && substr(s, p) !~ /[^ ]/) blk', 'if (p > 1) blk', 'blank: no exit 4 for a whole a', 1],
+    ['blank-tail-one-blank', '!~ /[^ ]/) blk', '== " ") blk', "blank: 'a ' whole (marking", 1],
+    ['blank-tail-tab', '!~ /[^ ]/) blk', '!~ /[^ \\t]/) blk', 'blank: no exit 4 for a whole a', 1],
+    ['blank-tail-no-column', '(g in col) && ', '', 'blank: no exit 4 for a whole a', 1],
+    // also red: --fn m0 on the pair whose trace holds 'a '
+    ['blank-tail-no-fn', ' && (g in ask)', '', 'blank: no exit 4 for a whole a', 2],
+    ['blank-exit4-swallowed', '[[ $rc != 4 ]] || die "a function name that ends in blanks', '[[ $rc != 4 ]] || rc=0 || die "a function name that ends in blanks',
+        "blank (fake node): 'a ' that prints as a", 1],
+    ['blank-first-fn-only', '-v tag="$TAG" -v fns="${TARGETS[*]}"', '-v tag="$TAG" -v fns="${TARGETS[0]}"', "blank (fake node): 'a ' that prints as a", 1],
+    ['blank-exit3-swallowed', '  [[ $rc == 0 ]] ||\n    die "cannot normalize', '  true ||\n    die "cannot normalize', 'a V8 15.6 callee name over 30 chars', 1],
 ];
 
 // ---- Q-IBD-ENV (U3 B3): the top-of-file unset, seen from every node spawn ----
@@ -519,14 +555,14 @@ for (const [name, from, to, failing, reds] of MUTANTS) {
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 }
-test('inlining-budget-diff --self-test: a build whose name rule does not parse (a planted `function (`) reads as a crash, not as a token mutant kill', { skip }, () => {
+test('inlining-budget-diff --self-test: a build whose name rule does not parse (a planted `function (`) reads as a crash, not as a token or blank mutant kill', { skip }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'ibd-token-broken-'));
     try {
         const r = mutSelfTest(dir, 'token-broken', "NAME_AWK='\nfunction lastpos(", "NAME_AWK='\nfunction (");
         assert.equal(r.status, 1, r.stdout + r.stderr);
         assert.match(r.stderr, /syntax error/);
         const n = failLines(r.stdout).length, most = Math.max(...MUTANTS.map((m) => m[4] || 0));
-        assert.ok(n > 20 && n > 5 * most, `${n} red rows: the count of a token mutant (at most ${most}) must not fit a broken build`);
+        assert.ok(n > 20 && n > 5 * most, `${n} red rows: the count of a token / blank mutant (at most ${most}) must not fit a broken build`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

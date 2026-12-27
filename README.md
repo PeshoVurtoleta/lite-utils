@@ -1450,10 +1450,10 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
   hold a comma (`code-size-diff`: a TAB too) (LEDGER #261). `ir-diff` reads `NO-VERDICT` for both kinds of name, in
   any function the process compiles (`-h`).
-- `inlining-budget-diff` folds blanks in a Maglev trace: a function named ` a` (a blank or TAB in front) reads as
-  `--fn a`; on V8 15.6 also blanks or a CR at either end. The result can be a wrong `SAME` (`--tiers maglev`) or a wrong
-  `DIFF` (default tiers too; both seen on node 26.8.2). Rename that function. `-h` lists the other names that cannot be
-  told apart.
+- `inlining-budget-diff` on V8 15.6 (node 27 alpha): V8 pads the name in a Maglev INLINE / SKIP line with blanks, so a
+  function named `a ` (a blank at the end) prints there as `a`. With `--fn a` the run reads `NO-VERDICT` when another
+  line of it prints `a ` whole, and as `a` when none does. Rename that function. `-h` lists the other names that cannot
+  be told apart.
 - `deopt-diff`: what its invalidation records do not show is in the "Limits" bullet of its section.
 - a hard link to `--before` elsewhere in the repository (outside `--before`'s directory and below), or under a case-only
   sibling name on a case-sensitive file system, can stay undetected (LEDGER #71, #88, #89)

@@ -819,9 +819,9 @@ above) and only the ic-diff one has an id.
   inlining-budget-diff (not with `--concurrent`) and shape-diff refuse such names, with the limits `-h` names (#251,
   #253, #258, #259); ic-diff and code-size-diff refuse them too, and names with a comma (code-size-diff: a TAB too)
   (#261); ir-diff reads NO-VERDICT for both kinds of name, in any function the process compiles.
-- `inlining-budget-diff` names: blanks are folded in a Maglev trace, so a function named ` a` (a blank or TAB in front)
-  reads as `--fn a`; on V8 15.6 also blanks or a CR at either end. The result can be a wrong `SAME` (`--tiers maglev`)
-  or a wrong `DIFF` (default tiers too; both seen on node 26.8.2). `-h` lists the other names that cannot be told apart.
+- `inlining-budget-diff` names, V8 15.6: the name column of a Maglev INLINE / SKIP line is padded with blanks, so `a `
+  (a blank at the end) prints as `a`; with `--fn a` that is NO-VERDICT when another line of the run prints `a ` whole,
+  else it reads as `a`. `-h` lists the other names that cannot be told apart.
 - `shape-diff` names: a property key, function or script name in V8's own trace form reads `NO-VERDICT` for every
   function; not detected: names inside a WebAssembly module, text the driver itself prints in V8's form (`-h`, Names;
   #258).
