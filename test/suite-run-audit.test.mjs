@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { capSync, armCap, noTimeout } from './spawn-cap.mjs';
+import { rec, alive, allGone } from './pid-identity.mjs';
 import { PKG, ROOT as LIVE, cleanEnv, mkEnv, readLedger, readPids, setTool } from './suite-run-g1-rows.mjs';
 
 const OLD_COMMIT = '925c893';
@@ -540,18 +541,10 @@ const conf = (e, name, text) => writeFileSync(join(lite(e), name, 'lite.conf'), 
 // ---- B-1: QUIT / USR1 / USR2 / ALRM -> interrupted; B-14: retention -----------------------------------------------
 const awithEnv = async (make, fn) => { const e = make(); try { return await fn(e); } finally { e.cleanup(); } };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-const alive = (p) => { try { process.kill(p, 0); return true; } catch (er) { return er.code !== 'ESRCH'; } };
-async function allGone(pids, ms) {
-    const t0 = Date.now();
-    for (;;) {
-        if (pids.every((p) => !alive(p))) return true;
-        if (Date.now() - t0 > ms) return false;
-        await pause(50);
-    }
-}
 const readF = (p) => (existsSync(p) ? readFileSync(p, 'utf8') : '');
 // async run of the runner (fake tool mode `grand`: logs its pid, starts `sleep 300 &`, logs that pid, waits; --timeout 60);
-// when both pids are logged, `sig` goes to the RUNNER pid only. waitGone: poll up to 5 s for both pids to vanish.
+// when both pids are logged, `sig` goes to the RUNNER pid only. waitGone: poll up to 5 s for both pids to vanish. A pid
+// is checked and killed as a record { pid, by } (./pid-identity.mjs): by = when this file saw it alive.
 // N1: processes whose command line holds this row's private fixture path (the old runner's watchdog fork, the fake tool) and
 // the `sleep` children of those; found by ps through capSync, killed BY PID only.
 // over = env overrides of this run; arm = a file made just before the signal is sent (row B1n's rm shim reads it).
@@ -564,6 +557,7 @@ function procsOf(e) {
     const sl = rows.filter((x) => !ids.has(x.pid) && ids.has(x.ppid) && /^sleep\s/.test(x.cmd));
     return [...mine, ...sl].map((x) => x.pid);
 }
+const recsOf = (e) => { const l = procsOf(e); const seen = Date.now(); return l.map((p) => rec(p, seen)); };   // seen = right after that ps
 async function noProcsOf(e, ms) {
     const t0 = Date.now();
     for (;;) {
@@ -588,13 +582,18 @@ async function sigRun(root, e, sig, what, waitGone, settle = 0, over = {}, arm =
         child.once('error', (error) => { ex = { status: null, signal: null, error }; res(ex); });
     });
     let pids = [];
+    let recs = [];   // their records: both processes are alive when both lines are read (the fake waits, its sleep runs 300 s)
     try {
         const t0 = Date.now();
         while (ex === null && pids.length < 2 && Date.now() - t0 < 30000) {
             try {
                 const led = readLedger(e);
                 const ps = readPids(e);
-                if (led !== null && led.length > 0 && ps.length > 0) pids = [led[0].pid, ps[0]];
+                if (led !== null && led.length > 0 && ps.length > 0) {
+                    const both = [led[0].pid, ps[0]]; const seen = Date.now();
+                    recs = both.map((p) => rec(p, seen));
+                    pids = both;
+                }
             } catch { /* a line still being written */ }
             if (pids.length < 2) await pause(20);
         }
@@ -614,15 +613,15 @@ async function sigRun(root, e, sig, what, waitGone, settle = 0, over = {}, arm =
         r.errLines = r.stderr.split('\n').filter((l, i, a) => !(i === a.length - 1 && l === ''));
         r.spawns = readLedger(e).length;
         r.pids = pids;
-        r.aliveAtExit = pids.map(alive);
+        r.aliveAtExit = recs.map((x) => alive(x));
         r.stillAlive = stillAlive;
-        r.gone = waitGone ? await allGone(pids, 5000) : null;
+        r.gone = waitGone ? await allGone(recs, 5000) : null;
         r.left = waitGone ? await noProcsOf(e, 5000) : procsOf(e);
         return r;
     } finally {
         if (child.exitCode === null && child.signalCode === null) { try { child.kill('SIGKILL'); } catch { /* gone */ } }
-        for (const p of [...pids, ...procsOf(e)]) { if (alive(p)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } } }   // logged pids + this fixture's own processes
-        await allGone(procsOf(e), 3000);
+        for (const x of [...recs, ...recsOf(e)]) { if (alive(x)) { try { process.kill(x.pid, 'SIGKILL'); } catch { /* gone */ } } }   // logged pids + this fixture's own processes
+        await allGone(recsOf(e), 3000);
     }
 }
 // probe (once): does the bash the rows start ignore an untrapped SIGQUIT (bash >= 5) or die by it (bash 3.2)?

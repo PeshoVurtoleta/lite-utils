@@ -15,7 +15,7 @@
 // Signal rows use async spawn only (law 8); every async child gets armCap + noTimeout first (law 1).
 //   ROW A1   (G-SIG-1) per tool x SIGTERM / SIGINT / SIGHUP, the driver run held 30 s: status 2, signal null; `<tool>: interrupted
 //            (SIG<X>)` exactly once over stdout + stderr; 0 `unexpected error`; exactly 1 `^VERDICT \S+$` line over both streams; the
-//            driver pid is dead (ESRCH) at tool exit; the tool exits within 10 s of the signal (ia: within its --timeout + 5 s,
+//            driver pid is dead (./pid-identity.mjs) at tool exit; the tool exits within 10 s of the signal (ia: within its --timeout + 5 s,
 //            IA-CI20) (overrun = named failure). ONE oracle
 //            function (a1Problems): empty live, non-empty on the old twin.
 //   ROW A1o  OLD twin 465881b per tool (dd ic bb ibd) x signal fails the A1 oracle (no signal trap). ad is not here: its wait is A1o2.
@@ -107,6 +107,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as spawnAsync } from 'node:child_process';
 import { capSync, armCap, armGroup, noTimeout, psGroup } from './spawn-cap.mjs';
+import { rec, fileBy, alive, gone, groupGone } from './pid-identity.mjs';
 import { mkdtempSync, readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync, existsSync, chmodSync, realpathSync, openSync, closeSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -295,7 +296,8 @@ function mkCase(t, { hold = 0, holdProbe = 0, catstdin = false, detach = false }
     c.args = (extra = []) => ['--node', c.node, ...extra, ...toolArgs(t, c.a, c.b)];
     return c;
 }
-function isDead(pid) { try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; } }
+// the pid a fake wrote to file f, as a record { pid, by } (./pid-identity.mjs): by = the write of f
+const pidRec = (f) => rec(Number(rd(f).trim()), fileBy(f));
 
 // async tool run: wait for the held driver run to start, send `sig` to the TOOL pid, wait for the tool's exit
 async function runTool({ root, t, c, args, sig, what, cap = 60000 }) {
@@ -309,26 +311,26 @@ async function runTool({ root, t, c, args, sig, what, cap = 60000 }) {
         child.once('exit', (status, signal) => { ex = { status, signal, t: Date.now() }; res(ex); });
         child.once('error', (error) => { ex = { status: null, signal: null, error, t: Date.now() }; res(ex); });
     });
-    let driverPid = null;
+    let driver = null;
     try {
         const t0 = Date.now();
         while (ex === null && !existsSync(c.pidf) && Date.now() - t0 < 30000) await sleep(20);
-        if (existsSync(c.pidf)) driverPid = Number(rd(c.pidf).trim());
+        if (existsSync(c.pidf)) driver = pidRec(c.pidf);
         let tSig = null;
-        if (ex === null && driverPid !== null) { tSig = Date.now(); process.kill(child.pid, `SIG${sig}`); }
+        if (ex === null && driver !== null) { tSig = Date.now(); process.kill(child.pid, `SIG${sig}`); }
         else if (ex === null) { process.kill(child.pid, 'SIGKILL'); }
         await exited;
         h.clear();
-        const dead = driverPid !== null ? isDead(driverPid) : null;
+        const dead = driver !== null ? !alive(driver) : null;
         // S26 G1A5: the tool's own group at its exit (before the finally's group kill)
         const psExit = c.detach ? psGroup(child.pid) : null;
         const r = { status: ex.status, signal: ex.signal, stdout: rd(c.so), stderr: rd(c.se), timedOut: h.timedOut, cap: h.cap, error: ex.error };
         noTimeout(r, what);
-        assert.ok(driverPid !== null && tSig !== null, `${what}: the held driver run never started (tool ended first or 30 s passed)\n${msg(r)}`);
-        return { ...r, driverPid, driverDead: dead, ms: ex.t - tSig, c, pgid: child.pid, psExit, args };
+        assert.ok(driver !== null && tSig !== null, `${what}: the held driver run never started (tool ended first or 30 s passed)\n${msg(r)}`);
+        return { ...r, driverPid: driver.pid, driverDead: dead, ms: ex.t - tSig, c, pgid: child.pid, psExit, args };
     } finally {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group gone */ }
-        if (driverPid !== null && !isDead(driverPid)) { try { process.kill(driverPid, 'SIGKILL'); } catch { /* gone */ } }   // a pid this run started
+        if (driver !== null && alive(driver)) { try { process.kill(driver.pid, 'SIGKILL'); } catch { /* gone */ } }   // a pid this run started
     }
 }
 
@@ -510,8 +512,8 @@ async function runSelfSig(root, t, c, args, what, cap = 45000, extra = {}) {   /
         return r;
     } finally {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group gone */ }
-        const pid = existsSync(c.pidf) ? Number(rd(c.pidf).trim()) : null;
-        if (pid !== null && !isDead(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }   // the fake this run started
+        const fake = existsSync(c.pidf) ? pidRec(c.pidf) : null;
+        if (fake !== null && alive(fake)) { try { process.kill(fake.pid, 'SIGKILL'); } catch { /* gone */ } }   // the fake this run started
     }
 }
 for (const sc of [SCEN[1], SCEN[3]]) {
@@ -841,12 +843,12 @@ test('MKSIG tooth ir: re-delivery of the noted signal dropped -> SIGTERM in the 
 // The held canary (the fake's first --trace-gc call) first starts `set -m; ( exec /bin/sleep 30 ) &`: a sleep
 // in its own process group, outside ia's SIG_PGID kill, holding the driver's fd 1 / 3 (the drain fifos) and
 // fd 2. Per run: the A1 oracle, TMPDIR [], the tool's own group (pgid = the tool pid) empty at its exit, the
-// holder alive at tool exit (a real holder), then SIGKILL by its recorded pid -> ESRCH within 2 s, its group
+// holder alive at tool exit (a real holder), then SIGKILL by its recorded pid -> gone within 2 s, its group
 // and the tool's group empty. 20 cycles x 3 signals (parallel per cycle). Every holder is killed by pid in the
 // row and again in an after() net (never a pattern kill).
-const DPIDS = new Set();
+const DPIDS = new Set();   // records { pid, by }
 after(() => {
-    for (const p of DPIDS) if (!isDead(p)) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
+    for (const d of DPIDS) if (alive(d)) { try { process.kill(d.pid, 'SIGKILL'); } catch { /* gone */ } }
     DPIDS.clear();
 });
 function dpidOf(c) {
@@ -854,8 +856,9 @@ function dpidOf(c) {
     if (!existsSync(f)) return null;
     const p = Number(rd(f).trim());
     if (!Number.isInteger(p) || p <= 1) return null;
-    DPIDS.add(p);
-    return p;
+    const d = rec(p, fileBy(f));
+    DPIDS.add(d);
+    return d;
 }
 // rows of a psGroup dump; -1 = no reading (fail closed)
 const groupRows = (text) => (typeof text !== 'string' || /^ps failed/.test(text) ? -1 : text.split('\n').length - 1);
@@ -870,15 +873,13 @@ async function a2iaRun(root, sig, what) {
         if (left.length !== 0) p.push(`TMPDIR holds ${JSON.stringify(left)}, want []`);
         if (groupRows(r.psExit) !== 0) p.push(`the tool's group ${r.pgid} at its exit, want empty:\n${r.psExit}`);
         if (dpid === null) p.push('no dpid: the detached holder never started');
-        else if (isDead(dpid)) p.push(`the detached holder ${dpid} was already dead at tool exit (not a real holder)`);
+        else if (!alive(dpid)) p.push(`the detached holder ${dpid.pid} was already dead at tool exit (not a real holder)`);
         else {
-            try { process.kill(dpid, 'SIGKILL'); } catch { /* raced */ }
-            const t0 = Date.now();
-            while (!isDead(dpid) && Date.now() - t0 < 2000) await sleep(20);
-            if (!isDead(dpid)) p.push(`the detached holder ${dpid} is alive 2 s after its SIGKILL`);
+            try { process.kill(dpid.pid, 'SIGKILL'); } catch { /* raced */ }
+            if (!(await gone(dpid, 2000))) p.push(`the detached holder ${dpid.pid} is alive 2 s after its SIGKILL`);
             else DPIDS.delete(dpid);
-            const g = psGroup(dpid);
-            if (groupRows(g) !== 0) p.push(`the holder's group ${dpid} after its SIGKILL, want empty:\n${g}`);
+            const g = psGroup(dpid.pid);
+            if (groupRows(g) !== 0) p.push(`the holder's group ${dpid.pid} after its SIGKILL, want empty:\n${g}`);
         }
         const g2 = psGroup(r.pgid);
         if (groupRows(g2) !== 0) p.push(`the tool's group ${r.pgid} after the holder's SIGKILL, want empty:\n${g2}`);
@@ -886,7 +887,7 @@ async function a2iaRun(root, sig, what) {
     } finally {
         if (dpid === null) dpid = dpidOf(c);
         // this run's holder
-        if (dpid !== null && !isDead(dpid)) { try { process.kill(dpid, 'SIGKILL'); } catch { /* gone */ } }
+        if (dpid !== null && alive(dpid)) { try { process.kill(dpid.pid, 'SIGKILL'); } catch { /* gone */ } }
     }
 }
 test('A2-ia-20 detached fd holder: 20 cycles x 3 signals, A1 oracle, TMPDIR [], groups empty, holder real, 20/20 clean',
@@ -1335,16 +1336,12 @@ async function psubRun(t, root, what) {   // -> capSync result (rethrows its nam
         let r = null, err = null;
         try { r = capSync(BASH5, [root], { encoding: 'utf8', env: cleanEnv({ TMPDIR: mk('psub-tmp'), PSUB_PIDF: pidf }), cwd: mk('psub-cwd'), stdio: ['ignore', 'pipe', 'pipe'], detached: true, killSignal: 'SIGKILL' }, 10000, what); }
         catch (e) { err = e; }
+        const end = Date.now();
         if (existsSync(pidf)) pid = Number(rd(pidf).trim());
         assert.ok(Number.isInteger(pid) && pid > 0, `${what}: the injected line never wrote its pid (${err ? err.message : msg(r)})`);
         if (r !== null) assert.equal(r.pid, pid, `${what}: the pid file names another process`);
-        const t0 = Date.now();
-        let gone = false;
-        while (!gone && Date.now() - t0 < 3000) {   // macOS: EPERM while the group holds only a zombie not yet reaped by launchd
-            try { process.kill(-pid, 0); } catch (e) { gone = e.code === 'ESRCH'; if (!gone && e.code !== 'EPERM') throw e; }
-            if (!gone) await sleep(20);
-        }
-        assert.ok(gone, `${what}: process group ${pid} still has members 3000 ms after the tool exited (the writer outlived bash)`);
+        // macOS: EPERM while the group holds only a zombie not yet reaped by launchd: not gone, polled again
+        assert.ok(await groupGone(rec(pid, end), 3000), `${what}: process group ${pid} still has members 3000 ms after the tool exited (the writer outlived bash)`);
         if (err) throw err;
         return r;
     } finally {
@@ -1390,14 +1387,6 @@ function wRoot(t, src) {
     writeFileSync(p, once(src, from, from.replace('\n  drv_wait', () => '\n  until [ -e "$W_PIDF" ]; do sleep 0.05; done; kill -TERM $$; drv_wait'), `${t} W injection`)); chmodSync(p, 0o755);
     return p;
 }
-async function groupGone(pgid, ms) {   // macOS: EPERM while the group holds only a zombie not yet reaped
-    const t0 = Date.now();
-    for (;;) {
-        try { process.kill(-pgid, 0); } catch (e) { if (e.code === 'ESRCH') return true; if (e.code !== 'EPERM') throw e; }
-        if (Date.now() - t0 >= ms) return false;
-        await sleep(20);
-    }
-}
 async function runW(t, root, what) {
     const c = mkCase(t, W_SITE[t][1]);
     const so = openSync(c.so, 'w'), se = openSync(c.se, 'w');
@@ -1411,18 +1400,18 @@ async function runW(t, root, what) {
         child.once('error', (error) => { ex = { status: null, signal: null, error, t: Date.now() }; res(); });
     });
     const h = armGroup(child, 20000, 'SIGTERM');
-    let driverPid = null;
+    let driver = null;
     try {
         await closed;
         h.clear();
-        if (existsSync(c.pidf)) driverPid = Number(rd(c.pidf).trim());
+        if (existsSync(c.pidf)) driver = pidRec(c.pidf);
         const r = { status: ex.status, signal: ex.signal, stdout: rd(c.so), stderr: rd(c.se), timedOut: h.timedOut, cap: h.cap, ps: h.ps, pgid: h.pgid, error: ex.error };
         noTimeout(r, what);
-        const gone = await groupGone(child.pid, 3000);
-        return { ...r, driverPid, driverDead: driverPid === null ? null : isDead(driverPid), gone, ms: ex.t - t0, c };
+        const noGroup = await groupGone(rec(child.pid, ex.t), 3000);   // ex.t = the 'close' event
+        return { ...r, driverPid: driver === null ? null : driver.pid, driverDead: driver === null ? null : !alive(driver), gone: noGroup, ms: ex.t - t0, c };
     } finally {
         try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group gone */ }
-        if (driverPid !== null && !isDead(driverPid)) { try { process.kill(driverPid, 'SIGKILL'); } catch { /* gone */ } }   // a pid this run started
+        if (driver !== null && alive(driver)) { try { process.kill(driver.pid, 'SIGKILL'); } catch { /* gone */ } }   // a pid this run started
     }
 }
 for (const t of NAMES) {

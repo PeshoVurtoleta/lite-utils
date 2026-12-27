@@ -18,8 +18,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { OK, TOOLS7, mkEnv, setTool, mkPair, std, run, readLedger, readPids, workLeft, gone }
+import { OK, TOOLS7, mkEnv, setTool, mkPair, std, run, readLedger, readPids, workLeft }
     from './suite-run-g1-rows.mjs';
+import { rec, fileBy, gone } from './pid-identity.mjs';
 
 function withEnv(fn) {
     return async () => {
@@ -209,9 +210,10 @@ for (const [label, mode] of [['grandchild sleeper', 'grand'], ['TERM-ignoring fa
         assert.equal(r.status, 2);
         assert.ok(r.wall < 6000, `wall ${r.wall} ms < 6000`);
         assert.ok(!NOISE.test(r.stderr), `stderr free of job notices: ${JSON.stringify(r.stderr)}`);
-        const pids = [...readPids(e), ...readLedger(e).map((l) => l.pid)];
-        assert.ok(pids.length >= 2, 'recorded the fake and its grandchild');
-        for (const p of pids) assert.ok(await gone(p), `pid ${p} is dead`);
+        const recs = [...readPids(e).map((p) => rec(p, fileBy(`${e.ledger}.pids`))),
+            ...readLedger(e).map((l) => rec(l.pid, fileBy(e.ledger)))];
+        assert.ok(recs.length >= 2, 'recorded the fake and its grandchild');
+        for (const x of recs) assert.ok(await gone(x, 2000), `pid ${x.pid} is dead`);
         assert.deepEqual(workLeft(e), [], 'WORK removed');
     }));
 }

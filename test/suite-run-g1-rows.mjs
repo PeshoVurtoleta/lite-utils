@@ -121,14 +121,3 @@ export const readPids = (e) => (existsSync(`${e.ledger}.pids`)
     ? readFileSync(`${e.ledger}.pids`, 'utf8').split('\n').filter((l) => l !== '').map(Number) : []);
 
 export const workLeft = (e) => readdirSync(e.rtmp).filter((n) => n.startsWith('suite-run.'));
-
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// true once kill(pid, 0) answers ESRCH, polling up to ~2 s (a reaped process leaves the table a moment after the kill)
-export async function gone(pid) {
-    for (let i = 0; i < 40; i++) {
-        try { process.kill(pid, 0); } catch (err) { return err.code === 'ESRCH'; }
-        await sleep(50);
-    }
-    return false;
-}

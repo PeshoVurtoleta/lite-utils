@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runCtxRow, checkLabel, expectOf, labelsOf, ROW_IDS, RF_IDS, FIX } from './bytecode-budget-context-rows.mjs';
+import { rec, fileBy, alive, gone } from './pid-identity.mjs';
 
 beforeEach(() => new Promise((r) => setImmediate(r)));   // as test/bytecode-budget.test.mjs:17
 
@@ -337,22 +338,19 @@ control('x3-v136: the capability on V8 13.6 refuses a diff run too (ctx_ready sk
 test('row cap: a run the cap ends leaves no process of its group (the sleep the root started is gone)', OPTS_SKIP,
     async () => {
         const dir = mkdtempSync(join(tmpdir(), 'bb-ctxg-'));
-        let pid = 0;
-        const alive = () => {
-            try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'ESRCH') return false; throw e; }
-        };
+        let pid = 0, own = null;   // own = the sleep as { pid, by }: a later owner of its number is not it
         try {
             const p = join(dir, 'root.sh');
             writeFileSync(p, '#!/bin/bash\nsleep 20 &\necho $! >"$0.pid"\nwait\n');
             let err;
             try { runCtxRow(p, 'rf1', 5000); } catch (e) { err = e; }
             if (existsSync(p + '.pid')) pid = Number(readFileSync(p + '.pid', 'utf8'));
+            if (pid > 1) own = rec(pid, fileBy(p + '.pid'));
             assert.match(String(err && err.message), /timed out after 5000 ms/);
             assert.ok(pid > 1, 'the planted root wrote no pid');
-            for (let i = 0; i < 60 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
-            assert.ok(!alive(), `the sleep (pid ${pid}) is still alive 3 s after the cap ended its root`);
+            assert.ok(await gone(own, 3000), `the sleep (pid ${pid}) is still alive 3 s after the cap ended its root`);
         } finally {
-            if (pid > 1 && alive()) process.kill(pid, 'SIGKILL');
+            if (own !== null && alive(own)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
             rmSync(dir, { recursive: true, force: true });
         }
     });

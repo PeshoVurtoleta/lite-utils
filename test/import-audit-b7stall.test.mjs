@@ -44,6 +44,7 @@ import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSyn
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
+import { rec, fileBy, alive } from './pid-identity.mjs';
 import { fd0GateSh, fd0Check } from './fd-kind.mjs';
 import * as M from './ia-mutants-lib.mjs';
 import * as H from './import-audit-rows.mjs';
@@ -134,9 +135,7 @@ function selftest(name, text) {
         if (m === null) throw new Error(`ledger ${ledger}: malformed line ${JSON.stringify(l)}`);
         return Number(m[1]);
     });
-    const left = pids.filter((p) => {
-        try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
-    });
+    const left = pids.filter((p) => alive(rec(p, fileBy(ledger))));
     return { status: r.status, stdout: String(r.stdout), wall, lines, pids, left, tmp: readdirSync(tmp),
         reads: H.nameReads(ledger) };
 }
@@ -292,9 +291,7 @@ function f1Selftest(name, text, n, shimFn = f1Shim) {
         if (m === null) throw new Error(`ledger ${ledger}: malformed line ${JSON.stringify(l)}`);
         return Number(m[1]);
     });
-    const left = pids.filter((p) => {
-        try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
-    });
+    const left = pids.filter((p) => alive(rec(p, fileBy(ledger))));
     const probes = existsSync(probe) ? readFileSync(probe, 'latin1').split('\n').filter((l) => l !== '') : [];
     return { status: r.status, stdout: String(r.stdout), stderr: String(r.stderr), wall, lines, left,
         tmp: readdirSync(tmp), probes, reads: H.nameReads(ledger) };

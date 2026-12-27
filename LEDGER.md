@@ -2678,6 +2678,22 @@ Q-P2S1-MMS22 (a). (e) Five twins (the report / reason lines) cannot flip an exit
 line and the byte equality of the rest instead. Evidence (local, untracked):
 `.handoff/research/post-1.0/neon-p2s1-verify/`, `.handoff/w1225/fixes-1224/p2s1/`.
 
+**#268 Test gates: "the pid is gone" was asked of a number, not of a process (fixed, test only).** 2026-12-27. Two full
+runs of 2026-12-26 on one macOS host were red by one row each: `test/import-audit-b7stall.test.mjs` "A4 twin" (ledger
+pid 37485) and the cleanup row of `test/spawn-cap.test.mjs` (pid 16905). In both the process had been collected before
+the check (CONFIRMED: the tool's wait, node's exit event); that another program held the number is INFERRED, its owner
+was not recorded. `kill(pid, 0)` says only that a number is in use; macOS wraps at 99999 and one full run moved about
+42,000 numbers in about 9 s. Fix: `test/pid-identity.mjs`, a record { number, time at which our process existed }; the
+present owner is a stranger only when it started > 2 s after that time (the slack of [H7-identity] in
+`test/import-audit-census.test.mjs`); an unreadable start reads alive. TRAP: the time must be early. A pid from a ledger
+takes the ledger's mtime; "now, after the run" keeps the false alarm, because the number can be taken again during the
+run. TRAP: a group is the other way round: its record is its END, since members are born after the leader. TRAP: `ps -o
+lstart=` prints in the locale and zone of the caller; pin LC_ALL=C and TZ=UTC0. Left: a number taken again before the
+last line of a ledger with several lines; an owner born within the 2 s; SIGKILLs that ask nothing first (list in
+SITES.md). Rule: a number in use proves nothing about whose process it is; ask for the start time. Tier: DETERMINISTIC.
+Evidence (local, untracked): `.handoff/w1227/pid-gone/` (SITES.md, evidence/PLANTS-FINAL.txt: 16 sites, a real leftover
+red on both files, a stranger red on the old file only).
+
 ---
 
 ## E. Process lessons

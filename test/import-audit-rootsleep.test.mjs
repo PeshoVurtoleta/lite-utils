@@ -10,8 +10,9 @@
 // join); exactly the 6 labels read FAIL with the A2' readings, nothing else turns red.
 // A5': the stub appends each detached descendant PID to IA_STUB_DETACH_LEDGER (a file beside, not inside, the run's
 // TMPDIR, which the root's EXIT trap empties). After each run the ledger holds exactly 4 PIDs (3 loop checks + the
-// plant) and every one is gone (kill 0 -> ESRCH); the private TMPDIR holds no entry. No host-wide process scan:
-// after() SIGKILLs only a ledger PID that ps still shows as a `/bin/sleep 5` process group leader.
+// plant) and every one is gone: its number is free, or its owner was born after the ledger's last line
+// (test/pid-identity.mjs); the private TMPDIR holds no entry. No host-wide process scan: after() SIGKILLs only a
+// ledger PID still ours by that rule that ps still shows as a `/bin/sleep 5` process group leader.
 // No real node spawn (C-HELP: --self-test dispatches before the node read): no refusal-leg skip. Every spawn goes
 // through capSync (C-S5), each capped at M.SELFTEST_CAP; the twin holds each descendant 5 s: about 30 s per twin run.
 import test, { after } from 'node:test';
@@ -21,6 +22,7 @@ import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSyn
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
+import { rec, fileBy, alive } from './pid-identity.mjs';
 import * as M from './ia-mutants-lib.mjs';
 import * as H from './import-audit-rows.mjs';
 
@@ -46,14 +48,13 @@ const TFLAG = '    printf \'1\\n\' > "$tflag" || true\n';
 const TFLAG_OLD = '    printf \'1\\n\' > "$tflag"\n';
 const HOLD = '/bin/sleep 5';
 const LEDGER_N = 4;
-const PIDS = new Set();   // every ledger PID of this file's runs: after() kills only those still HOLD group leaders
+// every ledger PID of this file's runs -> its { pid, by } record: after() kills only those still HOLD group leaders
+const PIDS = new Map();
 
 after(() => {
-    const alive = [...PIDS].filter((p) => {
-        try { process.kill(p, 0); return true; } catch { return false; }
-    });
-    if (alive.length > 0) {
-        const r = capSync('ps', ['-o', 'pid=,pgid=,args=', '-p', alive.join(',')], { encoding: 'utf8',
+    const left = [...PIDS.values()].filter((r) => alive(r)).map((r) => r.pid);
+    if (left.length > 0) {
+        const r = capSync('ps', ['-o', 'pid=,pgid=,args=', '-p', left.join(',')], { encoding: 'utf8',
             stdio: ['ignore', 'pipe', 'pipe'] }, 30000, 'ps of this file\'s ledger PIDs');
         for (const l of String(r.stdout).split('\n')) {
             const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
@@ -81,11 +82,9 @@ function selftest(name, text) {
     } finally {   // FILLER 373: a capSync throw (its cap) still hands the ledger's pids to after(); the throw stands
         pids = existsSync(ledger)
             ? readFileSync(ledger, 'latin1').split('\n').filter((l) => l !== '').map(Number) : [];
-        for (const p of pids) if (Number.isInteger(p) && p > 1) PIDS.add(p);
+        for (const p of pids) if (Number.isInteger(p) && p > 1) PIDS.set(p, rec(p, fileBy(ledger)));
     }
-    const left = pids.filter((p) => {
-        try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
-    });
+    const left = pids.filter((p) => !PIDS.has(p) || alive(PIDS.get(p)));   // no PID at all: red as before
     return { status: r.status, stdout: String(r.stdout), pids, left, tmp: readdirSync(join(dir, 'tmp')) };
 }
 

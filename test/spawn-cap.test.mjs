@@ -1,10 +1,12 @@
 // test/spawn-cap.test.mjs -- rows S1-S4 / SE / SE2 of test/spawn-cap.mjs and census row S5 (b40-b41 TIMEOUT-NAMED,
 // PLAN-timeout-named.md ASSERTIONS 1-5; SE2 = unit 306, ruling Q-306-ENOTCONN (a)).
 // ORACLE: fake children whose behaviour the row fixes (a hang, a SIGTERM trap that exits 3, a marker write, an instant
-// exit) and the caps given here, never a tool script. Every fake pid is recorded and must be gone (ESRCH) by the last
-// row; every temp dir is `scap-*` under os.tmpdir() and removed. S5 (b41 B5) reads the test/*.mjs texts: no raw cap is left.
+// exit) and the caps given here, never a tool script. Every fake pid is recorded as { pid, by } and must be gone by the
+// last row (its number free, or its owner born later: test/pid-identity.mjs); every temp dir is `scap-*` under
+// os.tmpdir() and removed. S5 (b41 B5) reads the test/*.mjs texts: no raw cap is left.
 // G1-G4 (b72 CI-HANG, PLAN-b72-cihang.md ASSERTIONS 1-3): the group-aware forms armGroup / capSync group:true / psGroup; every
-// process group they make is recorded and must answer kill(-pgid, 0) ESRCH, in its row and again in the cleanup row.
+// process group they make is recorded with its end and must be gone (kill(-pgid, 0) ESRCH, or only members born after
+// that end), in its row and again in the cleanup row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cp, { spawn, spawnSync } from 'node:child_process';
@@ -14,19 +16,14 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capSync, armCap, armGroup, psGroup, noTimeout, timeoutMsg } from './spawn-cap.mjs';
+import { rec, fileBy, alive, gone, groupGone } from './pid-identity.mjs';
 
 const DIRS = [];    // every scap- dir this file made
-const PIDS = [];    // every fake child pid this file started
+const PIDS = [];    // every fake child this file started, a record { pid, by }: by = right after its spawn, or its pid file's write
 function scapDir() { const d = mkdtempSync(join(tmpdir(), 'scap-')); DIRS.push(d); return d; }
 function rmDir(d) { rmSync(d, { recursive: true, force: true }); }
-function alive(pid) {
-    try { process.kill(pid, 0); return true; } catch (e) { if (e.code === 'ESRCH') return false; throw e; }
-}
-// a pid we killed may sit as a zombie (kill -0 answers for it) until its reaper runs: poll until it is gone
-async function gone(pid, tries = 250) {
-    for (let i = 0; i < tries && alive(pid); i++) await new Promise((r) => setTimeout(r, 20));
-    return !alive(pid);
-}
+// the record of a child just spawned, kept for the cleanup row
+function ours(c) { const o = rec(c.pid, Date.now()); PIDS.push(o); return o; }
 function caught(fn) {
     try { fn(); } catch (e) { return e; }
     return null;
@@ -34,7 +31,7 @@ function caught(fn) {
 // the async result shape a caller builds from 'close' (spawn-cap.mjs header)
 function runArmed(cmd, args, opts, cap, sig) {
     const c = spawn(cmd, args, opts);
-    PIDS.push(c.pid);
+    const own = ours(c);
     const h = sig === undefined ? armCap(c, cap) : armCap(c, cap, sig);
     let out = ''; let err = '';
     c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8');
@@ -42,13 +39,13 @@ function runArmed(cmd, args, opts, cap, sig) {
     const t0 = Date.now();
     const done = new Promise((res) => c.on('close', (status, signal) => {
         h.clear();
-        res({ status, signal, stdout: out, stderr: err, timedOut: h.timedOut, cap: h.cap, ms: Date.now() - t0, pid: c.pid });
+        res({ status, signal, stdout: out, stderr: err, timedOut: h.timedOut, cap: h.cap, ms: Date.now() - t0, pid: c.pid, own });
     }));
     return { c, h, done };
 }
 
 // S1 (ASSERTION 1): a hang under a 300 ms cap throws "<what> timed out after 300 ms (killed by SIGTERM)" well inside
-// 10 s, and the killed child is reaped (spawnSync waits for it): kill(pid, 0) -> ESRCH. Must-fail: capSync without its
+// 10 s, and the killed child is reaped (spawnSync waits for it): not alive. Must-fail: capSync without its
 // noTimeout call returns status null and throws nothing.
 test('S1 capSync: a hang under a 300 ms cap throws "hang-fake timed out after 300 ms (killed by SIGTERM)" in < 10000 ms; the fake pid is gone', () => {
     const d = scapDir();
@@ -67,8 +64,9 @@ test('S1 capSync: a hang under a 300 ms cap throws "hang-fake timed out after 30
         if (existsSync(P)) {
             const pid = Number(readFileSync(P, 'utf8').trim());
             assert.ok(Number.isInteger(pid) && pid > 1, `pid ${pid}`);
-            PIDS.push(pid);
-            assert.equal(alive(pid), false, `the fake ${pid} (exec sleep 30) must be reaped by spawnSync`);
+            const own = rec(pid, fileBy(P));
+            PIDS.push(own);
+            assert.equal(alive(own), false, `the fake ${pid} (exec sleep 30) must be reaped by spawnSync`);
         }
         // b41 B5 (b40 B0 review NIT: "the fake pid is gone" was checked only when P existed): UNCONDITIONAL -- no process on
         // the host shows d in its command line any more (bash before its exec, or the sleep after it; P written or not).
@@ -102,8 +100,9 @@ test('S1b capSync: a hang under a 300 ms cap with opts { killSignal: "SIGKILL" }
         if (existsSync(P)) {
             const pid = Number(readFileSync(P, 'utf8').trim());
             assert.ok(Number.isInteger(pid) && pid > 1, `pid ${pid}`);
-            PIDS.push(pid);
-            assert.equal(alive(pid), false, `the fake ${pid} must be reaped by spawnSync`);
+            const own = rec(pid, fileBy(P));
+            PIDS.push(own);
+            assert.equal(alive(own), false, `the fake ${pid} must be reaped by spawnSync`);
         }
     } finally { rmDir(d); }
 });
@@ -123,8 +122,9 @@ test('S2 capSync: a SIGTERM-trapping fake (exit 3) under a 300 ms cap -> "(exit 
         assert.doesNotMatch(e.message, /SIGTERM/);
         if (existsSync(Q)) {
             const bg = Number(readFileSync(Q, 'utf8').trim());
-            PIDS.push(bg);
-            assert.ok(await gone(bg), `the fake's background sleep ${bg} must be gone`);
+            const own = rec(bg, fileBy(Q));
+            PIDS.push(own);
+            assert.ok(await gone(own), `the fake's background sleep ${bg} must be gone`);
         }
     } finally { rmDir(d); }
     // pure: the null-signal form, the tail (last 8 stdout lines + stderr), the non-timeout '' and the default what
@@ -195,7 +195,7 @@ test('S4 armCap: a child that exited while a spawnSync blocked the loop past its
         assert.deepEqual([r.timedOut, r.status, r.signal, r.stdout], [false, 0, null, 'ok fast\n'], `${timeoutMsg(r, 'fast-fake')} ${r.stderr}`);
         assert.ok(r.ms >= cap, `the run saw ${r.ms} ms, its cap ${cap} ms was due`);
         noTimeout(r, 'fast-fake');
-        assert.ok(await gone(r.pid), `fast fake ${r.pid} gone`);
+        assert.ok(await gone(r.own), `fast fake ${r.pid} gone`);
     } finally { rmDir(d); }
 });
 test('S4 armCap: a sleep 30 child under armCap 200 -> noTimeout throws "timed out after 200 ms (killed by SIGTERM)"; sig SIGKILL -> "(killed by SIGKILL)"', async () => {
@@ -207,11 +207,11 @@ test('S4 armCap: a sleep 30 child under armCap 200 -> noTimeout throws "timed ou
         assert.ok(r.ms < 10000, `killed after ${r.ms} ms`);
         assert.throws(() => noTimeout(r, 'sleep-fake'), (e) => e instanceof assert.AssertionError
             && e.message.startsWith(`sleep-fake timed out after 200 ms (killed by ${want})\n--- stdout (last 8 lines):\nstarted\n`));
-        assert.ok(await gone(r.pid), `sleep fake ${r.pid} gone`);
+        assert.ok(await gone(r.own), `sleep fake ${r.pid} gone`);
     }
     // the guards: cap 0 / bad sig / not a child refused before anything is armed
     const c = spawn('bash', ['-c', 'exit 0'], { stdio: 'ignore' });
-    PIDS.push(c.pid);
+    ours(c);
     const closed = new Promise((res) => c.on('close', res));
     assert.throws(() => armCap(c, 0), /cap must be an integer ms/);
     assert.throws(() => armCap(c, 100, 'TERM'), /sig must be a signal name of os\.constants\.signals/);
@@ -229,7 +229,7 @@ test('S4 armCap: a sleep 30 child under armCap 200 -> noTimeout throws "timed ou
 // throw ERR_UNKNOWN_SIGNAL inside the timer with the child still running. The child is killed here, by its own pid.
 test('S4 armCap: sig "SIGFOO" on a live child throws before arming (no exit listener, no timer); the child is killed by pid', async () => {
     const c = spawn('bash', ['-c', 'exec sleep 30'], { stdio: 'ignore' });
-    PIDS.push(c.pid);
+    const own = ours(c);
     const closed = new Promise((res) => c.on('close', (status, signal) => res({ status, signal })));
     try {
         const before = c.listenerCount('exit');
@@ -239,7 +239,7 @@ test('S4 armCap: sig "SIGFOO" on a live child throws before arming (no exit list
         try { process.kill(c.pid, 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
     }
     assert.deepEqual(await closed, { status: null, signal: 'SIGTERM' }, 'killed by this row, not by a cap');
-    assert.ok(await gone(c.pid), `sleep fake ${c.pid} gone`);
+    assert.ok(await gone(own), `sleep fake ${c.pid} gone`);
 });
 
 // SE (b40 CI-EPIPE, ruling Q-EP1): a child that exits before reading its stdin makes spawnSync's stdin write hit EPIPE; 1 MiB
@@ -475,24 +475,20 @@ test(`S5 teeth: the test/*.mjs texts at ${S5_PIN} count exactly RE1 ${S5_PIN_N.R
 // HUP, a background sleep that holds the stdout / stderr pipes after its parent exited, a SIGTERM-ignoring foreground --
 // and the caps given here. The must-fail controls run IN the row, on the pre-b72 forms (armCap, capSync without group),
 // concurrently with the row where they are async; each control's group is SIGKILLed by the row afterwards.
-const GROUPS = [];  // every pgid a G row made
+const GROUPS = [];  // every group a G row made: { pgid, end }, end = its leader's 'close' / the return of its capSync
+const OPEN = Number.MAX_SAFE_INTEGER;   // no end yet (the leader is open): every live owner of the number reads as ours
+function newGroup(pgid, end = OPEN) { const g = { pgid, end }; GROUPS.push(g); return g; }
+const goneGroup = (g, ms) => groupGone(rec(g.pgid, g.end), ms);
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
-// only ESRCH is "gone": macOS answers EPERM for a group whose last member is a zombie not yet reaped by launchd (seen under
-// load after the orphan's SIGKILL), so EPERM reads as still there and is polled again
-function groupAlive(pgid) {
-    try { process.kill(-pgid, 0); return true; } catch (e) { if (e.code === 'ESRCH') return false; if (e.code === 'EPERM') return true; throw e; }
-}
-async function groupGone(pgid, tries = 250) {
-    for (let i = 0; i < tries && groupAlive(pgid); i++) await nap(20);
-    return !groupAlive(pgid);
-}
+// EPERM is not "gone": macOS answers it for a group whose last member is a zombie not yet reaped by launchd (seen under
+// load after the orphan's SIGKILL), so groupGone reads it as still there and polls again
 function killGroup(pgid) {
     try { process.kill(-pgid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
 }
 // a detached `bash -c src` under armGroup (how 'group') or the pre-b72 armCap (how 'cap'); r as the spawn-cap.mjs header says
 function runGroup(src, cap, how, env) {
     const c = spawn('bash', ['-c', src], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
-    PIDS.push(c.pid); GROUPS.push(c.pid);
+    const own = ours(c); const g = newGroup(c.pid);
     const h = how === 'group' ? armGroup(c, cap) : armCap(c, cap);
     let out = ''; let err = ''; let closed = false;
     c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8');
@@ -500,10 +496,11 @@ function runGroup(src, cap, how, env) {
     const t0 = Date.now();
     const done = new Promise((res) => c.on('close', (status, signal) => {
         closed = true;
+        g.end = Date.now();
         h.clear();
         res({ status, signal, stdout: out, stderr: err, timedOut: h.timedOut, cap: h.cap, ps: h.ps, pgid: h.pgid, ms: Date.now() - t0, pid: c.pid });
     }));
-    return { c, h, done, t0, closed: () => closed };
+    return { c, h, done, t0, own, g, closed: () => closed };
 }
 // the ps rows of a dump section whose pgid column is pgid and whose args end in `want`
 function psHits(msg, pgid, want) {
@@ -514,17 +511,17 @@ function psHits(msg, pgid, want) {
 // a must-fail control on armCap: at `at` ms after its spawn the run must still be open; then its group is killed and gone
 async function capControl(ctl, at, t) {
     await nap(Math.max(0, at - (Date.now() - ctl.t0)));
-    const seen = { closed: ctl.closed(), alive: alive(ctl.c.pid), timedOut: ctl.h.timedOut, ms: Date.now() - ctl.t0 };
+    const seen = { closed: ctl.closed(), alive: alive(ctl.own), timedOut: ctl.h.timedOut, ms: Date.now() - ctl.t0 };
     killGroup(ctl.c.pid);
     const r = await ctl.done;
     t.diagnostic(`control armCap pid ${ctl.c.pid}: at ${seen.ms} ms closed=${seen.closed} alive=${seen.alive} timedOut=${seen.timedOut}; closed by the row's SIGKILL at ${r.ms} ms`);
-    return { seen, r, gone: await groupGone(ctl.c.pid) };
+    return { seen, r, gone: await goneGroup(ctl.g) };
 }
 
 // G1 (ASSERTION 1): a group that ignores INT / TERM / HUP (bash waiting on a `sleep 30` that inherits the ignore) under
 // armGroup cap 2000: SIGTERM to the group at 2000 ms does nothing, the SIGKILL at + grace 5000 ends it -> 'close' within
 // 10000 ms; noTimeout throws "stuck-fake timed out after 2000 ms (killed by SIGKILL)" with a `--- ps (pgid N):` section
-// holding the `sleep 30` row of group N; afterwards kill(-N, 0) -> ESRCH. Must-fail (run here): armCap(c, 2000) on the same
+// holding the `sleep 30` row of group N; afterwards group N is gone. Must-fail (run here): armCap(c, 2000) on the same
 // fixture -> the child is alive and no 'close' came at 9000 ms (its SIGTERM is ignored and nothing escalates).
 test('G1 armGroup: an INT/TERM/HUP-ignoring group under cap 2000 closes < 10000 ms with a ps dump naming sleep 30; armCap control still open at 9000 ms', async (t) => {
     const d = scapDir();
@@ -544,7 +541,7 @@ test('G1 armGroup: an INT/TERM/HUP-ignoring group under cap 2000 closes < 10000 
         assert.match(e.message, /timed out after 2000 ms/);
         assert.match(e.message, /\n--- ps \(pgid \d+\):\n {0,8}PID +PPID +PGID /);
         assert.equal(psHits(e.message, r.pid, 'sleep 30').length, 1, `one sleep 30 row of group ${r.pid}:\n${e.message}`);
-        assert.ok(await groupGone(r.pid), `group ${r.pid} gone (kill(-pgid, 0) ESRCH)`);
+        assert.ok(await goneGroup(run.g), `group ${r.pid} gone (kill(-pgid, 0) ESRCH)`);
         // the control: alive and open at 9000 ms (red on the pre-b72 cap)
         assert.deepEqual([cr.seen.closed, cr.seen.alive], [false, true], `armCap control at ${cr.seen.ms} ms`);
         assert.ok(cr.seen.ms >= 9000, `control looked at ${cr.seen.ms} ms`);
@@ -568,7 +565,7 @@ test('G2 armGroup: a background sleep holding the pipes after exit 0 -> timedOut
     assert.ok(e instanceof assert.AssertionError);
     assert.equal(e.message.split('\n')[0], 'held-fake timed out after 1000 ms (exit status 0, no signal)');
     assert.equal(psHits(e.message, r.pid, 'sleep 30').length, 1, `one sleep 30 row of group ${r.pid}:\n${e.message}`);
-    assert.ok(await groupGone(r.pid), `group ${r.pid} gone`);
+    assert.ok(await goneGroup(run.g), `group ${r.pid} gone`);
     assert.deepEqual([cr.seen.timedOut, cr.seen.closed], [false, false], `armCap control at ${cr.seen.ms} ms`);
     assert.ok(cr.seen.ms >= 8000, `control looked at ${cr.seen.ms} ms`);
     assert.ok(cr.gone, `control group ${ctl.c.pid} gone`);
@@ -594,12 +591,12 @@ test('G2 armGroup law 8: a child that exited during a 1500 ms blocking spawnSync
         chmodSync(blk, 0o755);
         const cap = 50;
         const c = spawn('bash', [fast], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-        PIDS.push(c.pid); GROUPS.push(c.pid);
+        ours(c); const g = newGroup(c.pid);
         const h = armGroup(c, cap);
         let out = '';
         c.stdout.setEncoding('utf8'); c.stdout.on('data', (x) => { out += x; }); c.stderr.resume();
         const t0 = Date.now();
-        const done = new Promise((res) => c.on('close', (status, signal) => { h.clear(); res({ status, signal, timedOut: h.timedOut, ps: h.ps, ms: Date.now() - t0 }); }));
+        const done = new Promise((res) => c.on('close', (status, signal) => { g.end = Date.now(); h.clear(); res({ status, signal, timedOut: h.timedOut, ps: h.ps, ms: Date.now() - t0 }); }));
         const b = capSync('bash', [blk, mark, '1.5'], { encoding: 'utf8' }, 120000, 'blocker');
         const blocked = Date.now() - t0;
         assert.equal(b.status, 0, `blocker: 5 = ps -o stat= -p $$ does not work here, 3 = no marker in 60 s, 4 = the fake still runs ${b.stderr}`);
@@ -607,7 +604,7 @@ test('G2 armGroup law 8: a child that exited during a 1500 ms blocking spawnSync
         const r = await done;
         t.diagnostic(`law 8: loop blocked ${blocked} ms, closed at ${r.ms} ms timedOut=${r.timedOut}`);
         assert.deepEqual([r.timedOut, r.status, r.signal, r.ps, out], [false, 0, null, null, 'ok fast\n']);
-        assert.ok(await groupGone(c.pid), `group ${c.pid} gone`);
+        assert.ok(await goneGroup(g), `group ${c.pid} gone`);
     } finally { rmDir(d); }
 });
 
@@ -621,17 +618,17 @@ test('G3 capSync group:true: a TERM-ignoring sleep 6 under cap 1000 throws "(kil
     const args = ['-c', "trap '' TERM; sleep 6; :"];
     let t0 = Date.now();
     const e = caught(() => capSync('bash', args, { group: true }, 1000, 'g'));
-    const ms = Date.now() - t0;
+    const end = Date.now(); const ms = end - t0;
     t.diagnostic(`group:true threw after ${ms} ms`);
     assert.ok(e instanceof assert.AssertionError, `an assertion failure, got ${e && e.name}`);
     assert.match(e.message, /^g timed out after 1000 ms \(killed by SIGKILL\)\n/);
     const m = /\n--- ps \(pgid (\d+)\):\n/.exec(e.message);
     assert.ok(m, `a ps section:\n${e.message}`);
     const pgid = Number(m[1]);
-    PIDS.push(pgid); GROUPS.push(pgid);
+    PIDS.push(rec(pgid, end)); const g = newGroup(pgid, end);
     assert.equal(psHits(e.message, pgid, 'sleep 6').length, 1, `one sleep 6 row of group ${pgid}:\n${e.message}`);
     assert.ok(ms < 4000, `capSync group returned after ${ms} ms`);
-    assert.ok(await groupGone(pgid, 50), `group ${pgid} gone`);   // 50 x 20 ms: well before the fixture's own sleep 6 ends
+    assert.ok(await goneGroup(g, 1000), `group ${pgid} gone`);   // 1000 ms: well before the fixture's own sleep 6 ends
     // the control: no group -> SIGTERM ignored, the full 6 s
     t0 = Date.now();
     const ec = caught(() => capSync('bash', args, {}, 1000, 'g'));
@@ -662,16 +659,16 @@ test('G4 group guards: bad group / killSignal / detached / grace refused before 
         const [p0, g0] = off.stdout.trim().split(/\s+/).map(Number);
         assert.ok(p0 === off.pid && g0 !== p0, `group:false stays in node's group: ${off.stdout}`);
         const on = capSync('bash', pg, { group: true, encoding: 'utf8' }, 60000, 'grp-on');
+        newGroup(on.pid, Date.now());
         const [p1, g1] = on.stdout.trim().split(/\s+/).map(Number);
         assert.deepEqual([p1, g1, on.status, on.ps, on.timedOut], [on.pid, on.pid, 0, undefined, false], 'group:true leads its own group; no timeout, no dump');
-        GROUPS.push(on.pid);
         assert.equal(capSync('bash', ['-c', ': >"$M"'], { env, group: true, killSignal: 'SIGKILL', detached: true }, 60000, 'grp-ok').status, 0);
         assert.equal(existsSync(M), true, 'group:true with killSignal SIGKILL / detached true spawns');
     } finally { rmDir(d); }
     // armGroup guards, before any listener
     const c = spawn('bash', ['-c', 'exec sleep 30'], { detached: true, stdio: 'ignore' });
-    PIDS.push(c.pid); GROUPS.push(c.pid);
-    const closed = new Promise((res) => c.on('close', (status, signal) => res({ status, signal })));
+    const own = ours(c); const g = newGroup(c.pid);
+    const closed = new Promise((res) => c.on('close', (status, signal) => { g.end = Date.now(); res({ status, signal }); }));
     const before = [c.listenerCount('exit'), c.listenerCount('close')];
     assert.throws(() => armGroup(c, 0), /^TypeError: spawn-cap: armGroup: cap must be an integer ms/);
     assert.throws(() => armGroup(c, 100, 'TERM'), /^TypeError: spawn-cap: armGroup: sig must be a signal name of os\.constants\.signals, got TERM$/);
@@ -694,22 +691,22 @@ test('G4 group guards: bad group / killSignal / detached / grace refused before 
     hc.clear();
     assert.deepEqual([c.listenerCount('exit'), c.listenerCount('close')], before, 'clear() drops both listeners');
     await nap(50);
-    assert.deepEqual([hc.timedOut, hc.ps, alive(c.pid)], [false, null, true]);
+    assert.deepEqual([hc.timedOut, hc.ps, alive(own)], [false, null, true]);
     killGroup(c.pid);
     assert.deepEqual(await closed, { status: null, signal: 'SIGKILL' });
-    assert.ok(await groupGone(c.pid), `group ${c.pid} gone`);
+    assert.ok(await goneGroup(g), `group ${c.pid} gone`);
     const late = armGroup(c, 1);   // armed after the exit: arms nothing
     await nap(30);
     assert.deepEqual([late.timedOut, late.ps], [false, null]);
     late.clear();
     // not detached: kill(-pid) answers ESRCH -> the pid is SIGKILLed, h.ps says so
     const nd = spawn('bash', ['-c', 'exec sleep 30'], { stdio: 'ignore' });
-    PIDS.push(nd.pid);
+    const ndOwn = ours(nd);
     const ndh = armGroup(nd, 200, 'SIGTERM', 1000);
     const ndr = await new Promise((res) => nd.on('close', (status, signal) => { ndh.clear(); res({ status, signal }); }));
     assert.deepEqual([ndr.signal, ndh.timedOut], ['SIGKILL', true]);
     assert.match(ndh.ps, new RegExp(`^ *PID +PPID +PGID [^\\n]*\\n\\(no group: kill\\(-${nd.pid}, SIGTERM\\) ESRCH -- not spawned detached\\? killed pid ${nd.pid} by SIGKILL\\)$`), ndh.ps);
-    assert.ok(await gone(nd.pid), `not-detached fake ${nd.pid} gone`);
+    assert.ok(await gone(ndOwn), `not-detached fake ${nd.pid} gone`);
     // timeoutMsg: the ps section, labelled by r.pgid, else r.pid; none without r.ps
     const base = { timedOut: true, cap: 9, signal: 'SIGKILL', status: null, stdout: 'o\n', stderr: 'e\n' };
     assert.equal(timeoutMsg({ ...base, ps: 'HDR\nROW', pgid: 42, pid: 7 }, 'w'), 'w timed out after 9 ms (killed by SIGKILL)\n--- stdout (last 8 lines):\no\n--- stderr:\ne\n--- ps (pgid 42):\nHDR\nROW');
@@ -842,10 +839,10 @@ test(`S6 teeth: the five runners at ${S6_PIN} (before the b72 conversions) are r
 test('cleanup: every scap- dir this file made is removed, every fake pid is gone', async () => {
     for (const d of DIRS) assert.equal(existsSync(d), false, `left ${d}`);
     const left = [];
-    for (const pid of PIDS) if (!(await gone(pid))) left.push(pid);
+    for (const o of PIDS) if (!(await gone(o))) left.push(o.pid);
     assert.deepEqual(left, [], 'fake pids still alive');
     const groups = [];
-    for (const g of GROUPS) if (!(await groupGone(g))) groups.push(g);
+    for (const g of GROUPS) if (!(await goneGroup(g))) groups.push(g.pgid);
     assert.deepEqual(groups, [], 'process groups still alive (kill(-pgid, 0) not ESRCH)');
     const foreign = readdirSync(tmpdir()).filter((n) => n.startsWith('scap-'));
     if (foreign.length) console.log(`# note: scap- entries not made by this run (another run of this file?): ${foreign.join(' ')}`);

@@ -37,6 +37,7 @@ import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, chmodSync,
 import { join, isAbsolute } from 'node:path';
 import { tmpdir } from 'node:os';
 import { capSync } from './spawn-cap.mjs';
+import { rec, fileBy, alive } from './pid-identity.mjs';
 import { fdKindSh, fd0GateSh, fd0Check } from './fd-kind.mjs';
 import * as M from './ia-mutants-lib.mjs';
 import * as H from './import-audit-rows.mjs';
@@ -225,9 +226,7 @@ function audit(name, text, to, mode, match, names = {}) {
         if (m === null) throw new Error(`ledger ${ledger}: malformed line ${JSON.stringify(l)}`);
         return Number(m[1]);
     });
-    const left = pids.filter((p) => {
-        try { process.kill(p, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
-    });
+    const left = pids.filter((p) => alive(rec(p, fileBy(ledger))));
     const mruns = existsSync(srun) ? Number(readFileSync(srun, 'latin1').trim()) : 0;
     const hold = mode !== 'stall' ? null : { giveup: existsSync(giveup) ? readFileSync(giveup, 'latin1') : null,
         fired: existsSync(fired) ? readFileSync(fired, 'latin1').split('\n').filter((l) => l !== '') : [] };

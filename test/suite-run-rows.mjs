@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { capSync } from './spawn-cap.mjs';
+import { rec, fileBy, gone } from './pid-identity.mjs';
 
 export const PKG = dirname(dirname(fileURLToPath(import.meta.url)));
 export const DRAFT = join(PKG, 'test', 'fixtures', 'suite-run', 'draft.sh');
@@ -34,7 +35,6 @@ export const KEPT = ', baseline kept (no verdict)';
 // a conforming report: head, blank line, body, blank line, VERDICT line
 export const OK = (w, body = 'body line') => `head line\n\n${body}\n\nVERDICT ${w}\n`;
 export const sha8 = (buf) => createHash('sha256').update(buf).digest('hex').slice(0, 8);
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function cleanEnv(extra = {}) {
     const e = { ...process.env };
@@ -232,14 +232,8 @@ export function listing(p) {
     }).join('\n');
 }
 
-// true once kill(pid, 0) answers ESRCH, polling up to ~2 s (ledger pids only: no host-wide census)
-export async function gone(pid) {
-    for (let i = 0; i < 40; i++) {
-        try { process.kill(pid, 0); } catch (err) { return err.code === 'ESRCH'; }
-        await sleep(50);
-    }
-    return false;
-}
+// the bound of a "this ledger pid is gone" wait (./pid-identity.mjs; ledger pids only: no host-wide census)
+const GONE_MS = 2000;
 // a still-live ledger pid is ended by its PID (a row that failed must not leave a `sleep 30` behind)
 function reap(pids) {
     for (const p of pids) {
@@ -686,17 +680,20 @@ export function checkA3file(root) {
 export async function checkA5census(root) {
     const e = mkStaged();
     try {
+        const recs = [];   // one { pid, by } per ledger line, taken after ITS invocation: 20 lines share one last mtime
         for (let i = 1; i <= 20; i++) {
             const r = run(root, e, liveArgs(e, REF('r1', 'r2')), `suite-run A5 census #${i}`, MODENV);
             const x = exitP(r, 1, ` (invocation ${i} of 20)`);
             if (x !== null) return x;
+            for (const row of (readLedger(e) || []).slice(recs.length)) recs.push(rec(row.pid, fileBy(e.ledger)));
         }
         const rows = readLedger(e) || [];
         if (rows.length !== 20) return `${rows.length} spawns over 20 invocations, want 20`;
+        if (recs.length !== 20) return `${recs.length} of 20 fake pids recorded: a ledger line came after the last invocation`;
         const left = readdirSync(e.rtmp);
         if (left.length !== 0) return `${left.length} entries left in the runner's TMPDIR: ${left.join(' ')}`;
         if (lexists(STAGE(e))) return '<B>/p/stage is left after the runs';
-        for (const row of rows) if (!(await gone(row.pid))) return `the fake pid ${row.pid} is still alive`;
+        for (const c of recs) if (!(await gone(c, GONE_MS))) return `the fake pid ${c.pid} is still alive`;
         return null;
     } finally { e.cleanup(); }
 }
@@ -715,8 +712,9 @@ export async function checkA5capped(root) {
         if (rows.length !== 1 || kids.length !== 1) {
             return `${rows.length} fake spawns and ${kids.length} sleepers, want 1 and 1`;
         }
-        if (!(await gone(rows[0].pid))) return `the fake pid ${rows[0].pid} is still alive`;
-        if (!(await gone(kids[0]))) return `the sleeper pid ${kids[0]} is still alive`;
+        const fake = rec(rows[0].pid, fileBy(e.ledger)), kid = rec(kids[0], fileBy(`${e.ledger}.pids`));
+        if (!(await gone(fake, GONE_MS))) return `the fake pid ${fake.pid} is still alive`;
+        if (!(await gone(kid, GONE_MS))) return `the sleeper pid ${kid.pid} is still alive`;
         if (r.wall > 10000) return `the capped run took ${r.wall} ms, want <= 10000`;
         if (lexists(STAGE(e))) return '<B>/p/stage is left after the capped run';
         const left = readdirSync(e.rtmp);

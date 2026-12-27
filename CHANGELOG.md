@@ -65,6 +65,9 @@ again:
 - CI and the nightly run the test files on macOS in two halves, one job each (`node --test-shard`; a whole job took up to
   224 of its 240 minutes). ubuntu is unchanged. New `test/ci-parts.test.mjs` (8) fails when a part has no job;
   `test/nightly-verdict.test.mjs` +1. LEDGER #267.
+- A process number that macOS gave to another program no longer reads "still alive" (two false alarms in full local runs
+  on 2026-12-26). The checks ask for the start time too: new `test/pid-identity.mjs`, `test/pid-identity.test.mjs` (35);
+  ten existing test files changed, their test counts did not. LEDGER #268.
 
 ## [1.8.0] - 2026-12-25
 
