@@ -39,7 +39,7 @@ driver-pair tools (`heap-count-diff` and `ir-diff` are not among them)
 over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
-Install (version 1.8.0), three ways:
+Install (version 1.9.0), three ways:
 
 ```bash
 # 1. from the npm registry
@@ -1222,12 +1222,10 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
 
 ## Testing
 
-`npm test` runs 8560 tests (node:test), 8461 pass / 0 fail / 99 skip in one local run (2026-12-24 UTC, node v26.8.2,
-macOS arm64, /bin/bash 3.2.57, 3078 s, load1 2.10 at start; the 1.8.0 release gate, tree cbfc0e8 + the `--ablate` docs +
-the 1.8.0 release-step files as they stood before this count paragraph, the CHANGELOG release-gate bullet, LEDGER #263,
-the move of the release date to 2026-12-25, the `inlining-budget-diff` name bullet of Known limits (here, in llms.txt
-and in CHANGELOG) and the 600 s limit of `test/icsd-names-live.test.mjs`; a measurement, not a guarantee; the run before
-it on the same files had one failure, LEDGER #263).
+`npm test` runs 9326 tests (node:test), 9227 pass / 0 fail / 99 skip in one local run (2026-12-27 UTC, node v26.8.2,
+macOS arm64, /bin/bash 3.2.57, 4276 s, load1 2.33 at start; the 1.9.0 release gate, tree d29aa93 + the seven 1.9.0
+commits as they stood before this count paragraph, the CHANGELOG release-gate bullet and the move of the release date; a
+measurement, not a guarantee).
 
 Test files of code-size-diff (new in 1.3.0; counted in the total above):
 
@@ -1316,7 +1314,7 @@ Test files of the function-name fixes (new in 1.8.0; repo-only; counted in the t
   function names that hold the asked name or V8's own row text. `test/icsd-names-live.test.mjs` (180): the same on real
   nodes.
 - `test/shape-diff-names.test.mjs` (154) and `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as
-  canned rows and on real nodes. `test/ibd-names.test.mjs` (187): canned lines, mutants of the check and live rows.
+  canned rows and on real nodes. `test/ibd-names.test.mjs` (197): canned lines, mutants of the check and live rows.
 
 Test files of heap-count-diff (new in 1.8.0 with the tool; repo-only; counted in the total above):
 
@@ -1328,7 +1326,7 @@ Test files of heap-count-diff (new in 1.8.0 with the tool; repo-only; counted in
 - `test/heap-count-diff-docs.test.mjs` (15): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
   detected block, compared whole.
 
-Test files of ir-diff (new after 1.8.0, with the tool; repo-only; not yet in the total above):
+Test files of ir-diff (new in 1.9.0 with the tool; repo-only; counted in the total above):
 
 - `test/ir-diff-cli.test.mjs` (242): every refusal of the option section, the `--out` refusals, the `--v8-flags`
   allowlist rows, the accept rows (spawn budget), forged and torn output, on a fake node. DETERMINISTIC.
@@ -1337,6 +1335,15 @@ Test files of ir-diff (new after 1.8.0, with the tool; repo-only; not yet in the
   forged graph. DETERMINISTIC.
 - `test/ir-diff-docs.test.mjs` (20): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not detected
   block, compared whole.
+
+Other test files new in 1.9.0 (repo-only; counted in the total above):
+
+- `test/ibd-token.test.mjs` (61) and `test/ibd-blank.test.mjs` (65): inlining-budget-diff and function names that hold V8's
+  own endings, or blanks, TABs and CRs at an end: live rows on several node versions and rows on a fake node.
+- `test/pid-identity.test.mjs` (35): the helper `test/pid-identity.mjs` (is a process still ours: its number plus its
+  start time), which nine test files use in place of the number alone.
+- `test/nightly-verdict.test.mjs` (74) and `test/ci-parts.test.mjs` (8): the verdict job of the nightly workflow, and that
+  every test file is in exactly one part of the split macOS jobs.
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
@@ -1450,6 +1457,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
   hold a comma (`code-size-diff`: a TAB too) (LEDGER #261). `ir-diff` reads `NO-VERDICT` for both kinds of name, in
   any function the process compiles (`-h`).
+- `ic-diff` 1.9.0: an IC line logged inside dead code of the asked function counts for it when V8 later moves code out of
+  it that the log had not named: a possible wrong `SAME`, seen only on a hand-made log (LEDGER #271).
 - `inlining-budget-diff` on V8 15.6 (node 27 alpha): V8 pads the name in a Maglev INLINE / SKIP line with blanks, so a
   function named `a ` (a blank at the end) prints there as `a`. With `--fn a` the run reads `NO-VERDICT` when another
   line of it prints `a ` whole, and as `a` when none does. Rename that function. `-h` lists the other names that cannot

@@ -18,7 +18,7 @@ This is not a JS library: no JS API is supported (alloc-per-op.mjs's exports ser
 
 ## Status
 
-Version 1.8.0 (2026-12-25), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
+Version 1.9.0 (2026-12-28), on npm as @zakkster/lite-utils (1.0.0, 2026-11-12, was the first release).
 
 Install (instructions; pick one):
 
@@ -819,6 +819,8 @@ above) and only the ic-diff one has an id.
   inlining-budget-diff (not with `--concurrent`) and shape-diff refuse such names, with the limits `-h` names (#251,
   #253, #258, #259); ic-diff and code-size-diff refuse them too, and names with a comma (code-size-diff: a TAB too)
   (#261); ir-diff reads NO-VERDICT for both kinds of name, in any function the process compiles.
+- `ic-diff` 1.9.0: an IC line logged inside dead code of the asked function counts for it when V8 later moves code out of
+  it that the log had not named: a possible wrong `SAME`, seen only on a hand-made log (#271).
 - `inlining-budget-diff` names, V8 15.6: the name column of a Maglev INLINE / SKIP line is padded with blanks, so `a `
   (a blank at the end) prints as `a`; with `--fn a` that is NO-VERDICT when another line of the run prints `a ` whole,
   else it reads as `a`. `-h` lists the other names that cannot be told apart.

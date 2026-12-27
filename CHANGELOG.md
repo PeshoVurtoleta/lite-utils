@@ -3,7 +3,12 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [1.9.0] - 2026-12-28
+
+Minor: ir-diff, a new tool (the operations that cost in the TurboFan code of one function, before against after). Three
+tools read some runs differently from 1.8.0: inlining-budget-diff no longer reads `a>b`, `a@b` or ` a` as `a`;
+alloc-per-op no longer says FAIL for one small jump of the heap reading; ic-diff no longer gives up when V8 moves code
+that it is still creating. No exit-code meaning changed.
 
 inlining-budget-diff could judge the wrong function. Every release up to 1.8.0 can read a function named `a>b`, `a@b`
 or `a (sfi`, or one with a TAB after the `a`, or with a blank in front of it (Maglev), as `--fn a` (measured on 1.8.0;
@@ -84,6 +89,10 @@ This also covers a real burst of that size when it hits only one window. If your
 - ir-diff (LEDGER #233): two functions of one name of which TurboFan compiles only one; what an OSR compile holds; a
   driver that forges both the trace and the code log; what Turbolev would emit; two callees whose names differ only in
   bytes outside `[A-Za-z0-9_$.]`. `-h` has the full text.
+- ic-diff: when V8 moves code from an address where no code in the log starts, and that address lies inside dead code of
+  the asked function, an IC line read there before the move counts for that function. That can give a wrong `SAME`; seen
+  only on a hand-made log (0 of 17 such moves in 14 recorded logs). 1.8.0 refused every such log. A later release will
+  refuse it (LEDGER #271).
 
 ### Tests
 
@@ -115,6 +124,10 @@ This also covers a real burst of that size when it hits only one window. If your
 - ic-diff: 8 self-test rows (MV1-MV8) and one changed row for moved code, 19 new one-line mutants, and a recorded node
   26.8.2 log cut to the lines that matter (`test/fixtures/ic-diff/node-26.8.2-move/`): NO-VERDICT on 1.8.0's tool,
   SAME or DIFF now, and still NO-VERDICT when an IC line points into the unknown code.
+- One local full `npm test` at d29aa93 + the seven 1.9.0 commits as they stood before the README count paragraph, this
+  bullet and the move of the release date (the release gate, 2026-12-27 20:43-21:54 UTC,
+  node v26.8.2, macOS arm64, bash 3.2.57, 4276 s, load1 2.33 at start): 9326 tests, 9227 pass / 0 fail / 99 skip.
+  From the 8560 of the 1.8.0 gate to 9326 is +766. A measurement, not a guarantee.
 
 ## [1.8.0] - 2026-12-25
 

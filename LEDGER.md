@@ -383,7 +383,7 @@ Evidence (local, untracked): `.handoff/hcd/g3/snap-u1b/U1-ab-*.log`.
 
 **#233 ir-diff (L8 research, r-l8): printed `Call [Code:Allocate]` is blind to folded additions; the operand-resolved
 size key wins; `--redirect-code-traces-to` is no forge-free route (research; PROPOSAL RULED 8 / 8 (a); built: the
-ir-diff minor, [Unreleased] after 1.8.0).**
+ir-diff minor, shipped in 1.9.0).**
 Nodes: v22.23.5, v24.22.3, v26.3.1, v26.8.2, v26.13.1, v27.0.0-alpha.0.1.0 arm64, plus Rosetta x64. Every number is a
 COUNT from untimed runs, REPORTED. (a) Allocation (F5): 0 bare Allocate ops in the final IR (G1 re-confirmed, 108
 units); the fast path is inline and `Call [Code:Allocate]` is the slow-path call, ONE per folded group (1, 2 or 3
@@ -2769,6 +2769,24 @@ last line of a ledger with several lines; an owner born within the 2 s; SIGKILLs
 SITES.md). Rule: a number in use proves nothing about whose process it is; ask for the start time. Tier: DETERMINISTIC.
 Evidence (local, untracked): `.handoff/w1227/pid-gone/` (SITES.md, evidence/PLANTS-FINAL.txt: 16 sites, a real leftover
 red on both files, a stranger red on the old file only).
+
+**#272 ir-diff tests: three TRAPS met while the fixtures and rows were written.** 2026-12-24 / 25, one darwin-arm64
+host, codes and text only. (a) V8 prints non-ASCII glyphs of its own: the `DidntThrow(...)[...]` line of a Turboshaft
+graph carries domino characters (136 such lines in the recorded corpus), so a check "the fixture is ASCII" goes red on
+correct data; the check now names that one line shape and counts everything else. (b) A root with a self-test quotes its
+own tool text, so a mutant anchor can match twice in the file: cut self_test() out first, then count the anchor in the
+rest and demand exactly one match. (c) A run whose log folder did not exist reported exit 0 and left no log: the inner
+script ended on an `echo`, not on the tests' exit code. A gate is read from its logs, and a missing log is a failed
+gate. Evidence: `.handoff/w1225/ird-g2a/evidence/{b0,b1,b2}/`.
+
+**#273 ir-diff mock cases: two expects written before the first run were wrong or weak (test-design trap; no tool
+defect).** 2026-12-26, one darwin-arm64 host, codes and text only. The 16 cases were frozen by checksum before any run.
+(a) limit-same-name expected the reason "2 units of 'target'", a later check in the script; the tool prints "the trace
+holds 2 Begin and 2 Finished line(s)", the text its own self-test pins. The verdict was right on five nodes. (b)
+wb-smi-vs-wb-obj expected only `StoreWB`: a tool copy that dropped the barrier kind, and one that counted stores without
+a barrier, still passed; the review found it. Rule: for each expect name the check that runs FIRST for that input, and
+run one mutant per word of the claim, not one per case. Evidence:
+`.handoff/w1226/ird-rest/evidence/g3a/INTAKE-AMENDMENT.md`, `reviews/REVIEW-b5-g3a-r1.md`.
 
 ---
 

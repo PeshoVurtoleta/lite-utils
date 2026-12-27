@@ -66,8 +66,11 @@ this line and publishes npm 1.8.0): the heap-count-diff minor (LEDGER #232), wit
 inlining-budget-diff, ic-diff and code-size-diff (LEDGER #258, #259, #261) and `allocation-diff --ablate` (L3 G1,
 LEDGER #260). The order "L12, then L9", then heap-count-diff is the maintainer's (2026-12-10; it amended
 Q-HCD-SLOT (a)).
-Next, with no release slot ruled: L11 --d8 (G0 + G1 plans APPROVED 2026-12-11,
-.handoff/plan-l8-l3-l11/) and L3 G2, `deopt-diff --ablate` (.handoff/w1225/l3-g2-plan). The guard fix F-H1
+1.9.0 RELEASED 2026-12-28 (release step prepared by lu-main-2; the maintainer tags v1.9.0 on the commit that carries
+this line and publishes npm 1.9.0): the ir-diff minor (L8, LEDGER #233), with the name fixes of inlining-budget-diff
+(LEDGER #265, #270), the lone-window rule of alloc-per-op (#269) and the moved-code fix of ic-diff (#271).
+Next, in the maintainer's order: L3 G2, `deopt-diff --ablate` (built and reviewed, .handoff/w1226/dd-ablate), then L11
+--d8 (.handoff/w1227/d8-g1), then L10 feedback-diff. The guard fix F-H1
 is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
 CI tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich
 research, Q-FH1-H2 (b), is DONE; its S1-DELTA fix shipped in 1.5.2); H3d open (Q-FH1-B100 (b)). See LEDGER #138 (h).
@@ -468,7 +471,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   -INLONLY / -FLAGS / -LIVENESS / -SLOT); claims review APPROVED r3; Q-L3-SLOT's condition (L8 ruled) is met (L8 RULED
   2026-12-10); G0 + G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l3-v3.md); LEDGER #235.
   DONE, shipped in 1.8.0: G1 `allocation-diff --ablate` (#260) and its half of G4 (README, llms.txt, 5 mocks cases).
-  NEXT: G2 deopt-diff --ablate (planned, .handoff/w1225/l3-g2-plan), then G3a / G3b (command-line rows on a fake node;
+  NEXT: G2 deopt-diff --ablate (built and reviewed, .handoff/w1226/dd-ablate), then G3a / G3b (command-line rows on a fake node;
   live rows, x64 capture), then the deopt-diff half of G4. Until G3b no test compares --ablate with a real node; the
   mocks cases do, outside `npm test`.
 - L4 optimized-code size diff: machine-code size per function per tier from `--log-code` records;
@@ -561,8 +564,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l8-v3.md); its TASK 0 = Q-L8-WARMUP natives-free
   dispatch check (fold note: natives-free dispatch and --no-concurrent-recompilation, 6 nodes, K=10; reopens WARMUP if
   it drifts or reads 0 units); optional real-code rung first (r-l8 NEXT (1)); LEDGER #233.
-  STATUS 2026-12-26: built and tested, shipped in [Unreleased] after 1.8.0 (the ir-diff minor; /release names the
-  version).
+  STATUS: built and tested 2026-12-26, shipped in 1.9.0.
 - L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) was a documented "Not
   detected" of deopt-diff. A deopt-diff minor / patch item after 1.2.1: probe its grammar on 22-27, attribute it to the
   target, A/A, must-fail.
