@@ -1,0 +1,48 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "the same call of two different never-inlined helpers (helper-natives: the % line is only for the helpers)",
+  "kind": "change",
+  "claim": "ir-diff -h: JSCall [..] target=F names the called JS function; another callee is another key -> DIFF; a driver with %-natives needs --allow-natives-syntax in --v8-flags",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--v8-flags",
+    "--allow-natives-syntax",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "  target: DIFF -- the key multiset differs"
+      ],
+      [
+        "after=0",
+        "JSCall",
+        "target=ha"
+      ],
+      [
+        "before=0",
+        "JSCall",
+        "target=hb"
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

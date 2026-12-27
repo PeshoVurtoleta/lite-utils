@@ -1,9 +1,9 @@
 # @zakkster/lite-utils
 
-> Eleven standalone CLIs for V8 diagnostics: seven of them bash tools that compare two JS builds through V8's own
+> Twelve standalone CLIs for V8 diagnostics: eight of them bash tools that compare two JS builds through V8's own
 > traces -- bytecode length, deopts, inline caches, inlining decisions, young-GC counts, object shapes, compiled code
-> size -- one bash tool that audits what importing a module does to the process, one bash tool that compares the
-> live object counts two drivers hold at exit, one node tool that measures
+> size, the costly operations of the optimized graph -- one bash tool that audits what importing a module does to the
+> process, one bash tool that compares the live object counts two drivers hold at exit, one node tool that measures
 > steady-state on-heap bytes per op, and one bash runner (`suite-run`) that runs the seven driver-pair tools over every
 > pair a package declares and keeps each report as a baseline. Every verdict fails closed.
 
@@ -20,21 +20,22 @@
 
 You changed a hot function. Did its bytecode grow? Did it start to deopt? Did an inline cache go megamorphic? Did
 TurboFan stop inlining a callee? Did it start to trigger young-generation GCs? Did an object's shape or elements kind start to change? Did its compiled machine code grow?
+Did its optimized code gain an allocation, a call or a write barrier?
 Does it still hold more objects when it ends? Each of these is a question V8 will
 answer in its own trace output (for live objects:
 in a heap snapshot), but reading two traces by eye does not scale and a flaky comparison is worse than none.
 
-`lite-utils` is ten self-contained command-line tools, one per question: nine bash scripts and one node script
-(`alloc-per-op`, described in its own section). Seven of the bash tools run your driver file on ONE node binary, under
+`lite-utils` is eleven self-contained command-line tools, one per question: ten bash scripts and one node script
+(`alloc-per-op`, described in its own section). Eight of the bash tools run your driver file on ONE node binary, under
 V8 trace flags, reduce the trace to a normalized multiset, compare it between two builds, and end with a `VERDICT`
 line and an exit code. One more bash tool, `import-audit`, audits ONE module instead (CLEAN / DIRTY / NO-VERDICT).
 Another, `heap-count-diff`, runs two drivers and compares the live objects per constructor at exit, read from a heap
 snapshot (SAME / DIFF / NO-VERDICT).
 Anything a tool cannot establish is `NO-VERDICT` (exit 2), never a guess.
 
-An eleventh command, `suite-run`,
+A twelfth command, `suite-run`,
 is a runner and not a tool (its own section): it decides nothing itself. It runs the seven
-driver-pair tools (`heap-count-diff` is not one of them)
+driver-pair tools (`heap-count-diff` and `ir-diff` are not among them)
 over every before / after pair a package keeps under `bench/lite/`, stores each tool's report body as
 that package's baseline, prints what moved, and exits with the worst per-run status.
 
@@ -54,9 +55,9 @@ cp node_modules/@zakkster/lite-utils/bytecode-budget.sh tools/ && bash tools/byt
 (Way 3 copies one tool. The runner `suite-run.sh` copied alone finds no tools: it needs the scripts of the tools its
 pairs name (at most the seven driver-pair tools) in its own directory, or `--tools DIR`.)
 
-After an npm install the eleven commands are `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`,
-`deopt-diff`, `heap-count-diff`, `ic-diff`, `import-audit`, `inlining-budget-diff`, `shape-diff` and `suite-run`, run as
-`./node_modules/.bin/<name>` or `npx <name>`.
+After an npm install the twelve commands are `allocation-diff`, `alloc-per-op`, `bytecode-budget`, `code-size-diff`,
+`deopt-diff`, `heap-count-diff`, `ic-diff`, `import-audit`, `inlining-budget-diff`, `ir-diff`, `shape-diff` and
+`suite-run`, run as `./node_modules/.bin/<name>` or `npx <name>`.
 
 Quick-start: report the bytecode length of one function. Save this as `driver.mjs`:
 
@@ -106,6 +107,7 @@ Step-by-step recipes, from one line per tool to a measuring program for a whole 
 - [code-size-diff](#code-size-diff)
 - [import-audit](#import-audit)
 - [heap-count-diff](#heap-count-diff)
+- [ir-diff](#ir-diff)
 - [alloc-per-op](#alloc-per-op)
 - [suite-run](#suite-run)
 - [CLI reference](#cli-reference)
@@ -147,6 +149,7 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 | `code-size-diff` | How many bytes of native code did V8 compile for these functions, per tier, before vs after? | diff (default), `--report`, `--self-test` | SAME / DIFF / NO-VERDICT; OK / NO-VERDICT (report) | fixtures and `--self-test` DETERMINISTIC; live lanes EXACT (DETERMINISTIC) on the repro-table nodes; a verdict on a user driver STATISTICAL; sizes REPORTED |
 | `import-audit` | What does importing this one module do to the process: globals, prototypes, handles, listeners, env? | one module, `--self-test` | CLEAN / DIRTY / NO-VERDICT | verdict DETERMINISTIC; young GCs REPORTED only |
 | `heap-count-diff` | How many live objects per constructor does each driver still hold at exit, before vs after? | two drivers, `--self-test` | SAME / DIFF / NO-VERDICT | script logic DETERMINISTIC; a verdict on a user driver STATISTICAL, REPORTED only |
+| `ir-diff` | Which allocations, calls, deopt checks and write barriers does the TurboFan code of this function hold, before vs after? | diff (default), `--report`, `--self-test` | SAME / DIFF / NO-VERDICT; OK / NO-VERDICT (report) | DETERMINISTIC |
 | `alloc-per-op` | How many on-heap bytes does one op of this lane allocate, steady state? | table, gate (`--max`), A/B (`--tol`), `--self-test` | PASS / FAIL; SAME / DIFF; NO VERDICT | `--self-test` DETERMINISTIC; a verdict on a user lane STATISTICAL |
 | `suite-run` (a runner, not a tool) | What moved across every before / after pair a package declares, per tool, against the stored baseline? | two-driver and staged pairs, `--self-test` | SAME / DIFF / NO-VERDICT (the worst of its runs) | runner logic DETERMINISTIC; a verdict on a real pair STATISTICAL, REPORTED only |
 
@@ -154,9 +157,9 @@ The tiers are the suite's verification tiers. DETERMINISTIC: the result does not
 `npm test`. STATISTICAL: the result follows tier-up and GC timing, so a comparison on your driver is never gated here
 and should be run on a quiet host. REPORTED: a table the tool prints, a measurement and not a law.
 
-Every run of the nine bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
-WITHIN / REPORTED / ZERO / OK (code-size-diff report) / CLEAN (import-audit), 1 = DIFF / OVER / NONZERO / DIRTY
-(import-audit), 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
+Every run of the ten bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
+WITHIN / REPORTED / ZERO / OK (code-size-diff and ir-diff report) / CLEAN (import-audit), 1 = DIFF / OVER / NONZERO /
+DIRTY (import-audit), 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
 verdict words and exit codes (its section below). The runner `suite-run` ends its stdout with `VERDICT SAME`,
 `VERDICT DIFF` or `VERDICT NO-VERDICT`, and exits 0 / 1 / 2 with the highest status of its runs; a refusal writes
 `VERDICT NO-VERDICT` to stderr and exits 2 (its section below).
@@ -728,6 +731,73 @@ heap-count-diff.sh -h | --help
 
 ---
 
+## ir-diff
+
+The operations that cost, in the TurboFan code of ONE named function, `BEFORE` vs `AFTER`, on one node binary:
+allocations, calls, deopt checks and write barriers, read from the last Turboshaft graph before instruction selection.
+
+```bash
+ir-diff.sh [opts] --fn NAME BEFORE AFTER      # diff (default)
+ir-diff.sh [opts] --report --fn NAME DRIVER   # report
+ir-diff.sh --self-test
+ir-diff.sh -h | --help
+```
+
+- **Options.** `--fn NAME` is required: one identifier (letters, digits, `_` and `$`; no digit first). `--runs N` is
+  runs per side, 2..20 (default 3); run 1 vs runs 2..N is the null control. `--node BIN`, `--v8-flags STR` (a runtime
+  allowlist) and `--out DIR` are in [CLI reference](#cli-reference); `ir-diff.sh -h` has the full text.
+- **Exit.** 0 `SAME` (or `OK` with `--report`), 1 `DIFF`, 2 `NO-VERDICT`. A refused argument exits 2 before any driver
+  run and before anything is written; a node major the tool does not know is refused after the version read, a
+  `--v8-flags` flag outside the allowlist after one more read.
+- **Node.** 22 (arm64 and x64), 24, 26 and 27; every other major is refused.
+
+What is counted (one key per operation; the verdict compares the two multisets of keys):
+
+| Key | Operation |
+|-----|-----------|
+| `AllocCall B size=N` | a call of the allocation builtin B: folded allocation groups and their bytes, never objects (one group can hold several) |
+| `JSCall [..] target=F` | a call of a JS function, by name; `dyn` when the target is not a constant |
+| `Call [..] stub=B` | any other call, by the builtin it calls |
+| `StoreWB R, K` | a store with a write barrier: R the representation, K the barrier kind |
+| `DeoptimizeIf [..]` | a deopt check with its reason; on node 22 only `[negated]` or `[plain]`: deopt reasons not printed by V8 12.4 |
+| `Allocate*`, `Deoptimize`, `FastApiCall`, `TailCall` | as printed |
+
+**The driver must make TurboFan compile the function exactly once.** The tool forces nothing. Copy this shape: warm a
+small helper with six other functions first, then call yours through the helper from a table, so that V8 cannot inline
+it into the loop. A plain loop at the top level of the driver may never get it compiled.
+
+```js
+let acc = 0;
+function via(f, a, b) { return f(a, b); }          // the helper: warmed by six other functions first
+const warm = [(a, b) => (a + b) | 0, (a, b) => (a - b) | 0, (a, b) => (a ^ b) | 0,
+              (a, b) => (a & b) | 0, (a, b) => (a | b) | 0, (a, b) => (b - a) | 0];
+for (let i = 0; i < 100; i++) for (const f of warm) acc = (acc + via(f, i, 1)) | 0;
+
+const holder = { a: null };
+function target(a, b) { holder.a = { x: a | 0 }; return (a + b) | 0; }
+
+const tbl = [target, target, target, target, target, target, target, target];
+function call(i) { return via(tbl[i & 7], i, i + 1); }
+for (let i = 0; i < 300000; i++) acc = (acc + call(i)) | 0;
+if (acc === 123456789) console.log(acc);
+```
+
+- **A second channel.** A driver can print anything, so the tool also has V8 write its code log to a private file: the
+  number of TurboFan code records for the function must equal the number of graphs in the trace, else `NO-VERDICT`.
+- **NO-VERDICT reasons.** A failed run; the function was never compiled by TurboFan, or more than once (also: two
+  functions with that name, both compiled); an OSR compile; a trace or log that is not whole; an unknown graph banner; a
+  call whose target has no readable name (`performance.now()` is one: move the call out of the function); the null
+  control (a run differs from run 1); Turbolev on by default.
+- **What a verdict means.** A `DIFF` says that the optimized graph changed, not that the function's source did (inlined
+  callees and type feedback are part of the graph), and not that it got worse. `SAME` is an equal multiset, not an equal
+  graph: arithmetic, loads, plain stores, branches and order are not counted.
+- **Platforms.** arm64. x64: REPORTED only (one hosted linux-x64 capture of the same trace format, not a run of this
+  tool; the node versions are in `-h`); other x64 nodes are UNVERIFIED.
+- **Tier.** DETERMINISTIC: keys are compared for equality, nothing is timed, and any run-to-run change is `NO-VERDICT`.
+- **Not detected.** See [Known limits](#known-limits) (LEDGER #233).
+
+---
+
 ## alloc-per-op
 
 Steady-state ON-HEAP BYTES per op of a synchronous lane, in the main isolate, for one bench file (a table, or a gate)
@@ -941,7 +1011,7 @@ the runner cannot name that directory it refuses with `cannot name it (give --to
 
 ## CLI reference
 
-Flags shared by the nine bash tools (each tool's section above shows its own usage lines; `bash <tool>.sh -h`
+Flags shared by the ten bash tools (each tool's section above shows its own usage lines; `bash <tool>.sh -h`
 prints the full text; `alloc-per-op` has its own flags, in its section above and in `alloc-per-op -h`; `suite-run` has
 its own options, in its section above and in `suite-run -h`):
 
@@ -954,9 +1024,9 @@ its own options, in its section above and in `suite-run -h`):
 | `--self-test` | canned checks (a fake node or canned text); `heap-count-diff` also runs 4 checks on a real node |
 | `-h`, `--help` | print the header text and exit 2 |
 
-`-h` exits 2 on all eleven
+`-h` exits 2 on all twelve
 commands. For `allocation-diff`, `bytecode-budget`, `code-size-diff`, `deopt-diff`, `ic-diff`,
-`heap-count-diff`, `import-audit` and `shape-diff`, `--self-test`
+`heap-count-diff`, `import-audit`, `ir-diff` and `shape-diff`, `--self-test`
 exits 0 when every check is ok and 1 when a check prints a `FAIL` line; that 1 is a failed check and not a `DIFF`.
 `alloc-per-op --self-test` exits 0 when every row is ok, 1 when a row misses and 2 when its selfCheck misses.
 `suite-run --self-test` exits 0 when every check is ok and 1 when a check prints a `FAIL` line.
@@ -973,6 +1043,7 @@ Defaults and limits:
 | `shape-diff` | 3 | 2..20 | `--fn LIST` is required; transitions REPORTED only unless `--include-transitions`; `--v8-flags` also refuses any `*sparkplug*` flag and `--disallow-developer-only-features` |
 | `import-audit` | 2 | 2..20 | `--timeout` is 15 s, range 1..300; majors 24, 26 and 27 only (any other major is refused exit 2 right after `node --version`) |
 | `heap-count-diff` | 2 | 2..20 | `--ctor LIST` is required; `--v8-flags` also refuses any `*concurrent-recompilation*`, `*stress-concurrent-inlining*`, `--require*`, `--import*`, `--loader*`, `--eval*` or `--print*` flag, among others (`-h`) |
+| `ir-diff` | 3 | 2..20 | `--fn NAME` is required (one name); `--v8-flags` also refuses `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack`, `--disallow-developer-only-features` and any `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag |
 | `inlining-budget-diff` | 3 | 2..50 | `--tiers turbo,maglev`; `--fn` `$ME`, else `m0`; `--out` `$OUTDIR`, else `$TMPDIR/inl-diff-<timestamp>` |
 
 `alloc-per-op` has `--windows` (default 5, 3..50), `--n` (default 1000000), `--warm` (default 200000) and `--sub`
@@ -983,13 +1054,15 @@ Every bash-tool spawn (`import-audit` included) runs with `NODE_OPTIONS`, `NODE_
 
 Requirements:
 
-- bash >= 3.2 for the nine bash tools and the `suite-run` runner (CI exercises macOS `/bin/bash`); `alloc-per-op`
+- bash >= 3.2 for the ten bash tools and the `suite-run` runner (CI exercises macOS `/bin/bash`); `alloc-per-op`
   needs only node.
 - A POSIX awk. CI runs the BSD awk of macOS and the awk of `ubuntu-latest`; the workflow is also configured to run the
   `--self-test` of `import-audit` and `bytecode-budget` under mawk (ubuntu, node 22 left out). No other awk is claimed.
 - `import-audit` accepts node majors 24, 26 and 27 only. Node 22 is refused by name, exit 2: `Node 22: trackPromises
   unsupported, the PromiseHook guard cannot hold`; any other major is refused exit 2 with
   `Node <N>: not a measured major for import-audit (24, 26, 27)`.
+- `ir-diff` accepts node majors 22 (arm64 and x64), 24, 26 and 27 only; any other major is refused exit 2 right after
+  the version read.
 - node >= 22 (`engines.node`) for the other tools, with the caveats above: `ic-diff` ends `NO-VERDICT` on node 22 and
   24, and the maglev tier of `inlining-budget-diff` is `NO-VERDICT` on node 22, 24 and 27.0.0-alpha (use `--tiers
   turbo`).
@@ -1000,10 +1073,11 @@ Requirements:
 
 ## Composability
 
-One CI job, all ten tools (nine bash + one node tool; CI runs `node alloc-per-op.mjs --self-test`, untimed; installed,
+One CI job, all eleven tools (ten bash + one node tool; CI runs `node alloc-per-op.mjs --self-test`, untimed; installed,
 the `--max` run below (a report here) is `./node_modules/.bin/alloc-per-op --max B bench.mjs`). Only
-`bytecode-budget --max` is a gate here: its exit 1 (OVER) or 2 (NO-VERDICT) fails the job. The seven other bash
-diff tools are statistical, so they report and do not gate; `import-audit` runs the same way (no CI-gating
+`bytecode-budget --max` is a gate here: its exit 1 (OVER) or 2 (NO-VERDICT) fails the job. Seven of the other
+bash diff tools are statistical, so they report and do not gate. `ir-diff` is deterministic, but its `DIFF` says that
+the graph changed, not that it got worse, so it reports here too; `import-audit` runs the same way (no CI-gating
 recommendation): run them with `rc=0; ... || rc=$?`, keep `--out` as a build artifact, and fail the job only when the
 `VERDICT` line is missing.
 
@@ -1033,6 +1107,11 @@ rc=0
 "$B/heap-count-diff" --ctor Foo --out artifacts/heap-count-diff bench/heap-before.mjs bench/heap-after.mjs \
   > artifacts/heap-count-diff.txt 2>&1 || rc=$?
 grep -q '^VERDICT ' artifacts/heap-count-diff.txt || { echo "heap-count-diff: no VERDICT line"; exit 1; }
+
+rc=0
+"$B/ir-diff" --fn target --out artifacts/ir-diff bench/ir-before.mjs bench/ir-after.mjs \
+  > artifacts/ir-diff.txt 2>&1 || rc=$?
+grep -q '^VERDICT ' artifacts/ir-diff.txt || { echo "ir-diff: no VERDICT line"; exit 1; }
 
 rc=0
 ME=add "$B/inlining-budget-diff" --out artifacts/inlining bench/before.mjs bench/after.mjs \
@@ -1091,12 +1170,14 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
   (`--trace-deopt-verbose --trace-opt`), IC sites (`--log-ic`), inlining decisions
   (V8's TurboFan trace and `--trace-maglev-inlining`), young-GC events (`--trace-gc` inside a marked window),
   object shapes (`--log-maps --trace-elements-transitions --trace-generalization`),
-  compiled native code size per tier (`--log-code`), live objects per constructor at exit (`v8.writeHeapSnapshot`).
+  compiled native code size per tier (`--log-code`), live objects per constructor at exit (`v8.writeHeapSnapshot`),
+  the costly operations of the last TurboFan graph (`--trace-turbo-graph`, checked against `--log-code`).
 - **Fail closed.** An EXIT trap maps any unplanned exit to exit 2 `NO-VERDICT`, never 1. Signals (SIGINT, SIGTERM,
   SIGHUP) end exit 2 `NO-VERDICT` after killing the running child.
 - **Refuse before spawn.** An invalid argument exits 2 before any node is spawned or any file is written. Named
   exceptions: a `--v8-flags` value outside the allowlist is refused after one `--v8-options` read, `import-audit`
-  refuses a node major other than 24, 26, 27 after its one `node --version` read (no other spawn, no write), some
+  refuses a node major other than 24, 26, 27 after its one `node --version` read (no other spawn, no write), `ir-diff`
+  refuses a major it has no graph banner for after its version read (the same), some
   `inlining-budget-diff` ref / file refusals come after node spawns (LEDGER #76), and an `allocation-diff --ablate` FLAG
   refused against the node's flag list is refused after the `--version` and `--v8-options` spawns (1 spawn more, 2 with
   `--v8-flags`, when the node does not hold the value).
@@ -1236,6 +1317,16 @@ Test files of heap-count-diff (new in 1.8.0 with the tool; repo-only; counted in
 - `test/heap-count-diff-docs.test.mjs` (15): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not
   detected block, compared whole.
 
+Test files of ir-diff (new after 1.8.0, with the tool; repo-only; not yet in the total above):
+
+- `test/ir-diff-cli.test.mjs` (242): every refusal of the option section, the `--out` refusals, the `--v8-flags`
+  allowlist rows, the accept rows (spawn budget), forged and torn output, on a fake node. DETERMINISTIC.
+- `test/ir-diff-key.test.mjs` (31): the key rules against recorded compiler logs of six node versions. DETERMINISTIC.
+- `test/ir-diff-live.test.mjs` (17; 18 on node 22): the running node: five pairs that differ, A/A, an OSR compile, a
+  forged graph. DETERMINISTIC.
+- `test/ir-diff-docs.test.mjs` (20): doc truth: the README and llms.txt Known-limits bullets equal `-h`'s Not detected
+  block, compared whole.
+
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
 file is that file's own summary in one `node --test` run of the 18 files
@@ -1288,7 +1379,7 @@ leg, the mutant runs skip (v22.23.5, tree b30be32: `test/ia-mutants-runner.test.
 - Helpers (no tests): `test/import-audit-rows.mjs` (the shared rows), `test/ia-mutants-lib.mjs` (the mutant helper)
   and `test/ia-live.mjs` (the node-major refusal check).
 
-Scripts: `npm test`, `npm run build` (regenerate the ten bash roots from `src/` and `lib/`, and copy
+Scripts: `npm test`, `npm run build` (regenerate the eleven bash roots from `src/` and `lib/`, and copy
 `alloc-per-op.mjs` from `src/`).
 
 The CI workflow is configured for a matrix of ubuntu-latest and macos-latest on node 22, 24 and 26, plus node 26.8.2
@@ -1344,7 +1435,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 - V8 prints function names raw, so a name with a line break in it can forge a trace line. `bytecode-budget`,
   `deopt-diff`, `inlining-budget-diff` (not with `--concurrent`) and `shape-diff` refuse such names, with the limits
   `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
-  hold a comma (`code-size-diff`: a TAB too) (LEDGER #261).
+  hold a comma (`code-size-diff`: a TAB too) (LEDGER #261). `ir-diff` reads `NO-VERDICT` for both kinds of name, in
+  any function the process compiles (`-h`).
 - `inlining-budget-diff` folds blanks in a Maglev trace: a function named ` a` (a blank or TAB in front) reads as
   `--fn a`; on V8 15.6 also blanks or a CR at either end. The result can be a wrong `SAME` (`--tiers maglev`) or a wrong
   `DIFF` (default tiers too; both seen on node 26.8.2). Rename that function. `-h` lists the other names that cannot be
@@ -1438,6 +1530,11 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   point at exit, not a slope); --trace-gc-object-stats is not used: its output names no constructor and it needs
   --expose-gc; v8.queryObjects is not used: it needs the class object, which a name on the command line does not give,
   and it counts instances of subclasses too
+- `ir-diff` does not detect (LEDGER #233): two functions named NAME, of which TurboFan compiles only one (which one is
+  not checked); what an OSR compile of NAME holds (it reads NO-VERDICT); a trace and a log that agree but are not
+  V8's: a driver that writes into the log path, or a function name made up so that it completes V8's own record format
+  in both the trace and the log; what Turbolev would emit (it is refused); two callees whose names differ only in
+  bytes outside [A-Za-z0-9_$.] (target= prints ? for each)
 - `shape-diff` LEAD (LEDGER #147): the filter that dropped a `(+N maps)` generalization with identical representations
   is closed by M2a (such a line is no longer a no-op) and a target `[reconfiguring]` line is a `RECONF` verdict record.
   A back-pointer-less attribute reconfigure normalizes (`MAP_NORMALIZE`, `NO-VERDICT`, fail-closed); that path stays
@@ -1448,13 +1545,13 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 
 ## What this is not
 
-- Not a JavaScript API: the supported surface is the eleven
+- Not a JavaScript API: the supported surface is the twelve
   commands; `alloc-per-op.mjs`'s ES exports serve its own tests
-  and carry no API contract. These are command-line scripts (ten bash, one node).
+  and carry no API contract. These are command-line scripts (eleven bash, one node).
 - Not a benchmark or a timing tool: no wall-clock claim, no ops per second.
 - Not a byte counter in `allocation-diff`: it reports young-GC event counts, never allocated bytes. `alloc-per-op` counts
   on-heap bytes of one synchronous lane in the main isolate, and nothing off-heap.
-- Not a Windows tool: ten of the eleven need bash and a POSIX userland (`alloc-per-op` needs node >= 22 only; CI does
+- Not a Windows tool: eleven of the twelve need bash and a POSIX userland (`alloc-per-op` needs node >= 22 only; CI does
   not run Windows).
 - Not a security boundary: the driver runs with your privileges.
 - `import-audit` is not a security tool (accidental side effects only), not a bundler `sideEffects` analyzer, and not an

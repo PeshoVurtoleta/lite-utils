@@ -1,0 +1,36 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "A/A: one driver file given as both BEFORE and AFTER",
+  "kind": "aa",
+  "claim": "ir-diff -h: SAME is an identical key multiset on both sides; one driver has one multiset -> SAME",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{drv}",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "  target: SAME -- identical key multiset, "
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  target: DIFF",
+      "multiset, 0 counted operations",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "report",
+  "class": "report mode: a function that is called ten times",
+  "kind": "guard",
+  "claim": "ir-diff -h: 0 units (NAME was never compiled by TurboFan) -> NO-VERDICT; the line says how to warm it up",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--report",
+    "--fn",
+    "target",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- 0 units in run 1: TurboFan never compiled 'target'",
+        "let a helper"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK"
+    ]
+  }
+}

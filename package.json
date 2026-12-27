@@ -1,7 +1,7 @@
 {
   "name": "@zakkster/lite-utils",
   "version": "1.8.0",
-  "description": "Standalone V8-diagnostic CLIs (ten bash scripts, one node tool) with fail-closed verdicts",
+  "description": "Standalone V8-diagnostic CLIs (eleven bash scripts, one node tool) with fail-closed verdicts",
   "type": "module",
   "sideEffects": false,
   "bin": {
@@ -14,6 +14,7 @@
     "ic-diff": "ic-diff.sh",
     "import-audit": "import-audit.sh",
     "inlining-budget-diff": "inlining-budget-diff.sh",
+    "ir-diff": "ir-diff.sh",
     "shape-diff": "shape-diff.sh",
     "suite-run": "suite-run.sh"
   },
@@ -27,6 +28,7 @@
     "ic-diff.sh",
     "import-audit.sh",
     "inlining-budget-diff.sh",
+    "ir-diff.sh",
     "shape-diff.sh",
     "suite-run.sh",
     "README.md",

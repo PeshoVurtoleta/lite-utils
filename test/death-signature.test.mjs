@@ -106,9 +106,12 @@ const SYNC_FILES = ['ext-audit.test.mjs', 'build.test.mjs', 'bytecode-budget.tes
   // 1.2.0 (Q-B103-DEATHROW (a)): the two shape-diff files their owners declare await-free (0 `await`, b107 census)
   'shape-diff.test.mjs', 'shape-diff-live.test.mjs',
   // the heap-count-diff minor: the two files that tool's owners declare await-free (0 `await`)
-  'heap-count-diff-cli.test.mjs', 'heap-count-diff-counter.test.mjs'];
+  'heap-count-diff-cli.test.mjs', 'heap-count-diff-counter.test.mjs',
+  // ir-diff (G2b B5): its three await-free files. Not ir-diff-docs.test.mjs: it has no hook line by design (A-DOCPIN)
+  'ir-diff-cli.test.mjs', 'ir-diff-key.test.mjs', 'ir-diff-live.test.mjs'];
 const SD_FILES = ['shape-diff.test.mjs', 'shape-diff-live.test.mjs'];
 const HCD_FILES = ['heap-count-diff-cli.test.mjs', 'heap-count-diff-counter.test.mjs'];
+const IR_FILES = ['ir-diff-cli.test.mjs', 'ir-diff-key.test.mjs', 'ir-diff-live.test.mjs'];
 
 // one file's check: the hook line exactly once, beforeEach imported from node:test
 function hookCheck(f, src) {
@@ -117,15 +120,15 @@ function hookCheck(f, src) {
 }
 
 test('hook row: every all-sync test file and every death fixture has the beforeEach flush hook exactly once', () => {
-  assert.equal(SYNC_FILES.length, 18, 'SYNC_FILES: 14 + the 2 shape-diff files + the 2 heap-count-diff files');
+  assert.equal(SYNC_FILES.length, 21, 'SYNC_FILES: 14 + the 2 shape-diff files + the 2 heap-count-diff files + the 3 ir-diff files');
   const files = SYNC_FILES.map((f) => 'test/' + f).concat(readdirSync(join(ROOT, FIX)).sort().map((f) => FIX + f));
   assert.ok(files.length >= SYNC_FILES.length + 4, 'fixtures listed: ' + files.join(' '));
   for (const f of files) hookCheck(f, readFileSync(join(ROOT, f), 'utf8'));
 });
 
-// the control's body, shared by the shape-diff and the heap-count-diff rows: each file with its hook line stripped
-function stripControl(files) {
-  assert.equal(files.length, 2, 'stripControl: two files');
+// the control's body, shared by the shape-diff, heap-count-diff and ir-diff rows: each file with its hook line stripped
+function stripControl(files, want) {
+  assert.equal(files.length, want, `stripControl: ${want} files`);
   for (const f of files) {
     assert.ok(SYNC_FILES.includes(f), f + ' is in SYNC_FILES');
     const src = readFileSync(join(ROOT, 'test', f), 'utf8');
@@ -138,9 +141,13 @@ function stripControl(files) {
 }
 
 test('hook row control: each shape-diff file with its hook line stripped (a private in-memory copy) fails the check /exactly once/', () => {
-  stripControl(SD_FILES);
+  stripControl(SD_FILES, 2);
 });
 
 test('hook row control: each heap-count-diff file with its hook line stripped (a private in-memory copy) fails the check /exactly once/', () => {
-  stripControl(HCD_FILES);
+  stripControl(HCD_FILES, 2);
+});
+
+test('hook row control: each ir-diff file with its hook line stripped (a private in-memory copy) fails the check /exactly once/', () => {
+  stripControl(IR_FILES, 3);
 });

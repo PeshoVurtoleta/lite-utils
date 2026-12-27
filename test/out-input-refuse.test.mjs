@@ -1,8 +1,9 @@
 // test/out-input-refuse.test.mjs -- b74 F-C (findings dd-fable-1 / DD-opus-a-1 + ibd-cross-opus-1): a file the run writes in
-// place in --out is one of its own inputs, or (inlining-budget-diff) a symlink / extra hard link at such a name. Six roots:
-// bytecode-budget, deopt-diff, ic-diff, inlining-budget-diff, shape-diff, code-size-diff (allocation-diff keeps its own pinned
+// place in --out is one of its own inputs, or (inlining-budget-diff) a symlink / extra hard link at such a name. Seven roots:
+// bytecode-budget, deopt-diff, ic-diff, inlining-budget-diff, shape-diff, code-size-diff, ir-diff (allocation-diff keeps its own pinned
 // refusal, not tested here; shape-diff joined in b107 G-X B2 with ROW 1 before, ROW 2 and ROW 6; ROW 8 in b107 G-E B4
-// (Q-B107-SDOUTNAMES (a)); code-size-diff joined in csd-130f G3-B3 (PLAN A14-1) with ROW 1 before + after, ROW 2, ROW 6, ROW 8).
+// (Q-B107-SDOUTNAMES (a)); code-size-diff joined in csd-130f G3-B3 (PLAN A14-1) with ROW 1 before + after, ROW 2, ROW 6, ROW 8;
+// ir-diff joined with its own minor (PLAN-l8-g2b TASK 7) with the same rows as code-size-diff: 6 live rows + 5 twins).
 // Fix: lib/common.sh rep_refuse (report.txt + OUT_NAMES, -ef) called before the first spawn or write; ibd fills OUT_NAMES =
 // budget.<tier>.tsv all.<tier>.diff.txt <fn>.<tier>.diff.txt per tier and refuses a symlink / hard link at each of them.
 //   ROW 1  driver mode, a DRIVER that IS D/report.txt (before; after too for the two-driver tools), --out D: rc 2, 0 fake-node
@@ -23,11 +24,12 @@
 //          shape-diff (ruling Q-B103-SDTWIN (a)): c1618a5 has no shape-diff.sh and its prototype eb7c1b65 meets both rows, so its
 //          twin is an exact-once, count-checked mutant of a private copy of the live root with the rep_refuse call dropped: it must
 //          reach the fake node (>= 1 spawn) AND change the input's sha256. code-size-diff (PLAN A14-1): no pre-1.3.0 root, so the
-//          same mutant twin form (its own root, its rep_refuse call dropped) for each of its ROW 1 / ROW 2 rows
+//          same mutant twin form (its own root, its rep_refuse call dropped) for each of its ROW 1 / ROW 2 rows; ir-diff the same
+//          (it empties D/report.txt before its first driver run, after its three probe calls)
 //   ROW 6  must-fail controls: a DRIVER named report.txt OUTSIDE --out is not refused by the new text and spawns node (>= 1)
 //   ROW 8  env OUT_NAMES ('*' with cwd = D, 'drv.js') never joins the bb / dd / ic / shape-diff refusal list (r1 B1; shape-diff:
 //          ruling Q-B107-SDOUTNAMES (a), b107 G-E B4 assigns OUT_NAMES="" at init; code-size-diff: PLAN A14-6, OUT_NAMES="" at
-//          init, A14-1 joins it here with no old twin). 12 rows (6 tools x 2 values); shape-diff's 2
+//          init, A14-1 joins it here with no old twin). 14 rows (7 tools x 2 values); shape-diff's 2
 //          rows have an old twin: the 9770f78 built root (sha256/8 edecd742, before the fix) must give the named refusal;
 //          code-size-diff's 2 rows have a ROW 5-form mutant twin (PLAN A17-2): its live root with the `OUT_NAMES=""` line
 //          dropped must give the same named refusal (rc 2, 0 spawns, `<D>/drv.js is an input file of this run`).
@@ -35,9 +37,10 @@
 //          OUT_NAMES and rep_refuse reads `${OUT_NAMES-}`; the root sets OUT_NAMES="" at init. 2 live rows (its one
 //          MODULE is D/drv.js)
 //          + the same mutant twin form (its `OUT_NAMES=""` line dropped -> the named refusal, rc 2, 0 spawns)
+//          ir-diff: 2 live rows + the same mutant twin form (its option init sets OUT_NAMES="")
 //   ROW 7  retention: the mkdtemp top is removed in after(); the live `git status --porcelain` `??` set is unchanged
-// Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (code-size-diff's
-// probe, whose expression names process.platform, gets a 3-field `node V8 platform-arch` line), else exits 0.
+// Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (the
+// code-size-diff and ir-diff probe, whose expression names process.platform, gets a 3-field `node V8 platform-arch` line), else exits 0.
 // No timing assertions. Private dirs (and a private TMPDIR per case) under one mkdtemp top.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -139,13 +142,13 @@ function run(root, c, argv, what, extra = {}, cwd = c.cwd) {
 // every entry under --out (recursive, sorted): a refusal before any write leaves this list as it was
 const tree = (c) => readdirSync(c.o, { recursive: true }).map(String).sort();
 // driver mode argv for a before / after pair (bytecode-budget takes ONE driver: the before)
-const SD = 'shape-diff', CSD = 'code-size-diff', IA = 'import-audit';
+const SD = 'shape-diff', CSD = 'code-size-diff', IA = 'import-audit', IR = 'ir-diff';
 const DRIVERS = (tool, b, a) => (tool === IA ? [b] : tool === 'bytecode-budget' ? ['--fn', 'add', b] : tool === 'inlining-budget-diff' ? [...IBDA, b, a] : ['--fn', 'add', b, a]);
 
 // ROWS: name -> { tools, setup(c) -> { argv, victim, want } }. victim = the file whose sha256 must not move; want = a stderr fragment.
 const ROWS = {};
 const inputMsg = (c, n) => `--out: ${c.o}/${n} is an input file of this run`;
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD, CSD]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD, CSD, IR]) {
     ROWS[`R1-before ${tool}`] = { row: 1, tool, setup: (c) => {
         const v = join(c.o, 'report.txt'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
         return { argv: DRIVERS(tool, v, join(c.x, 'after.js')), victim: v, want: inputMsg(c, 'report.txt') };
@@ -214,9 +217,9 @@ ROWS['R4-fn-diff-before-driver ibd'] = { row: 4, tool: IBD, setup: (c) => {
     return { argv: ['--only-fn', ...IBDA, v, join(c.x, 'a.js')], victim: v, want: inputMsg(c, 'read.set.turbo.diff.txt') };
 } };
 
-// the shape-diff / code-size-diff twin: an exact-once, count-checked edit of a private copy of the live root (the rep_refuse
+// the shape-diff / code-size-diff / ir-diff twin: an exact-once, count-checked edit of a private copy of the live root (the rep_refuse
 // call dropped)
-const MUT_TOOLS = [SD, CSD];
+const MUT_TOOLS = [SD, CSD, IR];
 const REPMUT = {};
 function repMut(t) {
     if (REPMUT[t]) return REPMUT[t];
@@ -270,7 +273,7 @@ for (const [name, R] of Object.entries(ROWS)) {
 }
 
 // ROW 6 must-fail controls: a driver named report.txt OUTSIDE --out (and an --out with no report.txt) is not refused by the new text
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD, CSD]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', 'inlining-budget-diff', SD, CSD, IR]) {
     test(`ROW 6 control ${tool}: a DRIVER named report.txt outside --out is not refused by the new text, >= 1 spawn`, { skip }, () => {
         const c = mkCase();
         const v = join(c.x, 'report.txt'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
@@ -299,7 +302,7 @@ function sdOldRoot() {
     writeFileSync(p, g.stdout); chmodSync(p, 0o755);
     return (SDOLD = p);
 }
-// the code-size-diff (PLAN A17-2) and import-audit (ia-140 T7) ROW 8 twin: an exact-once, count-checked copy of the
+// the code-size-diff (PLAN A17-2), import-audit (ia-140 T7) and ir-diff ROW 8 twin: an exact-once, count-checked copy of the
 // live root with its `OUT_NAMES=""` line
 // (the option-init reset of PLAN A14-6) dropped, so the inherited value joins rep_refuse
 const ONMUT = {};
@@ -321,14 +324,14 @@ function row8(root, tool, val, what) {
     const v = join(c.o, 'drv.js'); writeFileSync(v, DRV); writeFileSync(join(c.x, 'after.js'), DRV);
     return { c, v, r: run(root, c, DRIVERS(tool, v, join(c.x, 'after.js')), what, { OUT_NAMES: val }, c.o) };
 }
-for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', SD, CSD, IA]) {
+for (const tool of ['bytecode-budget', 'deopt-diff', 'ic-diff', SD, CSD, IA, IR]) {
     for (const val of ['*', 'drv.js']) {
         test(`ROW 8 ${tool}: env OUT_NAMES=${JSON.stringify(val)}, a DRIVER D/drv.js inside --out D is not refused, >= 1 spawn`, { skip }, () => {
             const { c, r } = row8(LIVE(tool), tool, val, `${tool} OUT_NAMES`);
             assert.ok(!/is an input file of this run/.test(r.stderr), msg(r));
             assert.ok(c.spawns() >= 1, `0 spawns: refused before node\n${msg(r)}`);
         });
-        if (tool === CSD || tool === IA) {   // PLAN A17-2 (r1 n1), ia-140 T7: the ROW 5-form mutant twin
+        if (tool === CSD || tool === IA || tool === IR) {   // PLAN A17-2 (r1 n1), ia-140 T7: the ROW 5-form mutant twin
             test(`ROW 8 mutant twin ${tool} (OUT_NAMES="" dropped): env OUT_NAMES=${JSON.stringify(val)} -> the named refusal, rc 2, 0 spawns`, { skip }, () => {
                 const { c, v, r } = row8(outNamesMut(tool), tool, val, `${tool} OUT_NAMES (mutant)`);
                 assert.equal(r.status, 2, msg(r));

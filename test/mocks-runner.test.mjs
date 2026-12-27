@@ -6,6 +6,7 @@
 // the real import-audit.sh corpus against 3 C-G6BTEETH mutants on private copies (a measured major only, iaRefusal;
 // revert + forbid controls).
 // B16: `--tool heap-count-diff` is known on the runner; twin: a copy without its WANT_TOOLS entry refuses the name.
+// B17: the same for `--tool ir-diff`; second twin: an entry without mode report refuses the report cases.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
@@ -238,8 +239,8 @@ const MUTANTS = [
         id: 'M-RPT-TOOL',
         row: 'S15',
         desc: 'code-size-diff WANT_TOOLS entry without report (HEAD 933f4cb WANT_TOOLS)',
-        target: "modes: ['diff', 'report'], isMjs: false }],",
-        replacement: "modes: ['diff'], isMjs: false }],",
+        target: "dir: 'code-size-diff', modes: ['diff', 'report'], isMjs: false }],",
+        replacement: "dir: 'code-size-diff', modes: ['diff'], isMjs: false }],",
     },
     {
         id: 'M-RPT-RC1',
@@ -721,4 +722,45 @@ test('B16 must-fail twin: a run.mjs copy without its WANT_TOOLS heap-count-diff 
     const mr = runRunner(mut.copyPath, HCD_LIST_ARGS, mut.tmp, ROW_CAP, 'B16 mutant');
     assert.equal(mr.status, 2, hcdOut(mr));
     assert.ok(mr.stderr.includes('--tool: unknown value "heap-count-diff" (allowed: shape-diff, '), hcdOut(mr));
+});
+
+// ---- B17: the runner knows ir-diff, in both modes -----------------------------------------------------------------
+const IRD_LIST_ARGS = ['--list', '--tool', 'ir-diff', '--node', process.execPath];
+const IRD_LINE = "  ['ir-diff.sh', { dir: 'ir-diff', modes: ['diff', 'report'], isMjs: false }],\n";
+
+test('B17 mocks: --list --tool ir-diff is known on the runner (exit 0, the ids are exactly the case dirs, report cases included)', { skip }, () => {
+    const r = runRunner(RUNNER, IRD_LIST_ARGS, mk('b17-live-tmp'), ROW_CAP, 'B17 --list');
+    assert.equal(r.status, 0, hcdOut(r));
+    const dirs = readdirSync(join(ROOT, 'mocks', 'ir-diff'), { withFileTypes: true })
+        .filter((e) => e.isDirectory()).map((e) => `ir-diff/${e.name}`).sort();
+    const [head, ...rows] = r.stdout.trimEnd().split('\n');
+    assert.ok(dirs.includes('ir-diff/report-ok') && dirs.includes('ir-diff/report-no-unit'), 'no report case under mocks/ir-diff');
+    assert.equal(head, `cases: ${dirs.length}`, hcdOut(r));
+    assert.deepEqual(rows.map((l) => l.split(' ')[0]).sort(), dirs, hcdOut(r));
+});
+
+test('B17 must-fail twins: a run.mjs copy without its WANT_TOOLS ir-diff entry (exact-once) refuses the name (exit 2); one whose entry has no report mode refuses a report case; the unmutated copy in the same layout does neither', { skip }, () => {
+    const REPORT_CASE = readFileSync(join(ROOT, 'mocks', 'ir-diff', 'report-ok', 'case.json'));
+    const REPORT_DRV = readFileSync(join(ROOT, 'mocks', 'ir-diff', 'report-ok', 'program.mjs'));
+    const run = (tag, src, withCase) => {
+        const c = stageCopy(tag, src);
+        if (withCase) {
+            const d = join(dirname(c.copyPath), 'ir-diff', 'report-ok');
+            mkdirSync(d, { recursive: true });
+            writeFileSync(join(d, 'case.json'), REPORT_CASE);
+            writeFileSync(join(d, 'program.mjs'), REPORT_DRV);
+        }
+        return runRunner(c.copyPath, IRD_LIST_ARGS, c.tmp, ROW_CAP, tag);
+    };
+    const c0 = run('b17-ctl', ORIGINAL_SRC, false);
+    assert.equal(c0.status, 2, hcdOut(c0));
+    assert.equal(c0.stderr, 'mocks/run.mjs: no cases selected\n', hcdOut(c0));
+    const m0 = run('b17-mut', mutateOnce(ORIGINAL_SRC, IRD_LINE, '', 'B17 mutant'), false);
+    assert.equal(m0.status, 2, hcdOut(m0));
+    assert.ok(m0.stderr.includes('--tool: unknown value "ir-diff" (allowed: shape-diff, '), hcdOut(m0));
+    const c1 = run('b17-ctl-report', ORIGINAL_SRC, true);
+    assert.equal(c1.status, 0, hcdOut(c1));
+    const m1 = run('b17-mut-report', mutateOnce(ORIGINAL_SRC, IRD_LINE, IRD_LINE.replace("['diff', 'report']", "['diff']"), 'B17 report mutant'), true);
+    assert.equal(m1.status, 2, hcdOut(m1));
+    assert.ok(m1.stderr.includes('invalid mode "report" for tool ir-diff.sh'), hcdOut(m1));
 });

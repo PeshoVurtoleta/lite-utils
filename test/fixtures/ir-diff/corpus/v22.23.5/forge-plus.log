@@ -1,0 +1,15 @@
+v8-version,12,4,254,21,-node.57,0
+v8-platform,macos,macos
+new,CodeRange,0x10c500000,0
+code-creation,Builtin,2,1500,0x1019c8000,788,DeoptimizationEntry_Eager
+code-creation,Builtin,2,1500,0x1019c8320,788,DeoptimizationEntry_Lazy
+code-creation,BytecodeHandler,0,6750,0x101b39480,28,Wide
+code-creation,Eval,9,9250,0x17f3e1ec1198,5, node:internal/per_context/primordials:1:1,0x34055e1f95e8,~
+code-creation,JS,9,9833,0x17f3e1ec1710,1723, node:internal/per_context/primordials:1:1,0x34055e1fb048,~
+code-creation,JS,9,9875,0x17f3e1ec2060,100, node:internal/per_context/primordials:733:43,0x34055e1fbab0,~
+code-creation,JS,10,10583,0x10c508020,2336,copyPrototype node:internal/per_context/primordials:121:23,0x34055e1fb1b0,^
+code-creation,JS,10,10583,0x10c508960,600,getNewKey node:internal/per_context/primordials:54:19,0x34055e1fb0b0,^
+code-creation,RegExp,3,16000,0x10c50ab60,1064,%[dfijoOs]
+code-creation,Script,9,72041,0xd51a430a318,191, file:///drv/d.mjs:1:1,0x1ca23c7c6818,~
+code-creation,JS,9,73083,0xd51a430c268,18,target file:///drv/d.mjs:2:16,0x1ca23c7c68e0,~
+code-creation,JS,12,96791,0x10c515d60,244,target file:///drv/d.mjs:2:16,0x1ca23c7c68e0,*

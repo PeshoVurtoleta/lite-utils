@@ -1,11 +1,11 @@
 // test/pack.test.mjs -- the publish shape of @zakkster/lite-utils (b76 Phase 6, PLAN-b76-p6.md ASSERTIONS A1-A6; rulings
 // Q-P6-BIN, Q-P6-REPO, Q-P6-PRIVATE, Q-P6-KEYWORDS (a)). Oracle: the plan's lists, not the package.json under test.
-//   A1 `npm pack --dry-run --json` in a private decoy copy lists exactly the 16 shipped paths (SPEC-alloc-per-op G3
+//   A1 `npm pack --dry-run --json` in a private decoy copy lists exactly the 17 shipped paths (SPEC-alloc-per-op G3
 //      TASK 6: the root alloc-per-op.mjs ships, src/ never does).
 //      Its json: npm <= 11 an array of one, npm 12 an object keyed by the package name (npm/cli PR 9247; Q-B78-PACK).
 //   A2 package.json fields (no "private", bin, description, repository / homepage / bugs, engines, license, author,
 //      keywords) and `npm pkg fix` leaves it byte-identical.
-//   A3 an offline tarball install gives eleven node_modules/.bin commands; each `-h` exits 2 and its stdout line 1
+//   A3 an offline tarball install gives twelve node_modules/.bin commands; each `-h` exits 2 and its stdout line 1
 //      starts with its bin target and ` -- ` (e.g. `alloc-per-op.mjs -- `). The installed `suite-run`, run with no
 //      --tools on a one-pair package with a fake --node, gets past its tools check and spawns the shipped deopt-diff.sh
 //      (Q-LR6P-BINTOOLS (a): the default --tools is the physical directory of the script, not node_modules/.bin).
@@ -35,26 +35,29 @@
 // entry; csd-130g G3) as a history row. A4 / A5 / A6 run their checker on planted copies (U+2014, a tag, a doubled or missing
 // sentence, an include line, a source line) that must be flagged. A6b plants 8 defects (1 finding each) plus 2 clean
 // controls; A7 reads the 694800e ci.yml (no alloc-per-op, code-size-diff, heap-count-diff, import-audit,
-// shape-diff or suite-run step), the 37efd97 ci.yml (the 1.1.2 release: no code-size-diff, heap-count-diff,
-// import-audit, shape-diff or suite-run step; b105 G-X B1 TASK 2) and the 4ba780b ci.yml (the 1.2.1 release: no
-// code-size-diff, heap-count-diff, import-audit or suite-run step; csd-130g G3) as history rows like the above,
+// ir-diff, shape-diff or suite-run step), the 37efd97 ci.yml (the 1.1.2 release: no code-size-diff, heap-count-diff,
+// import-audit, ir-diff, shape-diff or suite-run step; b105 G-X B1 TASK 2) and the 4ba780b ci.yml (the 1.2.1 release: no
+// code-size-diff, heap-count-diff, import-audit, ir-diff or suite-run step; csd-130g G3) as history rows like the above,
 // and plants a `bash` interpreter for the .mjs, a duplicated step, a renamed step, a removed step, a run line with no
 // name line, a key after run: and a job-level if:; and, on the live nightly.yml, `if: ${{ always() }}` on `test`,
 // that line doubled or `if: false` on `verdict`, a continue-on-error on either job, and a `verdict` job in ci.yml:
 // 1 finding each. A7v plants no `verdict`, no needs, no if: and a job after it: 1 finding each.
 // The f2d04b7 rows (A7_IA_SHA, the 1.3.2 release, the last before
-// import-audit; ia-140 G5) are history rows too: A1 packs WANT_FILES minus heap-count-diff.sh, import-audit.sh and
-// suite-run.sh, A2 flags exactly bin / files / description (its version finding filtered out, so no release moves the
+// import-audit; ia-140 G5) are history rows too: A1 packs WANT_FILES minus heap-count-diff.sh, import-audit.sh, ir-diff.sh
+// and suite-run.sh, A2 flags exactly bin / files / description (its version finding filtered out, so no release moves the
 // row), A3 installs exactly the old 8 .bin entries, and A7 flags its ci.yml and its nightly.yml each for exactly the
-// missing heap-count-diff, import-audit and suite-run steps. The 2592dfd rows (A7_SR_SHA, the 1.4.3 release,
+// missing heap-count-diff, import-audit, ir-diff and suite-run steps. The 2592dfd rows (A7_SR_SHA, the 1.4.3 release,
 // the last before suite-run was packaged; PLAN-G2 B2) are history rows too: A1 packs WANT_FILES minus
-// heap-count-diff.sh and suite-run.sh, A2 flags exactly bin / files / description (version filtered out the same way),
+// heap-count-diff.sh, ir-diff.sh and suite-run.sh, A2 flags exactly bin / files / description (version filtered out the same way),
 // A3 installs exactly the old 9 .bin entries, and A7 flags its ci.yml and its nightly.yml each for exactly the missing
-// heap-count-diff and suite-run steps. The A7_HCD_SHA rows (the last release before heap-count-diff; the commit is
-// named in that const only) are history rows too: A1 packs WANT_FILES minus heap-count-diff.sh, A2 flags exactly bin /
+// heap-count-diff, ir-diff and suite-run steps. The A7_HCD_SHA rows (the last release before heap-count-diff; the commit is
+// named in that const only) are history rows too: A1 packs WANT_FILES minus heap-count-diff.sh and ir-diff.sh, A2 flags exactly bin /
 // files / description (version filtered out the same way), A3 installs exactly the old 10 .bin entries, and A7 flags
-// its ci.yml and its nightly.yml each for exactly the missing heap-count-diff step. The row "A7_HCD_SHA is filled"
-// fails everywhere, locally too, while that const holds no commit id: a forgotten landing step is not a shallow clone.
+// its ci.yml and its nightly.yml each for exactly the missing heap-count-diff and ir-diff steps. The A7_IR_SHA rows (a commit
+// of origin/main that packs heap-count-diff and not ir-diff) are the same for ir-diff alone: A1 packs WANT_FILES minus
+// ir-diff.sh, A2 flags bin / files / description, A3 installs the old 11 .bin entries, A7 flags both workflows for
+// exactly the missing ir-diff step. The rows "A7_HCD_SHA is filled" and "A7_IR_SHA is filled"
+// fail everywhere, locally too, while their const holds no commit id: a forgotten landing step is not a shallow clone.
 // The 5434177 row (A3_BT_SHA: its root
 // suite-run.sh is the pre-fix build, full sha256 asserted) is a history row too: A3 installs that root the same way
 // and its default --tools run is refused before any spawn, `no deopt-diff.sh (a regular file) under <.bin>`.
@@ -75,7 +78,7 @@
 // editor steering keys, and points npm at a private cache, an empty userconfig and a dead registry (offline only); it sets
 // NODE_DISABLE_COMPILE_CACHE=1 and a private TMPDIR, so npm 11+ (lib/cli.js calls module.enableCompileCache()) leaves no
 // node-compile-cache dir in the shared os.tmpdir() (G-C TASK 7c; row "A1 compile cache").
-// pkgProblems pins files[] to the 15-entry FILES_FIELD (the 16 packed paths minus package.json, which npm always
+// pkgProblems pins files[] to the 16-entry FILES_FIELD (the 17 packed paths minus package.json, which npm always
 // packs).
 // Every temp dir is `pack-*` under os.tmpdir(), removed in after(). Every spawn goes through capSync (S5 census).
 import { test, before, after, beforeEach } from 'node:test';
@@ -102,25 +105,26 @@ const H_CAP = 30000;     // TASK 0e: each -h 0.18-0.29 s wall
 const SR_CAP = 60000;    // lr7 P probe-1: one .bin/suite-run run (refused, or one tool spawned) 1 s wall; cap <= 120 s
 
 const ROOTS = ['allocation-diff.sh', 'bytecode-budget.sh', 'code-size-diff.sh', 'deopt-diff.sh',
-    'heap-count-diff.sh', 'ic-diff.sh', 'import-audit.sh', 'inlining-budget-diff.sh', 'shape-diff.sh', 'suite-run.sh'];
+    'heap-count-diff.sh', 'ic-diff.sh', 'import-audit.sh', 'inlining-budget-diff.sh', 'ir-diff.sh',
+    'shape-diff.sh', 'suite-run.sh'];
 const MJS_ROOTS = ['alloc-per-op.mjs'];   // G3 TASK 6: the node roots build.sh copies verbatim from src/ (build.test MJS)
 const DOCS = ['README.md', 'LICENSE', 'CHANGELOG.md', 'llms.txt'];
 const WANT_FILES = ['CHANGELOG.md', 'LICENSE', 'README.md', 'alloc-per-op.mjs', 'allocation-diff.sh', 'bytecode-budget.sh',
     'code-size-diff.sh', 'deopt-diff.sh', 'heap-count-diff.sh', 'ic-diff.sh', 'import-audit.sh',
-    'inlining-budget-diff.sh', 'llms.txt', 'package.json', 'shape-diff.sh', 'suite-run.sh'];
+    'inlining-budget-diff.sh', 'ir-diff.sh', 'llms.txt', 'package.json', 'shape-diff.sh', 'suite-run.sh'];
 // package.json files[] exactly (G-C TASK 7a): WANT_FILES minus package.json, in the package.json order. A1 alone cannot
 // see an entry dropped from files[] when npm packs that file anyway: npm auto-includes every bin target (ic-diff.sh, ...)
 // and README.md (plus package.json and LICENSE), so A1 stays green on such a package.json; this pin is the gate for them.
 const FILES_FIELD = ['alloc-per-op.mjs', 'allocation-diff.sh', 'bytecode-budget.sh', 'code-size-diff.sh', 'deopt-diff.sh',
-    'heap-count-diff.sh', 'ic-diff.sh', 'import-audit.sh', 'inlining-budget-diff.sh', 'shape-diff.sh', 'suite-run.sh',
-    'README.md', 'LICENSE', 'CHANGELOG.md', 'llms.txt'];
+    'heap-count-diff.sh', 'ic-diff.sh', 'import-audit.sh', 'inlining-budget-diff.sh', 'ir-diff.sh',
+    'shape-diff.sh', 'suite-run.sh', 'README.md', 'LICENSE', 'CHANGELOG.md', 'llms.txt'];
 const DECOYS = ['stray.sh', '.handoff/x', 'audit/x', 'src/x.sh', 'lib/x.sh', 'test/x.mjs', 'build.sh', 'LEDGER.md', 'ROADMAP.md',
     'src/alloc-per-op.mjs', 'stray.mjs', 'research/alloc-probe/x.mjs', 'mocks/run.mjs'];
 const WANT_BIN = {
     'alloc-per-op': 'alloc-per-op.mjs', 'allocation-diff': 'allocation-diff.sh', 'bytecode-budget': 'bytecode-budget.sh',
     'code-size-diff': 'code-size-diff.sh', 'deopt-diff': 'deopt-diff.sh', 'heap-count-diff': 'heap-count-diff.sh',
     'ic-diff': 'ic-diff.sh', 'import-audit': 'import-audit.sh', 'inlining-budget-diff': 'inlining-budget-diff.sh',
-    'shape-diff': 'shape-diff.sh', 'suite-run': 'suite-run.sh',
+    'ir-diff': 'ir-diff.sh', 'shape-diff': 'shape-diff.sh', 'suite-run': 'suite-run.sh',
 };
 const A7_SHA = '694800e';   // the last commit whose ci.yml has no alloc-per-op step (A7 history must-fail)
 const A7_SD_SHA = '37efd97';   // 1.1.2, the last release before shape-diff: its ci.yml has no shape-diff step (b105 G-X B1)
@@ -130,6 +134,8 @@ const A7_IA_SHA = 'f2d04b7';   // 1.3.2, the last release before import-audit: n
 const A7_SR_SHA = '2592dfd';
 // The last release before heap-count-diff: no heap-count-diff step / bin / files entry
 const A7_HCD_SHA = '0266bb3';   // LANDING-PIN: the release commit just before heap-count-diff (reachable from origin/main)
+// Before ir-diff: heap-count-diff is packaged, no ir-diff step / bin / files entry
+const A7_IR_SHA = '8ae775b';   // LANDING-PIN: the last release commit before ir-diff, once there is one (reachable from origin/main)
 // A commit whose root suite-run.sh is the pre-fix build (sha256/8 d3a94ba7: default --tools = the logical directory of
 // $0, so a run through an npm bin link looks for the tools in node_modules/.bin; Q-LR6P-BINTOOLS (a) fixed the root
 // in ea94182). Reachable: pushed, an ancestor of origin/main. The last commit with that root is f68822a, an ancestor
@@ -137,7 +143,7 @@ const A7_HCD_SHA = '0266bb3';   // LANDING-PIN: the release commit just before h
 // row asserts it before packing, so that row can never silently run a fixed root.
 const A3_BT_SHA = '5434177';
 const A3_BT_ROOT = 'd3a94ba7270264470809859ef6811c827c0b99e7854a84e07a56791e6fbc665f';
-const DESC = 'Standalone V8-diagnostic CLIs (ten bash scripts, one node tool) with fail-closed verdicts';
+const DESC = 'Standalone V8-diagnostic CLIs (eleven bash scripts, one node tool) with fail-closed verdicts';
 const REPO = 'git+https://github.com/PeshoVurtoleta/lite-utils.git';
 const HOME = 'https://github.com/PeshoVurtoleta/lite-utils#readme';
 const BUGS = 'https://github.com/PeshoVurtoleta/lite-utils/issues';
@@ -253,6 +259,17 @@ function hcdShow(file) {
         `git show A7 HCD ${file}`);
     assert.equal(g.status, 0,
         `git show ${A7_HCD_SHA}:${file} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
+    return g.stdout;
+}
+// ---- the A7_IR_SHA files (history pin; read by the A1 / A2 / A3 / A7 RED rows) ----
+const haveA7IR = capSync('git', ['cat-file', '-e', `${A7_IR_SHA}^{commit}`],
+    { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7 IR').status === 0
+    ? true : `commit ${A7_IR_SHA} not available (shallow clone?)`;
+function irShow(file) {
+    const g = capSync('git', ['show', `${A7_IR_SHA}:${file}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000,
+        `git show A7 IR ${file}`);
+    assert.equal(g.status, 0,
+        `git show ${A7_IR_SHA}:${file} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     return g.stdout;
 }
 // ---- the 5434177 root suite-run.sh (A3_BT_SHA history pin; read by the A3 RED default --tools row) ----
@@ -511,7 +528,12 @@ test('A7_HCD_SHA is filled: the LANDING-PIN line holds a commit id, not its plac
         `A7_HCD_SHA is ${A7_HCD_SHA}: fill the LANDING-PIN line of test/pack.test.mjs with the last release commit `
         + 'before heap-count-diff (reachable from origin/main)');
 });
-test('A1 npm pack --dry-run --json lists exactly the 16 shipped paths; no decoy, src/, lib/, test/, research/, '
+test('A7_IR_SHA is filled: the LANDING-PIN line holds a commit id, not a placeholder', () => {
+    assert.match(A7_IR_SHA, /^[0-9a-f]{7,40}$/,
+        `A7_IR_SHA is ${A7_IR_SHA}: fill the LANDING-PIN line of test/pack.test.mjs with a commit of origin/main that `
+        + 'packs heap-count-diff and not ir-diff');
+});
+test('A1 npm pack --dry-run --json lists exactly the 17 shipped paths; no decoy, src/, lib/, test/, research/, '
     + 'build.sh, LEDGER, ROADMAP, audit/, .handoff/', { skip: NPMSKIP }, () => {
     const files = dryRun(decoyCopy(LIVE_PKG()), 'A1 pack --dry-run');
     assert.deepEqual(files, WANT_FILES);
@@ -530,28 +552,37 @@ test(`A1 RED (history): the ${OLD_SHA} package.json in the same decoy copy packs
     assert.notDeepEqual(files, WANT_FILES);
     assert.ok(files.includes('src/x.sh') && files.includes('test/x.mjs'), `old pack list: ${files.join(' ')}`);
 });
-test(`A1 RED (history): the ${A7_IA_SHA} package.json (1.3.2) packs exactly the 16 paths minus heap-count-diff.sh, `
-    + 'import-audit.sh and suite-run.sh', { skip: NPMSKIP || histSkip(haveA7IA) }, () => {
+test(`A1 RED (history): the ${A7_IA_SHA} package.json (1.3.2) packs exactly the 17 paths minus heap-count-diff.sh, `
+    + 'import-audit.sh, ir-diff.sh and suite-run.sh', { skip: NPMSKIP || histSkip(haveA7IA) }, () => {
         const files = dryRun(decoyCopy(iaShow('package.json')), 'A1 RED IA pack --dry-run');
         assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'heap-count-diff.sh' && f !== 'import-audit.sh'
-            && f !== 'suite-run.sh'));
-        assert.equal(files.length, WANT_FILES.length - 3,
-            'control anchor: WANT_FILES holds heap-count-diff.sh, import-audit.sh and suite-run.sh once each');
+            && f !== 'ir-diff.sh' && f !== 'suite-run.sh'));
+        assert.equal(files.length, WANT_FILES.length - 4,
+            'control anchor: WANT_FILES holds heap-count-diff.sh, import-audit.sh, ir-diff.sh and suite-run.sh once each');
     });
 // the decoy copy holds the live suite-run.sh (ROOTS has it): the 1.4.3 package.json must not pack it
-test(`A1 RED (history): the ${A7_SR_SHA} package.json (1.4.3) packs exactly the 16 paths minus heap-count-diff.sh `
-    + 'and suite-run.sh',
+test(`A1 RED (history): the ${A7_SR_SHA} package.json (1.4.3) packs exactly the 17 paths minus heap-count-diff.sh, `
+    + 'ir-diff.sh and suite-run.sh',
     { skip: NPMSKIP || histSkip(haveA7SR) }, () => {
         const files = dryRun(decoyCopy(srShow('package.json')), 'A1 RED SR pack --dry-run');
-        assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'heap-count-diff.sh' && f !== 'suite-run.sh'));
-        assert.equal(files.length, WANT_FILES.length - 2,
-            'control anchor: WANT_FILES holds heap-count-diff.sh and suite-run.sh once each');
+        assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'heap-count-diff.sh' && f !== 'ir-diff.sh'
+            && f !== 'suite-run.sh'));
+        assert.equal(files.length, WANT_FILES.length - 3,
+            'control anchor: WANT_FILES holds heap-count-diff.sh, ir-diff.sh and suite-run.sh once each');
     });
-test(`A1 RED (history): the ${A7_HCD_SHA} package.json (the last release before heap-count-diff) packs exactly the 16 `
-    + 'paths minus heap-count-diff.sh', { skip: NPMSKIP || histSkip(haveA7HCD) }, () => {
+test(`A1 RED (history): the ${A7_HCD_SHA} package.json (the last release before heap-count-diff) packs exactly the 17 `
+    + 'paths minus heap-count-diff.sh and ir-diff.sh', { skip: NPMSKIP || histSkip(haveA7HCD) }, () => {
         const files = dryRun(decoyCopy(hcdShow('package.json')), 'A1 RED HCD pack --dry-run');
-        assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'heap-count-diff.sh'));
-        assert.equal(files.length, WANT_FILES.length - 1, 'control anchor: WANT_FILES holds heap-count-diff.sh once');
+        assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'heap-count-diff.sh' && f !== 'ir-diff.sh'));
+        assert.equal(files.length, WANT_FILES.length - 2,
+            'control anchor: WANT_FILES holds heap-count-diff.sh and ir-diff.sh once each');
+    });
+// the decoy copy holds the live ir-diff.sh (ROOTS has it): a package.json without the entry must not pack it
+test(`A1 RED (history): the ${A7_IR_SHA} package.json (before ir-diff) packs exactly the 17 paths minus ir-diff.sh`,
+    { skip: NPMSKIP || histSkip(haveA7IR) }, () => {
+        const files = dryRun(decoyCopy(irShow('package.json')), 'A1 RED IR pack --dry-run');
+        assert.deepEqual(files, WANT_FILES.filter((f) => f !== 'ir-diff.sh'));
+        assert.equal(files.length, WANT_FILES.length - 1, 'control anchor: WANT_FILES holds ir-diff.sh once');
     });
 
 // ---- A2 ----
@@ -595,7 +626,7 @@ test(`A2 RED (history): the ${OLD_SHA} package.json is flagged (private true, no
 const haveA7CSD = capSync('git', ['cat-file', '-e', `${A7_CSD_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7 CSD').status === 0
     ? true : `commit ${A7_CSD_SHA} not available (shallow clone?)`;
 test(`A2 RED (history): the ${A7_CSD_SHA} package.json (1.2.1) has no code-size-diff / heap-count-diff / `
-    + 'import-audit / suite-run bin and files[] entry and the "six bash" description: exactly those three findings '
+    + 'import-audit / ir-diff / suite-run bin and files[] entry and the "six bash" description: exactly those three findings '
     + 'plus its 1.2.1 version',
     { skip: histSkip(haveA7CSD) }, () => {
     const g = capSync('git', ['show', `${A7_CSD_SHA}:package.json`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A2 CSD');
@@ -656,9 +687,26 @@ test(`A2 RED (history): the ${A7_HCD_SHA} package.json (the last release before 
                 + 'with fail-closed verdicts"',
         ]);
     });
+// version: findings filtered out here too, as above
+test(`A2 RED (history): the ${A7_IR_SHA} package.json (before ir-diff) is flagged for exactly bin, files and description`,
+    { skip: histSkip(haveA7IR) }, () => {
+        const p = pkgProblems(irShow('package.json')).filter((x) => !x.startsWith('version: '));
+        assert.deepEqual(p, [
+            'bin: {"alloc-per-op":"alloc-per-op.mjs","allocation-diff":"allocation-diff.sh",'
+                + '"bytecode-budget":"bytecode-budget.sh","code-size-diff":"code-size-diff.sh",'
+                + '"deopt-diff":"deopt-diff.sh","heap-count-diff":"heap-count-diff.sh","ic-diff":"ic-diff.sh",'
+                + '"import-audit":"import-audit.sh","inlining-budget-diff":"inlining-budget-diff.sh",'
+                + '"shape-diff":"shape-diff.sh","suite-run":"suite-run.sh"}',
+            'files: ["alloc-per-op.mjs","allocation-diff.sh","bytecode-budget.sh","code-size-diff.sh","deopt-diff.sh",'
+                + '"heap-count-diff.sh","ic-diff.sh","import-audit.sh","inlining-budget-diff.sh","shape-diff.sh",'
+                + '"suite-run.sh","README.md","LICENSE","CHANGELOG.md","llms.txt"]',
+            'description: "Standalone V8-diagnostic CLIs (ten bash scripts, one node tool) '
+                + 'with fail-closed verdicts"',
+        ]);
+    });
 
 // ---- A3 ----
-test('A3 offline tarball install: node_modules/.bin/<name> -h exits 2 for all 11, stdout line 1 starts '
+test('A3 offline tarball install: node_modules/.bin/<name> -h exits 2 for all 12, stdout line 1 starts '
     + '"<bin target> -- "', { skip: NPMSKIP }, () => {
     const bin = installTgz(decoyCopy(LIVE_PKG()), 'A3');
     assert.deepEqual(readdirSync(bin).sort(), Object.keys(WANT_BIN).sort());
@@ -692,6 +740,13 @@ test(`A3 RED (history): the ${A7_HCD_SHA} package.json (the last release before 
         assert.deepEqual(readdirSync(bin).sort(), ['alloc-per-op', 'allocation-diff', 'bytecode-budget',
             'code-size-diff', 'deopt-diff', 'ic-diff', 'import-audit', 'inlining-budget-diff', 'shape-diff',
             'suite-run']);
+    });
+test(`A3 RED (history): the ${A7_IR_SHA} package.json (before ir-diff) installs exactly the old 11 .bin entries, no ir-diff`,
+    { skip: NPMSKIP || histSkip(haveA7IR) }, () => {
+        const bin = installTgz(decoyCopy(irShow('package.json')), 'A3 RED IR');
+        assert.deepEqual(readdirSync(bin).sort(), ['alloc-per-op', 'allocation-diff', 'bytecode-budget',
+            'code-size-diff', 'deopt-diff', 'heap-count-diff', 'ic-diff', 'import-audit', 'inlining-budget-diff',
+            'shape-diff', 'suite-run']);
     });
 // Q-LR6P-BINTOOLS (a): node_modules/.bin holds `deopt-diff`, never `deopt-diff.sh`; the tools are beside the bin
 // target. The fake node exits 97, so the real deopt-diff.sh refuses (`cannot run <node> --version`, its exit 2): the
@@ -819,7 +874,7 @@ test('A6b controls: 8 plants give exactly 1 finding each; import \'node:fs\' and
 
 // ---- A7 ----
 const WF = ['.github/workflows/ci.yml', '.github/workflows/nightly.yml'];
-test('A7 ci.yml and nightly.yml: exactly one self-test step per WANT_BIN target (11), named "<bin> --self-test", '
+test('A7 ci.yml and nightly.yml: exactly one self-test step per WANT_BIN target (12), named "<bin> --self-test", '
     + 'interpreter by extension', () => {
     for (const f of WF) {
         const y = readFileSync(join(ROOT, f), 'utf8');
@@ -909,58 +964,68 @@ test('A7v controls: no verdict job, no needs, no if: and a job after it are each
 const haveA7 = capSync('git', ['cat-file', '-e', `${A7_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7').status === 0
     ? true : `commit ${A7_SHA} not available (shallow clone?)`;
 test(`A7 RED (history): the ${A7_SHA} ci.yml has no alloc-per-op, code-size-diff, heap-count-diff, import-audit, `
-    + 'shape-diff or suite-run step and is flagged for exactly those six', { skip: histSkip(haveA7) }, () => {
+    + 'ir-diff, shape-diff or suite-run step and is flagged for exactly those seven', { skip: histSkip(haveA7) }, () => {
     const g = capSync('git', ['show', `${A7_SHA}:${WF[0]}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A7');
     assert.equal(g.status, 0, `git show ${A7_SHA}:${WF[0]} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     assert.deepEqual(selfTestProblems(WF[0], g.stdout), [`${WF[0]}: alloc-per-op.mjs: 0 self-test steps, want 1`, `${WF[0]}: code-size-diff.sh: 0 self-test steps, want 1`,
         `${WF[0]}: heap-count-diff.sh: 0 self-test steps, want 1`,
-        `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`, `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`,
+        `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`, `${WF[0]}: ir-diff.sh: 0 self-test steps, want 1`,
+        `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`,
         `${WF[0]}: suite-run.sh: 0 self-test steps, want 1`]);
 });
 const haveA7SD = capSync('git', ['cat-file', '-e', `${A7_SD_SHA}^{commit}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git cat-file A7 SD').status === 0
     ? true : `commit ${A7_SD_SHA} not available (shallow clone?)`;
 test(`A7 RED (history): the ${A7_SD_SHA} ci.yml (1.1.2) has no code-size-diff, heap-count-diff, import-audit, `
-    + 'shape-diff or suite-run step and is flagged for exactly those five', { skip: histSkip(haveA7SD) }, () => {
+    + 'ir-diff, shape-diff or suite-run step and is flagged for exactly those six', { skip: histSkip(haveA7SD) }, () => {
     const g = capSync('git', ['show', `${A7_SD_SHA}:${WF[0]}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A7 SD');
     assert.equal(g.status, 0, `git show ${A7_SD_SHA}:${WF[0]} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     const p = selfTestProblems(WF[0], g.stdout);
-    assert.equal(p.length, 5, p.join('\n'));
+    assert.equal(p.length, 6, p.join('\n'));
     assert.deepEqual(p, [`${WF[0]}: code-size-diff.sh: 0 self-test steps, want 1`,
         `${WF[0]}: heap-count-diff.sh: 0 self-test steps, want 1`,
-        `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`, `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`,
+        `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`, `${WF[0]}: ir-diff.sh: 0 self-test steps, want 1`,
+        `${WF[0]}: shape-diff.sh: 0 self-test steps, want 1`,
         `${WF[0]}: suite-run.sh: 0 self-test steps, want 1`]);
 });
-test(`A7 RED (history): the ${A7_CSD_SHA} ci.yml (1.2.1) has no code-size-diff, heap-count-diff, import-audit or `
-    + 'suite-run step and is flagged for exactly those four', { skip: histSkip(haveA7CSD) }, () => {
+test(`A7 RED (history): the ${A7_CSD_SHA} ci.yml (1.2.1) has no code-size-diff, heap-count-diff, import-audit, `
+    + 'ir-diff or suite-run step and is flagged for exactly those five', { skip: histSkip(haveA7CSD) }, () => {
     const g = capSync('git', ['show', `${A7_CSD_SHA}:${WF[0]}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() }, 30000, 'git show A7 CSD');
     assert.equal(g.status, 0, `git show ${A7_CSD_SHA}:${WF[0]} failed (CI_STRICT: an unreachable pin is a failure): ${g.stderr}`);
     const p = selfTestProblems(WF[0], g.stdout);
-    assert.equal(p.length, 4, p.join('\n'));
+    assert.equal(p.length, 5, p.join('\n'));
     assert.match(p[0], /code-size-diff\.sh: 0 self-test steps, want 1/);
     assert.equal(p[1], `${WF[0]}: heap-count-diff.sh: 0 self-test steps, want 1`);
     assert.equal(p[2], `${WF[0]}: import-audit.sh: 0 self-test steps, want 1`);
-    assert.equal(p[3], `${WF[0]}: suite-run.sh: 0 self-test steps, want 1`);
+    assert.equal(p[3], `${WF[0]}: ir-diff.sh: 0 self-test steps, want 1`);
+    assert.equal(p[4], `${WF[0]}: suite-run.sh: 0 self-test steps, want 1`);
 });
 test(`A7 RED (history): the ${A7_IA_SHA} ci.yml and nightly.yml (1.3.2) each lack exactly the heap-count-diff, `
-    + 'import-audit and suite-run steps', { skip: histSkip(haveA7IA) }, () => {
+    + 'import-audit, ir-diff and suite-run steps', { skip: histSkip(haveA7IA) }, () => {
         for (const f of WF) {
             assert.deepEqual(selfTestProblems(f, iaShow(f)), [`${f}: heap-count-diff.sh: 0 self-test steps, want 1`,
                 `${f}: import-audit.sh: 0 self-test steps, want 1`,
+                `${f}: ir-diff.sh: 0 self-test steps, want 1`,
                 `${f}: suite-run.sh: 0 self-test steps, want 1`]);
         }
     });
-test(`A7 RED (history): the ${A7_SR_SHA} ci.yml and nightly.yml (1.4.3) each lack exactly the heap-count-diff `
-    + 'and suite-run steps', { skip: histSkip(haveA7SR) }, () => {
+test(`A7 RED (history): the ${A7_SR_SHA} ci.yml and nightly.yml (1.4.3) each lack exactly the heap-count-diff, `
+    + 'ir-diff and suite-run steps', { skip: histSkip(haveA7SR) }, () => {
         for (const f of WF) {
             assert.deepEqual(selfTestProblems(f, srShow(f)), [`${f}: heap-count-diff.sh: 0 self-test steps, want 1`,
+                `${f}: ir-diff.sh: 0 self-test steps, want 1`,
                 `${f}: suite-run.sh: 0 self-test steps, want 1`]);
         }
     });
 test(`A7 RED (history): the ${A7_HCD_SHA} ci.yml and nightly.yml (the last release before heap-count-diff) each lack `
-    + 'only the heap-count-diff step', { skip: histSkip(haveA7HCD) }, () => {
+    + 'only the heap-count-diff and ir-diff steps', { skip: histSkip(haveA7HCD) }, () => {
         for (const f of WF) {
-            assert.deepEqual(selfTestProblems(f, hcdShow(f)), [`${f}: heap-count-diff.sh: 0 self-test steps, want 1`]);
+            assert.deepEqual(selfTestProblems(f, hcdShow(f)), [`${f}: heap-count-diff.sh: 0 self-test steps, want 1`,
+                `${f}: ir-diff.sh: 0 self-test steps, want 1`]);
         }
+    });
+test(`A7 RED (history): the ${A7_IR_SHA} ci.yml and nightly.yml (before ir-diff) each lack only the ir-diff step`,
+    { skip: histSkip(haveA7IR) }, () => {
+        for (const f of WF) assert.deepEqual(selfTestProblems(f, irShow(f)), [`${f}: ir-diff.sh: 0 self-test steps, want 1`]);
     });
 
 // ---- A8 (Q-S26-RCTOKEN (a) "non-comment lines 0 tokens + a 1-line comment allowlist"; s26 TASK 3) ----

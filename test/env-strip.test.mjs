@@ -16,6 +16,9 @@
 // and E5hcd (control: the Q-ENV unset line -> `:`), placed after E5ia; the root has no PROBE_ENV, only the unset line.
 // ia-140 G3 B3 (PLAN-G3-rows, the env-strip join G2 left NOT JOINED): import-audit rows E3ia (live root, real node
 // behind the wrapper; built on iaLive: a refusal leg expects the exact refusal) and E5ia (control: a 2-edit mutant).
+// ir-diff (G2b B5, G2b-D1): rows E3ir (live root, real node behind the wrapper, the committed fold-1 driver twice: 9
+// spawns) and E5ir (control: the Q-ENV unset line -> `:`), placed after E5hcd. On a node the tool has no graph banner
+// for, E3ir expects the exact exit-2 refusal after 1 spawn, E5ir exit 2 with the 4 names on that spawn.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync } from 'node:fs';
@@ -249,7 +252,8 @@ function rootOf(tool, which, d) {
 // (the slowest observation, 120.1 s, rounded down): the N1 row fails a cap that leaves less than one doubling of headroom. Every other tool row stays
 // under 8 s. All-hang bound of the 20 tool runs: 4 x 600 s (E3 ic, E5 ic, E3 sd, E5sd) + 16 x 120 s = 72 min; with the
 // non-tool caps (2 git cat-file x 30 s, 14 E1 spawns x 60 s, 13 git show x 60 s = 28 min) 100 min. The ia and heap-count-diff
-// rows add 4 x 600 s (E3 / E5 each), so the all-hang bound of the file is about 140 min: over the 7200 s
+// rows add 4 x 600 s (E3 / E5 each) and the ir-diff rows 2 x 600 s (E3ir, E5ir), so the all-hang bound of the file is
+// about 160 min: over the 7200 s
 // per-file limit (package.json --test-timeout=7200000), so a hang there ends red by the file limit; inside the job cap (ci.yml / nightly.yml timeout-minutes: 180 min
 // ubuntu, 240 min macOS; Q-S20-CITIME / SPEC A31)
 // (Q-B73-CITIME; was 120). SIGKILL because
@@ -638,6 +642,119 @@ test('E5hcd heap-count-diff real node (control, mutant: Q-ENV unset line -> `:`)
     assert.throws(() => checkHcd(x), (e) => e instanceof assert.AssertionError && /hcd: a node spawn saw one of the 4 names/.test(e.message));
 });
 
+// ---- E3ir / E5ir (ir-diff G2b B5): the live root on THIS node through the logging wrapper ----
+// DRIVERS (G2b-D1): the committed fold-1 driver, read and sha256-checked against its MANIFEST row, written into two dirs.
+// Default --runs 3: 9 spawns = 3 probes (-p, --v8-options of v8fl_read, --v8-options of the Turbolev check) + 2 x 3
+// driver runs, whose $1 is the first trace flag (no --v8-flags). ALLOW is typed here as in ir-diff-live.test.mjs; on any
+// other node the run is the exit-2 refusal after the one -p spawn.
+// E5ir (control): a private copy of the live root with the Q-ENV unset line -> `:`, the anchor exactly once in the tool
+// part (self_test() left out). The -p, Turbolev and driver spawns still strip all 4 by PROBE_ENV; v8fl_read strips only
+// NODE_OPTIONS and NODE_COMPILE_CACHE, so exactly its line leaks the other two. A refusal leg never gets to v8fl_read,
+// so there the control also empties PROBE_ENV (as E5ia) and the -p line carries the names.
+const IR_UNSET = ['\nunset NODE_OPTIONS NODE_V8_COVERAGE NODE_COMPILE_CACHE NODE_REDIRECT_WARNINGS\n', '\n:\n'];
+const IR_PROBE_ENV = ['PROBE_ENV=(env -u NODE_OPTIONS -u NODE_V8_COVERAGE -u NODE_COMPILE_CACHE -u NODE_REDIRECT_WARNINGS)',
+    'PROBE_ENV=(env)'];
+const IR_DRIVER = 'drivers/fold-1.T.p0.mjs';
+const IR_RUN = '--trace-turbo-graph';   // $1 of every driver run
+const IR_MAJOR = Number(process.versions.node.split('.')[0]);
+const IR_ALLOWED = [24, 26, 27].includes(IR_MAJOR) || (IR_MAJOR === 22 && ['arm64', 'x64'].includes(process.arch));
+// one tool call is about 2 s on an M4 Pro; GitHub macOS runs such rows 12 to 13 times slower
+// (CI run 51629599988; the other live files' 600 s)
+const IR_REAL_CAP = 600000;
+function irDriver() {
+    const dir = join(ROOT, 'test', 'fixtures', 'ir-diff');
+    const rows = readFileSync(join(dir, 'MANIFEST.sha256'), 'utf8').split('\n').filter((l) => l.endsWith('  ' + IR_DRIVER));
+    assert.equal(rows.length, 1, `ir: MANIFEST.sha256 rows for ${IR_DRIVER}`);
+    const text = readFileSync(join(dir, IR_DRIVER), 'utf8');
+    assert.equal(createHash('sha256').update(text).digest('hex'), rows[0].slice(0, 64), `ir: ${IR_DRIVER} does not match its MANIFEST sha256`);
+    return text;
+}
+// apply the edits to the tool part only: self_test() quotes tool text and is neither searched nor edited
+function irMutant(src, edits) {
+    const lines = src.split('\n');
+    const start = lines.indexOf('self_test() {');
+    const cli = lines.findIndex((l) => l.startsWith('# CLI PARSING & VALIDATION'));
+    const end = lines.lastIndexOf('}', cli);
+    assert.ok(start > 0 && end > start && cli > end, 'E5ir: self_test() cut points');
+    let head = `${lines.slice(0, start).join('\n')}\n`;
+    const self = `${lines.slice(start, end + 1).join('\n')}\n`;
+    let rest = lines.slice(end + 1).join('\n');
+    for (const [from, to] of edits) {
+        const n = head.split(from).length - 1 + (rest.split(from).length - 1);
+        assert.equal(n, 1, `E5ir mutant anchor must match exactly once in the tool part: ${from.slice(0, 60)}`);
+        head = head.replace(from, () => to);
+        rest = rest.replace(from, () => to);
+    }
+    return head + self + rest;
+}
+function runIr(which) {
+    const d = mkdtempSync(join(tmpdir(), 'es-'));
+    MADE.push(d);
+    try {
+        for (const n of ['fk', 'tmp', 'drv', 'cwd']) mkdirSync(join(d, n));
+        let root = join(ROOT, 'ir-diff.sh');
+        if (which === 'mut') {
+            const s = irMutant(readFileSync(root, 'utf8'), IR_ALLOWED ? [IR_UNSET] : [IR_UNSET, IR_PROBE_ENV]);
+            root = join(d, 'drv', 'ir-diff.e5ir.sh');
+            writeFileSync(root, s);
+        }
+        const text = irDriver();
+        const drv = (n) => join(put(join(d, 'drv', n), { 'fold-1.T.p0.mjs': text }), 'fold-1.T.p0.mjs');
+        const node = wrapper(d);
+        const r = capSync('bash', [root, '--node', node, '--fn', 'target', drv('a'), drv('b')],
+            { encoding: 'utf8', cwd: join(d, 'cwd'), killSignal: 'SIGKILL', env: probeEnv(d, '--trace-warnings') },
+            IR_REAL_CAP, `env-strip ir-diff real ${which}`);
+        const logf = join(d, 'fk', 'env.log');
+        const log = existsSync(logf) ? readFileSync(logf, 'utf8').split('\n').filter(Boolean) : [];
+        if (which === 'new') assert.deepEqual(readdirSync(join(d, 'tmp')), [], 'ir-diff: TMPDIR holds entries after the run');
+        return {
+            status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', out: (r.stdout || '') + (r.stderr || ''), log, node,
+            covN: existsSync(join(d, 'cov')) ? readdirSync(join(d, 'cov')).length : -1,
+            ccMade: existsSync(join(d, 'cc')),
+            warn: existsSync(join(d, 'warn.txt')) ? readFileSync(join(d, 'warn.txt'), 'utf8') : null,
+        };
+    } finally { rmSync(d, { recursive: true, force: true }); }
+}
+function checkIr(x) {   // E3ir's checks (E5ir asserts they throw on its mutant); the leak first: nothing else may mask it
+    assert.deepEqual(leaks(x), [], `ir: a node spawn saw one of the 4 names${tail(x)}`);
+    if (IR_ALLOWED) {
+        assert.equal(x.status, 0, `ir rc${tail(x)}`);
+        assert.deepEqual(x.stdout.split('\n').filter((l) => l.startsWith('VERDICT ')), ['VERDICT SAME'], `ir VERDICT${tail(x)}`);
+        assert.equal(x.log.length, 9, `ir: node spawns${tail(x)}`);
+        assert.deepEqual(x.log.slice(0, 3), ['-p', '--v8-options', '--v8-options'], `ir: spawns 1-3 are not the probes${tail(x)}`);
+        assert.deepEqual(x.log.slice(3), Array(6).fill(IR_RUN), `ir: spawns 4-9 are not driver runs${tail(x)}`);
+    } else {
+        const why = IR_MAJOR === 22 ? `node 22 on architecture ${process.arch} is not known (arm64 and x64 are)`
+            : `node major ${IR_MAJOR} is not known (22, 24, 26 and 27 are)`;
+        assert.equal(x.status, 2, `ir rc${tail(x)}`);
+        assert.equal(x.stdout, '', `ir: stdout of a refusal${tail(x)}`);
+        assert.equal(x.stderr, `ir-diff: ${why}: ${x.node} is ${process.version} ${process.platform}-${process.arch}\nVERDICT NO-VERDICT\n`,
+            `ir: the refusal text${tail(x)}`);
+        assert.deepEqual(x.log, ['-p'], `ir: spawns of the refusal${tail(x)}`);
+    }
+    assert.equal(x.covN, -1, `ir: NODE_V8_COVERAGE dir was created (${x.covN} entries)`);
+    assert.equal(x.ccMade, false, 'ir: NODE_COMPILE_CACHE dir was created');
+    assert.equal(x.warn, null, 'ir: NODE_REDIRECT_WARNINGS file was written');
+}
+test('E3ir ir-diff real node (live root): rc 0 / SAME / exactly 9 spawns, the 4 names in none, no cov / cc / warn file; a node with no '
+    + 'graph banner is the exact refusal after 1 spawn', { skip }, () => {
+    checkIr(runIr('new'));
+});
+test('E5ir ir-diff real node (control, mutant: Q-ENV unset line -> `:`): the names reach a spawn and E3ir\'s checks throw on the leak', { skip }, () => {
+    const x = runIr('mut');
+    // the mutant root itself must run clean: a shell error on its replaced line (a plant) is not a control
+    assert.ok(!/command not found|syntax error/.test(x.out), `ir mutant: the mutant root printed a shell error${tail(x)}`);
+    assert.ok(leaks(x).length >= 1, `ir mutant: no spawn line holds a name${tail(x)}`);
+    if (IR_ALLOWED) {
+        assert.equal(x.log.length, 9, `ir mutant: node spawns${tail(x)}`);
+        assert.deepEqual(leaks(x), ['--v8-options +NODE_V8_COVERAGE +NODE_REDIRECT_WARNINGS'], `ir mutant: the leak set${tail(x)}`);
+    } else {
+        assert.equal(x.status, 2, `ir mutant rc${tail(x)}`);
+        assert.deepEqual(x.log, ['-p' + NAMES.map((n) => ` +${n}`).join('')], `ir mutant: the leak set${tail(x)}`);
+    }
+    assert.throws(() => checkIr(x), (e) => e instanceof assert.AssertionError && /ir: a node spawn saw one of the 4 names/.test(e.message));
+});
+
 // ---- E6: the pin row (one spelling with the other history rows) ----
 test(`E6 pin: the ${PIN} history is reachable and holds the 4 control roots (skips when 0560272 is unreachable, FAILS under CI=true)`, { skip: skip || histSkip(hasPin) }, () => {
     histGate(hasPin);
@@ -655,9 +772,9 @@ test(`E6 pin: the ${PIN} history is reachable and holds the 4 control roots (ski
 
 // ---- E7: retention (the per-run TMPDIR check is in runTool; this row runs last) ----
 test('E7 retention: every es- dir this file created is gone', { skip }, () => {
-    // E1 + 10 live-root rows + E5sd (its tool run + the cc probe) + E3ia + E5ia + E3hcd + E5hcd;
+    // E1 + 10 live-root rows + E5sd (its tool run + the cc probe) + E3ia + E5ia + E3hcd + E5hcd + E3ir + E5ir;
     // + 8 control rows + E6 when the 0560272 pin is reachable; + E4sd when the 4dc6a53 pin is reachable
-    const floor = 17 + (hasPin === true ? 9 : 0) + (hasProto === true ? 1 : 0);
+    const floor = 19 + (hasPin === true ? 9 : 0) + (hasProto === true ? 1 : 0);
     assert.ok(MADE.length >= floor, `coverage floor: ${MADE.length} dirs made, want >= ${floor}`);
     const left = MADE.filter((p) => existsSync(p));
     assert.deepEqual(left, [], 'a row left its temp dir behind');

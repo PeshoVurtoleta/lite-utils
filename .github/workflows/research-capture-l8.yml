@@ -1,4 +1,4 @@
-# research-capture-l8.yml -- DISPATCH-ONLY research capture for the planned tool ir-diff (L8 G4; rulings Q-L8G4-XARCH (a) and
+# research-capture-l8.yml -- DISPATCH-ONLY research capture for the tool ir-diff (L8 G4; rulings Q-L8G4-XARCH (a) and
 # Q-L8G4-LEGS (a), 2026-12-11). NOT part of CI: no push / pull_request / schedule trigger, nothing in `npm test` reads it, it gates
 # no release. Tier REPORTED (hosted CI). It is not a run of ir-diff: it asks whether what the arm64 evidence (L8 G0) showed about
 # node's --trace-turbo-graph output also holds on linux-x64: one TurboFan unit per run of the recipe driver, one key set per cell,

@@ -1,0 +1,60 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "the driver prints a whole trace of a function V8 never optimized",
+  "kind": "limit",
+  "claim": "ir-diff -h: a number of TurboFan code records in the log other than the number of units, or an unknown section banner -> NO-VERDICT; the printed banner is not the one of node 22",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{drv}",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- before: the log of run 1 holds 0 TurboFan code record(s) of 'target', the trace 1 unit(s)"
+      ],
+      [
+        "  target: NO-VERDICT -- after: the log of run 1 holds 0 TurboFan code record(s) of 'target', the trace 1 unit(s)"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK",
+      "unknown banner on the last Turboshaft section: "
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "  target: NO-VERDICT -- before: unknown banner on the last Turboshaft section: "
+        ],
+        [
+          "  target: NO-VERDICT -- after: unknown banner on the last Turboshaft section: "
+        ],
+        [
+          "VERDICT NO-VERDICT"
+        ]
+      ],
+      "forbid": [
+        "  target: SAME",
+        "  target: DIFF",
+        "  target: OK",
+        "0 units"
+      ]
+    }
+  }
+}

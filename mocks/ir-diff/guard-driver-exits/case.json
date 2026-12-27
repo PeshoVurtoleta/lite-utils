@@ -1,0 +1,36 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "the after driver ends with exit code 1 after the same work",
+  "kind": "guard",
+  "claim": "ir-diff -h: a failed run -> NO-VERDICT, whatever the trace says",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- after: driver exited 1 in run 1"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK",
+      "NO-VERDICT -- before:"
+    ]
+  }
+}

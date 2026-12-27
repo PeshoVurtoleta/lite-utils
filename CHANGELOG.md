@@ -16,6 +16,18 @@ again:
 | SAME or DIFF | NO-VERDICT | `a` never compiled, only the look-alike did |
 | DIFF | SAME | `a` did not change, only the look-alike did |
 
+### Added
+
+- ir-diff (`ir-diff.sh`, `bin: ir-diff`, the eleventh tool and the eleventh bash root): the operations that cost
+  (allocations, calls, deopt checks, write barriers) in the TurboFan code of ONE named function, `BEFORE` vs `AFTER`, on
+  one node binary (LEDGER #233). `ir-diff.sh [opts] --fn NAME BEFORE AFTER`, or `--report --fn NAME DRIVER` for the list
+  of one driver; flags `--runs N` (2..20, default 3), `--node BIN`, `--v8-flags STR` (the allowlist), `--out DIR`,
+  `--self-test`. Exits: 0 `SAME` / `OK`, 1 `DIFF`, 2 `NO-VERDICT` or a refusal. It reads the last Turboshaft graph
+  before instruction selection and compares a multiset of keys; the driver must make TurboFan compile the function
+  exactly once (README shows the shape). The number of graphs must equal the number of TurboFan records in V8's own code
+  log, so printed text alone cannot forge a verdict. Node majors 22 (arm64 and x64), 24, 26 and 27; x64 is REPORTED from
+  one hosted capture of the trace format, not a run of the tool. Tier: DETERMINISTIC. `suite-run` does not run it.
+
 ### Fixed
 
 - inlining-budget-diff: `--fn` matches the whole printed function name, which ends at V8's own last ending in the line.
@@ -28,9 +40,21 @@ again:
 ### Documentation
 
 - README and llms.txt, Known limits: the bullet on names in inlining-budget-diff now names only what is left.
+- README and llms.txt: ir-diff (its section, the driver shape, Known limits); tool counts eleven / twelve.
+
+### Documented limits
+
+- ir-diff (LEDGER #233): two functions of one name of which TurboFan compiles only one; what an OSR compile holds; a
+  driver that forges both the trace and the code log; what Turbolev would emit; two callees whose names differ only in
+  bytes outside `[A-Za-z0-9_$.]`. `-h` has the full text.
 
 ### Tests
 
+- ir-diff: `--self-test` has 242 checks. New `test/ir-diff-cli.test.mjs` (242 tests), `test/ir-diff-key.test.mjs` (31),
+  `test/ir-diff-live.test.mjs` (17; 18 on node 22) and `test/ir-diff-docs.test.mjs` (20), with recorded compiler logs of
+  six node versions under `test/fixtures/ir-diff/`. The shared signal, exit-path, input-file, environment, build and
+  pack tests cover the new tool as well.
+- `mocks/`: 16 ir-diff cases (modes diff and report; 289 -> 305). Not part of `npm test`.
 - New `test/ibd-token.test.mjs`: 54 look-alike rows (53 on five node versions, one with a fake node), exit 2 now and
   exit 0 on 1.8.0's tool, with controls. `test/ibd-names.test.mjs` +10, `test/inlining-budget-diff.test.mjs` +14,
   `test/ibd-scope.test.mjs` +6.

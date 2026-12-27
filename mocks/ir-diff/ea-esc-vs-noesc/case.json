@@ -1,0 +1,41 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "an object that is stored in a holder vs the same object used only inside the function",
+  "kind": "change",
+  "claim": "ir-diff -h: the keys are read from the last graph before instruction selection; an allocation that escape analysis removed is not in it -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "  target: DIFF -- the key multiset differs"
+      ],
+      [
+        "before=",
+        "after=0",
+        "AllocCall"
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

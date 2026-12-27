@@ -1,0 +1,200 @@
+Concurrent recompilation has been disabled for tracing.
+---------------------------------------------------
+Begin compiling method target using TurboFan
+----- Graph after V8.TFBytecodeGraphBuilder ----- 
+#24:NumberConstant[0]()
+#0:Start()
+----- Graph after V8.TFInlining ----- 
+#24:NumberConstant[0]()
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()
+----- Graph after V8.TFEarlyGraphTrimming ----- 
+#24:NumberConstant[0]()
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()
+----- Graph after V8.TFTyper ----- 
+#24:NumberConstant[0]()  [Type: Range(0, 0)]
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFTypedLowering ----- 
+#24:NumberConstant[0]()  [Type: Range(0, 0)]
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFLoopPeeling ----- 
+#24:NumberConstant[0]()  [Type: Range(0, 0)]
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFLoadElimination ----- 
+#24:NumberConstant[0]()  [Type: Range(0, 0)]
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFEscapeAnalysis ----- 
+#24:NumberConstant[0]()  [Type: Range(0, 0)]
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFSimplifiedLowering ----- 
+#48:Int32Constant[0]()
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFGenericLowering ----- 
+#48:Int32Constant[0]()
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- Graph after V8.TFEarlyOptimization ----- 
+#48:Int32Constant[0]()
+#31:HeapConstant[0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]()  [Type: HeapConstant(0x7614d045c8 {0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>})]
+----- schedule -----
+--- BLOCK B0 id0 ---
+  0: Start : Internal
+--- BLOCK B1 id1 <- B0 ---
+  27: End(26)
+----- V8.TFTurboshaftBuildGraph -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+    3: Parameter()[0, %this]
+    4: Constant()[heap object: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>]
+    5: Constant()[heap object: 0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]
+    6: FrameState(#4, #3, #0, #1)[not inlined, UNOPTIMIZED_FRAME, -1, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . .]
+    8: Constant()[heap object: 0x16f80d359e79 <NativeContext[308]>]
+    9: JSStackCheck(#8, #6)[function-entry]
+   10: FrameState(#4, #3, #0, #1, #5)[not inlined, UNOPTIMIZED_FRAME, 3, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #5(kRepTagged|kTypeAny) .]
+   13: FrameState(#4, #3, #0, #1)[not inlined, UNOPTIMIZED_FRAME, 3, PokeAt(0), 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . .]
+   15: Constant()[heap object: 0x17fe1002d0c9 <ModuleContext[7]>]
+   16: Constant()[word32: 2]
+   17: Constant()[heap object: 0x10cd8e540011 <undefined>]
+   18: Call(#5, #13, #17, #0, #17, #16, #15)[JS:js-call:r1s2i6f1]
+   21: DidntThrow(#18)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   23: FrameState(#4, #3, #0, #1, #21)[not inlined, UNOPTIMIZED_FRAME, 7, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . #21(kRepTagged|kTypeAny)]
+   26: Constant()[word32: 1]
+   27: ConvertJSPrimitiveToUntaggedOrDeopt(#21, #23)[Smi, Int32, dont-check-for-minus-zero, FeedbackSource(INVALID)]
+   29: WordBinop(#27, #26)[Add, Word32]
+   30: ConvertUntaggedToJSPrimitive(#29)[Number, Word32, Signed, dont-check-for-minus-zero]
+   31: Constant()[word32: 0]
+   32: Return(#31, #30)[0]
+
+----- V8.TFTurboshaftMachineLowering -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+    3: Parameter()[0, %this]
+    4: Constant()[heap object: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>]
+    5: Constant()[heap object: 0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]
+    6: FrameState(#4, #3, #0, #1)[not inlined, UNOPTIMIZED_FRAME, -1, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . .]
+    8: Constant()[heap object: 0x16f80d359e79 <NativeContext[308]>]
+    9: JSStackCheck(#8, #6)[function-entry]
+   10: FrameState(#4, #3, #0, #1)[not inlined, UNOPTIMIZED_FRAME, 3, PokeAt(0), 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . .]
+   12: Constant()[heap object: 0x17fe1002d0c9 <ModuleContext[7]>]
+   13: Constant()[word32: 2]
+   14: Constant()[heap object: 0x10cd8e540011 <undefined>]
+   15: Call(#5, #10, #14, #0, #14, #13, #12)[JS:js-call:r1s2i6f1]
+   19: DidntThrow(#15)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   21: FrameState(#4, #3, #0, #1, #19)[not inlined, UNOPTIMIZED_FRAME, 7, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . #19(kRepTagged|kTypeAny)]
+   23: Constant()[word32: 1]
+   24: Constant()[word64: 1]
+   25: WordBinop(#19, #24)[BitwiseAnd, Word64]
+   26: Constant()[word64: 0]
+   27: Comparison(#25, #26)[Equal, Word64]
+   28: DeoptimizeIf(#27, #21)[negated, NotASmi, FeedbackSource(INVALID)]
+   30: TaggedBitcast(#19)[Tagged, Word64, Smi]
+   31: Constant()[word32: 32]
+   32: Shift(#30, #31)[ShiftRightArithmeticShiftOutZeros, Word64]
+   33: Change(#32)[Truncate, NoAssumption, Word64, Word32]
+   34: WordBinop(#33, #23)[Add, Word32]
+   35: Change(#34)[SignExtend, NoAssumption, Word32, Word64]
+   36: Shift(#35, #31)[ShiftLeft, Word64]
+   37: TaggedBitcast(#36)[Word64, Tagged, Smi]
+   38: Constant()[word32: 0]
+   39: Return(#38, #37)[0]
+
+----- V8.TFTurboshaftLoopUnrolling -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+----- V8.TFTurboshaftLoadElimination -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+----- V8.TFTurboshaftMemoryOptimization -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+----- V8.TFTurboshaftCodeEliminationAndSimplification -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+----- V8.TFTurboshaftDecompressionOptimization -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+----- V8.TFTurboshaftSpecialRPOScheduling -----
+
+MERGE B0
+    0: Parameter()[1]
+    1: Parameter()[4, %context]
+    3: Parameter()[0, %this]
+    4: Constant()[heap object: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>]
+    5: Constant()[heap object: 0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>]
+    6: FrameState(#4, #3, #0, #1)[not inlined, UNOPTIMIZED_FRAME, -1, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . .]
+    8: Constant()[heap object: 0x16f80d359e79 <NativeContext[308]>]
+    9: Constant()[external: 0x761540c020]
+   10: Constant()[word64: 0]
+   11: Load *(#9 + #10) [raw, Uint64, Word64]
+   13: StackPointerGreaterThan(#11)[JSFunctionEntry]
+   14: Branch(#13)[B2, B1, True]
+
+BLOCK B1 <- B0
+   16: FrameConstant()[stack check offset]
+   17: Constant()[external: 0x1011e6a04 <StackGuardWithGap.entry>]
+   18: Constant()[word32: 1]
+   19: Constant()[heap object: 0x075185dbe9c9 <Code BUILTIN CEntry_Return1_ArgvOnStack_NoBuiltinExit>]
+   20: Call(#19, #6, #16, #17, #18, #8)[Code:StackGuardWithGap:r1s1i5f1]
+   23: DidntThrow(#20)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   25: Goto()[B3, 0]
+
+BLOCK B2 <- B0
+   26: Goto()[B3, 0]
+
+MERGE B3 <- B1, B2
+   27: FrameState(#4, #3, #0, #1)[not inlined, UNOPTIMIZED_FRAME, 3, PokeAt(0), 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . .]
+   29: Constant()[heap object: 0x17fe1002d0c9 <ModuleContext[7]>]
+   30: Constant()[word32: 2]
+   31: Constant()[heap object: 0x10cd8e540011 <undefined>]
+   32: Call(#5, #27, #31, #0, #31, #30, #29)[JS:js-call:r1s2i6f1]
+   35: DidntThrow(#32)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   37: FrameState(#4, #3, #0, #1, #35)[not inlined, UNOPTIMIZED_FRAME, 7, Ignore, 0x17fe1002a679 <SharedFunctionInfo target>, state values: #4(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) . #35(kRepTagged|kTypeAny)]
+   40: Constant()[word32: 1]
+   41: Constant()[word64: 1]
+   42: WordBinop(#35, #41)[BitwiseAnd, Word64]
+   43: Comparison(#42, #10)[Equal, Word64]
+   44: DeoptimizeIf(#43, #37)[negated, NotASmi, FeedbackSource(INVALID)]
+   45: TaggedBitcast(#35)[Tagged, Word64, Smi]
+   46: Constant()[word32: 32]
+   47: Shift(#45, #46)[ShiftRightArithmeticShiftOutZeros, Word64]
+   48: Change(#47)[Truncate, NoAssumption, Word64, Word32]
+   49: WordBinop(#48, #40)[Add, Word32]
+   50: Change(#49)[SignExtend, NoAssumption, Word32, Word64]
+   51: Shift(#50, #46)[ShiftLeft, Word64]
+   52: TaggedBitcast(#51)[Word64, Tagged, Smi]
+   53: Constant()[word32: 0]
+   54: Return(#53, #52)[0]
+----- Instruction sequence after instruction selection -----
+IMM#0: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>
+IMM#1: 0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>
+IMM#2: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>
+IMM#3: 0x075185dbe9c9 <Code BUILTIN CEntry_Return1_ArgvOnStack_NoBuiltinExit>
+IMM#4: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>
+CST#0: v18 = 0x16f80d359e79 <NativeContext[308]>
+CST#1: v16 = 0x1011e6a04 <StackGuardWithGap.entry>
+CST#2: v17 = 1
+CST#3: v13 = 0x17fe1002d0c9 <ModuleContext[7]>
+CST#4: v12 = 2
+CST#5: v11 = 0x10cd8e540011 <undefined>
+B0: AO#0  instructions: [0, 6)
+----- Instruction sequence before register allocation -----
+IMM#0: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>
+IMM#1: 0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>
+----- Instruction sequence after register allocation -----
+IMM#0: 0x3caa45d0f721 <JSFunction target (sfi = 0x17fe1002a679)>
+IMM#1: 0x3caa45d0f6e1 <JSFunction hb (sfi = 0x17fe1002a631)>
+---------------------------------------------------
+Finished compiling method target using TurboFan
+done

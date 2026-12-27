@@ -86,8 +86,16 @@
 // lines -> `:`: the driver is killed, then the run goes on, interrupted 0 times and nothing else wrong), ROW A2o-hcd
 // (the main EXIT trap's rm dropped: exactly 1 heap-count-diff.* left in TMPDIR, the A1 oracle still empty) and the
 // in-memory ROW TR tooth hcd. TR live 13 -> 15 (its self-test and main-run traps, both `set +e` first).
+// ir-diff (ir, the ir-diff minor): the 10th root joins ROW A1, A2, T and TR through SIG_NAMES (NAMES stays 5); its held
+// driver run is the fake's DRIVER call by --log-code (TRACE_FLAGS, in every driver run and in no probe call), and its
+// provenance probe names process.arch, as csd's: the fake needs nothing new. ROW A1 ir first run reads the fake's call log:
+// three probe calls, then the held call = run 1 of the before side, and no call after it. ir notes a signal while its
+// temp-dir mktemp runs (IRD_SIG), so it joins ROW MKSIG (3 rows + the re-delivery tooth). Teeth, exact-once in the root
+// outside its self_test() (which quotes tool text): ROW A1o-ir (the re-arm after mktemp -> `:`, as csd's M8), ROW A2o-ir
+// (the main EXIT trap's rm of IRD_TMP dropped: exactly 1 ir-diff.* left in TMPDIR, the A1 oracle still empty) and the
+// in-memory ROW TR tooth ir. TR live 15 -> 17 (its self-test and main-run traps, both `set +e` first).
 // IA-CI20 (ruling Q-IA144-CI20 (a) + A26 Q-CI20-TWIN): ia's A1 limit is its own --timeout + 5 s (20000 ms at the default 15,
-// read from the live root's `TIMEOUT=<n>` line, exactly once, 1..300, else this file throws at load); the other 8 tools keep
+// read from the live root's `TIMEOUT=<n>` line, exactly once, 1..300, else this file throws at load); the other 9 tools keep
 // 10000. An unserved signal ends at ia's --timeout watchdog, so a 10 s literal sat below the tool's own worst case (two macOS
 // CI reds at 15017 / 15140 ms, rc 2, interrupted once). ROW CI20 limit pins the read (no spawn); ROW CI20 oracle: synthetic
 // runs on a1Problems (ia 20001 ms -> OVERRUN limit 20000 ms, ia 20000 -> none, ic 10001 -> limit 10000 ms); ROW CI20 twin
@@ -154,10 +162,10 @@ function once(src, from, to, what) {   // an exact-once, count-checked edit
 // ---- tools ----
 const NAMES = ['bytecode-budget', 'deopt-diff', 'ic-diff', 'allocation-diff', 'inlining-budget-diff'];
 const SHORT = { 'bytecode-budget': 'bb', 'deopt-diff': 'dd', 'ic-diff': 'ic', 'allocation-diff': 'ad', 'inlining-budget-diff': 'ibd', 'shape-diff': 'sd',
-    'code-size-diff': 'csd', 'import-audit': 'ia', 'heap-count-diff': 'hcd' };
-// ROW A1 / A2 only (sd 1.2.0 b108, csd 1.3.0 csd-130 A13 (ii), ia 1.4.0 ia-140 G2 B2, hcd): the twin rows stay NAMES
-// (no sd / csd / ia / hcd root at their pins)
-const SIG_NAMES = [...NAMES, 'shape-diff', 'code-size-diff', 'import-audit', 'heap-count-diff'];
+    'code-size-diff': 'csd', 'import-audit': 'ia', 'heap-count-diff': 'hcd', 'ir-diff': 'ir' };
+// ROW A1 / A2 only (sd 1.2.0 b108, csd 1.3.0 csd-130 A13 (ii), ia 1.4.0 ia-140 G2 B2, hcd, ir): the twin rows stay NAMES
+// (no sd / csd / ia / hcd / ir root at their pins)
+const SIG_NAMES = [...NAMES, 'shape-diff', 'code-size-diff', 'import-audit', 'heap-count-diff', 'ir-diff'];
 const HOLD = () => 30;   // the held driver run's sleep, seconds (G-SIG-2: ad is killed at once too, so 30 s for all five)
 const LIVE = (t) => join(PKG, `${t}.sh`);
 const toolArgs = (t, a, b) => {
@@ -170,6 +178,7 @@ const toolArgs = (t, a, b) => {
         case 'code-size-diff': return ['--fn', 'f', a, b];
         case 'import-audit': return [a];   // one MODULE; its first driver run (the canary) is held
         case 'heap-count-diff': return ['--ctor', 'Foo', a, b];
+        case 'ir-diff': return ['--fn', 'f', a, b];
         default: return ['--tiers', 'turbo', '--no-bytecode', '--fn', 'read.set', a, b];
     }
 };
@@ -216,8 +225,8 @@ function mutant(t, base, key, edits) {
 
 // ---- fake node + case ----
 function fakeText(dir) {
-    // -p: csd's provenance probe (its expression names process.arch) reads one `<version> <v8> <platform-arch>` line; ibd's reads v0.
-    // drv = a DRIVER call (--log-maps: every sd driver run; --log-code: every csd driver run; first one: stdin copied when catstdin exists and is not "probe"; held when `hold` exists).
+    // -p: csd's and ir's provenance probe (the expression names process.arch) reads one `<version> <v8> <platform-arch>` line; ibd's reads v0.
+    // drv = a DRIVER call (--log-maps: every sd driver run; --log-code: every csd and ir driver run, no probe of either; first one: stdin copied when catstdin exists and is not "probe"; held when `hold` exists).
     // */heapcount.cjs: every hcd driver run, by the value of its --require (never by --require itself).
     // drv2 = a PROBE call (bb: --print-bytecode with a filter other than `*`; ibd: --print-bytecode without
     // --trace-turbo-inlining): the first one copies stdin to stdin2.bin (catstdin, any content) and is held when `holdprobe` exists.
@@ -639,14 +648,14 @@ function mkShim(c, sig) {
     chmodSync(join(bin, 'mktemp'), 0o755);
     return { PATH: `${bin}:${process.env.PATH}` };
 }
-async function mksigRun(root, sig) {
-    const c = mkCase(SDT);
-    const r = await runSelfSig(root, SDT, c, c.args(), `sd mksig SIG${sig}`, 45000, mkShim(c, sig));
+async function mksigRun(root, sig, t = SDT) {
+    const c = mkCase(t);
+    const r = await runSelfSig(root, t, c, c.args(), `${SHORT[t]} mksig SIG${sig}`, 45000, mkShim(c, sig));
     const mk = existsSync(join(c.dir, 'mk.log')) ? rd(join(c.dir, 'mk.log')).split('\n').filter(Boolean) : [];
     const node = rd(join(c.dir, 'log')).split('\n').filter(Boolean);
     const w = `${msg(r)}\nTMPDIR: ${JSON.stringify(ls(c.tmp))}\nmktemp calls: ${JSON.stringify(mk)}\nnode calls: ${JSON.stringify(node)}`;
     assert.equal(mk.length, 1, `exactly 1 mktemp call (the temp dir), want the shim hit\n${w}`);
-    assert.match(mk[0], /^-d .*\/shape-diff\.XXXXXX$/, w);
+    assert.match(mk[0], new RegExp(`^-d .*/${t}\\.XXXXXX$`), w);
     assert.ok(existsSync(c.pidf), `the shim never signalled (vacuous)\n${w}`);
     return { r, c, mk, node, w, both: r.stdout + r.stderr };
 }
@@ -748,6 +757,86 @@ test('A2o-hcd mutant SIGTERM: hcd with its main EXIT trap\'s rm dropped leaves e
         assert.equal(ls(c.tmp).length, 1, w);
         assert.match(ls(c.tmp)[0], /^heap-count-diff\.[^.]+$/, w);
     });
+// ---- ir-diff: ROW A1 ir first run, ROW A1o-ir, ROW A2o-ir, ROW MKSIG ir ----
+// Every anchor is counted and edited in the TOOL PART only: the root without its self_test() body, which quotes tool text.
+const IRT = 'ir-diff';
+function irEdit(from, to, what) {   // -> the live root text with one exact-once edit outside self_test()
+    const src = rd(LIVE(IRT));
+    const at = src.indexOf('\nself_test() {\n'), cli = src.indexOf('\n# CLI PARSING & VALIDATION');
+    const end = src.lastIndexOf('\n}\n', cli);
+    assert.ok(at > 0 && end > at && cli > end, `${what}: self_test() not found (${at} ${end} ${cli})`);
+    const parts = [src.slice(0, at), src.slice(at, end), src.slice(end)];
+    const n = [0, 2].map((i) => parts[i].split(from).length - 1);
+    assert.equal(n[0] + n[1], 1, `${what}: anchor must match exactly once in the tool part, matched ${n[0]} + ${n[1]}`);
+    const i = n[0] === 1 ? 0 : 2;
+    parts[i] = parts[i].replace(from, () => to);
+    return parts.join('');
+}
+function irMutant(from, to, what) {
+    const p = join(mk('mut'), `${IRT}.sh`);
+    writeFileSync(p, irEdit(from, to, what)); chmodSync(p, 0o755);
+    return p;
+}
+const IR_REARM = 'sig_arm; [[ -z $IRD_SIG ]] || _sig "$IRD_SIG"\n';   // right after the temp-dir mktemp
+const IR_TRAP_RM = 'if [[ -n \\$IRD_TMP ]]; then rm -rf \\"\\$IRD_TMP\\"; fi; ';
+const irCalls = (c) => rd(join(c.dir, 'log')).split('\n').filter(Boolean);
+const irDrivers = (calls) => calls.filter((l) => / --log-code /.test(l));
+test('A1 ir first run: the held call is run 1 of the before side, after 3 probe calls (-p, --v8-options twice), and no call follows the signal',
+    { skip }, async () => {
+        const c = holdCase(IRT);
+        const r = await runTool({ root: LIVE(IRT), t: IRT, c, args: c.args(), sig: 'TERM', what: 'ir first run SIGTERM' });
+        assert.deepEqual(a1Problems(IRT, 'TERM', r), [], msg(r));
+        const calls = irCalls(c), w = `node calls: ${JSON.stringify(calls)}\n${msg(r)}`;
+        assert.equal(calls.length, 4, w);
+        assert.match(calls[0], /^-p .*process\.arch$/, w);
+        assert.deepEqual(calls.slice(1, 3), ['--v8-options', '--v8-options'], w);
+        assert.match(calls[3], / --log-code --logfile=.+\/before\/v8\.log --no-logfile-per-isolate \.\/driver\.js$/, w);
+    });
+// ir re-arms the shared trap after its temp-dir mktemp (the noting hold, as csd), so the held driver run is guarded by THAT
+// sig_arm: `:` in its place leaves the noting traps, the signal is only noted and the run goes on over all 6 driver runs
+test('A1o-ir mutant SIGTERM: ir with the re-arm after its temp-dir mktemp made `:` fails the A1 oracle by name (the signal is only '
+    + 'noted: interrupted 0 times, the held driver alive at exit or an OVERRUN), 6 driver runs', { skip }, async (t) => {
+    const m = irMutant(IR_REARM, IR_REARM.replace('sig_arm;', () => ':;'), 'ir no re-arm after mktemp');
+    const c = oldHoldCase(IRT);
+    const r = await runTool({ root: m, t: IRT, c, args: c.args(), sig: 'TERM', what: 'ir no-rearm SIGTERM' });
+    const p = a1Problems(IRT, 'TERM', r);
+    t.diagnostic(`A1o-ir SIGTERM: ${p.join('; ')}`);
+    // the same shape as A1o-sd: p[0] exact; every later entry is the driver-alive text or an OVERRUN, at least one
+    assert.equal(p[0], `"${IRT}: interrupted (SIGTERM)" appears 0 times, want 1`, `${p.join('; ')}\n${msg(r)}`);
+    assert.ok(p.length >= 2 && p.slice(1).every((x) => x === 'the driver pid is still alive at tool exit' || /^OVERRUN: /.test(x)),
+        `want the interrupted problem plus driver-alive and / or OVERRUN only: ${p.join('; ')}\n${msg(r)}`);
+    assert.equal(irDrivers(irCalls(c)).length, 6, `the run goes on over all 6 driver runs\n${msg(r)}`);
+});
+test('A2o-ir mutant SIGTERM: ir with its main EXIT trap\'s rm dropped leaves exactly 1 ir-diff.* in TMPDIR, the A1 oracle empty',
+    { skip }, async () => {
+        const m = irMutant(IR_TRAP_RM, '', 'ir trap rm dropped');
+        const c = holdCase(IRT);
+        const r = await runTool({ root: m, t: IRT, c, args: c.args(), sig: 'TERM', what: 'ir trap-rm mutant SIGTERM' });
+        const w = `TMPDIR: ${JSON.stringify(ls(c.tmp))}\n${msg(r)}`;
+        assert.deepEqual(a1Problems(IRT, 'TERM', r), [], w);
+        assert.equal(r.stderr, `${IRT}: interrupted (SIGTERM)\nVERDICT NO-VERDICT\n`, w);
+        assert.equal(ls(c.tmp).length, 1, w);
+        assert.match(ls(c.tmp)[0], /^ir-diff\.[^.]+$/, w);
+    });
+for (const sig of SIGS) {
+    test(`MKSIG ir SIG${sig} while the temp-dir mktemp runs: rc 2 no signal, interrupted once, 1 VERDICT, TMPDIR [], 0 driver runs`, { skip }, async () => {
+        const { r, c, node, w, both } = await mksigRun(LIVE(IRT), sig, IRT);
+        assert.equal(r.status, 2, w);
+        assert.equal(r.signal, null, w);
+        assert.equal(both.split(`${IRT}: interrupted (SIG${sig})`).length - 1, 1, w);
+        assert.equal((both.match(/^VERDICT \S+$/gm) || []).length, 1, w);
+        assert.deepEqual(ls(c.tmp), [], w);
+        assert.equal(node.length, 3, `the 3 probe calls only\n${w}`);
+        assert.equal(irDrivers(node).length, 0, `0 driver runs after the signal\n${w}`);
+    });
+}
+// the window witness, as MKSIG tooth sd: without the re-delivery the signal of the shim is only noted
+test('MKSIG tooth ir: re-delivery of the noted signal dropped -> SIGTERM in the mktemp window is only noted: interrupted 0 times, 6 driver runs', { skip }, async () => {
+    const m = irMutant(IR_REARM, 'sig_arm\n', 'ir no re-delivery after mktemp');
+    const { node, w, both } = await mksigRun(m, 'TERM', IRT);
+    assert.equal(both.split(`${IRT}: interrupted (SIGTERM)`).length - 1, 0, w);
+    assert.equal(irDrivers(node).length, 6, w);
+});
 // ---- ROW A2-ia-20 (S26 Unit B G1A5, PLAN-B-engine TASK 3, ASSERTION A2): ia retention with a DETACHED fd holder ----
 // The held canary (the fake's first --trace-gc call) first starts `set -m; ( exec /bin/sleep 30 ) &`: a sleep
 // in its own process group, outside ia's SIG_PGID kill, holding the driver's fd 1 / 3 (the drain fifos) and
@@ -1069,7 +1158,7 @@ test('T synthetic: the 6 must-match lines give exactly 1 hit each (6), the 6 mus
     assert.deepEqual(not, [0, 0, 0, 0, 0, 0], `must-not per line: ${JSON.stringify(T_NOMATCH)}`);
     assert.equal(bareWaits(T_NOMATCH.join('\n')).length, 0, 'must-not total');
 });
-test('T live: 0 operand-less wait commands in lib/prologue.sh and the 9 roots (shape-diff.sh, code-size-diff.sh, import-audit.sh, heap-count-diff.sh included)', () => {
+test('T live: 0 operand-less wait commands in lib/prologue.sh and the 10 roots (shape-diff.sh, code-size-diff.sh, import-audit.sh, heap-count-diff.sh, ir-diff.sh included)', () => {
     const hits = T_FILES.flatMap((f) => bareWaits(rd(join(PKG, f))).map((h) => `${f}:${h.n}: ${h.line}`));
     assert.equal(hits.length, 0, `operand-less wait:\n${hits.join('\n')}`);
 });
@@ -1091,8 +1180,8 @@ test('T tooth sd: an in-memory shape-diff.sh with _sig\'s reap made operand-less
 // ---- ROW TR (b96, PLAN-GA ASSERTION 1): an EXIT trap runs `set +e` BEFORE its `rm` (a text gate; no spawn) ----
 // A `trap "` line (whole comment lines skipped) that holds an rm command is an OFFENDER when that rm stands before its `set +e`
 // (or there is no `set +e`): a failing rm under set -e ends the trap with rc 1 before `(exit $rc)` restores the run's code.
-// Live (9 roots + lib/*.sh): exactly 15 trap lines with rm (8 + sd 2 + csd 2 + import-audit.sh's ia_exit_chain 1
-// + hcd 2), 0 offenders. The `git show 65e500c:<f>` twin has exactly 6 offenders
+// Live (10 roots + lib/*.sh): exactly 17 trap lines with rm (8 + sd 2 + csd 2 + import-audit.sh's ia_exit_chain 1
+// + hcd 2 + ir 2), 0 offenders. The `git show 65e500c:<f>` twin has exactly 6 offenders
 // (ad 2, dd 2, ic 2; bb and ibd already had the order right). Synthetic lists pin the matcher (6 offender shapes match, the bb
 // and ibd shapes do not). An unreachable pin FAILs under CI_STRICT.
 const TR_FILES = [...readdirSync(join(PKG, 'lib')).filter((f) => f.endsWith('.sh')).sort().map((f) => `lib/${f}`), ...SIG_NAMES.map((t) => `${t}.sh`)];   // + shape-diff.sh (Q-B103-SIGTEXT (a)), + code-size-diff.sh (csd-130); the 65e500c twin list stays NAMES
@@ -1125,7 +1214,7 @@ test('TR synthetic: the 6 offender shapes match (bad), the bb and ibd shapes are
     assert.equal(rmTraps('# trap "x=\\$?; rm -rf a; set +e" EXIT').length, 0);
     assert.equal(rmTraps('trap "set +e; echo hi" EXIT').length, 0);
 });
-test('TR live: exactly 15 trap lines with rm over the 9 roots (shape-diff.sh: 2, code-size-diff.sh: 2, import-audit.sh: 1, heap-count-diff.sh: 2) and lib/*.sh, 0 with rm before set +e', () => {
+test('TR live: exactly 17 trap lines with rm over the 10 roots (shape-diff.sh: 2, code-size-diff.sh: 2, import-audit.sh: 1, heap-count-diff.sh: 2, ir-diff.sh: 2) and lib/*.sh, 0 with rm before set +e', () => {
     const all = TR_FILES.flatMap((f) => rmTraps(rd(join(PKG, f))).map((h) => ({ f, ...h })));
     assert.equal(all.filter((h) => h.f === 'shape-diff.sh').length, 2, 'shape-diff.sh trap lines with rm');
     assert.equal(all.filter((h) => h.f === 'code-size-diff.sh').length, 2, 'code-size-diff.sh trap lines with rm (self-test, main run)');
@@ -1133,37 +1222,46 @@ test('TR live: exactly 15 trap lines with rm over the 9 roots (shape-diff.sh: 2,
         'import-audit.sh trap lines with rm (ia_exit_chain)');
     assert.equal(all.filter((h) => h.f === 'heap-count-diff.sh').length, 2,
         'heap-count-diff.sh trap lines with rm (self-test, main run)');
-    assert.equal(all.length, 15, `trap lines with rm: ${JSON.stringify(all.map((h) => `${h.f}:${h.n}`))}`);
+    assert.equal(all.filter((h) => h.f === 'ir-diff.sh').length, 2, 'ir-diff.sh trap lines with rm (self-test, main run)');
+    assert.equal(all.length, 17, `trap lines with rm: ${JSON.stringify(all.map((h) => `${h.f}:${h.n}`))}`);
     const bad = all.filter((h) => h.bad).map((h) => `${h.f}:${h.n}: ${h.line}`);
     assert.equal(bad.length, 0, `rm before set +e:\n${bad.join('\n')}`);
 });
-test('TR tooth sd: an in-memory shape-diff.sh with the main-run trap\'s rm moved before set +e adds exactly 1 offender (15 lines, 1 bad, in shape-diff.sh)', () => {
+test('TR tooth sd: an in-memory shape-diff.sh with the main-run trap\'s rm moved before set +e adds exactly 1 offender (17 lines, 1 bad, in shape-diff.sh)', () => {
     const from = 'sd_rc=\\$?; set +e; if [[ -n \\$TMP_DIR && -d \\$TMP_DIR ]]; then rm -rf -- \\"\\$TMP_DIR\\"; fi; (exit';
     const to = 'sd_rc=\\$?; if [[ -n \\$TMP_DIR && -d \\$TMP_DIR ]]; then rm -rf -- \\"\\$TMP_DIR\\"; fi; set +e; (exit';
     const src = once(rd(LIVE('shape-diff')), from, to, 'sd TR tooth');
     const all = TR_FILES.flatMap((f) => rmTraps(f === 'shape-diff.sh' ? src : rd(join(PKG, f))).map((h) => ({ f, ...h })));
-    assert.equal(all.length, 15);   // the live 15 (csd-130: + code-size-diff.sh's 2; ia-140: + import-audit.sh's 1; + heap-count-diff.sh's 2)
+    assert.equal(all.length, 17);   // the live 17 (csd-130: + code-size-diff.sh's 2; ia-140: + import-audit.sh's 1; + heap-count-diff.sh's 2; + ir-diff.sh's 2)
     assert.deepEqual(all.filter((h) => h.bad).map((h) => h.f), ['shape-diff.sh']);
 });
 test('TR tooth ia: an in-memory import-audit.sh with ia_exit_chain\'s rm moved before set +e adds exactly 1 offender '
-    + '(15 lines, 1 bad, in import-audit.sh)', () => {
+    + '(17 lines, 1 bad, in import-audit.sh)', () => {
     const from = 'ia_rc=\\$?; set +e; [[ -z \\$TMP_DIR || ! -d \\$TMP_DIR ]] || rm -rf -- \\"\\$TMP_DIR\\"; (exit';
     const to = 'ia_rc=\\$?; [[ -z \\$TMP_DIR || ! -d \\$TMP_DIR ]] || rm -rf -- \\"\\$TMP_DIR\\"; set +e; (exit';
     const src = once(rd(LIVE('import-audit')), from, to, 'ia TR tooth');
     const all = TR_FILES.flatMap((f) => rmTraps(f === 'import-audit.sh' ? src : rd(join(PKG, f)))
         .map((h) => ({ f, ...h })));
-    assert.equal(all.length, 15);
+    assert.equal(all.length, 17);
     assert.deepEqual(all.filter((h) => h.bad).map((h) => h.f), ['import-audit.sh']);
 });
 test('TR tooth hcd: an in-memory heap-count-diff.sh with the main-run trap\'s rm moved before set +e adds exactly 1 offender '
-    + '(15 lines, 1 bad, in heap-count-diff.sh)', () => {
+    + '(17 lines, 1 bad, in heap-count-diff.sh)', () => {
     const from = `t_rc=\\$?; set +e; ${HC_TRAP_RM}(exit`;
     const to = `t_rc=\\$?; ${HC_TRAP_RM}set +e; (exit`;
     const src = once(rd(LIVE(HCT)), from, to, 'hcd TR tooth');
     const all = TR_FILES.flatMap((f) => rmTraps(f === 'heap-count-diff.sh' ? src : rd(join(PKG, f)))
         .map((h) => ({ f, ...h })));
-    assert.equal(all.length, 15);
+    assert.equal(all.length, 17);
     assert.deepEqual(all.filter((h) => h.bad).map((h) => h.f), ['heap-count-diff.sh']);
+});
+test('TR tooth ir: an in-memory ir-diff.sh with the main-run trap\'s rm moved before set +e adds exactly 1 offender '
+    + '(17 lines, 1 bad, in ir-diff.sh)', () => {
+    const src = irEdit(`ird_rc=\\$?; set +e; ${IR_TRAP_RM}(exit`, `ird_rc=\\$?; ${IR_TRAP_RM}set +e; (exit`, 'ir TR tooth');
+    const all = TR_FILES.flatMap((f) => rmTraps(f === 'ir-diff.sh' ? src : rd(join(PKG, f)))
+        .map((h) => ({ f, ...h })));
+    assert.equal(all.length, 17);
+    assert.deepEqual(all.filter((h) => h.bad).map((h) => h.f), ['ir-diff.sh']);
 });
 test(`TR twin ${B95_SHA}: exactly 8 trap lines with rm, exactly 6 offenders (ad 2, dd 2, ic 2; the live gate is red there)`, { skip: B95SKIP }, () => {
     const lt = spawn('git', ['ls-tree', '--name-only', B95_SHA, 'lib/'], { cwd: PKG }, `git ls-tree ${B95_SHA} lib/`, 30000);

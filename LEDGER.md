@@ -382,8 +382,8 @@ process): node v26.13.1 bare -18 ms, 1e5 objects +48 ms, 1e6 objects +120 ms (RE
 Evidence (local, untracked): `.handoff/hcd/g3/snap-u1b/U1-ab-*.log`.
 
 **#233 ir-diff (L8 research, r-l8): printed `Call [Code:Allocate]` is blind to folded additions; the operand-resolved
-size key wins; `--redirect-code-traces-to` is no forge-free route (research; PROPOSAL RULED 8 / 8 (a); tool not
-built).**
+size key wins; `--redirect-code-traces-to` is no forge-free route (research; PROPOSAL RULED 8 / 8 (a); built: the
+ir-diff minor, [Unreleased] after 1.8.0).**
 Nodes: v22.23.5, v24.22.3, v26.3.1, v26.8.2, v26.13.1, v27.0.0-alpha.0.1.0 arm64, plus Rosetta x64. Every number is a
 COUNT from untimed runs, REPORTED. (a) Allocation (F5): 0 bare Allocate ops in the final IR (G1 re-confirmed, 108
 units); the fast path is inline and `Call [Code:Allocate]` is the slow-path call, ONE per folded group (1, 2 or 3
@@ -406,19 +406,20 @@ the log path it can read from execArgv) documented. Other findings that decided 
 and Rosetta x64 (36/36) (Q-L8-BANNER (a): per-major allowlist, unknown banner = NO-VERDICT naming it); 9/9 must-fail
 pairs DIFF on 6/6 nodes; A/A natives 132/132 cells 1 distinct multiset; v22 prints no deopt reasons (Q-L8-V22 (a): key
 `DeoptimizeIf [negated|plain]` plus a header note); no deferred / hot mark exists in the kept section (F9).
-OSR (F14, OPEN, a planner TASK decides refuse vs key): a 3e6-iteration loop gave 0 TurboFan units for the target on v24
-/ v26.x / v27a and Rosetta x64 (fail closed), and 1 unit on v22.23.5 (5 `OsrValue` ops; its Begin line is byte-identical
-to a non-OSR compile, so on v22 the stdout route would count an OSR unit). Every OSR run used natural mode
-(--concurrent-recompilation); OSR under the tool's --no-concurrent-recompilation is unmeasured on every node. x64
-(F13): no x64 host; the Rosetta evidence is PRELIMINARY and UNVERIFIED (Q-L8-X64 (a): README says "x64: UNVERIFIED (no
-x64 host)"; a hosted-CI ubuntu x64 capture is a planner TASK before 1.0 of the tool claims x64). Rule: a verdict key
-must be built from resolved operands, not from the printed meta, wherever the printed form folds or hides what changed;
-and a trace read from stdout needs a second channel (the --log-code pairing) before it can be trusted against a
-forging driver. Ruled Q-L8-BANNER, -ALLOCKEY, -CALLKEY, -WBKEY, -V22, -WARMUP, -FORGE, -X64 all (a) (maintainer,
-2026-12-10 ~04:50Z, r-l8, two sittings). Q-L8-WARMUP (a) ("the tool forces nothing; the driver is responsible"; 0 units
--> NO-VERDICT with a hint; always `--no-concurrent-recompilation`): claims review (cr-tools, REVIEW-l8-r1 B4) found
-the "non-inlinable dispatch" evidence used `%NeverOptimizeFunction` (still --allow-natives-syntax) with concurrent
-recompilation ON; a natives-free dispatch and any driver under the tool's --no-concurrent-recompilation are unmeasured.
+OSR (F14, CLOSED: Q-L8P-OSR (a), an OSR compile is NO-VERDICT): a 3e6-iteration loop gave 0 TurboFan units for the
+target on v24 / v26.x / v27a and Rosetta x64 (fail closed), and 1 unit on v22.23.5 (5 `OsrValue` ops; its Begin line is
+byte-identical to a non-OSR compile, so on v22 the stdout route would count an OSR unit). Every OSR run used natural
+mode (--concurrent-recompilation); under the tool's --no-concurrent-recompilation G0 A5 read the same (2026-12-13, 130
+of 130 runs as expected: 0 units on v24 / v26.x / v27a, 1 unit with 5 `OsrValue` on v22). x64
+(F13): no x64 host; the Rosetta evidence is PRELIMINARY and UNVERIFIED (Q-L8-X64 (a): "x64: UNVERIFIED (no
+x64 host)" until a hosted-CI ubuntu x64 capture; it ran on 2026-12-24 and Q-L8G4-X64LINE (a) replaced the text, see
+below). Rule: a verdict key must be built from resolved operands, not from the printed meta, wherever the printed form
+folds or hides what changed; and a trace read from stdout needs a second channel (the --log-code pairing) before it can
+be trusted against a forging driver. Ruled Q-L8-BANNER, -ALLOCKEY, -CALLKEY, -WBKEY, -V22, -WARMUP, -FORGE, -X64 all (a)
+(maintainer, 2026-12-10 ~04:50Z, r-l8, two sittings). Q-L8-WARMUP (a) ("the tool forces nothing; the driver is
+responsible"; 0 units -> NO-VERDICT with a hint; always `--no-concurrent-recompilation`): claims review (cr-tools,
+REVIEW-l8-r1 B4) found the "non-inlinable dispatch" evidence used `%NeverOptimizeFunction` (still
+--allow-natives-syntax) with concurrent recompilation ON; the natives-free dispatch was measured later (G0 below).
 The maintainer (cr-tools, 2026-12-10) answered "Keep (a), close by TASK 0": WARMUP (a) stands on the corrected basis,
 REVIEW-l8-r1 U1 (natives-free dispatch, --no-concurrent-recompilation, 6 nodes, K=10) is the planner's TASK 0, and if it
 drifts or reads 0 units WARMUP reopens before any coder batch. Probe defect recorded: the pre-registered R7 guard
@@ -426,8 +427,15 @@ matcher read 0 TurboFan records on every run as run (ea-esc-prop NO-VERDICT 6/6,
 the offline recount (R7b-offline.log), a matcher refit made after the result without the addendum INTAKE section 5
 requires; the claims reviewer re-derived the R7b counts with an independent parser: 18/18 equal. Tier: every verdict
 proposed is DETERMINISTIC (A/A 132/132 natives and 24/24 dispatch cells measured); every number here is a REPORTED
-count, no timing claim. Not built: the planner pass needs the maintainer's word (a real-code rung is recommended first).
-Evidence (local, untracked): `.handoff/PROPOSAL-l8-ir-diff.md` (sections 2, 5, 7),
+count, no timing claim. Closed by G0 (l8-g0, 2026-12-13, 2723 untimed node starts, 6 nodes, macOS arm64, REPORTED): the
+two planned natives-free driver forms failed WARMUP (only 26 of 30 and 5 of 30 cells passed), so WARMUP was reopened and
+a third form (T: a helper warmed by six other functions, the target read from a table) was written down and reviewed
+before any run (Q-L8P-WARMUP2 (a)): 300 of 300 good runs, 30 of 30 cells with one key set, 5 pairs DIFF on 6 of 6 nodes,
+code records == units in 600 of 600 runs, a real-code rung 7 of 7 on v26.8.2. x64: the hosted capture
+(research-capture-l8, run 51520960316 @ d4901e70, 2026-12-24, 8 node versions, REPORTED) reads KEEP on 8 of 8 legs;
+there node 22 prints another graph banner (`before instruction selection`) than on arm64 (Q-L8G4-X64LINE (a): `-h` names
+the capture). Rule: a warm-up form is evidence only for the nodes it was run on; `0 units` stays NO-VERDICT with the
+driver shape in the message. Evidence (local, untracked): `.handoff/PROPOSAL-l8-ir-diff.md` (sections 2, 5, 7),
 `.handoff/research/post-1.0/l8/` (INTAKE.md, PROGRESS.md, probes/, evidence/R0-R7.log, evidence/R7b-offline.log).
 
 **#234 feedback-diff / tier-diff (L10 research, r-l10): `--log-feedback-vector` is a per-optimizing-compile snapshot and

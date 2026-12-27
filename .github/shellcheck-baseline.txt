@@ -4,6 +4,7 @@
 # in the same commit as the fix. Refresh: copy the counts from a green ubuntu leg's shellcheck group.
 # Made with shellcheck -s bash -f gcc, default severity: 350 findings over 9 roots at 2adad68.
 # heap-count-diff.sh lines: made the same way with 0.11.0, 28 findings on the root with sha256/8 bb82a7ae.
+# ir-diff.sh lines: made the same way with 0.11.0, 25 findings on the root with sha256/8 a05cef0a.
 # version: 0.11.0
 allocation-diff.sh SC1003 1
 allocation-diff.sh SC1007 4
@@ -89,6 +90,13 @@ inlining-budget-diff.sh SC2154 1
 inlining-budget-diff.sh SC2155 1
 inlining-budget-diff.sh SC2163 1
 inlining-budget-diff.sh SC2329 2
+ir-diff.sh SC1003 1
+ir-diff.sh SC1007 4
+ir-diff.sh SC2016 5
+ir-diff.sh SC2094 4
+ir-diff.sh SC2154 2
+ir-diff.sh SC2155 1
+ir-diff.sh SC2329 8
 shape-diff.sh SC1003 1
 shape-diff.sh SC1007 4
 shape-diff.sh SC1010 1

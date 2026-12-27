@@ -1,0 +1,17 @@
+v8-version,14,6,202,34,-node.40,0
+v8-platform,macos,macos
+new,CodeRange,0x117ea4000,0
+code-creation,Builtin,3,2637,0x1034f0000,796,DeoptimizationEntry_Eager
+code-creation,Builtin,3,2649,0x1034f0320,796,DeoptimizationEntry_Lazy
+code-creation,BytecodeHandler,0,6899,0x1036804e0,28,Wide
+code-creation,Eval,10,9967,0x3fc95fc400e8,5, node:internal/per_context/primordials:1:1,0x340aee1871c0,~
+code-creation,JS,10,10508,0x3fc95fc406d0,2336, node:internal/per_context/primordials:1:1,0x340aee188f68,~
+code-creation,JS,10,10546,0x3fc95fc412e0,102, node:internal/per_context/primordials:772:43,0x340aee189c30,~
+code-creation,JS,11,11770,0x117ec0040,600,getNewKey node:internal/per_context/primordials:54:19,0x340aee188fd8,^
+code-creation,JS,11,11779,0x117ec02c0,2192,copyPropsRenamed node:internal/per_context/primordials:75:26,0x340aee189068,^
+code-creation,JS,12,13162,0x117ec14e0,1528,getNewKey node:internal/per_context/primordials:54:19,0x340aee188fd8,+'
+code-creation,JS,12,15894,0x117ec1ba0,608, node:internal/bootstrap/realm:233:11,0x340aee1add88,+'
+code-creation,RegExp,4,19027,0x117ec1e60,1008,%[dfijoOs]
+code-creation,JS,12,70530,0x117ec35e0,316,next node:internal/per_context/primordials:378:9,0x340aee18bf90,+
+code-creation,Script,10,71089,0x3db0be89e998,143, file:///drv/d.mjs:1:1,0x38ced34e68b0,~
+code-creation,JS,10,71470,0x3db0be8a0320,6,target file:///drv/d.mjs:2:16,0x38ced34e6980,~

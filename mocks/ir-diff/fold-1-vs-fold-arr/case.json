@@ -1,0 +1,46 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "one object literal vs one array literal stored in the same holder",
+  "kind": "change",
+  "claim": "ir-diff -h: AllocCall B size=N is a call of the allocation builtin with its folded bytes; another size is another key -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "  target: DIFF -- the key multiset differs"
+      ],
+      [
+        "after=0",
+        "AllocCall",
+        "size="
+      ],
+      [
+        "before=0",
+        "AllocCall",
+        "size="
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

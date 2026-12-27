@@ -1,0 +1,43 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "A/A: byte-identical drivers in two directories, 84 characters apart",
+  "kind": "aa",
+  "claim": "ir-diff -h: each run is made in the driver's own directory and the keys hold no path; byte-identical drivers in two directories -> SAME",
+  "files": {
+    "before": {
+      "src": "program.mjs",
+      "dir": "b"
+    },
+    "after": {
+      "src": "program.mjs",
+      "dir": "a-long-directory-name-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "SAME",
+    "text": [
+      [
+        "  target: SAME -- identical key multiset, "
+      ],
+      [
+        "VERDICT SAME"
+      ]
+    ],
+    "forbid": [
+      "  target: DIFF",
+      "multiset, 0 counted operations",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

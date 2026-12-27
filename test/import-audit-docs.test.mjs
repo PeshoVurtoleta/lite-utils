@@ -26,7 +26,11 @@ const SWEEP = new RegExp('seven bash|all eight|eight (tools|commands|standalone)
     // heap-count-diff (the tenth tool): the phrases the nine-tool docs carried
     'Ten standalone|nine self-contained|eight bash|[Tt]en commands|all nine tools|run all nine \\(|' +
     'nine standalone CLIs|[Tt]he nine tools|nine bash roots|nine bash, one node|' +
-    'nine of the ten need|The ninth|tenth command|other six bash|Run all seven');
+    'nine of the ten need|The ninth|tenth command|other six bash|Run all seven|' +
+    // ir-diff (the eleventh tool): the phrases the ten-tool docs carried
+    'Eleven (standalone|commands)|ten self-contained|nine bash|eleven commands|all ten( tools)?|The ten tools|' +
+    'ten standalone CLIs|ten bash roots|ten bash, one node|ten of the eleven|The tenth, `alloc|' +
+    '[Aa]n eleventh command|The eleventh command|seven other bash|Seven of the bash tools');
 const KIND = {
     readme: '- `import-audit` does not detect (LEDGER #182): ',
     llms: '- #182: import-audit does not detect: ',
@@ -278,13 +282,21 @@ test('A4 control: clean text passes; planted stale phrases fail; unnamed paragra
     assert.ok(throwsOrFalse(() => checkNamed('x `deopt-diff` y')));
 });
 
-test('A4 control: the ten-tool phrases pass the sweep', () => {
-    for (const p of ['Eleven standalone', 'ten self-contained', 'nine bash scripts', 'nine bash tools', 'ten tools',
-        'ten bash scripts', 'ten bash roots', 'eleven commands', 'all eleven commands', 'all ten tools', 'all ten',
-        'all nine bash tools', 'nine of the ten tools',
+test('A4 control: the ten-tool phrases fail the sweep', () => {
+    for (const p of ['Eleven standalone', 'Eleven commands', 'ten self-contained', 'nine bash scripts', 'nine bash tools',
+        'ten bash roots', 'eleven commands', 'all eleven commands', 'all ten tools', 'all ten',
         'ten standalone CLIs', 'The ten tools', 'ten bash, one node', 'ten of the eleven', 'The tenth, `alloc-per-op`',
-        'An eleventh command', 'The eleventh command', 'seven other bash', 'Seven of the bash tools',
-        'the seven driver-pair tools']) {
+        'An eleventh command', 'The eleventh command', 'seven other bash', 'Seven of the bash tools']) {
+        assert.ok(throwsOrFalse(() => checkSweep(`ok\nthe ${p} here\n`)), p);
+    }
+});
+
+test('A4 control: the eleven-tool phrases pass the sweep', () => {
+    for (const p of ['Twelve standalone', 'Twelve commands', 'eleven self-contained', 'ten bash scripts', 'ten bash tools',
+        'eleven tools', 'all eleven tools', 'eleven bash scripts', 'eleven bash roots', 'twelve commands',
+        'all twelve commands', 'eleven standalone CLIs', 'The eleven tools', 'eleven bash, one node',
+        'eleven of the twelve', 'The eleventh, `alloc-per-op`', 'A twelfth command', 'The twelfth command',
+        'Eight of the bash tools', 'eight compare two', 'Seven of the other bash diff tools', 'the seven driver-pair tools']) {
         checkSweep(`ok\nthe ${p} here\n`);
     }
 });

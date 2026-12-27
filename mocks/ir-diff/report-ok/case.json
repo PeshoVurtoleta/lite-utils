@@ -1,0 +1,39 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "report",
+  "class": "report mode: one hot function with one object literal",
+  "kind": "same",
+  "claim": "ir-diff -h: --report prints the key multiset of one DRIVER; one readable unit per run -> OK",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--report",
+    "--fn",
+    "target",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "OK",
+    "text": [
+      [
+        "  target: OK -- "
+      ],
+      [
+        "  count=",
+        "AllocCall"
+      ],
+      [
+        "VERDICT OK"
+      ]
+    ],
+    "forbid": [
+      "OK -- 0 counted operations",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

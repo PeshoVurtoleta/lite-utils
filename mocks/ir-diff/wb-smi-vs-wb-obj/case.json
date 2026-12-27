@@ -1,0 +1,42 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "a small integer vs an object stored in the same field",
+  "kind": "change",
+  "claim": "ir-diff -h: StoreWB R, K is a store with a write barrier; a small integer needs none, an object does -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "  target: DIFF -- the key multiset differs"
+      ],
+      [
+        "before=0",
+        "StoreWB",
+        "WriteBarrier"
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "after=0  StoreWB",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

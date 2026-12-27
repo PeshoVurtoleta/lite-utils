@@ -1,0 +1,60 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "a function with one long loop, called once: only an OSR compile",
+  "kind": "limit",
+  "claim": "ir-diff -h: an OSR compile, like 0 units, reads NO-VERDICT. V8 premise of the case (not -h text): node 22 prints the OSR compile under the name, later majors do not",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{drv}",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- before: 0 units in run 1: TurboFan never compiled 'target'"
+      ],
+      [
+        "  target: NO-VERDICT -- after: 0 units in run 1: TurboFan never compiled 'target'"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK",
+      "OSR compile"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "  target: NO-VERDICT -- before: OSR compile of target"
+        ],
+        [
+          "  target: NO-VERDICT -- after: OSR compile of target"
+        ],
+        [
+          "VERDICT NO-VERDICT"
+        ]
+      ],
+      "forbid": [
+        "  target: SAME",
+        "  target: DIFF",
+        "  target: OK",
+        "0 units"
+      ]
+    }
+  }
+}

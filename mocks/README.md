@@ -1,7 +1,7 @@
 # Known-Answer Corpus (`mocks/`) for `@zakkster/lite-utils`
 
-Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (ten tools, each with corpus cases).
-This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 289 real-V8 cases do NOT run inside `npm test`.
+Repository-only known-answer test corpus for the `@zakkster/lite-utils` tools (eleven tools, each with corpus cases).
+This directory is NOT published to npm (`package.json` `files[]` excludes `mocks/`) and the 305 real-V8 cases do NOT run inside `npm test`.
 Only the deterministic runner self-test (`node mocks/run.mjs --self-test`, fake tool only) runs inside `npm test` via `test/mocks-runner.test.mjs`.
 
 Each subdirectory `mocks/<tool>/<case>/` holds one small, readable program pair (or single bench) plus a hand-written `case.json` written from the tool's documented claim before it is ever run.
@@ -36,7 +36,7 @@ node mocks/run.mjs --self-test
 | Flag | Description |
 |---|---|
 | `--node ABS` | Absolute path to the target `node` binary (default: current `node`). Never pass a bare `node` name. |
-| `--tool LIST` | Comma-separated exact tool folder names (`shape-diff`, `bytecode-budget`, `inlining-budget-diff`, `deopt-diff`, `allocation-diff`, `ic-diff`, `code-size-diff`, `alloc-per-op`, `import-audit`, `heap-count-diff`). `code-size-diff` cases use mode `diff` or `report`; `import-audit` cases use mode `audit` (verdict words `CLEAN` / `DIRTY` / `NO-VERDICT`). |
+| `--tool LIST` | Comma-separated exact tool folder names (`shape-diff`, `bytecode-budget`, `inlining-budget-diff`, `deopt-diff`, `allocation-diff`, `ic-diff`, `code-size-diff`, `alloc-per-op`, `import-audit`, `heap-count-diff`, `ir-diff`). `code-size-diff` and `ir-diff` cases use mode `diff` or `report`; `import-audit` cases use mode `audit` (verdict words `CLEAN` / `DIRTY` / `NO-VERDICT`). |
 | `--kind LIST` | Comma-separated exact case kinds (`change`, `same`, `aa`, `limit`, `guard`, `teeth`). |
 | `--only SUBSTR` | Case-ID substring filter (`<tool>/<case>`), combined via AND with `--tool` and `--kind`. |
 | `--repeat K` | Run each selected case `K` times (`1..20`, default `1`). Any differing result across repeats is `MISMATCH`. |
@@ -101,6 +101,7 @@ done
 - [code-size-diff](code-size-diff/README.md) (22 cases)
 - [import-audit](import-audit/README.md) (93 cases; mode `audit`, verdicts `CLEAN` / `DIRTY` / `NO-VERDICT`)
 - [heap-count-diff](heap-count-diff/README.md) (9 cases)
+- [ir-diff](ir-diff/README.md) (16 cases; modes `diff` and `report`)
 
 ## Adding a case
 
@@ -109,8 +110,8 @@ done
    - `change`, `guard`, `limit`, `aa`, and any `NO-VERDICT` expectation must include `expect.text`.
    - Each matcher checks that all listed substrings appear on **one** line. `stream: "stderr"` is allowed only on `NO-VERDICT` / `guard` cases.
    - Never put observed numbers (counts, bytecode lengths, B/op) in `expect` or comments.
-   - Use `expect_by_major` only for variance documented by the tool (`ic-diff` 22/24, `ic-diff` 27 state H (Q-B123-H (a)), `inlining-budget-diff` maglev 22 (probe: notier), 24 / 27 (probe: blind, V8 13.6 / 15.6 alpha), `code-size-diff` 22 (Maglev off by default), `bytecode-budget` prerelease gate, `bytecode-budget` 22 (driver cannot parse `using`: the documented driver-exit NO-VERDICT), `bytecode-budget` --context 22 / 24 (nocell reads `-`: no NoCell opcodes, Q-L12-ABSENT (a)), `deopt-diff` 27 detached-buffer reason `wrong map` (Q-NM1-DETACHED), `deopt-diff` 22 same-name invalidation and superseded Maglev code (no Maglev code by default), `allocation-diff` 22 `--minor-ms` (the guard did not count, Q-P2S1-MMS22 (a))). The Q-B122-DRIFT refusal pins (`ic-diff` poly-to-mega 27, `allocation-diff` guard-old-gc 22) are gone: retired by the Q-B123-H (a) / Q-B123-GCSET (a) engine fixes.
+   - Use `expect_by_major` only for variance documented by the tool (`ic-diff` 22/24, `ic-diff` 27 state H (Q-B123-H (a)), `inlining-budget-diff` maglev 22 (probe: notier), 24 / 27 (probe: blind, V8 13.6 / 15.6 alpha), `code-size-diff` 22 (Maglev off by default), `ir-diff` 22 (it prints an OSR compile under the name; its graph banner is another one), `bytecode-budget` prerelease gate, `bytecode-budget` 22 (driver cannot parse `using`: the documented driver-exit NO-VERDICT), `bytecode-budget` --context 22 / 24 (nocell reads `-`: no NoCell opcodes, Q-L12-ABSENT (a)), `deopt-diff` 27 detached-buffer reason `wrong map` (Q-NM1-DETACHED), `deopt-diff` 22 same-name invalidation and superseded Maglev code (no Maglev code by default), `allocation-diff` 22 `--minor-ms` (the guard did not count, Q-P2S1-MMS22 (a))). The Q-B122-DRIFT refusal pins (`ic-diff` poly-to-mega 27, `allocation-diff` guard-old-gc 22) are gone: retired by the Q-B123-H (a) / Q-B123-GCSET (a) engine fixes.
    - `import-audit` 22 also uses `expect_by_major` (the C-MOCKS22 Node 22 refusal; see the Node 22 note above).
-   - A report-mode case (`code-size-diff` only) sets `"mode": "report"`, uses the verdict words `OK` / `NO-VERDICT` (exit 0 / 2; an exit 1 is fatal `RC1`), and its argv carries `--report` itself (the runner never adds argv).
+   - A report-mode case (`code-size-diff`, `ir-diff`) sets `"mode": "report"`, uses the verdict words `OK` / `NO-VERDICT` (exit 0 / 2; an exit 1 is fatal `RC1`), and its argv carries `--report` itself (the runner never adds argv).
 3. Validate with `node mocks/run.mjs --list --tool <tool>` and verify ASCII (`LC_ALL=C grep -rn '[^ -~]' mocks/<tool>/<name>` prints nothing).
 4. Run with `--repeat 2` (or `--repeat 3` for `allocation-diff` and `alloc-per-op`) across supported Node binaries and add a row to `mocks/<tool>/README.md`.

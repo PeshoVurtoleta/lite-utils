@@ -1,0 +1,36 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "the after driver has another body from its second run on",
+  "kind": "guard",
+  "claim": "ir-diff -h: run 1 vs runs 2..N of a side is the null control; a key multiset that moves between runs -> NO-VERDICT",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- after: null control: run 2 differs from run 1"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK",
+      "NO-VERDICT -- before:"
+    ]
+  }
+}

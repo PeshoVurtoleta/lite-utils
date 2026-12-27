@@ -1,5 +1,5 @@
 # nightly.yml -- lite-utils daily run on the newest node and the engines floor (.handoff/PLAN-ci.md, burst 35;
-# ruling Q-CI-2). The same DETERMINISTIC steps as ci.yml (keep the two step lists in sync; ten bash + one node tool
+# ruling Q-CI-2). The same DETERMINISTIC steps as ci.yml (keep the two step lists in sync; eleven bash + one node tool
 # self-test), on node 'latest' and node 22 (check-latest: the newest 22.x every night) x ubuntu-latest /
 # macos-latest; a macOS leg is two jobs, each with one half of the test files (as ci.yml). 'latest' is the first
 # entry of nodejs.org/dist/index.json, an alpha / prerelease when one is newest, kept on purpose (Q-B78-LATEST: the
@@ -135,6 +135,8 @@ jobs:
         run: bash import-audit.sh --self-test
       - name: inlining-budget-diff --self-test
         run: bash inlining-budget-diff.sh --self-test
+      - name: ir-diff --self-test
+        run: bash ir-diff.sh --self-test
       - name: shape-diff --self-test
         run: bash shape-diff.sh --self-test
       - name: suite-run --self-test

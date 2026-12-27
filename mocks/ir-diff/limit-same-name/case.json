@@ -1,0 +1,37 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "two functions named target, both compiled by TurboFan",
+  "kind": "limit",
+  "claim": "ir-diff -h: more than 1 unit of NAME -> NO-VERDICT; the tool does not choose between two functions of one name",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{drv}",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- before: the trace holds 2 Begin and 2 Finished line(s), want 1 and 1, in run 1"
+      ],
+      [
+        "  target: NO-VERDICT -- after: the trace holds 2 Begin and 2 Finished line(s), want 1 and 1, in run 1"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK"
+    ]
+  }
+}

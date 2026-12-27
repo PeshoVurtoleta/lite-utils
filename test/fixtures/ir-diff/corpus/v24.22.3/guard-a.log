@@ -1,0 +1,39 @@
+v8-version,13,6,233,17,-node.63,0
+v8-platform,macos,macos
+new,CodeRange,0x124560000,0
+code-creation,Builtin,2,1667,0x101380000,792,DeoptimizationEntry_Eager
+code-creation,Builtin,2,1667,0x101380320,792,DeoptimizationEntry_Lazy
+code-creation,BytecodeHandler,0,6125,0x101507c80,32,Wide
+code-creation,Eval,9,8333,0x2774d0900068,5, node:internal/per_context/primordials:1:1,0x1456192bfa80,~
+code-creation,JS,9,8875,0x2774d0900650,2336, node:internal/per_context/primordials:1:1,0x21fc4b041648,~
+code-creation,JS,9,8917,0x2774d0901260,100, node:internal/per_context/primordials:771:43,0x21fc4b042310,~
+code-creation,JS,10,9667,0x124580040,600,getNewKey node:internal/per_context/primordials:54:19,0x21fc4b0416b8,^
+code-creation,JS,10,9667,0x1245802c0,2184,copyPropsRenamed node:internal/per_context/primordials:75:26,0x21fc4b041748,^
+code-creation,JS,11,10167,0x1245814e0,1584,getNewKey node:internal/per_context/primordials:54:19,0x21fc4b0416b8,+'
+code-creation,RegExp,3,15125,0x124581be0,1112,%[dfijoOs]
+code-creation,JS,11,30083,0x124582560,272, node:internal/bootstrap/node:135:49,0xfc37ddd6ff0,+'
+code-creation,JS,11,48042,0x1245826c0,308,next node:internal/per_context/primordials:377:9,0x21fc4b0445f0,+
+code-creation,Script,9,73333,0xc308a75f3a0,402, file:///drv/d.mjs:1:1,0x3377d49d6de8,~
+code-creation,JS,9,73708,0xc308a760d60,6,via file:///drv/d.mjs:2:13,0x3377d49d6ed8,~
+code-creation,JS,9,73708,0xc308a760dc0,9,viaW0 file:///drv/d.mjs:3:24,0x3377d49d6fb0,~
+code-creation,JS,9,73708,0xc308a760e30,9,viaW1 file:///drv/d.mjs:4:24,0x3377d49d6ff8,~
+code-creation,JS,9,73708,0xc308a760ea0,9,viaW2 file:///drv/d.mjs:5:24,0x3377d49d7040,~
+code-creation,JS,9,73750,0xc308a760f10,9,viaW3 file:///drv/d.mjs:6:24,0x3377d49d7088,~
+code-creation,JS,9,73750,0xc308a760f80,9,viaW4 file:///drv/d.mjs:7:24,0x3377d49d70d0,~
+code-creation,JS,9,73750,0xc308a760ff0,9,viaW5 file:///drv/d.mjs:8:24,0x3377d49d7118,~
+code-creation,JS,11,73792,0x124583580,288,via file:///drv/d.mjs:2:13,0x3377d49d6ed8,+'
+code-creation,JS,10,73833,0x1245cca40,96,via file:///drv/d.mjs:2:13,0x3377d49d6ed8,^
+code-creation,JS,10,73833,0x1245ccac0,96,viaW0 file:///drv/d.mjs:3:24,0x3377d49d6fb0,^
+code-creation,JS,10,73833,0x1245ccb40,96,viaW1 file:///drv/d.mjs:4:24,0x3377d49d6ff8,^
+code-creation,JS,10,73833,0x1245ccbc0,96,viaW2 file:///drv/d.mjs:5:24,0x3377d49d7040,^
+code-creation,JS,10,73833,0x1245ccc40,96,viaW3 file:///drv/d.mjs:6:24,0x3377d49d7088,^
+code-creation,JS,10,73875,0x1245cccc0,96,viaW4 file:///drv/d.mjs:7:24,0x3377d49d70d0,^
+code-creation,JS,10,73875,0x1245ccd40,96,viaW5 file:///drv/d.mjs:8:24,0x3377d49d7118,^
+code-creation,JS,10,73875,0x1245ccdc0,2888, file:///drv/d.mjs:1:1,0x3377d49d6de8,^
+code-creation,JS,9,73875,0xc308a761268,32,call file:///drv/d.mjs:12:14,0x3377d49d6f68,~
+code-creation,JS,9,73917,0xc308a7612f0,18,target file:///drv/d.mjs:10:16,0x3377d49d6f20,~
+code-creation,JS,11,73958,0x124583700,368,target file:///drv/d.mjs:10:16,0x3377d49d6f20,+'
+code-creation,JS,11,74000,0x1245838c0,540,call file:///drv/d.mjs:12:14,0x3377d49d6f68,+'
+code-creation,JS,12,74625,0x124583b40,388,call file:///drv/d.mjs:12:14,0x3377d49d6f68,*'
+code-creation,JS,12,97292,0x124583d00,220,target file:///drv/d.mjs:10:16,0x3377d49d6f20,*'
+code-creation,JS,11,98583,0x124583e20,1760, file:///drv/d.mjs:1:1,0x3377d49d6de8,+

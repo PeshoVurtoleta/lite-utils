@@ -1,0 +1,383 @@
+Concurrent recompilation has been disabled for tracing.
+---------------------------------------------------
+Begin compiling method target using TurboFan
+----- Graph after V8.TFBytecodeGraphBuilder ----- 
+#18:HeapConstant[0x3676d2496d79 <String[6]: #holder>]()
+#7:HeapConstant[0x174635853831 <NativeContext[302]>]()
+----- Graph after V8.TFInlining ----- 
+#18:HeapConstant[0x3676d2496d79 <String[6]: #holder>]()
+#7:HeapConstant[0x174635853831 <NativeContext[302]>]()
+----- Graph after V8.TFEarlyGraphTrimming ----- 
+#18:HeapConstant[0x3676d2496d79 <String[6]: #holder>]()
+#7:HeapConstant[0x174635853831 <NativeContext[302]>]()
+----- Graph after V8.TFTyper ----- 
+#18:HeapConstant[0x3676d2496d79 <String[6]: #holder>]()  [Type: HeapConstant(0x788d12a318 {0x3676d2496d79 <String[6]: #holder>})]
+#7:HeapConstant[0x174635853831 <NativeContext[302]>]()  [Type: HeapConstant(0x788d12a098 {0x174635853831 <NativeContext[302]>})]
+----- Graph after V8.TFTypedLowering ----- 
+#28:NumberConstant[0]()  [Type: Range(0, 0)]
+#0:Start()  [Type: Internal]
+----- Graph after V8.TFLoopPeeling ----- 
+#28:NumberConstant[0]()  [Type: Range(0, 0)]
+#0:Start()  [Type: Internal]
+----- Graph after V8.TFLoadElimination ----- 
+#28:NumberConstant[0]()  [Type: Range(0, 0)]
+#0:Start()  [Type: Internal]
+----- Graph after V8.TFEscapeAnalysis ----- 
+#28:NumberConstant[0]()  [Type: Range(0, 0)]
+#0:Start()  [Type: Internal]
+----- Graph after V8.TFSimplifiedLowering ----- 
+#110:Int32Constant[0]()
+#0:Start()  [Type: Internal]
+----- Graph after V8.TFGenericLowering ----- 
+#110:Int32Constant[0]()
+#0:Start()  [Type: Internal]
+----- Graph after V8.TFEarlyOptimization ----- 
+#110:Int32Constant[0]()
+#0:Start()  [Type: Internal]
+----- schedule -----
+--- BLOCK B0 id0 ---
+  0: Start : Internal
+--- BLOCK B1 id4 (deferred) <- B0 ---
+  126: IfFalse(124)
+--- BLOCK B2 id3 <- B0 ---
+  125: IfTrue(124)
+--- BLOCK B3 id2 <- B2, B1 ---
+  127: Merge(125, 9)
+--- BLOCK B4 id1 <- B3 ---
+  52: End(51)
+----- V8.TFTurboshaftBuildGraph -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+    3: Parameter()[1]
+    4: Parameter()[2]
+    6: Constant()[word64: 0]
+    7: Constant()[external: 0x788c80c020]
+    8: Load *(#7) [raw, Uint64, Word64]
+    9: Constant()[heap object: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>]
+   10: StackPointerGreaterThan(#8)[JSFunctionEntry]
+   11: Constant()[word32: 1]
+   12: Branch(#10)[B2, B1, True]
+
+BLOCK B1 <- B0
+   14: FrameState(#9, #1, #3, #4, #0)[not inlined, UNOPTIMIZED_FRAME, -1, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) . . . .]
+   16: Constant()[heap object: 0x174635853831 <NativeContext[302]>]
+   17: Constant()[external: 0x102dc19b0 <StackGuardWithGap.entry>]
+   18: FrameConstant()[stack check offset]
+   19: Constant()[heap object: 0x39c312364b51 <Code BUILTIN CEntry_Return1_ArgvOnStack_NoBuiltinExit>]
+   20: Call(#19, #14, #18, #17, #11, #16)[Code:StackGuardWithGap:r1s1i5f1]
+   23: DidntThrow(#20)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   25: Goto()[B3, 0]
+
+BLOCK B2 <- B0
+   26: Goto()[B3, 0]
+
+MERGE B3 <- B1, B2
+   27: Constant()[word64: 32]
+   28: Constant()[heap object: 0x39c312340999 <Map(FIXED_ARRAY_TYPE)>]
+   29: Constant()[word64: 8589934592]
+   30: Constant()[word64: 1]
+   31: Allocate(#27)[Young]
+   32: Store *(#31) = #28 [tagged base, TaggedPointer, NoWriteBarrier, initializing]
+   34: Constant()[smi: 2]
+   35: Store *(#31 + 8) = #34 [tagged base, TaggedSigned, NoWriteBarrier, offset: 8, initializing]
+   36: Store *(#31 + 16 + #6*8) = #6 [tagged base, AnyTagged, NoWriteBarrier, element size: 2^3, offset: 16, initializing]
+   38: Store *(#31 + 16 + #30*8) = #6 [tagged base, AnyTagged, NoWriteBarrier, element size: 2^3, offset: 16, initializing]
+   40: Constant()[heap object: 0x17463585fe89 <Map[32](PACKED_SMI_ELEMENTS)>]
+   41: Constant()[heap object: 0x39c312340cf9 <FixedArray[0]>]
+   42: Allocate(#27)[Young]
+   43: Store *(#42) = #40 [tagged base, TaggedPointer, MapWriteBarrier, initializing]
+   45: Store *(#42 + 8) = #41 [tagged base, TaggedPointer, NoWriteBarrier, offset: 8, initializing]
+   46: Store *(#42 + 16) = #31 [tagged base, TaggedPointer, PointerWriteBarrier, offset: 16, initializing]
+   48: Constant()[smi: 2]
+   49: Store *(#42 + 24) = #48 [tagged base, TaggedSigned, NoWriteBarrier, offset: 24, initializing]
+   50: Constant()[heap object: 0x298cc064e591 <Object map = 0x3676d249a5e1>]
+   51: FrameState(#9, #1, #3, #4, #0, #50, #42, #6, #3)[not inlined, UNOPTIMIZED_FRAME, 14, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #50(kRepTagged|kTypeAny) #42(kRepTagged|kTypeAny) #6(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny)]
+   55: ConvertJSPrimitiveToUntaggedOrDeopt(#3, #51)[Smi, Int32, dont-check-for-minus-zero, FeedbackSource(INVALID)]
+   57: Constant()[word32: 2]
+   58: Constant()[word32: 0]
+   59: Comparison(#58, #57)[UnsignedLessThan, Word32]
+   60: Branch(#59)[B5, B4, True]
+
+BLOCK B4 <- B3
+   62: Unreachable()
+
+BLOCK B5 <- B3
+   63: Goto()[B6, 0]
+
+MERGE B6 <- B5
+   64: Constant()[word64: 4294967296]
+   65: ConvertUntaggedToJSPrimitive(#55)[Number, Word32, Signed, dont-check-for-minus-zero]
+   66: Change(#58)[ZeroExtend, NoAssumption, Word32, Word64]
+   67: Store *(#31 + 16 + #66*8) = #65 [tagged base, TaggedSigned, NoWriteBarrier, element size: 2^3, offset: 16]
+   69: FrameState(#9, #1, #3, #4, #0, #50, #42, #64, #4)[not inlined, UNOPTIMIZED_FRAME, 26, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #50(kRepTagged|kTypeAny) #42(kRepTagged|kTypeAny) #64(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny)]
+   72: ConvertJSPrimitiveToUntaggedOrDeopt(#4, #69)[Smi, Int32, dont-check-for-minus-zero, FeedbackSource(INVALID)]
+   74: Comparison(#11, #57)[UnsignedLessThan, Word32]
+   75: Branch(#74)[B8, B7, True]
+
+BLOCK B7 <- B6
+   77: Unreachable()
+
+BLOCK B8 <- B6
+   78: Goto()[B9, 0]
+
+MERGE B9 <- B8
+   79: ConvertUntaggedToJSPrimitive(#72)[Number, Word32, Signed, dont-check-for-minus-zero]
+   80: Change(#11)[ZeroExtend, NoAssumption, Word32, Word64]
+   81: Store *(#31 + 16 + #80*8) = #79 [tagged base, TaggedSigned, NoWriteBarrier, element size: 2^3, offset: 16]
+   83: FrameState(#9, #1, #3, #4, #0, #50, #42)[not inlined, UNOPTIMIZED_FRAME, 35, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #50(kRepTagged|kTypeAny) . . #42(kRepTagged|kTypeAny)]
+   86: Store *(#50 + 24) = #42 [tagged base, TaggedPointer, PointerWriteBarrier, offset: 24]
+   88: WordBinop(#55, #72)[Add, Word32]
+   89: ConvertUntaggedToJSPrimitive(#88)[Number, Word32, Signed, dont-check-for-minus-zero]
+   90: Return(#58, #89)[0]
+
+----- V8.TFTurboshaftMachineLowering -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+----- V8.TFTurboshaftLoopUnrolling -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+----- V8.TFTurboshaftStoreStoreElimination -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+    3: Parameter()[1]
+    4: Parameter()[2]
+    6: Constant()[word64: 0]
+    7: Constant()[external: 0x788c80c020]
+    8: Load *(#7) [raw, Uint64, Word64]
+    9: Constant()[heap object: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>]
+   10: StackPointerGreaterThan(#8)[JSFunctionEntry]
+   11: Constant()[word32: 1]
+   12: Branch(#10)[B2, B1, True]
+
+BLOCK B1 <- B0
+   14: FrameState(#9, #1, #3, #4, #0)[not inlined, UNOPTIMIZED_FRAME, -1, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) . . . .]
+   16: Constant()[heap object: 0x174635853831 <NativeContext[302]>]
+   17: Constant()[external: 0x102dc19b0 <StackGuardWithGap.entry>]
+   18: FrameConstant()[stack check offset]
+   19: Constant()[heap object: 0x39c312364b51 <Code BUILTIN CEntry_Return1_ArgvOnStack_NoBuiltinExit>]
+   20: Call(#19, #14, #18, #17, #11, #16)[Code:StackGuardWithGap:r1s1i5f1]
+   23: DidntThrow(#20)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   25: Goto()[B3, 0]
+
+BLOCK B2 <- B0
+   26: Goto()[B3, 0]
+
+MERGE B3 <- B1, B2
+   27: Constant()[word64: 32]
+   28: Constant()[heap object: 0x39c312340999 <Map(FIXED_ARRAY_TYPE)>]
+   29: Allocate(#27)[Young]
+   30: Store *(#29) = #28 [tagged base, TaggedPointer, NoWriteBarrier, initializing]
+   32: Constant()[smi: 2]
+   33: Store *(#29 + 8) = #32 [tagged base, TaggedSigned, NoWriteBarrier, offset: 8, initializing]
+   34: Store *(#29 + 16) = #6 [tagged base, AnyTagged, NoWriteBarrier, offset: 16, initializing]
+   36: Store *(#29 + 24) = #6 [tagged base, AnyTagged, NoWriteBarrier, offset: 24, initializing]
+   37: Constant()[heap object: 0x17463585fe89 <Map[32](PACKED_SMI_ELEMENTS)>]
+   38: Constant()[heap object: 0x39c312340cf9 <FixedArray[0]>]
+   39: Allocate(#27)[Young]
+   40: Store *(#39) = #37 [tagged base, TaggedPointer, MapWriteBarrier, initializing]
+   42: Store *(#39 + 8) = #38 [tagged base, TaggedPointer, NoWriteBarrier, offset: 8, initializing]
+   43: Store *(#39 + 16) = #29 [tagged base, TaggedPointer, PointerWriteBarrier, offset: 16, initializing]
+   45: Store *(#39 + 24) = #32 [tagged base, TaggedSigned, NoWriteBarrier, offset: 24, initializing]
+   46: Constant()[heap object: 0x298cc064e591 <Object map = 0x3676d249a5e1>]
+   47: FrameState(#9, #1, #3, #4, #0, #46, #39, #6, #3)[not inlined, UNOPTIMIZED_FRAME, 14, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #46(kRepTagged|kTypeAny) #39(kRepTagged|kTypeAny) #6(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny)]
+   51: Constant()[word64: 1]
+   52: WordBinop(#3, #51)[BitwiseAnd, Word64]
+   53: Comparison(#52, #6)[Equal, Word64]
+   54: DeoptimizeIf(#53, #47)[negated, NotASmi, FeedbackSource(INVALID)]
+   55: TaggedBitcast(#3)[Tagged, Word64, Smi]
+   56: Constant()[word32: 32]
+   57: Shift(#55, #56)[ShiftRightArithmeticShiftOutZeros, Word64]
+   58: Change(#57)[Truncate, NoAssumption, Word64, Word32]
+   59: Constant()[word32: 0]
+   60: Constant()[word64: 4294967296]
+   61: Change(#58)[SignExtend, NoAssumption, Word32, Word64]
+   62: Shift(#61, #56)[ShiftLeft, Word64]
+   63: TaggedBitcast(#62)[Word64, Tagged, Smi]
+   64: Store *(#29 + 16) = #63 [tagged base, TaggedSigned, NoWriteBarrier, offset: 16]
+   66: FrameState(#9, #1, #3, #4, #0, #46, #39, #60, #4)[not inlined, UNOPTIMIZED_FRAME, 26, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #46(kRepTagged|kTypeAny) #39(kRepTagged|kTypeAny) #60(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny)]
+   69: WordBinop(#4, #51)[BitwiseAnd, Word64]
+   70: Comparison(#69, #6)[Equal, Word64]
+   71: DeoptimizeIf(#70, #66)[negated, NotASmi, FeedbackSource(INVALID)]
+   73: TaggedBitcast(#4)[Tagged, Word64, Smi]
+   74: Shift(#73, #56)[ShiftRightArithmeticShiftOutZeros, Word64]
+   75: Change(#74)[Truncate, NoAssumption, Word64, Word32]
+   76: Change(#75)[SignExtend, NoAssumption, Word32, Word64]
+   77: Shift(#76, #56)[ShiftLeft, Word64]
+   78: TaggedBitcast(#77)[Word64, Tagged, Smi]
+   79: Store *(#29 + 24) = #78 [tagged base, TaggedSigned, NoWriteBarrier, offset: 24]
+   80: Store *(#46 + 24) = #39 [tagged base, TaggedPointer, PointerWriteBarrier, offset: 24]
+   82: WordBinop(#58, #75)[Add, Word32]
+   83: Change(#82)[SignExtend, NoAssumption, Word32, Word64]
+   84: Shift(#83, #56)[ShiftLeft, Word64]
+   85: TaggedBitcast(#84)[Word64, Tagged, Smi]
+   86: Return(#59, #85)[0]
+
+----- V8.TFTurboshaftOptimize -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+----- V8.TFTurboshaftCodeEliminationAndSimplification -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+----- V8.TFTurboshaftDecompressionOptimization -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+----- V8.TFTurboshaftSpecialRPOScheduling -----
+
+MERGE B0
+    0: Parameter()[5, %context]
+    1: Parameter()[0, %this]
+    3: Parameter()[1]
+    4: Parameter()[2]
+    6: Constant()[word64: 0]
+    7: Constant()[external: 0x788c80c020]
+    8: Load *(#7 + #6) [raw, Uint64, Word64]
+    9: Constant()[heap object: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>]
+   10: StackPointerGreaterThan(#8)[JSFunctionEntry]
+   11: Constant()[word32: 1]
+   12: Branch(#10)[B2, B1, True]
+
+BLOCK B1 <- B0
+   14: FrameState(#9, #1, #3, #4, #0)[not inlined, UNOPTIMIZED_FRAME, -1, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) . . . .]
+   17: Constant()[heap object: 0x174635853831 <NativeContext[302]>]
+   18: Constant()[external: 0x102dc19b0 <StackGuardWithGap.entry>]
+   19: FrameConstant()[stack check offset]
+   20: Constant()[heap object: 0x39c312364b51 <Code BUILTIN CEntry_Return1_ArgvOnStack_NoBuiltinExit>]
+   21: Call(#20, #14, #19, #18, #11, #17)[Code:StackGuardWithGap:r1s1i5f1]
+   24: DidntThrow(#21)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   26: Goto()[B3, 0]
+
+BLOCK B2 <- B0
+   27: Goto()[B3, 0]
+
+MERGE B3 <- B1, B2
+   28: Constant()[word64: 32]
+   29: Constant()[heap object: 0x39c312340999 <Map(FIXED_ARRAY_TYPE)>]
+   30: Constant()[external: 0x788c80c0d0]
+   31: Load *(#30 + #6) [raw, Uint64, Word64]
+   32: Constant()[heap object: 0x39c312354c31 <Code BUILTIN AllocateInYoungGeneration>]
+   33: Constant()[external: 0x788c80c0d8]
+   34: Constant()[word64: 64]
+   35: Goto()[B4, 0]
+
+MERGE B4 <- B3
+   36: Load *(#33 + #6) [raw, Uint64, Word64]
+   38: WordBinop(#31, #34)[Add, Word64]
+   39: Comparison(#38, #36)[UnsignedLessThan, Word64]
+   40: Branch(#39)[B6, B5, True]
+
+BLOCK B5 <- B4
+   42: Call(#32, #34)[Code:Allocate Descriptor:r1s0i2f0]
+   44: DidntThrow(#42)[🁫🁫 🁫🁫 🁤🁪 🁫 i a, 0]
+   46: TaggedBitcast(#44)[Tagged, Word64, HeapObject]
+   47: Constant()[word64: -1]
+   48: WordBinop(#46, #47)[Add, Word64]
+   49: Goto()[B7, 0]
+
+BLOCK B6 <- B4
+   50: Goto()[B7, 0]
+
+MERGE B7 <- B5, B6
+   51: Phi(#48, #31)[Word64]
+   52: WordBinop(#51, #28)[Add, Word64]
+   53: Store *(#30 + #6) = #52 [raw, Uint64, NoWriteBarrier]
+   55: Constant()[word64: 1]
+   56: WordBinop(#51, #55)[Add, Word64]
+   57: TaggedBitcast(#56)[Word64, Tagged, HeapObject]
+   58: TaggedBitcast(#57)[Tagged, Word64, HeapObject]
+   59: Constant()[word64: -1]
+   60: Store *(#58 + #59) = #29 [raw, TaggedPointer, NoWriteBarrier, initializing]
+   62: Constant()[smi: 2]
+   63: TaggedBitcast(#57)[Tagged, Word64, HeapObject]
+   64: Constant()[word64: 7]
+   65: Store *(#63 + #64) = #62 [raw, TaggedSigned, NoWriteBarrier, initializing]
+   67: TaggedBitcast(#57)[Tagged, Word64, HeapObject]
+   68: Constant()[word64: 15]
+   69: Store *(#67 + #68) = #6 [raw, AnyTagged, NoWriteBarrier, initializing]
+   71: TaggedBitcast(#57)[Tagged, Word64, HeapObject]
+   72: Constant()[word64: 23]
+   73: Store *(#71 + #72) = #6 [raw, AnyTagged, NoWriteBarrier, initializing]
+   75: Constant()[heap object: 0x17463585fe89 <Map[32](PACKED_SMI_ELEMENTS)>]
+   76: Constant()[heap object: 0x39c312340cf9 <FixedArray[0]>]
+   77: WordBinop(#52, #28)[Add, Word64]
+   78: Store *(#30 + #6) = #77 [raw, Uint64, NoWriteBarrier]
+   80: WordBinop(#52, #55)[Add, Word64]
+   81: TaggedBitcast(#80)[Word64, Tagged, HeapObject]
+   82: TaggedBitcast(#81)[Tagged, Word64, HeapObject]
+   83: Store *(#82 + #59) = #75 [raw, TaggedPointer, NoWriteBarrier, initializing]
+   85: TaggedBitcast(#81)[Tagged, Word64, HeapObject]
+   86: Store *(#85 + #64) = #76 [raw, TaggedPointer, NoWriteBarrier, initializing]
+   88: TaggedBitcast(#81)[Tagged, Word64, HeapObject]
+   89: Store *(#88 + #68) = #57 [raw, TaggedPointer, NoWriteBarrier, initializing]
+   91: TaggedBitcast(#81)[Tagged, Word64, HeapObject]
+   92: Store *(#91 + #72) = #62 [raw, TaggedSigned, NoWriteBarrier, initializing]
+   94: Constant()[heap object: 0x298cc064e591 <Object map = 0x3676d249a5e1>]
+   95: FrameState(#9, #1, #3, #4, #0, #94, #81, #6, #3)[not inlined, UNOPTIMIZED_FRAME, 14, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #94(kRepTagged|kTypeAny) #81(kRepTagged|kTypeAny) #6(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny)]
+   98: WordBinop(#3, #55)[BitwiseAnd, Word64]
+   99: Comparison(#98, #6)[Equal, Word64]
+  100: DeoptimizeIf(#99, #95)[negated, NotASmi, FeedbackSource(INVALID)]
+  102: TaggedBitcast(#3)[Tagged, Word64, Smi]
+  103: Constant()[word32: 32]
+  104: Shift(#102, #103)[ShiftRightArithmeticShiftOutZeros, Word64]
+  105: Change(#104)[Truncate, NoAssumption, Word64, Word32]
+  106: Constant()[word32: 0]
+  107: Constant()[word64: 4294967296]
+  108: Change(#105)[SignExtend, NoAssumption, Word32, Word64]
+  109: Shift(#108, #103)[ShiftLeft, Word64]
+  110: TaggedBitcast(#109)[Word64, Tagged, Smi]
+  111: TaggedBitcast(#57)[Tagged, Word64, HeapObject]
+  112: Store *(#111 + #68) = #110 [raw, TaggedSigned, NoWriteBarrier]
+  114: FrameState(#9, #1, #3, #4, #0, #94, #81, #107, #4)[not inlined, UNOPTIMIZED_FRAME, 26, Ignore, 0x3676d2496f51 <SharedFunctionInfo target>, state values: #9(kRepTagged|kTypeAny) #1(kRepTagged|kTypeAny) #3(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny) #0(kRepTagged|kTypeAny) #94(kRepTagged|kTypeAny) #81(kRepTagged|kTypeAny) #107(kRepTagged|kTypeAny) #4(kRepTagged|kTypeAny)]
+  117: WordBinop(#4, #55)[BitwiseAnd, Word64]
+  118: Comparison(#117, #6)[Equal, Word64]
+  119: DeoptimizeIf(#118, #114)[negated, NotASmi, FeedbackSource(INVALID)]
+  121: TaggedBitcast(#4)[Tagged, Word64, Smi]
+  122: Shift(#121, #103)[ShiftRightArithmeticShiftOutZeros, Word64]
+  123: Change(#122)[Truncate, NoAssumption, Word64, Word32]
+  124: Change(#123)[SignExtend, NoAssumption, Word32, Word64]
+  125: Shift(#124, #103)[ShiftLeft, Word64]
+  126: TaggedBitcast(#125)[Word64, Tagged, Smi]
+  127: TaggedBitcast(#57)[Tagged, Word64, HeapObject]
+  128: Store *(#127 + #72) = #126 [raw, TaggedSigned, NoWriteBarrier]
+  130: TaggedBitcast(#94)[Tagged, Word64, HeapObject]
+  131: Store *(#130 + #72) = #81 [raw, TaggedPointer, PointerWriteBarrier]
+  133: WordBinop(#105, #123)[Add, Word32]
+  134: Change(#133)[SignExtend, NoAssumption, Word32, Word64]
+  135: Shift(#134, #103)[ShiftLeft, Word64]
+  136: TaggedBitcast(#135)[Word64, Tagged, Smi]
+  137: Return(#106, #136)[0]
+----- Instruction sequence after instruction selection -----
+IMM#0: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>
+IMM#1: 0x298cc064e591 <Object map = 0x3676d249a5e1>
+IMM#2: 4294967296l
+IMM#3: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>
+IMM#4: 0x298cc064e591 <Object map = 0x3676d249a5e1>
+IMM#5: 0x39c312354c31 <Code BUILTIN AllocateInYoungGeneration>
+IMM#6: 0x39c312364b51 <Code BUILTIN CEntry_Return1_ArgvOnStack_NoBuiltinExit>
+IMM#7: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>
+CST#0: v51 = 1
+CST#1: v52 = 0x174635853831 <NativeContext[302]>
+CST#2: v50 = 0x102dc19b0 <StackGuardWithGap.entry>
+CST#3: v36 = 0x39c312340999 <Map(FIXED_ARRAY_TYPE)>
+----- Instruction sequence before register allocation -----
+IMM#0: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>
+IMM#1: 0x298cc064e591 <Object map = 0x3676d249a5e1>
+----- Instruction sequence after register allocation -----
+IMM#0: 0x298cc064e2e9 <JSFunction target (sfi = 0x3676d2496f51)>
+IMM#1: 0x298cc064e591 <Object map = 0x3676d249a5e1>
+---------------------------------------------------
+Finished compiling method target using TurboFan
+done

@@ -1,0 +1,41 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "integer arguments vs a property read from an object argument",
+  "kind": "change",
+  "claim": "ir-diff -h: DeoptimizeIf [..] is a deopt check; another set of checks -> DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "DIFF",
+    "text": [
+      [
+        "  target: DIFF -- the key multiset differs"
+      ],
+      [
+        "before=",
+        "after=",
+        "DeoptimizeIf"
+      ],
+      [
+        "VERDICT DIFF"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "NO-VERDICT",
+      "null control",
+      "OSR compile"
+    ]
+  }
+}

@@ -66,7 +66,7 @@ this line and publishes npm 1.8.0): the heap-count-diff minor (LEDGER #232), wit
 inlining-budget-diff, ic-diff and code-size-diff (LEDGER #258, #259, #261) and `allocation-diff --ablate` (L3 G1,
 LEDGER #260). The order "L12, then L9", then heap-count-diff is the maintainer's (2026-12-10; it amended
 Q-HCD-SLOT (a)).
-Next, with no release slot ruled: L8 ir-diff, L11 --d8 (G0 + G1 plans of both APPROVED 2026-12-11,
+Next, with no release slot ruled: L11 --d8 (G0 + G1 plans APPROVED 2026-12-11,
 .handoff/plan-l8-l3-l11/) and L3 G2, `deopt-diff --ablate` (.handoff/w1225/l3-g2-plan). The guard fix F-H1
 is CLOSED per Q-FH1-VERDICT (a) (2026-12-10): pure H1 (count = g + 1, no line after gcn) has no natural sighting in 4332
 CI tuples; the 4 count = g + 1 sightings read H2 or H1 + an uncounted after-copy GC, not separated (the fh2-sandwich
@@ -540,11 +540,11 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   BEFORE vs AFTER. REPORTED (2026-11-27, untimed,
   v26.8.2, one run): in the final phase (`V8.TFTurboshaftSpecialRPOScheduling`) a non-escaping temporary has 0
   Allocate, an escaping one 2 (the whole trace has 20 / 69 hits: cut the final phase only); guards print as
-  `DeoptimizeIf(#41, #29)[negated, WrongMap, ...]`. Reopens the deferred escape-analysis item (section 5). Open: the
-  final-phase banner per V8 version (fail closed on an unknown one), node-id normalization, determinism (A/A), Call /
-  write-barrier shapes, x64 (UNVERIFIED). Routes (REF-v8-tools.md Part 2): `--log-code-disassemble` works on release
-  node (size / safepoint data in v8.log); `--trace-turbo` JSON gives source positions per IR node (which expression).
-  `stack slots = N` from `--print-opt-code --code-comments` is CPU-specific (register file): a
+  `DeoptimizeIf(#41, #29)[negated, WrongMap, ...]`. Reopens the deferred escape-analysis item (section 5). The open
+  points of that day (banner per V8 version, node-id normalization, A/A, Call / write-barrier shapes) are closed by G0
+  and G1; x64: REPORTED, one hosted capture (LEDGER #233). Routes (REF-v8-tools.md Part 2): `--log-code-disassemble`
+  works on release node (size / safepoint data in v8.log); `--trace-turbo` JSON gives source positions per IR node
+  (which expression). `stack slots = N` from `--print-opt-code --code-comments` is CPU-specific (register file): a
   `--platform-arch` pin, as code-size-diff D1. The research decides one tool with modes or two.
   csd-v4 (research/code-size-diff/RESEARCH.md G1): the final IR carries 0 `Allocate` ops on every node tried; an
   allocation is a `Call [Code:Allocate]`, so ir-diff counts that call form, never a bare Allocate op. First customer:
@@ -556,11 +556,13 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   objects" (the printed `Call [Code:Allocate]` is blind to folded additions); the L8 text above now
   says AllocCall (it said "multiset of Allocate" before 2026-12-10). Banner (Q-L8-BANNER (a)): the structural
   anchor plus a per-major allowlist (v22
-  `V8.TFTurboshaftRecreateSchedule`; v24 / v26 / v27 `V8.TFTurboshaftSpecialRPOScheduling`); an unknown banner or
-  a major with no row is NO-VERDICT naming the banner. G0 + G1 plans APPROVED 2026-12-11
-  (.handoff/plan-l8-l3-l11/plans/PLAN-l8-v3.md); its TASK 0 = Q-L8-WARMUP natives-free dispatch check (fold note:
-  natives-free dispatch and --no-concurrent-recompilation, 6 nodes, K=10; reopens WARMUP if it drifts or reads 0
-  units); optional real-code rung first (r-l8 NEXT (1)); LEDGER #233.
+  `V8.TFTurboshaftRecreateSchedule`; v24 / v26 / v27 `V8.TFTurboshaftSpecialRPOScheduling`); an unknown banner is
+  NO-VERDICT naming the banner; a major with no row is refused, exit 2, after the version read (Q-L8P-MAJOR (a)). G0 +
+  G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l8-v3.md); its TASK 0 = Q-L8-WARMUP natives-free
+  dispatch check (fold note: natives-free dispatch and --no-concurrent-recompilation, 6 nodes, K=10; reopens WARMUP if
+  it drifts or reads 0 units); optional real-code rung first (r-l8 NEXT (1)); LEDGER #233.
+  STATUS 2026-12-26: built and tested, shipped in [Unreleased] after 1.8.0 (the ir-diff minor; /release names the
+  version).
 - L9 deopt-diff dependent-code invalidation: `[marking dependent code ...]` (no bailout line) was a documented "Not
   detected" of deopt-diff. A deopt-diff minor / patch item after 1.2.1: probe its grammar on 22-27, attribute it to the
   target, A/A, must-fail.
@@ -604,7 +606,7 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
 - L11 pointer-compressed lane (lead, b125 from LiteSignal research/signal/README.md section 2): stock node runs
   without pointer compression (32-bit Smi payloads; a pointer-compressed build has 31-bit Smis), so a cost that exists
   only on Chrome / Electron (e.g. LiteSignal LEDGER #34: 12 B per int32 counter write outside the 31-bit Smi range) is
-  invisible to allocation-diff and alloc-per-op (and to ir-diff later). Lead: a `--d8 <path>` runner mode (a
+  invisible to allocation-diff, alloc-per-op and ir-diff. Lead: a `--d8 <path>` runner mode (a
   jsvu-built d8 with pointer compression), its own A/A and must-fail rows. Maintainer 2026-11-28 (relayed by the
   LiteSignal session): "Add L11, research later" -- a lead after 1.3.0 code-size-diff; a research burst comes first;
   every jsvu download needs the maintainer's OK each time, none is pre-approved. No current verdict is wrong.

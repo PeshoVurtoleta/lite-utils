@@ -1,0 +1,36 @@
+{
+  "tool": "ir-diff.sh",
+  "mode": "diff",
+  "class": "a hot function vs the same function called ten times",
+  "kind": "limit",
+  "claim": "ir-diff -h: 0 units (NAME was never compiled by TurboFan) -> NO-VERDICT for that side, not DIFF",
+  "files": {
+    "before": "before.mjs",
+    "after": "after.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--fn",
+    "target",
+    "{before}",
+    "{after}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  target: NO-VERDICT -- after: 0 units in run 1: TurboFan never compiled 'target'"
+      ],
+      [
+        "VERDICT NO-VERDICT"
+      ]
+    ],
+    "forbid": [
+      "  target: SAME",
+      "  target: DIFF",
+      "  target: OK",
+      "NO-VERDICT -- before:"
+    ]
+  }
+}

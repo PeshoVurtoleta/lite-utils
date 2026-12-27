@@ -184,7 +184,7 @@ test('A5: 5 builds into one OUTDIR are byte-identical; aborts leave exactly 1 fi
             const cur = readFileSync(join(out, NAME));
             if (first === null) first = cur; else assert.ok(cur.equals(first), `build ${i} differs`);
         }
-        assert.deepEqual(readdirSync(out).sort(), [...GEN, ...MJS].sort());   // G3 A1: 6 .sh + 1 .mjs, 0 temps
+        assert.deepEqual(readdirSync(out).sort(), [...GEN, ...MJS].sort());   // G3 A1: every src .sh + 1 .mjs, 0 temps
         for (const [label, mutate] of CASES) {
             const copy = repoCopy();
             mutate(copy);
@@ -467,15 +467,15 @@ test('N4: a failing chmod aborts with status 2 and "unexpected error"', { skip }
 // ---- MD-46 G1 TASK 7 / G4 TASK 7: the roster of src files that include lib/v8flags.sh ----
 // ORACLE: .handoff/PLAN-md46.md G1 TASK 7 (subset) as tightened by G4 TASK 7 (equality, after G5 B1 landed): the set
 // must EQUAL {deopt-diff, bytecode-budget, ic-diff, allocation-diff, inlining-budget-diff, shape-diff, code-size-diff,
-// import-audit, heap-count-diff}
+// import-audit, heap-count-diff, ir-diff}
 // (ibd joined under MD-54, U1 b55; shape-diff under 1.2.0, b105 G-X B1 TASK 5; code-size-diff under 1.3.0, csd-130 G3
-// TASK 1; import-audit under 1.4.0, ia-140 G1 T7; heap-count-diff, hcd G2b B1). Marker grammar: build.sh header (the WHOLE line). The controls
+// TASK 1; import-audit under 1.4.0, ia-140 G1 T7; heap-count-diff, hcd G2b B1; ir-diff, L8 G2b B1). Marker grammar: build.sh header (the WHOLE line). The controls
 // prove the predicate has teeth both ways: a fictitious x.sh holding the marker (an extra member), and an ic, a
-// shape-diff, a code-size-diff, an import-audit or a heap-count-diff src copy with the marker removed (a missing
+// shape-diff, a code-size-diff, an import-audit, a heap-count-diff or an ir-diff src copy with the marker removed (a missing
 // member) each fail it.
 const V8FL_MARKER = '# @include lib/v8flags.sh';
 const V8FL_ALLOWED = new Set(['deopt-diff', 'bytecode-budget', 'ic-diff', 'allocation-diff', 'inlining-budget-diff', 'shape-diff',
-    'code-size-diff', 'import-audit', 'heap-count-diff']);
+    'code-size-diff', 'import-audit', 'heap-count-diff', 'ir-diff']);
 function includesV8fl(text) { return text.split('\n').includes(V8FL_MARKER); }
 function v8flRoster(srcTexts) { // Map<file, text> -> sorted names (no .sh) of the files that include the fragment
     return [...srcTexts].filter(([, t]) => includesV8fl(t)).map(([f]) => f.replace(/\.sh$/, '')).sort();
@@ -491,16 +491,16 @@ function assertV8flRoster(m) {
     const set = v8flRoster(m);
     for (const n of set) assert.ok(V8FL_ALLOWED.has(n), `${n} may not include lib/v8flags.sh`);
     assert.deepEqual(set, [...V8FL_ALLOWED].sort(),
-        'the lib/v8flags.sh roster must equal {dd, bb, ic, alloc, ibd, sd, csd, ia, hcd}');
+        'the lib/v8flags.sh roster must equal {dd, bb, ic, alloc, ibd, sd, csd, ia, hcd, ir}');
     assert.equal(v8flRosterOk(m), true);
 }
-test('G4 T7 roster: src files including lib/v8flags.sh are exactly {dd, bb, ic, alloc, ibd, sd, csd, ia, hcd}'
-    + ' (MD-54, 1.2.0, 1.3.0, 1.4.0, hcd G2b)', { skip }, () => {
+test('G4 T7 roster: src files including lib/v8flags.sh are exactly {dd, bb, ic, alloc, ibd, sd, csd, ia, hcd,'
+    + ' ir} (MD-54, 1.2.0, 1.3.0, 1.4.0, hcd G2b, L8 G2b)', { skip }, () => {
     assertV8flRoster(liveSrc());
 });
 
 test('G1 / G4 T7 controls: a fictitious x.sh with the marker, an ic, a shape-diff, a code-size-diff, an'
-    + ' import-audit and a heap-count-diff src copy with it removed, each fail the roster row (must-fail controls)', { skip }, () => {
+    + ' import-audit, a heap-count-diff and an ir-diff src copy with it removed, each fail the roster row (must-fail controls)', { skip }, () => {
     const m = liveSrc();
     m.set('x.sh', V8FL_MARKER + '\n');
     assert.equal(v8flRoster(m).includes('x'), true);
@@ -556,6 +556,15 @@ test('G1 / G4 T7 controls: a fictitious x.sh with the marker, an ic, a shape-dif
         assert.equal(v8flRoster(m8).includes('heap-count-diff'), false);
         assert.equal(v8flRosterOk(m8), false);
         assert.throws(() => assertV8flRoster(m8), assert.AssertionError);
+        // L8 G2b B1: the same for an ir-diff src copy (the 10th member; must-fail)
+        const ir = m.get('ir-diff.sh');
+        assert.equal(ir.split('\n').filter((l) => l === V8FL_MARKER).length, 1, 'ir-diff src holds the marker line exactly once');
+        writeFileSync(join(d, 'ir-diff.sh'), ir.split('\n').filter((l) => l !== V8FL_MARKER).join('\n'));
+        const m9 = liveSrc();
+        m9.set('ir-diff.sh', readFileSync(join(d, 'ir-diff.sh'), 'utf8'));
+        assert.equal(v8flRoster(m9).includes('ir-diff'), false);
+        assert.equal(v8flRosterOk(m9), false);
+        assert.throws(() => assertV8flRoster(m9), assert.AssertionError);
     } finally { cleanup(); }
     // and an allowed tool does not fail it (the predicate is not a blanket refusal)
     const m2 = liveSrc();

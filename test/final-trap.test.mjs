@@ -1,10 +1,10 @@
-// test/final-trap.test.mjs -- G-FINAL (Q-F2a) rows for the lib/prologue.sh EXIT trap in the 9 built roots: an exit
+// test/final-trap.test.mjs -- G-FINAL (Q-F2a) rows for the lib/prologue.sh EXIT trap in the 10 built roots: an exit
 // without FINAL=1 (a planned verdict sets it first) leaves as 2 NO-VERDICT, rc 0 included (a bash 3.2 `set -u` abort
 // exits 0), and stays 2 with stderr closed.
 // Oracle: .handoff/PLAN-b45-gfinal.md ASSERTIONS A1, A2, A3, A5 + addendum A1 (the stderr-closed row) -- never what a
 // script printed. Expected values are hand-derived: the trap text, the census (bb 3 / ibd 2 / dd 2 / alloc 2 / ic 2 /
-// sd 2 / csd 3 / ia 2 / hcd 2 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts
-// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 14 / 7).
+// sd 2 / csd 3 / ia 2 / hcd 2 / ir 3 command-position `exit 0` sites) and the raw `grep -c 'exit 0'` line counts
+// (12 / 15 / 19 / 11 / 5 / 7 / 12 / 14 / 7 / 11).
 // 1.2.0 (PLAN-SD-X2 tasks 1-2, b107): shape-diff (sd) is the 6th root (census by hand at shape-diff.sh edecd742: sites
 // :1503 `if self_test; then FINAL=1; exit 0;` and :1670 the verdict case; raw 7 = comment :18, quoted :1278 / :1300,
 // FAKE_EOF heredoc :1199 / :1208, code :1503 / :1670). Its old twin for A0 is the prototype eb7c1b65 (Q-B103-SDTWIN (a)):
@@ -27,6 +27,12 @@
 // sites :796 `if self_test; then FINAL=1; exit 0;` (the inline form, not OWN_PASS) and :958 the verdict case; raw 7 =
 // comment 0, quoted :639 / :710 (check titles), FAKE_NODE heredoc :544 / :553 / :562, code :796 / :958). No A0 twin:
 // its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every root.
+// The ir-diff minor: ir-diff (ir) is the 10th root (census by hand at ir-diff.sh a05cef0a: sites :1200
+// `    FINAL=1; exit 0` the self-test pass (its own line, as csd: OWN_PASS), :1455 the diff verdict case, :1477 the report
+// verdict case; raw 11 = comment :5 / :14 / :33, quoted :991 / :1005 (check titles), heredoc (the self-test's stub awk)
+// :944 / :945 / :948, code :1200 / :1455 / :1477). Its last line is `fi` and each verdict case has its own FINAL=1 line
+// before it, both as csd (FI_END): it shares csd's A3 last-line check and has its own two standalone must-fails. No A0
+// twin: its A1 / A2 / A4 / A5 / stderr-closed rows carry the same per-root must-fail twins as every root.
 // Teeth: every A1 / A2 / stderr-closed row has a must-fail twin = the same mutant of a copy of the live root with the
 // literal pre-G-FINAL trap line put back (exact-once, count-checked); the twin must turn the row's check red. The A3
 // scanner has exact-once mutants that must add exactly the violation they name.
@@ -77,6 +83,7 @@ const TOOLS = {
     // quoted :1062-:1067; heredoc (STUBEOF) :1287 :1292 :1325 :1329 :1350 (root bb3b528b)
     'import-audit': [2, 14, { comment: 1, quoted: 6, heredoc: 5, code: 2 }],
     'heap-count-diff': [2, 7, { comment: 0, quoted: 2, heredoc: 3, code: 2 }],   // the hcd census (header)
+    'ir-diff': [3, 11, { comment: 3, quoted: 2, heredoc: 3, code: 3 }],   // the ir census (header, root a05cef0a)
 };
 // the G-SIG-1 trap line (b70), the 465881b one (G-FINAL, silent on any rc 2) and the literal pre-G-FINAL one (each root
 // carries its own name for @SCRIPT@)
@@ -436,11 +443,13 @@ function lint(src) {
 }
 const LAST = /^(FINAL=1; )?case "\$VERDICT" in [A-Z|]+\) exit 0 ;; [A-Z|]+\) exit 1 ;; \*\) exit 2 ;; esac$/;
 const CSD = 'code-size-diff';   // A16-2 / A16-3: csd ends in `fi` and its self-test pass is a bare `FINAL=1; exit 0` line
-const OWN_PASS = new Set([CSD, 'import-audit']);   // the self-test pass is its own `    FINAL=1; exit 0` line (ia-140)
+const IR = 'ir-diff';
+const OWN_PASS = new Set([CSD, 'import-audit', IR]);   // the self-test pass is its own `    FINAL=1; exit 0` line (ia-140)
+const FI_END = new Set([CSD, IR]);   // the root ends in the `fi` of its diff / report if-else (A16-2)
 const CSD_REPORT = '  case "$VERDICT" in OK) exit 0 ;; *) exit 2 ;; esac';
 
 for (const [t, [census, rawN, byCtx]] of Object.entries(TOOLS)) {
-    test(`A3 ${t}: ${census} main-shell exit 0 sites, each FINAL=1 first; 0 violations; raw grep ${rawN} lines = ${JSON.stringify(byCtx)}; ${t === CSD ? 'last line = fi after the report case, the diff case (once) = the verdict case' : 'last line = the verdict case'}`, () => {
+    test(`A3 ${t}: ${census} main-shell exit 0 sites, each FINAL=1 first; 0 violations; raw grep ${rawN} lines = ${JSON.stringify(byCtx)}; ${FI_END.has(t) ? 'last line = fi after the report case, the diff case (once) = the verdict case' : 'last line = the verdict case'}`, () => {
         const src = live(t), L = lint(src);
         assert.equal(L.open, 0, 'the scanner ended inside a quote / substitution');
         assert.deepEqual(L.violations, []);
@@ -450,7 +459,7 @@ for (const [t, [census, rawN, byCtx]] of Object.entries(TOOLS)) {
         assert.equal(L.raw.code, census, 'code lines = census (one site per code line)');
         assert.ok(src.endsWith('\n'), 'the root ends in a newline');
         const ls = src.split('\n');
-        if (t === CSD) {   // A16-2: the diff / report if-else ends the root
+        if (FI_END.has(t)) {   // A16-2: the diff / report if-else ends the root
             assert.equal(ls[ls.length - 2], 'fi', 'the last line is the diff / report if-else fi');
             assert.equal(ls[ls.length - 3], CSD_REPORT, 'the line before fi is the report verdict case');
             const dc = ls.filter((l) => LAST.test(l.trim()));
@@ -459,7 +468,7 @@ for (const [t, [census, rawN, byCtx]] of Object.entries(TOOLS)) {
         } else assert.match(ls[ls.length - 2], LAST, 'the last line is the verdict case');
     });
     test(`A3 must-fail ${t}: FINAL=1 dropped from the self-test pass branch -> exactly 1 violation`, () => {
-        const L = OWN_PASS.has(t)   // A16-3: csd's (and ia's) pass branch is its own line
+        const L = OWN_PASS.has(t)   // A16-3: csd's (and ia's, ir's) pass branch is its own line
             ? lint(once(live(t), '\n    FINAL=1; exit 0\n', '\n    exit 0\n', `${t} self-test pass`))
             : lint(once(live(t), 'then FINAL=1; exit 0;', 'then exit 0;', `${t} self-test pass`));
         assert.equal(L.violations.length, 1, L.violations.join('\n'));
@@ -486,6 +495,11 @@ for (const [mode, word, rx] of [['diff', 'SAME', /exit 0 without FINAL=1: {3}cas
         assert.equal(L.violations.length, 1, L.violations.join('\n'));
         assert.match(L.violations[0], rx);
     });
+    test(`A3 must-fail ir-diff: the standalone FINAL=1 line before the ${mode}-mode verdict case deleted -> exactly 1 violation`, () => {
+        const L = lint(once(live(IR), `\n  FINAL=1\n  case "$VERDICT" in ${word}`, `\n  case "$VERDICT" in ${word}`, `ir ${mode} standalone FINAL=1`));
+        assert.equal(L.violations.length, 1, L.violations.join('\n'));
+        assert.match(L.violations[0], rx);
+    });
 }
 test('A3 scanner control: the alloc FAKE_NODE heredoc exit 0 lines are heredoc, a quoted fake-node exit 0 is quoted', () => {
     const src = live('allocation-diff'), { ctx } = scan(src);
@@ -498,7 +512,7 @@ test('A3 scanner control: the alloc FAKE_NODE heredoc exit 0 lines are heredoc, 
 // =====================================================================================================================
 // A5: 20 cycles of the A1 / A2 mutants over every root: 0 node spawns, 0 entries left in a private TMPDIR / cwd
 // =====================================================================================================================
-test('A5: 20 cycles x 9 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node spawns, TMPDIR and cwd stay empty', { skip }, () => {
+test('A5: 20 cycles x 10 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node spawns, TMPDIR and cwd stay empty', { skip }, () => {
     const c = mkCase();
     let runs = 0;
     for (let k = 0; k < 20; k++) {
@@ -512,7 +526,7 @@ test('A5: 20 cycles x 9 roots x (A1 exit 0, A2 unset) -> every run rc 2, 0 node 
             }
         }
     }
-    assert.equal(runs, 360);
+    assert.equal(runs, 400);
     assert.equal(c.spawns(), 0, 'a node spawn');
     assert.deepEqual(readdirSync(c.tmp), [], 'TMPDIR entries left');
     assert.deepEqual(readdirSync(c.cwd), [], 'cwd entries left');
