@@ -1,0 +1,50 @@
+# rows.tsv -- the live rows of allocation-diff.sh --ablate and deopt-diff.sh --ablate. Read by the live test and by the x64 capture:
+# awk -F'\t', bash `IFS=<tab> read`, no JS. A line that starts with # is a comment; every other line is one row of 10 cells, never empty (- = none).
+#
+# Columns (cell values hold single blanks, never a tab):
+#   id          the row's name
+#   tool        the root script: allocation-diff.sh or deopt-diff.sh
+#   driver      the driver file, in this directory; it is copied into a directory of its own, never run here
+#   args        the arguments before the DRIVER, split at each blank. @HELD = the FLAG found at run time (candidates)
+#   candidates  HELD rows only: the --no-<bool> flags to try, in this order. Take the first one that the plain `node --v8-options`
+#               lists as on and that a listing with every candidate and --no-turbo-escape in front still lists as on. In that second
+#               listing turbo-escape must read off, in the plain one on. If not, or if a listing fails (exit code not 0, or empty), the
+#               probe failed: FAIL on every major, never SKIP
+#   starts      node starts of one call: --version, the --v8-options reads, the driver runs
+#   m22 m24 m26 m27   what the call must give on that node major. Another major has no expectation: refuse it, do not guess
+#
+# Expectation cell = <exit code> <verdict> [<key>=<value> ...]
+#   verdict     the one `VERDICT <verdict>` line of stdout. HELD: no stdout, no --out tree, and stderr is exactly the two lines
+#               `<tool without .sh>: --ablate <FLAG> has no effect on this node: --v8-options shows <default> with it` and
+#               `VERDICT NO-VERDICT`, <default> = the text after `default: ` in this node's listing
+#   base ablated   allocation-diff.sh: the class of that leg. ZERO: every number of its `young per run` list is 0; NONZERO: none is
+#   deopts      deopt-diff.sh: this number of deopt(s) in every `base` / `ablated` counts line
+#   body        the report below its first empty line equals the one of row <value>, whose driver path is 36 characters; this row's is 120
+#               (a capture that runs row <value> at both lengths makes no run of this row: all those reports must be equal)
+#   none        HELD: what to do when no candidate is left, FAIL or SKIP (by name, with the listing's rows)
+#   any other key  deopt-diff.sh: a function of --fn and its own verdict, `  <fn>: <verdict> -- ...`
+# allocation-diff.sh only: exit code 2 with exactly one line `  NO-VERDICT -- <leg>: <reason>` (`VERDICT NO-VERDICT` is not one), its
+# reason `trace lost 1 GC line in run <k> (..)`, in a leg whose class
+# here is NONZERO, both `young per run` lists still of the classes above and both counts lines (they show run 1) with
+# `old 0 in the window`, is the named result LOST1, not a failure (Q-L3G3-138 (a), Q-DDAG-LOST1 (a)). At most one per run of the test
+# file; in the capture more than one in 20 = REOPEN.
+#
+# sha256 of the drivers (cells: #sha256, file, hash)
+#sha256	dinl.mjs	e9899f515ee4fbaf08ae4e76504550499c497e6d059dcc65eb13218601ead228
+#sha256	ea.mjs	34c33bacf8e0277da2ecd048ab432b4167e9e098fde3d685b469ae2d2235011a
+#sha256	ea2.mjs	18256bc8ce43aacbba3ffdc7b83be6c6b4f141fe21fd2af24833f6bb91b15000
+#sha256	esc2.mjs	8b72edbfbf1c9f36fa684ee9bf9af14701a54b7d6aa285091b8ad7b7beea2f56
+#sha256	inl2.mjs	4610349b35d98f484763d5e400a9accc008ef09432335e7225d627e20b86bb7b
+#sha256	inv.mjs	35ca927aa34b90a3c230c43d1dfff6de51416b30f2dacd2bae65dda7ad6e3131
+#
+#id	tool	driver	args	candidates	starts	m22	m24	m26	m27
+MF-A1	allocation-diff.sh	ea2.mjs	--runs 2 --ablate --no-turbo-escape	-	7	1 DIFF base=ZERO ablated=NONZERO	1 DIFF base=ZERO ablated=NONZERO	1 DIFF base=ZERO ablated=NONZERO	1 DIFF base=ZERO ablated=NONZERO
+MF-A2	allocation-diff.sh	inl2.mjs	--runs 2 --ablate --no-turbo-inlining	-	7	1 DIFF base=ZERO ablated=NONZERO	1 DIFF base=ZERO ablated=NONZERO	1 DIFF base=ZERO ablated=NONZERO	1 DIFF base=ZERO ablated=NONZERO
+MF-A3	allocation-diff.sh	ea.mjs	--runs 2 --ablate --no-maglev-inlining	-	7	0 SAME base=ZERO ablated=ZERO	1 DIFF base=NONZERO ablated=ZERO	1 DIFF base=NONZERO ablated=ZERO	1 DIFF base=NONZERO ablated=ZERO
+MF-D1	deopt-diff.sh	dinl.mjs	--runs 2 --fn inner,outer --ablate --no-turbo-inlining	-	7	1 DIFF inner=DIFF outer=DIFF	1 DIFF inner=DIFF outer=DIFF	1 DIFF inner=DIFF outer=DIFF	1 DIFF inner=DIFF outer=DIFF
+MF-D2	deopt-diff.sh	inv.mjs	--runs 2 --fn outer --ablate --no-turbo-inlining	-	7	1 DIFF outer=DIFF deopts=0	1 DIFF outer=DIFF deopts=0	1 DIFF outer=DIFF deopts=0	1 DIFF outer=DIFF deopts=0
+AA-1	allocation-diff.sh	esc2.mjs	--runs 2 --ablate --no-turbo-escape	-	7	0 SAME base=NONZERO ablated=NONZERO	0 SAME base=NONZERO ablated=NONZERO	0 SAME base=NONZERO ablated=NONZERO	0 SAME base=NONZERO ablated=NONZERO
+AA-2	allocation-diff.sh	ea2.mjs	--runs 2 --v8-flags --no-turbofan --ablate --no-turbo-escape	-	8	0 SAME base=NONZERO ablated=NONZERO	0 SAME base=NONZERO ablated=NONZERO	0 SAME base=NONZERO ablated=NONZERO	0 SAME base=NONZERO ablated=NONZERO
+AA-3	deopt-diff.sh	dinl.mjs	--runs 2 --fn inner,outer --ablate --no-turbo-inlining	-	7	1 DIFF inner=DIFF outer=DIFF body=MF-D1	1 DIFF inner=DIFF outer=DIFF body=MF-D1	1 DIFF inner=DIFF outer=DIFF body=MF-D1	1 DIFF inner=DIFF outer=DIFF body=MF-D1
+HELD-A	allocation-diff.sh	ea2.mjs	--runs 2 --ablate @HELD	--no-string-slices --no-allocation-site-tracking --no-enable-allocation-folding --no-internalize-on-the-fly	3	2 HELD none=FAIL	2 HELD none=FAIL	2 HELD none=FAIL	2 HELD none=SKIP
+HELD-D	deopt-diff.sh	inv.mjs	--runs 2 --fn outer --ablate @HELD	--no-string-slices --no-allocation-site-tracking --no-enable-allocation-folding --no-internalize-on-the-fly	3	2 HELD none=FAIL	2 HELD none=FAIL	2 HELD none=FAIL	2 HELD none=SKIP

@@ -2862,6 +2862,28 @@ a barrier, still passed; the review found it. Rule: for each expect name the che
 run one mutant per word of the claim, not one per case. Evidence:
 `.handoff/w1226/ird-rest/evidence/g3a/INTAKE-AMENDMENT.md`, `reviews/REVIEW-b5-g3a-r1.md`.
 
+**#277 A broken copy of the tool that cannot be read is no proof that a row bites (test-gate lesson; fixed before
+landing).** 2026-12-27, tests and the x64 capture of `allocation-diff --ablate` / `deopt-diff --ablate`. Two readers
+written by two coders had the same hole. A row is trusted because a copy of the tool that drops the flag must read
+otherwise. Both readers took "otherwise" from any report that was not the expected one, so a copy whose run lost the GC
+line that mattered (the race of #138), in a leg that must read 0,0, counted as "the copy fails, as it should". In the
+capture's reader two lost lines and a missing guard count counted too, and the row read KEEP. Rule: the control's own
+reading is held to its own expected classes and to the same "can this be read" conditions as the row; anything else is
+NOT READABLE. (The suite law "null is not zero".) Traps found on the way. (a) A status line with a blank in one value
+("no version") shifted the fields of the program that read it, so one leg whose setup step failed would have kept all
+ten rows undecided; it had been tested only with the version present. Test the reader of a line with the writer's own
+output for an EMPTY input. (b) A byte-for-byte parity with the old root does not see which side ran first when both
+sides start node with the same argv: the fake node must log where it ran. Open for allocation-diff's diff mode. (c) A
+list of allowed differences must count its matches in the ORIGINAL text: two entries that undo each other both counted
+as used. (d) A ruling that lets a known race pass (LOST1) dropped a condition of the older ruling for the same race
+(`old 0 in the window`) and set no limit on how often it may happen; a tool that loses a line in every ablated leg
+stayed green, 16 of 16. Ruling: Q-DDAG-LOST1 (a), 2026-12-27: `old 0 in the window` in both counts lines (they show run
+1 only) and at most one LOST1 per run of the test file; the same broken tool is now red in 4 tests. In the capture more
+than one LOST1 among the 20 runs of a row on one leg stops and asks. The number one is a choice, not a measurement. (e)
+macOS `tar` adds `._*` entries that a reader of the archive refuses as unplanned. Tier: DETERMINISTIC for the tests; the
+capture is REPORTED. Evidence (local, untracked): `.handoff/w1227/dda-gates/reviews/REVIEW-G3b-B3.md` (B1, B2),
+`REVIEW-G3b-B2.md` (B1, RULING), `REVIEW-G3a-B2b.md` (N1, answer 5).
+
 ---
 
 ## E. Process lessons

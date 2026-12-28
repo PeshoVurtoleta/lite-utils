@@ -472,8 +472,9 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   2026-12-10); G0 + G1 plans APPROVED 2026-12-11 (.handoff/plan-l8-l3-l11/plans/PLAN-l3-v3.md); LEDGER #235.
   DONE, shipped in 1.8.0: G1 `allocation-diff --ablate` (#260) and its half of G4 (README, llms.txt, 5 mocks cases).
   DONE, [Unreleased] after 1.9.0: G2 `deopt-diff --ablate` (#276) and G3a (`test/ablate-cli.test.mjs`, a fake node).
-  NEXT: G3b (live rows, after the linux-x64 capture), then the deopt-diff half of G4. Until G3b no test compares --ablate with a real node; the
-  mocks cases do, outside `npm test`.
+  NEXT: G3b (live rows, after the linux-x64 capture, research-capture-l3.yml),
+  then the deopt-diff half of G4. Until G3b no test compares --ablate with a real node; the
+  mocks cases do for allocation-diff only, outside `npm test`.
 - L4 optimized-code size diff: machine-code size per function per tier from `--log-code` records;
   reuses ic-diff's code-creation parser.
   C6 real-code rung input (LiteSignal, research/signal/README.md, UNVERIFIED claim of a 2026-11-26 audit):

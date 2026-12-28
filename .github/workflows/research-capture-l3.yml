@@ -1,0 +1,126 @@
+# research-capture-l3.yml -- DISPATCH-ONLY research capture for `--ablate` of allocation-diff.sh and deopt-diff.sh (L3 U3; ruling Q-L3G3-X64 (a),
+# 2026-12-24). NOT part of CI: no push / pull_request / schedule trigger, nothing in `npm test` reads it, it gates no release. Tier REPORTED (hosted CI).
+# It asks whether the ten rows of test/fixtures/ablate/rows.tsv read on linux-x64 what they read on macOS arm64, 20 times out of 20, so that the live
+# test file of these rows may run in CI.
+# The rules that read its output are pre-registered in .handoff/w1227/dda-gates/u3/INTAKE-u3.md (gitignored; frozen by sha before landing).
+#
+# LANDING (maintainer; MAINTAINER-STEPS.md has the exact commands and shas): this file, research/l3-capture/ and test/fixtures/ablate/ land together,
+# after `deopt-diff.sh --ablate` is on main. The two root scripts must not change until the capture has run: SHA256SUMS pins them.
+# DISPATCH, once:
+#   gh workflow run research-capture-l3.yml --ref main
+#   gh run list --workflow research-capture-l3.yml --limit 1     # note the run id
+# DOWNLOAD:
+#   gh run download <run-id> --dir .handoff/w1227/dda-gates/u3/artifact
+#
+# Legs (7, all ubuntu-latest, x64): four exact node versions of the arm64 admission, and the 22 / 24 / 26 that setup-node resolves, as in ci.yml.
+# node 27 alpha is not attempted: setup-node has no release build of it.
+# Per leg (research/l3-capture/): 195 tool calls = 9 rows x 20 + 5 drop-FLAG mutants x 3 (row AA-3 is read from the calls of MF-D1), 1225 node starts.
+#   ident.sh       host, node version and the shas of the probe files, both root scripts and the fixtures (fails the leg)
+#   capture-l3.sh  the 195 calls, stored raw; nothing is judged there
+#   read-u3.sh     Y0, one line per row and the leg's verdict (read-u3.awk); the offline read runs the same file
+# The capture step `exec`s cap.sh, so a step killed by its timeout leaves "started" in its .rc file, which the reader calls NOT READABLE.
+# The verdict step fails the leg only when it is NOT READABLE. KEEP and REOPEN are both green: read the last line, not the colour. A red leg is a
+# finding: report it, never re-dispatch it for a green. A leg that never got a runner is NOT-RUN, not a result.
+# Budget (NOMINAL): expected about 3-6 min per leg with setup, 7 legs. Not measured on a hosted runner; the capture step took 92 s (node 26.8.2) and
+# 80 s (22.23.5) in the dry runs on an arm64 Mac (2026-12-27, PRELIMINARY).
+# Step caps 2 + 10 + 10 + 5 + 5 + 45 + 10 + 5 + 10 + 5 = 107 min under a 120 min job cap, so the read, the upload and the verdict still run when
+# every step before them hangs until its cap.
+# Artifact per leg: research-capture-l3-node-<node> = one tar.gz of the leg's output dir, about 0.6 MB (retention 30 days), uploaded even when a step failed.
+# Pins: action SHAs reused verbatim from research-capture-l8.yml; not re-resolved.
+
+name: research-capture-l3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  capture:
+    name: l3 capture (ubuntu-latest, node ${{ matrix.node }}, ${{ matrix.kind }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: '22.23.5', kind: exact }
+          - { node: '24.22.3', kind: exact }
+          - { node: '26.8.2', kind: exact }
+          - { node: '26.13.1', kind: exact }
+          - { node: '22', kind: latest }
+          - { node: '24', kind: latest }
+          - { node: '26', kind: latest }
+    env:
+      P: ${{ github.workspace }}/research/l3-capture
+      LEG_NODE: ${{ matrix.node }}
+      LEG_KIND: ${{ matrix.kind }}
+    steps:
+      - name: out dir
+        timeout-minutes: 2
+        run: |
+          mkdir -p "$RUNNER_TEMP/l3u3-out"
+          echo "OUT=$RUNNER_TEMP/l3u3-out" >> "$GITHUB_ENV"
+      - name: checkout
+        timeout-minutes: 10
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (= tag v7)
+        with:
+          persist-credentials: false
+      - name: setup node
+        timeout-minutes: 10
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 (= tag v7)
+        with:
+          node-version: ${{ matrix.node }}
+      - name: node version, host and shas
+        id: nodechk
+        timeout-minutes: 5
+        run: |
+          [ -f "$P/ident.sh" ] || { echo "FAIL: no $P/ident.sh (probes not landed)"; exit 1; }
+          CAP_NODE="$(command -v node)"; export CAP_NODE
+          echo "CAP_NODE=$CAP_NODE" >> "$GITHUB_ENV"
+          bash "$P/ident.sh" "$LEG_KIND" "$LEG_NODE"
+      - name: record provenance
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          bash "$P/prov.sh" > "$OUT/provenance.txt" 2>&1
+          cat "$OUT/provenance.txt"
+      - name: capture (195 tool calls)
+        if: ${{ !cancelled() && steps.nodechk.outcome == 'success' }}
+        timeout-minutes: 45
+        run: exec bash "$P/cap.sh" capture bash "$P/capture-l3.sh"
+      - name: read (Y0 and the rows)
+        if: always()
+        timeout-minutes: 10
+        run: |
+          rc=0
+          bash "$P/read-u3.sh" "$OUT" "$LEG_NODE" > "$OUT/read-u3.txt" 2>&1 || rc=$?
+          echo "$rc" > "$OUT/read-u3.rc"
+          cat "$OUT/read-u3.txt"
+      - name: pack
+        if: always()
+        timeout-minutes: 5
+        run: |
+          tar -czf "$RUNNER_TEMP/l3u3-node-$LEG_NODE.tar.gz" -C "$RUNNER_TEMP" l3u3-out
+          ls -l "$RUNNER_TEMP/l3u3-node-$LEG_NODE.tar.gz"
+      - name: upload
+        if: always()
+        timeout-minutes: 10
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (= tag v7)
+        with:
+          name: research-capture-l3-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/l3u3-node-${{ matrix.node }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+      - name: verdict (red = NOT READABLE, never a finding about x64)
+        if: always()
+        timeout-minutes: 5
+        run: |
+          grep -E '^(Y0|ROW|U3 LEG) ' "$OUT/read-u3.txt" 2>/dev/null || echo "no reader output"
+          rc="$(head -n 1 "$OUT/read-u3.rc" 2>/dev/null || echo missing)"
+          [ "$rc" = 0 ] || { echo "NOT READABLE leg (reader exit [$rc]): a finding, never a re-run"; exit 1; }
