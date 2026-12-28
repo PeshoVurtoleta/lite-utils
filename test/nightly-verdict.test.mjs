@@ -3,7 +3,7 @@
 //   W1 the matrix and the name: template of nightly.yml give exactly LEGS, both ways.
 //   W2 the text of the job `verdict`.
 //   J1 four real answers of the GitHub API (test/fixtures/nightly-verdict/, bytes as received, sha256 pinned). They are
-//      from the time of four legs; today() gives them the six names of now (a macOS leg is two jobs since then).
+//      from the time of four legs; today() gives them the eight names of now (every leg is two jobs since then).
 //   J2 planted answers: a real one, parsed, with ONE edit; exit code and the whole result sentence.
 //   J3 must-fail: variants of the script, one exact replacement each, and the J2 rows each one turns red, by exit
 //      code; a planted broken build has to fail as a load error, not as a red row.
@@ -32,8 +32,9 @@ after(() => rmSync(TMP, { recursive: true, force: true }));
 let seq = 0;
 function dir() { const d = join(TMP, String(++seq)); mkdirSync(d); return d; }
 
-const [UL, U22, ML, ML2, M22, M222] = ['nightly (ubuntu-latest, node latest, part 1/1)',
-    'nightly (ubuntu-latest, node 22, part 1/1)', 'nightly (macos-latest, node latest, part 1/2)',
+const [UL, UL2, U22, U222, ML, ML2, M22, M222] = ['nightly (ubuntu-latest, node latest, part 1/2)',
+    'nightly (ubuntu-latest, node latest, part 2/2)', 'nightly (ubuntu-latest, node 22, part 1/2)',
+    'nightly (ubuntu-latest, node 22, part 2/2)', 'nightly (macos-latest, node latest, part 1/2)',
     'nightly (macos-latest, node latest, part 2/2)', 'nightly (macos-latest, node 22, part 1/2)',
     'nightly (macos-latest, node 22, part 2/2)'];
 const REAL = {
@@ -42,8 +43,8 @@ const REAL = {
     red: ['run-50611581467.json', '1d443586b36e38198155cad2b4852c9674d4dacbca2b2a7e0ca51a42c489b61e'],
     green: ['run-50794226391.json', '1c553d79b807b415c4ddb21e764125817e901cbccef01cec0e0215ada68827ea'],
 };
-// a real answer with the names of now: a macOS job becomes part 1/2, and part 2/2 is planted, a copy of the ubuntu node 22
-// job, which is green in all four answers
+// a real answer with the names of now: every job becomes part 1/2, and its part 2/2 is planted, a copy of the ubuntu
+// node 22 job, which is green in all four answers
 function today(text) {
     const d = JSON.parse(text);
     const was = d.jobs;
@@ -52,14 +53,13 @@ function today(text) {
     const u22 = was.find((j) => j.name === 'nightly (ubuntu-latest, node 22)');
     d.jobs = was.flatMap((j) => {
         const named = (k) => j.name.replace(/\)$/, `, part ${k})`);
-        return j.name.includes('ubuntu') ? [{ ...j, name: named('1/1') }]
-            : [{ ...j, name: named('1/2') }, { ...u22, name: named('2/2') }];
+        return [{ ...j, name: named('1/2') }, { ...u22, name: named('2/2') }];
     });
     d.total_count = d.jobs.length;
     return JSON.stringify(d);
 }
 const raw = (run) => today(readFileSync(join(FIX, REAL[run][0]), 'utf8'));
-const ALL_GREEN = 'all 6 legs ran and are green';
+const ALL_GREEN = 'all 8 legs ran and are green';
 
 // ---- W: nightly.yml ----
 const YML = readFileSync(join(ROOT, '.github', 'workflows', 'nightly.yml'), 'utf8');
@@ -69,18 +69,18 @@ function sub(text, from, to) {
 }
 test('W1 the matrix of nightly.yml and its name: template give exactly LEGS', () => {
     assert.deepEqual(jobNames(YML), [...LEGS].sort());
-    assert.deepEqual([...LEGS].sort(), [UL, U22, ML, ML2, M22, M222].sort());
+    assert.deepEqual([...LEGS].sort(), [UL, UL2, U22, U222, ML, ML2, M22, M222].sort());
 });
 test('W1 controls: another node, an OS less, a part less and another name: template are red', () => {
     const NODE = "node: ['latest', '22']";
     const want = [...LEGS].sort();
     const more = jobNames(sub(YML, NODE, "node: ['latest', '22', '24']"));
-    assert.equal(more.length, 9);
+    assert.equal(more.length, 12);
     assert.notDeepEqual(more, want);
     const ONE_OS = sub(YML, 'os: [ubuntu-latest, macos-latest]', 'os: [ubuntu-latest]');
-    assert.deepEqual(jobNames(sub(ONE_OS, "          - { os: macos-latest, part: '1/1' }\n", '')), [U22, UL].sort());
-    const ONE_PART = sub(YML, "part: ['1/1', '1/2', '2/2']", "part: ['1/1', '1/2']");
-    assert.deepEqual(jobNames(sub(ONE_PART, "          - { os: ubuntu-latest, part: '2/2' }\n", '')), [UL, U22, ML, M22].sort());
+    assert.deepEqual(jobNames(ONE_OS), [UL, UL2, U22, U222].sort());
+    const ONE_PART = sub(YML, "part: ['1/2', '2/2']", "part: ['1/2']");
+    assert.deepEqual(jobNames(ONE_PART), [UL, U22, ML, M22].sort());
     assert.notDeepEqual(jobNames(sub(YML, 'name: nightly (', 'name: night (')), want);
 });
 test('W2 the job verdict: the keys in order, the checkout of the test job, the token on one step only', () => {
@@ -100,15 +100,14 @@ test('J1 real answers: the four saved job lists are the bytes GitHub sent', () =
     }
 });
 const REAL_WANT = [
-    ['noMacLatest', 0, [`GREEN      ${UL}`, `GREEN      ${U22}`, `NO RUNNER  ${ML}`, `GREEN      ${ML2}`,
-        `GREEN      ${M22}`, `GREEN      ${M222}`, `NOT TESTED tonight: ${ML}`], `::warning::NOT TESTED tonight: ${ML}`],
-    ['noMac22', 0, [`GREEN      ${UL}`, `GREEN      ${U22}`, `GREEN      ${ML}`, `GREEN      ${ML2}`,
-        `NO RUNNER  ${M22}`, `GREEN      ${M222}`, `NOT TESTED tonight: ${M22}`], `::warning::NOT TESTED tonight: ${M22}`],
-    ['red', 1, [`RED        ${UL}`, `GREEN      ${U22}`, `GREEN      ${ML}`, `GREEN      ${ML2}`, `GREEN      ${M22}`,
-        `GREEN      ${M222}`,
-        `a test or step failed: ${UL}`], `::error::a test or step failed: ${UL}`],
-    ['green', 0, [`GREEN      ${UL}`, `GREEN      ${U22}`, `GREEN      ${ML}`, `GREEN      ${ML2}`, `GREEN      ${M22}`,
-        `GREEN      ${M222}`, ALL_GREEN], ''],
+    ['noMacLatest', 0, [`GREEN      ${UL}`, `GREEN      ${UL2}`, `GREEN      ${U22}`, `GREEN      ${U222}`,
+        `NO RUNNER  ${ML}`, `GREEN      ${ML2}`, `GREEN      ${M22}`, `GREEN      ${M222}`, `NOT TESTED tonight: ${ML}`], `::warning::NOT TESTED tonight: ${ML}`],
+    ['noMac22', 0, [`GREEN      ${UL}`, `GREEN      ${UL2}`, `GREEN      ${U22}`, `GREEN      ${U222}`,
+        `GREEN      ${ML}`, `GREEN      ${ML2}`, `NO RUNNER  ${M22}`, `GREEN      ${M222}`, `NOT TESTED tonight: ${M22}`], `::warning::NOT TESTED tonight: ${M22}`],
+    ['red', 1, [`RED        ${UL}`, `GREEN      ${UL2}`, `GREEN      ${U22}`, `GREEN      ${U222}`, `GREEN      ${ML}`,
+        `GREEN      ${ML2}`, `GREEN      ${M22}`, `GREEN      ${M222}`, `a test or step failed: ${UL}`], `::error::a test or step failed: ${UL}`],
+    ['green', 0, [`GREEN      ${UL}`, `GREEN      ${UL2}`, `GREEN      ${U22}`, `GREEN      ${U222}`, `GREEN      ${ML}`,
+        `GREEN      ${ML2}`, `GREEN      ${M22}`, `GREEN      ${M222}`, ALL_GREEN], ''],
 ];
 for (const [run, code, lines, note] of REAL_WANT) {
     test(`J1 real answer ${REAL[run][0]}: exit ${code}, ${JSON.stringify(lines.at(-1).slice(0, 30))}`, () => {
@@ -141,7 +140,7 @@ const ROWS = [
         `NOT TESTED tonight: ${ML}; ${M22}`],
     ['both parts without a runner', 200, plant('noMacLatest', (d, j) => { noRunner(j(ML2)); }), 0,
         `NOT TESTED tonight: ${ML}; ${ML2}`],
-    ['six legs without a runner', 200, plant('noMacLatest', (d) => { d.jobs.forEach(noRunner); }), 1,
+    ['eight legs without a runner', 200, plant('noMacLatest', (d) => { d.jobs.forEach(noRunner); }), 1,
         'nothing was tested: no leg got a runner'],
     ['no runner beside a red', 200, plant('noMacLatest', (d, j) => { j(U22).conclusion = 'failure'; }), 1,
         `a test or step failed: ${U22}`],
@@ -169,22 +168,22 @@ const ROWS = [
         `cannot tell: ${ML}: steps is not an array`],
     ['runner name missing', 200, plant('noMacLatest', (d, j) => { delete j(ML).runner_name; }), 1,
         `cannot tell: ${ML}: runner_name is not a string or null`],
-    ['5 legs', 200, plant('green', (d) => { d.jobs = d.jobs.filter((j) => j.name !== ML); }), 1,
+    ['7 legs', 200, plant('green', (d) => { d.jobs = d.jobs.filter((j) => j.name !== ML); }), 1,
         `cannot tell: ${ML}: 0 times in the job list`],
     ['a leg twice', 200, plant('green', (d, j) => { d.jobs.push(j(ML)); }), 1,
         `cannot tell: ${ML}: 2 times in the job list`],
     ['a renamed leg', 200, plant('green', (d, j) => { j(ML).name = 'nightly (macos-latest, node 26)'; }), 1,
         `cannot tell: unexpected job "nightly (macos-latest, node 26)"; ${ML}: 0 times in the job list`],
-    ['a seventh job', 200, plant('green', (d, j) => { d.jobs.push({ ...j(ML), name: 'extra' }); }), 1,
+    ['a ninth job', 200, plant('green', (d, j) => { d.jobs.push({ ...j(ML), name: 'extra' }); }), 1,
         'cannot tell: unexpected job "extra"'],
     ['a job that is null', 200, plant('green', (d) => { d.jobs.push(null); }), 1, 'cannot tell: a job without a name'],
     ['the own job', 200, plant('green', (d) => { d.jobs.push(own); }), 0, ALL_GREEN],
     ['the own job twice', 200, plant('green', (d) => { d.jobs.push(own, own); }), 1,
         'cannot tell: 2 jobs named verdict'],
-    ['total_count 7', 200, plant('green', (d) => { d.total_count = 7; }, false), 1,
-        'cannot tell: total_count 7, 6 jobs in the answer'],
-    ['total_count a string', 200, plant('green', (d) => { d.total_count = '6'; }, false), 1,
-        'cannot tell: total_count is not a number, 6 jobs in the answer'],
+    ['total_count 9', 200, plant('green', (d) => { d.total_count = 9; }, false), 1,
+        'cannot tell: total_count 9, 8 jobs in the answer'],
+    ['total_count a string', 200, plant('green', (d) => { d.total_count = '8'; }, false), 1,
+        'cannot tell: total_count is not a number, 8 jobs in the answer'],
     ['a name with a command', 200, plant('green', (d, j) => {
         d.jobs.push({ ...j(ML), name: 'x\n::error::y\r\u2028%0A\u00e9' });
     }), 1, 'cannot tell: unexpected job "x\\n::error::y\\r\\u2028%0A\\u00e9"'],
@@ -235,14 +234,14 @@ const MUTANTS = [
     ['NO RUNNER without the runner name', IS_NO_RUNNER, "conclusion === 'cancelled' && noSteps",
         ['cancelled, a runner name: 0']],
     ['a failure is GREEN', '{ word: RED,', '{ word: GREEN,', ['no runner beside a red: 0']],
-    ['no all-legs rule', 'of(NO_RUNNER).length === legs.length', 'false', ['six legs without a runner: 0']],
+    ['no all-legs rule', 'of(NO_RUNNER).length === legs.length', 'false', ['eight legs without a runner: 0']],
     ['GREEN without the steps', IS_GREEN, "conclusion === 'success' && !noName", ['success, 0 steps: 0']],
     ['GREEN without the runner name', IS_GREEN, "conclusion === 'success' && !noSteps",
         ['success, no runner name: 0', 'success, runner name null: 0']],
     ['no status rule', "if (status !== 'completed')", 'if (false)', ['not completed: 0']],
     ['a doubled leg passes', 'mine.length !== 1', 'mine.length === 0', ['a leg twice: 0']],
     ['total_count is not read', 'body.total_count !== jobs.length', 'false',
-        ['total_count 7: 0', 'total_count a string: 0']],
+        ['total_count 9: 0', 'total_count a string: 0']],
     ['two own jobs pass', 'if (own > 1)', 'if (false)', ['the own job twice: 0']],
 ];
 test('J3 control: the live script turns no row red', () => assert.deepEqual(redRows(live), []));

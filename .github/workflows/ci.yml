@@ -4,7 +4,7 @@
 # lock, no timed gate (the alloc-per-op --self-test step is untimed: it gates its verdict rows, not a timing).
 # Matrix: node 22 / 24 / 26 x ubuntu-latest (bash 5, case-sensitive FS; uutils coreutils and a NUL-clean awk as
 # of 2026-11) and macos-latest (/bin/bash 3.2, case-insensitive APFS, BSD userland), plus node 26.8.2 on both: 8 legs.
-# A macOS leg is two jobs, each with one half of the test files (matrix.part): 12 jobs.
+# Every leg is two jobs, each with one half of the test files (matrix.part): 16 jobs.
 # No Windows: eleven of the twelve commands are bash. The provenance step prints the awk / tr / mktemp / env /
 # ps flavour and whether env EXECs the program (the driver runs' `$!`, b72 CI-HANG).
 # fetch-depth 0: the parity / teeth rows read `git show <commit>:<file>`. The pins live in the test files only:
@@ -54,13 +54,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         node: ['22', '24', '26', '26.8.2']
-        # K/N = part K of N of the test files. macOS runs in two parts: whole, a job took 185 to 224 of its 240 minutes
-        # (runs 51705534381, 51705543028, 51778378187; 3 files at a time was no faster, run 51888960243). ubuntu runs whole.
-        part: ['1/1', '1/2', '2/2']
-        exclude:
-          - { os: ubuntu-latest, part: '1/2' }
-          - { os: ubuntu-latest, part: '2/2' }
-          - { os: macos-latest, part: '1/1' }
+        # K/N = part K of N of the test files, two parts on both systems. Whole, a macOS job took 185 to 224 of its 240
+        # minutes (runs 51705534381, 51705543028, 51778378187; 3 files at a time was no faster, run 51888960243) and an
+        # ubuntu job of ci.yml up to 171 of its 180 (run 52181835639).
+        part: ['1/2', '2/2']
     steps:
       - name: checkout
         uses: actions/checkout@v7

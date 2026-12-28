@@ -1945,6 +1945,17 @@ balanced by time and shift when a file is added; simulated with the file times a
 min (an estimate). What would re-open: a runner with more cores, or halves past 192 min. Tier: the gate DETERMINISTIC, the
 times REPORTED. Evidence (local, untracked): `.handoff/w1225/ci-time-51888960243/`.
 
+**#275 CI: the ubuntu legs run in two halves too (#267 had left them whole).** The 1.9.0 commit (a3caee3, 9326 tests)
+ran twice, as the push of main and of the tag (runs 52181835639 and 52181844067). Wall minutes of a whole ubuntu job:
+node 22 171 and 109, node 24 137 and 100, node 26 126 and 114, node 26.8.2 96 and 155, with a limit of 180 and a watch
+line of 144. The same commit moved by up to 62 min between the two runs, so one green run says little about the margin.
+Now `matrix.part` is 1/2 and 2/2 on both systems: 16 jobs per push instead of 12, 8 per night instead of 6, and no more
+macOS jobs than before (the ones that wait for a machine, #264). The steps beside `npm test` (self-tests, the mawk rows,
+ShellCheck) run in both halves, as on macOS. Rule: a leg past its watch line is split before the next push that adds
+tests, not after the first cancelled job. The halves are uneven (macOS at a3caee3: part 1/2 84 to 92 min where read,
+part 2/2 127 to 179 of 240) and are not measured on ubuntu yet. What would re-open: a half past its watch line. Tier:
+the gate (`test/ci-parts.test.mjs`) DETERMINISTIC, the times REPORTED.
+
 ---
 
 ## D. Test-gate lessons

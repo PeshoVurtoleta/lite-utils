@@ -1,6 +1,6 @@
 // test/ci-parts.test.mjs -- the test files run in parts on GitHub (matrix.part = K/N): every part has a job, and the
 // parts together are all files. DETERMINISTIC; P1 to P3 read text, P4 runs node on five one-line files.
-//   P1 ci.yml and nightly.yml: every os x node has the parts 1/N .. N/N, each once; N = 2 on macOS, 1 on ubuntu.
+//   P1 ci.yml and nightly.yml: every os x node has the parts 1/N .. N/N, each once; N = 2 on both systems.
 //   P2 the step `npm test`: its exact text, the same in both files, without an if:.
 //   P3 the command that step makes from package.json: the "test" script plus one --test-shard, nothing else.
 //   P4 node --test-shard on this node: 1/2 and 2/2 share no file and miss none; 1/1 is every file.
@@ -18,10 +18,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WF = ['.github/workflows/ci.yml', '.github/workflows/nightly.yml'];
 const TEXT = Object.fromEntries(WF.map((f) => [f, readFileSync(join(ROOT, f), 'utf8')]));
 const WANT = {
-    [WF[0]]: { legs: ['ubuntu-latest', 'macos-latest'].flatMap((o) => ['22', '24', '26', '26.8.2'].map((n) => `${o} ${n}`)), jobs: 12 },
-    [WF[1]]: { legs: ['ubuntu-latest', 'macos-latest'].flatMap((o) => ['latest', '22'].map((n) => `${o} ${n}`)), jobs: 6 },
+    [WF[0]]: { legs: ['ubuntu-latest', 'macos-latest'].flatMap((o) => ['22', '24', '26', '26.8.2'].map((n) => `${o} ${n}`)), jobs: 16 },
+    [WF[1]]: { legs: ['ubuntu-latest', 'macos-latest'].flatMap((o) => ['latest', '22'].map((n) => `${o} ${n}`)), jobs: 8 },
 };
-const PARTS = { 'ubuntu-latest': ['1/1'], 'macos-latest': ['1/2', '2/2'] };
+const PARTS = { 'ubuntu-latest': ['1/2', '2/2'], 'macos-latest': ['1/2', '2/2'] };
 function sub(text, from, to) {
     assert.equal(text.split(from).length - 1, 1, `anchor must match exactly once: ${JSON.stringify(from)}`);
     return text.split(from).join(to);
@@ -50,22 +50,23 @@ for (const f of WF) {
         assert.equal(names.length, WANT[f].jobs);
         assert.equal(new Set(names).size, names.length, 'two jobs with one name');
     });
-    test(`P1 controls ${f}: a part less, a part twice, another N, an exclude line less or too many, an OS less`, () => {
+    test(`P1 controls ${f}: a part less, a part twice, another N, the whole suite too, an exclude line, an OS less`, () => {
         const y = TEXT[f];
         const n = WANT[f].legs.length / 2;
-        const LIST = "part: ['1/1', '1/2', '2/2']\n";
+        const LIST = "part: ['1/2', '2/2']\n";
         const U = "          - { os: ubuntu-latest, part: '2/2' }\n";
-        const M = "          - { os: macos-latest, part: '1/1' }\n";
+        const M = "          - { os: macos-latest, part: '2/2' }\n";
+        const EXCLUDE = `${LIST}        exclude:\n`;
         const cases = [
-            ['a part less', sub(y, LIST, "part: ['1/1', '1/2']\n").replace(U, ''), n, /^macos-latest \S+: parts 1\/2, want 1\/2 2\/2$/],
-            ['a part twice', sub(y, LIST, "part: ['1/1', '1/2', '2/2', '2/2']\n"), n, /^macos-latest \S+: parts 1\/2 2\/2 2\/2, want /],
-            ['another N', sub(y, LIST, "part: ['1/1', '1/2', '2/2', '2/3']\n"), 2 * n, / 2\/3, want /],
-            ['an exclude line less', sub(y, M, ''), n, /^macos-latest \S+: parts 1\/1 1\/2 2\/2, want /],
-            ['an exclude line too many', sub(y, M, `${M}          - { os: macos-latest, part: '2/2' }\n`), n,
-                /^macos-latest \S+: parts 1\/2, want 1\/2 2\/2$/],
-            ['an exclude line after a comment', sub(y, M, `${M}      # note\n          - { os: macos-latest, part: '2/2' }\n`), n,
-                /^macos-latest \S+: parts 1\/2, want 1\/2 2\/2$/],
-            ['an OS less', sub(y, 'os: [ubuntu-latest, macos-latest]', 'os: [ubuntu-latest]').replace(M, ''), n, /^macos-latest \S+: no job$/],
+            ['a part less', sub(y, LIST, "part: ['1/2']\n"), 2 * n, /^\S+ \S+: parts 1\/2, want 1\/2 2\/2$/],
+            ['a part twice', sub(y, LIST, "part: ['1/2', '2/2', '2/2']\n"), 2 * n, /: parts 1\/2 2\/2 2\/2, want /],
+            ['another N', sub(y, LIST, "part: ['1/2', '2/2', '2/3']\n"), 2 * n, / 2\/3, want /],
+            ['the whole suite too', sub(y, LIST, "part: ['1/1', '1/2', '2/2']\n"), 2 * n, /: parts 1\/1 1\/2 2\/2, want /],
+            ['an exclude line, ubuntu', sub(y, LIST, EXCLUDE + U), n, /^ubuntu-latest \S+: parts 1\/2, want 1\/2 2\/2$/],
+            ['an exclude line, macOS', sub(y, LIST, EXCLUDE + M), n, /^macos-latest \S+: parts 1\/2, want 1\/2 2\/2$/],
+            ['an exclude line after a comment', sub(y, LIST, `${EXCLUDE}${U}      # note\n${M}`), 2 * n,
+                /^\S+ \S+: parts 1\/2, want 1\/2 2\/2$/],
+            ['an OS less', sub(y, 'os: [ubuntu-latest, macos-latest]', 'os: [ubuntu-latest]'), n, /^macos-latest \S+: no job$/],
         ];
         for (const [label, text, count, re] of cases) {
             const p = partProblems(f, text);
@@ -74,8 +75,8 @@ for (const f of WF) {
         }
         for (const [label, text, re] of [
             ['an include:', sub(y, LIST, `${LIST}        include: [{ os: x }]\n`), /a matrix line it does not read/],
-            ['an exclude line that drops nothing', sub(y, M, `${M}${M}`), /drops no job/],
-            ['an exclude line after a blank line', sub(y, M, `${M}\n          - { os: macos-latest, part: '2/2' }\n`),
+            ['an exclude line that drops nothing', sub(y, LIST, EXCLUDE + M + M), /drops no job/],
+            ['an exclude line after a blank line', sub(y, LIST, `${EXCLUDE}${U}\n${M}`),
                 /a matrix line it does not read/],
             ['no matrix', sub(y, '      matrix:\n', '      matrx:\n'), /no matrix/],
         ]) assert.throws(() => partProblems(f, text), re, label);

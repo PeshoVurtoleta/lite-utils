@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Tests
 
 - ic-diff: 2 self-test rows (MV9, MV10) and 10 one-line mutants for the old address of a move.
+- CI and the nightly run the test files on ubuntu in two halves too, as on macOS: 16 jobs per push instead of 12, 8 per
+  night instead of 6. One ubuntu job of 1.9.0 took 171 of its 180 minutes. `test/ci-parts.test.mjs`,
+  `test/nightly-verdict.test.mjs` and the verdict job follow; their test counts do not change. LEDGER #275.
 
 ## [1.9.0] - 2026-12-28
 

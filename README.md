@@ -1343,7 +1343,7 @@ Other test files new in 1.9.0 (repo-only; counted in the total above):
 - `test/pid-identity.test.mjs` (35): the helper `test/pid-identity.mjs` (is a process still ours: its number plus its
   start time), which nine test files use in place of the number alone.
 - `test/nightly-verdict.test.mjs` (74) and `test/ci-parts.test.mjs` (8): the verdict job of the nightly workflow, and that
-  every test file is in exactly one part of the split macOS jobs.
+  every test file is in exactly one part of the split jobs.
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
