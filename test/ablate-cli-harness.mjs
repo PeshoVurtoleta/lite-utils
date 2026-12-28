@@ -10,21 +10,37 @@
 //   heldRule({ node, flag, key, ask, tokens, a, b })  -> { die: null | text, reads } for the default texts a / b (null = none)
 //                           that the listings with FLAG / with the tokens alone show; reads = the argv of every read of the node
 //   sweepFlags(table)       two FLAGs per flag: the one that would change it, the one that states its default
+//   argvLog({ tool, tokens, flag, runs })   the whole log of the fake node for one accepted --ablate run; a run that is
+//                           refused after n starts has logged the first n of these lines
 // LISTINGS
 //   RECORDED, CRAFTED       node v26.8.2's own; a small one with every type and the shapes the recorded one lacks
+//   entry(name, type, def)  one flag of a listing, two lines
 //   withDefault(text, name, def)   the same listing with another default for one flag (null: no `default:` at all)
 // RIG
 //   ENV, CAP, skip          house env (no NODE*, editor or GIT_* variable); ms per child; the `skip` value of every row
 //   file(name, text, mode)  a new file in the temp dir, in a folder of its own -> its path
+//   folder({ name: text })  a new folder in the temp dir that holds these files -> its path
 //   runIn(cmd, args, env, what, input)  one child through capSync in a new cwd and TMPDIR, both EMPTY after it, else it throws
-//                           -> { status, out, err }
+//                           -> { status, out, err, tmp }, tmp = the TMPDIR it had
 //   fakeNode() -> { node, log() }  the fake's path never changes; log() returns and clears its lines, `<arg>...|NODE_OPTIONS|
 //                           NODE_COMPILE_CACHE` per start. It reads its orders from FAKE_* variables (see FAKE below)
 //   LIVE, variant(name, edits), broken(r)  LIVE = { v8flags, ablate } = the two fragments; variant -> the same shape on copies,
 //                           edits = [key, from, to], each matching exactly once; broken -> null, or why r is no run at all
 //   drive(frag, mode, args, { env, input })  driver.sh on a fragment pair (modes: see DRIVER) -> runIn's result
+//   TOOLS, ROOT[tool]       the two tools with --ablate; their built roots
+//   rootVariant(tool, name, edits), brokenRoot(r)   as variant and broken, for a copy of a root and a run of one (its last
+//                           line is a VERDICT line, on stdout or on stderr)
+//   missingPin(tool), pinnedRoot(tool)   why the root from before --ablate is not in the git history here (false: it is);
+//                           a copy of it, sha256 checked
+//   cli(tool, script, args, env, out)  one run on the fake node (deopt-diff: --fn target) -> runIn's result + { log, tree }:
+//                           the argv log, the random part of gcn.cjs's temp dir cut out; tree = the names --out made (out = true:
+//                           in a new folder; out = a folder: there, and it stays)
+//   wholeRun(tool, script, args, env)  cli with --out at the same path on every call, removed after it -> its result + { parts },
+//                           a Map of all a run shows: exit, stdout, stderr, argv, tree (each entry, its kind and mode) and
+//                           `file <name>` with the bytes of each file
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nulTmpDir } from './nul-awk.mjs';
@@ -39,6 +55,7 @@ for (const k of Object.keys(ENV)) {
         .includes(k)) delete ENV[k];
 }
 ENV.NODE_V8_COVERAGE = undefined;   // not deleted: node's child_process puts a missing key back
+ENV.LANGUAGE = 'en';   // bash 5 translates its messages (gettext); broken() reads the English ones. No character class moves
 
 // ---- the oracle ---------------------------------------------------------------------------------------------------------
 const dashed = (s) => s.split('_').join('-');
@@ -127,6 +144,21 @@ export function heldRule({ node, flag, key, ask, tokens, a, b }) {
     return { die: `--ablate ${flag} has no effect on this node: --v8-options shows ${a} ${same ? 'with and without it' : 'with it'}`, reads };
 }
 
+// what each tool gives every measured run: its own V8 flags, and after FLAG the preload with the guard
+const OWN = {
+    'allocation-diff': { flags: ['--trace-gc', '--min-semi-space-size=1', '--max-semi-space-size=1', '--no-concurrent-recompilation',
+        '--no-allocation-site-pretenuring'], preload: ['--require', 'T/gcn.cjs'] },
+    'deopt-diff': { flags: ['--trace-deopt-verbose', '--trace-opt', '--no-concurrent-recompilation'], preload: [] },
+};
+export function argvLog({ tool, tokens, flag, runs }) {
+    const { flags, preload } = OWN[tool];
+    const leg = (more) => [...tokens, ...flags, ...more, ...preload, './driver.js'];
+    const starts = [['--version'], ['--v8-options'], [...tokens, flag, '--v8-options']];
+    if (tokens.length > 0) starts.push([...tokens, '--v8-options']);
+    for (let k = 0; k < runs; k++) starts.push(leg([]), leg([flag]));   // base, then ablated
+    return starts.map((argv) => `${argv.map((a) => `<${a}>`).join('')}|unset|unset`);
+}
+
 export function sweepFlags(table) {
     return [...table].flatMap(([name, { type, def }]) => {
         assert.notEqual(def, null, `${name}: the recorded listing states every default`);
@@ -142,7 +174,7 @@ export function sweepFlags(table) {
 
 // ---- the listings -------------------------------------------------------------------------------------------------------
 export const RECORDED = readFileSync(join(HERE, 'fixtures', 'v8flags', 'v8-options.v26.8.2.txt'), 'utf8');
-const entry = (name, type, def) => `  --${name} (${name})\n        type: ${type}${def === null ? '' : `  default: ${def}`}\n`;
+export const entry = (name, type, def) => `  --${name} (${name})\n        type: ${type}${def === null ? '' : `  default: ${def}`}\n`;
 export const CRAFTED = [
     'Synopsis:\n  shell [options] [--shell] [<file>...]\n\nOptions:\n',
     entry('bool-on', 'bool', '--bool-on'),
@@ -193,6 +225,11 @@ export function file(name, text, mode = 0o644) {
     chmodSync(p, mode);
     return p;
 }
+export function folder(files) {
+    const dir = mkdtempSync(join(root(), 'd-'));
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+    return dir;
+}
 export function runIn(cmd, args, env, what, input = '') {
     const priv = mkdtempSync(join(root(), 'run-'));
     const cwd = join(priv, 'cwd');
@@ -202,7 +239,7 @@ export function runIn(cmd, args, env, what, input = '') {
     try {
         const r = capSync(cmd, args, { cwd, encoding: 'utf8', input, maxBuffer: 1 << 26, env: { ...ENV, ...env, TMPDIR: tmp } }, CAP, what);
         assert.deepEqual([readdirSync(cwd), readdirSync(tmp)], [[], []], `${what} left files in its cwd or TMPDIR`);
-        return { status: r.status, out: r.stdout, err: r.stderr };
+        return { status: r.status, out: r.stdout, err: r.stderr, tmp };
     } finally {
         rmSync(priv, { recursive: true, force: true });
     }
@@ -255,17 +292,18 @@ export function fakeNode() {
 }
 
 export const LIVE = { v8flags: join(HERE, '..', 'lib', 'v8flags.sh'), ablate: join(HERE, '..', 'lib', 'ablate.sh') };
+function once(name, where, text, from, to) {
+    const n = text.split(from).length - 1;
+    assert.equal(n, 1, `${name}: anchor ${JSON.stringify(from)} must match exactly once in ${where}.sh, matched ${n}`);
+    return text.split(from).join(to);
+}
 export function variant(name, edits) {
     const text = { v8flags: readFileSync(LIVE.v8flags, 'utf8'), ablate: readFileSync(LIVE.ablate, 'utf8') };
-    for (const [key, from, to] of edits) {
-        const n = text[key].split(from).length - 1;
-        assert.equal(n, 1, `${name}: anchor ${JSON.stringify(from)} must match exactly once in ${key}.sh, matched ${n}`);
-        text[key] = text[key].split(from).join(to);
-    }
+    for (const [key, from, to] of edits) text[key] = once(name, key, text[key], from, to);
     return { v8flags: file('v8flags.sh', text.v8flags), ablate: file('ablate.sh', text.ablate) };
 }
 
-// driver.sh V8FLAGS ABLATE MODE ARG...: sources the pair as a root does, under a root's shell options. die prints on stdout, so
+// driver.sh V8FLAGS ABLATE MODE ARG...: sources the pair in a root's order, under a root's shell options. die prints on stdout, so
 // a message the shell adds on stderr (a child killed by a signal) never mixes with it. Every whole run ends in `end` or `die:`.
 //   table prep|plain NODE     V8FL_TAB, read with / without abl_prep
 //   check NODE                per stdin FLAG, in a subshell of its own: `on|ABL_DEF|ABL_KEY|ABL_ASK` or `die: text`, then `rc N`
@@ -328,8 +366,64 @@ export function drive(frag, mode, args, { env = {}, input = '' } = {}) {
 }
 
 const BROKEN = /syntax error|unexpected (?:EOF|end of file)|unterminated|command not found|unbound variable|bad substitution|awk: (?!.*warning)/i;
-export function broken(r) {   // the text decides: bash 3.2 can end 0 after a parse error
+function brokenBy(r, whole) {   // the text decides: bash 3.2 can end 0 after a parse error
     const bad = r.err.split('\n').filter((l) => BROKEN.test(l));
     if (bad.length > 0) return `broken build: ${bad.join(' | ')}`;
-    return /(?:^|\n)(?:end|die: [^\n]*)\n$/.test(r.out) ? null : `broken build: no last line (exit ${r.status}): ${r.err.trim()}`;
+    return whole ? null : `broken build: no last line (exit ${r.status}): ${r.err.trim()}`;
+}
+export const broken = (r) => brokenBy(r, /(?:^|\n)(?:end|die: [^\n]*)\n$/.test(r.out));
+export const brokenRoot = (r) => brokenBy(r, /(?:^|\n)VERDICT (?:SAME|DIFF|NO-VERDICT)\n$/.test(r.err === '' ? r.out : r.err));
+
+// ---- the two roots ------------------------------------------------------------------------------------------------------
+const PKG = join(HERE, '..');
+export const TOOLS = Object.keys(OWN);
+export const ROOT = Object.fromEntries(TOOLS.map((tool) => [tool, join(PKG, `${tool}.sh`)]));
+export function rootVariant(tool, name, edits) {
+    let text = readFileSync(ROOT[tool], 'utf8');
+    for (const [from, to] of edits) text = once(name, tool, text, from, to);
+    return file(`${tool}.sh`, text, 0o755);
+}
+// the last root of each tool that has no --ablate
+const PIN = { 'allocation-diff': ['45d6963:allocation-diff.sh', '65bb1549'], 'deopt-diff': ['cbfc0e8:deopt-diff.sh', '6f6e7b4c'] };
+const git = (cmd, ...args) => capSync('git', [cmd, ...args], { cwd: PKG, env: ENV, maxBuffer: 1 << 26 }, 30000, `git ${cmd}`);
+export function missingPin(tool) {
+    const [spec] = PIN[tool];
+    return git('cat-file', '-e', spec).status === 0 ? false : `${spec} is not in the git history here`;
+}
+export function pinnedRoot(tool) {
+    const [spec, sha8] = PIN[tool];
+    const r = git('show', spec);
+    assert.equal(r.status, 0, `git show ${spec}: ${r.stderr}`);
+    assert.equal(createHash('sha256').update(r.stdout).digest('hex').slice(0, 8), sha8, `${spec} is not the pinned script`);
+    return file(`${tool}.sh`, r.stdout, 0o755);
+}
+
+export function cli(tool, script, args, env, out = false) {
+    const { node, env: own, log } = fakeNode();
+    const parent = typeof out === 'string' ? out : mkdtempSync(join(root(), 'out-'));   // outside the run's cwd, so that a tree is a result, not a throw
+    log();
+    const argv = [script, ...(tool === 'deopt-diff' ? ['--fn', 'target'] : []), '--node', node, ...(out ? ['--out', join(parent, 'tree')] : []), ...args];
+    const r = runIn('bash', argv, { ...own, ...env }, `${tool}.sh`);
+    const lines = log().map((l) => {
+        const [before, ...rest] = l.split(`${r.tmp}/${tool}.`);
+        return before + rest.map((after) => `T${after.slice(6)}`).join('');   // mktemp's XXXXXX
+    });
+    return { ...r, log: lines, tree: readdirSync(parent, { recursive: true }).sort() };
+}
+export function wholeRun(tool, script, args, env) {
+    const parent = join(root(), 'whole');   // one path for every call: the report prints it
+    mkdirSync(parent);
+    try {
+        const r = cli(tool, script, args, env, parent);
+        const parts = new Map([['exit', String(r.status)], ['stdout', r.out], ['stderr', r.err], ['argv', r.log.join('\n')]]);
+        parts.set('tree', r.tree.map((name) => {
+            const s = lstatSync(join(parent, name));
+            assert.ok(s.isFile() || s.isDirectory(), `--out tree: ${name} is neither a file nor a directory`);
+            if (s.isFile()) parts.set(`file ${name}`, readFileSync(join(parent, name), 'latin1'));   // one character per byte
+            return `${name} ${s.isFile() ? 'file' : 'dir'} ${(s.mode & 0o777).toString(8)}`;
+        }).join('\n'));
+        return { ...r, parts };
+    } finally {
+        rmSync(parent, { recursive: true, force: true });
+    }
 }

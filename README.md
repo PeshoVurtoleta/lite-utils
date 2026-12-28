@@ -1382,9 +1382,11 @@ Test files new after 1.9.0 (repo-only; not yet in the total above):
 
 - `test/deopt-diff-ablate.test.mjs` (33): one-line mutants of the `--ablate` code of deopt-diff, each red on exactly its
   self-test rows.
-- `test/ablate-cli.test.mjs` (23), with its helper `test/ablate-cli-harness.mjs`: the FLAG checks of `lib/ablate.sh` on a
-  fake node, against a JS rule over the recorded v26.8.2 listing. It proves what the code does with a listing, not that
-  a real node holds the value. DETERMINISTIC.
+- `test/ablate-cli.test.mjs` (69), with its helper `test/ablate-cli-harness.mjs`: `--ablate` of allocation-diff and
+  deopt-diff on a fake node: the FLAG checks of `lib/ablate.sh` against a JS rule over the recorded v26.8.2 listing, one
+  text per refusal in both tools, the argv of every node start, and the old modes against the last roots without
+  `--ablate` (from the git history). It proves what the tools do with a listing, not that a real node holds the value.
+  DETERMINISTIC.
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
