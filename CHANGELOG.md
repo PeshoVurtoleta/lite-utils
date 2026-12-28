@@ -53,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test/nightly-verdict.test.mjs` and the verdict job follow; their test counts do not change. LEDGER #275.
 - New `test/deopt-diff-ablate.test.mjs` (33 tests): mutants of the `--ablate` rows of the deopt-diff self-test.
   `test/deopt-diff.test.mjs` 195 -> 213.
+- New `test/ablate-cli.test.mjs` (23 tests, fake node) with its helper `test/ablate-cli-harness.mjs`: `lib/ablate.sh`
+  against a JS reader over the 964 flags of the recorded v26.8.2 listing.
 
 ## [1.9.0] - 2026-12-28
 
