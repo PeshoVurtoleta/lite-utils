@@ -4,10 +4,12 @@
 # the two drivers.
 # Ref / file mode: ONE module file per side (two git refs, or a frozen copy and the live file), each staged beside a
 # copy of ONE driver.
+# Ablate mode: ONE driver, run as two legs that differ by ONE V8 flag (--ablate).
 #
 #   deopt-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER     driver mode: two drivers, one verdict
 #   deopt-diff.sh [opts] --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL   ref mode
 #   deopt-diff.sh [opts] --fn LIST --out DIR --driver FILE --before FILE --after FILE                     file mode
+#   deopt-diff.sh [opts] --fn LIST --ablate FLAG DRIVER           ablate mode: one driver, without and with FLAG
 #   deopt-diff.sh --self-test [--fixtures DIR]                      canned checks, no real node
 #   deopt-diff.sh -h | --help                                       this text
 #
@@ -16,6 +18,38 @@
 # Options
 #   --fn LIST          function names, comma separated (required)
 #   --runs N           node runs per side, 2..20 (default 3). Run 1 vs runs 2..N is the null control.
+#   --ablate FLAG      ablate mode: exactly one DRIVER, run as two legs: `base` (the script's own flags and --v8-flags)
+#                      and `ablated` (the same, then FLAG as the last V8 flag). FLAG is one V8 flag that changes this
+#                      node's default: `--no-<bool>` for a bool flag that is on by default, or `--<integer flag>=N`
+#                      with N a canonical decimal (a minus sign is allowed) in the range of the flag's type (uint64 and
+#                      size_t: 0 to 2^63 - 1, the most V8 accepts) and not the default. Each leg is judged as driver
+#                      mode judges a side (the NO-VERDICT reasons below). Then, per fn, the run-1 D and I records of
+#                      the two legs are compared: equal -> SAME, different -> DIFF; its compiles (E) are not compared.
+#                      One of the reasons is also a compared state: when a fn has "no optimized compile" in run 1 of
+#                      ONE leg and the other leg has no NO-VERDICT reason, the uncompiled leg counts as one record,
+#                      "[not compiled: inlined only or never optimized]", and the fn is DIFF (e.g. a function that is
+#                      only ever inlined on base and gets its own code under --no-turbo-inlining). On both legs, or
+#                      beside another reason, it stays NO-VERDICT. SAME means FLAG changed nothing this tool measures
+#                      in this window on this node. It is not proof the optimization is unused: the window may run a
+#                      tier the flag does not govern (e.g. Maglev code under --no-turbo-escape). An ablation can move
+#                      the result either way (switching inlining off can remove allocation). A FLAG that moves full
+#                      GCs (e.g. --max-semi-space-size=1) can change the I records although no invalidation changed: a
+#                      full GC can remove marking lines (Not detected, below). Refused before any spawn: --ablate with
+#                      a ref / file pair; no DRIVER or more than one; a FLAG that is not one token (`--`, a letter, no
+#                      blank); a FLAG on the list that --v8-flags refuses before any spawn (below: *trace-deopt* to
+#                      --print*, the same texts); and a FLAG whose name --v8-flags already sets (`_` read as `-`, a
+#                      leading no- and =value dropped). Refused after the --version and --v8-options spawns: a FLAG
+#                      outside the --v8-flags allowlist below; a flag this node lists with no default; a no-op (FLAG
+#                      states the node's default); and any other form (a bool that is off by default switched on, a
+#                      float or maybe_bool flag, a non-canonical N or one outside the range of the flag's type).
+#                      Refused last: a FLAG this node takes but does not apply (it can do so in silence). The node is
+#                      asked: one more --v8-options read with --v8-flags and then FLAG and, when --v8-flags is given,
+#                      one with --v8-flags alone. The first must list the value FLAG asks for, the second another one,
+#                      else exit 2 before any measured run: "--ablate FLAG has no effect on this node: --v8-options
+#                      shows <value> with it" (or "with and without it": e.g. --v8-flags holds an alias of FLAG, as
+#                      --no-opt is of --no-turbofan). Only the listed value is checked: a FLAG that is listed as asked
+#                      and still changes nothing is not refused, with or without --v8-flags. It can read SAME, or
+#                      NO-VERDICT where nothing is optimized at all (e.g. --no-turbofan under --v8-flags --jitless).
 #   --node BIN         node binary (default: $NODE, else node), resolved ONCE to an absolute path from the caller's
 #                      cwd (a bare name through PATH). It must be an executable file, else exit 2 before any node
 #                      spawn ("node binary not found", "node binary is not a file on PATH (...)", "node binary is
@@ -44,7 +78,8 @@
 #                      flag, and the tool's own flags above. On V8 15.6 (node 27 alpha) --opt is refused (not in
 #                      that list): use --turbofan.
 #   --out DIR          keep DIR/report.txt and DIR/raw/before/run.<k>.txt, DIR/raw/after/run.<k>.txt (the raw
-#                      output of run k, addresses kept). DIR/raw must be absent or an empty, readable and writable
+#                      output of run k, addresses kept; with --ablate DIR/raw/base/ and DIR/raw/ablated/).
+#                      DIR/raw must be absent or an empty, readable and writable
 #                      directory that is not a symlink; DIR/report.txt must not be a symlink or a file with another
 #                      hard link, or an input file of this run (a DRIVER, --driver, --before or --after: exit 2
 #                      before any spawn or write, "is an input file of this run"). Without --out no file is left
@@ -83,25 +118,28 @@
 #                      is one more "FAIL fixture <driver>.txt: missing or not a readable file" line (exit 1), and
 #                      the rows reading it get empty text, so some of them fail too.
 #   -h, --help         this text (exit 2)
-#   Each value option is given at most once and never empty; --fn / --runs / --v8-flags / --node / --fixtures and an
-#   option name take no newline or CR, --out and the DRIVER paths no newline or CR, and --fn no empty entry (stray
+#   Each value option is given at most once and never empty; --fn / --runs / --v8-flags / --node / --ablate / --fixtures
+#   and an option name take no newline or CR, --out and the DRIVER paths no newline or CR, and --fn no empty entry (stray
 #   comma). --self-test with any other
 #   value option or a positional argument exits "--self-test takes only --fixtures DIR"; --fixtures without
 #   --self-test exits "--fixtures goes
 #   with --self-test"; DIR with a newline exits "--fixtures: a newline is not allowed", and DIR that is not a
 #   readable, searchable directory "--fixtures: not a readable directory: DIR". --self-test / --help take no =value.
-#   A ref pair and a file pair are exclusive; --driver / --module / --repo go only with a ref / file pair; the seven
+#   A ref pair and a file pair are exclusive, and --ablate goes with neither;
+#   --driver / --module / --repo go only with a ref / file pair; the seven
 #   ref / file values take no newline or CR.
 #
 # DRIVER (driver mode): exactly two existing readable files (ref / file mode: no DRIVER path; each side runs its
-#   staged copy of --driver), each run as
-#   `node [v8 flags] --trace-deopt-verbose --trace-opt --no-concurrent-recompilation DRIVER`
+#   staged copy of --driver; ablate mode: exactly one, run on both legs), each run as
+#   `node [v8 flags] --trace-deopt-verbose --trace-opt --no-concurrent-recompilation [FLAG] DRIVER`
+#   ([FLAG]: the ablated leg of --ablate only)
 #   with cwd = its directory, NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped
 #   (unset at start, for every spawn), stderr merged into stdout, written to one temp file (see --out), which is
 #   then read through tee (to the --out raw file, else /dev/null), tr (every NUL byte becomes `?`; the raw file keeps
-#   the NUL) and awk (keeps the trace lines, and for the tier section every line holding `;;; deoptimize at ` or
+#   the NUL) and awk (keeps the trace lines, every line holding `, function index ` (the last piece of a Wasm
+#   function name with a line break), and for the tier section every line holding `;;; deoptimize at ` or
 #   `@@LITE-MARK` anywhere). The kept text of every run is held in memory: dense markers grow it. One run per side per
-#   k serves every fn; runs alternate before / after for k = 1..N.
+#   k serves every fn; runs alternate before / after (ablate mode: base / ablated) for k = 1..N.
 #   The driver's stdout and stderr go to a regular temp file, never to a pipe: once JS touches process.stdout on a
 #   pipe, node makes it non-blocking and V8's own writes to a full pipe are dropped while the run still ends cleanly.
 #   The file is read after the driver has ended, then 64 KiB of spaces are appended to it (never to raw/) and it is
@@ -112,7 +150,8 @@
 #   `[marking dependent code` reads as X (NO-VERDICT), but a cut at a line boundary, inside a bailout line's first 16
 #   bytes or a marking line's first 23 bytes, or in a `[completed compiling ` line's first 23 bytes loses that record
 #   and every one after it with no sign (a lost E record can only reach the guard or the null control, a lost D or I
-#   record can turn a DIFF into SAME). A driver that reopens /dev/stdout (Linux: a new file description at offset 0 on
+#   record can turn a DIFF into SAME; in ablate mode a leg that so reaches the guard can read DIFF). A driver that
+#   reopens /dev/stdout (Linux: a new file description at offset 0 on
 #   the regular file) can overwrite what was already printed there.
 # fn: a short V8 name, ^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$ (e.g. add, get value). Never
 #   qualified (Store.add). A repeated fn is refused. Matching is EXACT on the name between `<JSFunction ` and ` (sfi = `
@@ -143,7 +182,8 @@
 #                                    at line start").
 #                                    For EVERY fn (the line does not say whose it is): a line starting `[bailout
 #                                    (kind: ` that names no fn and is not a whole bailout line (`[bailout (kind: ..):
-#                                    begin. deoptimizing 0x.. <JSFunction .. (sfi = 0x..)>, 0x.. <Code T>, ..]`) or
+#                                    begin. deoptimizing 0x.. <JSFunction .. (sfi = 0x..)>, 0x.. <Code T>, ..]`)
+#                                    nor a whole head of a Wasm deopt (below), or
 #                                    holds a second `[bailout (kind: ` after its own, and such a torn `[bailout (kind: `
 #                                    text after other output on the same line (a `[bailout end. ..` prefix counts)
 #                                    ("bailout: torn trace line": another thread wrote into the line; a glued WHOLE
@@ -164,14 +204,30 @@
 #                                    `[disabled optimization for 0x` that holds ` (sfi = ` more than once
 #                                    ("compile: a second (sfi = in the line") or is not whole: cut by a line break, or
 #                                    not ending as V8 ends that kind of line ("compile: torn trace line"; a
-#                                    `[completed compiling ` line naming fn keeps its own <why>). One bailout record
+#                                    `[completed compiling ` line naming fn keeps its own <why>). A name ending
+#                                    ` (sfi =` shares its last blank with V8's own ` (sfi = ` and is not seen as a
+#                                    second one: the line reads as whole, and is X ("malformed function") only for
+#                                    the fn named before that text. One bailout record
 #                                    runs from its `[bailout (kind: ` text, at line start or glued after other output,
 #                                    to the next line starting `[bailout end.`: any other line starting with `[` in
 #                                    between is X ("bailout: trace line inside a bailout record"), and so is a
 #                                    `[bailout end.` line with no open record
 #                                    ("bailout: end line without a begin line").
+#                                    A Wasm deopt has its own head: `[bailout (kind: .., reason: .., type: Wasm):
+#                                    begin. deoptimizing <name>, function index N, bytecode offset N, deopt exit N, FP
+#                                    to SP delta N, pc 0x..]`. A whole one at line start is skipped and not counted,
+#                                    and its record runs to its end line as above. V8 prints this name raw too, so for
+#                                    EVERY fn two more lines are X ("bailout: torn trace line"): any other line that
+#                                    holds such a head's text up to `begin. deoptimizing ` (glued after other output,
+#                                    cut by a line break in the name, or with a `[` or `]` in the name), and any other
+#                                    line that ends as such a head does from `, function index ` on (the last piece of
+#                                    a name with a line break). `wasm-function[N]`, V8's text for a function without a
+#                                    name, is read; a real name with a bracket (C++ `operator[]`, Rust `<[T]>`) is not,
+#                                    so a program that deopts such a function reads NO-VERDICT.
 # Report lines (after "before  <abs path>  sha256/8 <x>" and "after   <abs path>  sha256/8 <x>"; ref / file mode: the
-#   head in Ref / file mode below; run 1):
+#   head in Ref / file mode below; ablate mode: "driver  <abs path>  sha256/8 <x>", and after the mode line
+#   "ablate  <FLAG>  (node default: <value>)"; run 1). In ablate mode every line below says base for before and
+#   ablated for after:
 #   "  <fn>: before <e> optimized compile(s) [<unit> x<n>, ..], <d> deopt(s), <i> invalidation(s)" (the same for after;
 #   no [..] when e is 0; not printed for a side whose run 1 did not finish cleanly)
 #   "  <fn>: SAME -- identical deopt multiset (before <d> deopt(s), <i> invalidation(s) | after <d> deopt(s), <i>
@@ -180,7 +236,8 @@
 #   invalidation(s))", then per record whose count differs:
 #     "    before=<n> after=<m>  [<fn>@<tier>] <kind> (<reason>)"
 #     "    before=<n> after=<m>  [<fn>@<KIND>] dep-invalidate (<reason>)"   for an I record
-#   "  <fn>: NO-VERDICT -- <before|after>: <reason>" (one line per side that has a reason below)
+#     "    base=<n> ablated=<m>  [not compiled: inlined only or never optimized]"   ablate mode only, for that state
+#   "  <fn>: NO-VERDICT -- <before|after|base|ablated>: <reason>" (one line per side that has a reason below)
 # NO-VERDICT reasons (per side, first that applies; the first two are checked run by run, k = 1..N):
 #   cannot read driver output in run <k> (<mktemp|tee|tr|awk|append> exited <rc>)
 #                                    (in one run the first failure in the order awk > tr > tee > append > driver exit
@@ -195,6 +252,8 @@
 #                                    (an I record and no E record: V8 marked code whose compile was not seen; run 1
 #                                    only, the null control has made runs 2..N equal)
 #   no optimized compile of '<fn>' in run 1 (no E and no D record: never optimized, inlined only, or no such name)
+#                                    (ablate mode, on one leg with no reason on the other: not a reason but the
+#                                    compared state above, DIFF)
 # NO-VERDICT over every fn (ref / file mode; one line after the fn lines):
 #   "  NO-VERDICT -- before and after modules are byte-identical: the DIFF is run-to-run noise"
 #                                    (the NOTE case below with a DIFF verdict: both sides are the same program, so
@@ -206,10 +265,15 @@
 #   TURBOFAN) line with the same sfi address, the same reason and a higher opt id: that newer code had replaced it,
 #   and a full GC can remove its line. Addresses are compared only inside one group. Every refused argument exits 2
 #   before any node is spawned and before anything is written to disk, except a --v8-flags allowlist refusal
-#   (lib/v8flags.sh): it exits 2 after the --version and --v8-options spawns, before anything is written. Spawns: one
+#   (lib/v8flags.sh) and an --ablate FLAG refused against the listing: they exit 2 after the --version and --v8-options
+#   spawns, an --ablate FLAG without effect after 1 spawn more (2 with --v8-flags), before anything is written.
+#   Spawns: one
 #   `node --version` (a failing one exits 2 before anything is written), one `node --v8-options` (NODE_OPTIONS,
 #   NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped; a failing one, or one that lists no V8
 #   flag, exits 2 before anything is written), then 2 x runs driver runs: 2 + 2 x runs in all (8 at --runs 3).
+#   With --ablate one more `node .. --v8-options` with FLAG, 3 + 2 x runs in all (9 at --runs 3), and with --ablate
+#   and --v8-flags another one without FLAG, 4 + 2 x runs in all (10 at --runs 3); a failing one
+#   exits 2 before anything is written.
 # Ref / file mode: --out DIR is required; DIR/stage must be absent or an empty directory (a DIR/stage that is not a
 #   directory exits 2 "--out: DIR/stage exists and is not a directory"). After the --version and --v8-options spawns,
 #   DIR/stage/before and DIR/stage/after each get that side's module as NAME (ref mode: `git cat-file blob <sha>:REL`,
@@ -254,7 +318,9 @@
 #   line inside another thread's bailout record is refused; a name that completes V8's own text: a function name, or a
 #   script name (V8 prints a `vm` filename raw after `;;; deoptimize at <`), that forges a complete, balanced begin /
 #   end pair inside a bailout record, or a function name that brings the whole end of the only kind of line V8 prints
-#   it in (a function marked but never compiled, or `[disabled optimization for`), is not excluded and can forge a
+#   it in (a function marked but never compiled, or `[disabled optimization for`), or a Wasm function name that
+#   completes its own head, closes that record, writes whole trace lines (each deopt record complete) and opens a new
+#   whole Wasm head (any other Wasm function name that holds a line break is refused), is not excluded and can forge a
 #   record.
 # Not an invalidation (MEASURED on V8 12.4 / 13.6 / 14.6 / 15.6, no marking line): a changed top-level `let` of an ES
 #   module read by optimized code; `sample[0] = 1.5` on an array literal the function returned; a second invalidation of
@@ -293,7 +359,8 @@
 # Tier section: read from run 1 of each side, printed after the fn lines (and the byte-identical NO-VERDICT line)
 #   in every report that reaches VERDICT. Every line starts "tier    " and none holds " -- " (a " -- " in a reason
 #   or file name prints as " - - "): "tier    REPORTED: run 1 of each side, never part of the verdict", then per
-#   fn in --fn order its before lines, then its after lines; one side's lines, in this order:
+#   fn in --fn order its before lines, then its after lines (<side> = before / after; ablate mode: its base lines,
+#   then its ablated lines, <side> = base / ablated); one side's lines, in this order:
 #   "tier    <fn>  <side>  compiles MAGLEV a, MAGLEV-OSR b, TURBOFAN_JS c, TURBOFAN_JS-OSR d[, <unit> n, ..]"
 #   "tier    <fn>  <side>  cycles <c>: <seq>"   seq = run 1's E (as its unit) and D (as deopt) records in order,
 #                                    joined " > ", cut after 16 with " > .."; none when empty; c = D records with a
@@ -446,6 +513,12 @@ substr($0, 1, 1) == "[" && substr($0, 1, 23) != "[marking dependent code" && NH 
 substr($0, 1, 13) == "[bailout end." { if (!OPEN) { x("bailout: end line without a begin line"); next } OPEN = 0 }
 OPEN && substr($0, 1, 1) == "[" { x("bailout: trace line inside a bailout record"); next }
 /\[bailout \(kind: / { OPEN = 1 }
+# a Wasm deopt has its own head, which names no <JSFunction: a whole one gives nothing. V8 prints its prefix in one piece, the
+# name raw, then its tail: the first line of a genuine record holds the prefix, the last piece of the name ends in the tail,
+# and each is a whole head at line start or X. A name with whole heads at both ends passes (Not detected, in the header)
+/^\[bailout \(kind: [a-z-]+, reason: [^][]*, type: Wasm\): begin\. deoptimizing (wasm-function\[[0-9]+\]|[^][]*), function index [0-9]+, bytecode offset [0-9]+, deopt exit [0-9]+, FP to SP delta [0-9]+, pc 0x[0-9a-f]+\]$/ { next }
+/\[bailout \(kind: [a-z-]+, reason: [^][]*, type: Wasm\): begin\. deoptimizing / { x("bailout: torn trace line"); next }   # the Wasm prefix V8 prints itself, but not a whole Wasm head
+/, function index -?[0-9]+, bytecode offset -?[0-9]+, deopt exit -?[0-9]+, FP to SP delta -?[0-9]+, pc 0x[0-9a-f]+\]$/ { x("bailout: torn trace line"); next }   # the last piece of a Wasm function name that holds a line break
 # run evidence, not a flag name (V8 implications can override --no-concurrent-recompilation): a compile job V8 ran off the
 # main thread makes the deopt trace a race. Only the compile line: V8 prints `[marking ...` with kConcurrent on every run
 substr($0, 1, 18) == "[compiling method " && index($0, ", mode: ConcurrencyMode::kConcurrent") > 0 { x("background compile (--no-concurrent-recompilation overridden by a V8 flag implication)"); next }
@@ -972,6 +1045,79 @@ v8fl_check() { # NODE: one read (MD-56: also with no --v8-flags), then die on th
   done
 }
 
+# `node --v8-options` -> "%name default-text" per flag: the rest of its `type:` line after `default: ` (a string default
+# can hold blanks)
+# shellcheck disable=SC2016
+ABL_AWK='
+p != "" && /^ +type: [a-z0-9_]+/ && index($0, "default: ") { print "%" p " " substr($0, index($0, "default: ") + 9) }'
+abl_prep() { V8FL_AWK="$ABL_AWK$V8FL_AWK"; }
+abl_int() { # N: 0 iff N is a canonical decimal, a minus sign allowed (no leading zero, no -0)
+  case "${1#-}" in ''|*[!0123456789]*) return 1 ;; 0) [[ "$1" == 0 ]] ;; 0*) return 1 ;; esac
+}
+abl_fits() { # TYPE N (canonical): 0 iff N lies in TYPE's range. Outside it V8 wraps an int in silence (4294967756 runs as 460) and
+  # keeps the default of an unsigned flag, so such a FLAG could ablate nothing
+  local d=${2#-} m
+  case "$1:$2" in
+    int:-*) m=2147483648 ;; int:*) m=2147483647 ;;
+    int64:-*) m=9223372036854775808 ;; int64:*) m=9223372036854775807 ;;
+    uint:[0-9]*) m=4294967295 ;; uint64:[0-9]*|size_t:[0-9]*) m=9223372036854775807 ;;   # V8 parses it signed: >= 2^63 is refused, the default stays
+    *) return 1 ;;
+  esac
+  [[ ${#d} -lt ${#m} || ( ${#d} -eq ${#m} && ! "$d" > "$m" ) ]]
+}
+ABL_KEY=""; ABL_ASK=""; ABL_ROW=""; ABL_ROWD=""
+abl_check() { # FLAG: 0 and ABL_DEF, ABL_KEY, ABL_ASK iff FLAG ablates something on this node: --no-<bool> with default on, <integer>=N, N in range and != default
+  local nl=$'\n' b t="" d n="" m neg=0 re is=form
+  v8fl_ok "$1" || die "--ablate must not set $1: only V8 tuning flags of this node binary are accepted (node's own options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)"
+  b=${1//_/-}; b=${b#--}; b=${b%%=*}                    # name, no- and type as v8fl_ok reads them
+  if [[ "$b" == no-* && "$V8FL_TAB" != *"$nl$b "* ]]; then b=${b#no-}; neg=1; fi
+  re="$nl$b ([a-z0-9_]+)$nl"
+  if [[ "$V8FL_TAB" =~ $re ]]; then t=${BASH_REMATCH[1]}; fi
+  re="$nl%$b ([^$nl]+)$nl"
+  [[ "$V8FL_TAB" =~ $re ]] || die "--ablate $1: this node lists no default for --$b in --v8-options"
+  ABL_DEF=${BASH_REMATCH[1]}
+  d=${ABL_DEF%%=*}; d="${d//_/-}${ABL_DEF:${#d}}"       # `_` read as `-` in the name part only
+  case "$t" in
+    bool)
+      if [[ $neg -eq 1 && "$d" == "--$b" ]]; then is=on
+      elif [[ $neg -eq 1 && "$d" == "--no-$b" ]] || [[ $neg -eq 0 && "$d" == "--$b" ]]; then is=noop; fi ;;
+    int|uint|int64|uint64|size_t)
+      n=${1#*=}; m=${d#"--$b="}
+      if [[ $neg -eq 0 && "$1" == *=* && "$d" == "--$b="* && "${m#-}" != '' && "${m#-}" != *[!0123456789]* ]] && abl_int "$n" && abl_fits "$t" "$n"; then
+        if [[ "$n" == "$m" ]]; then is=noop; else is=on; fi
+      fi ;;
+  esac
+  case "$is" in
+    on) ABL_KEY=$b; ABL_ASK="--no-$b"; if [[ $neg -eq 0 ]]; then ABL_ASK="--$b=$n"; fi; return 0 ;;
+    noop) die "--ablate $1 is a no-op on this node (default: $ABL_DEF)" ;;
+    *) die "--ablate takes --no-<bool> or --<integer flag>=N (got $1, default $ABL_DEF)" ;;
+  esac
+}
+abl_row() { # NODE ARG...: ABL_ROW = the default text of flag ABL_KEY in ONE `NODE ARG... --v8-options` capture, ABL_ROWD = the same with
+  # `_` read as `-` in its name part. Fails closed (die) as v8fl_read does: a spawn error, rc, 0 rows; and on a missing row
+  local nl=$'\n' raw rows rc=0 re
+  raw=$(env -u NODE_OPTIONS -u NODE_COMPILE_CACHE "$@" --v8-options 2>/dev/null) || rc=$?
+  [[ $rc -eq 0 ]] || die "cannot run $* --v8-options"
+  [[ -n "$raw" ]] || die "$* --v8-options printed nothing"
+  rows=$(printf '%s\n' "$raw" | LC_ALL=C awk "$V8FL_AWK") || rows=""
+  [[ -n "$rows" ]] || die "$* --v8-options lists no V8 flag"
+  re="$nl%$ABL_KEY ([^$nl]+)$nl"
+  [[ "$nl$rows$nl" =~ $re ]] || die "$* --v8-options lists no default for --$ABL_KEY"
+  ABL_ROW=${BASH_REMATCH[1]}
+  ABL_ROWD=${ABL_ROW%%=*}; ABL_ROWD="${ABL_ROWD//_/-}${ABL_ROW:${#ABL_ROWD}}"
+}
+abl_held() { # NODE FLAG (accepted by abl_check): 0 iff the node lists the value FLAG asks for once FLAG is set after the V8_EXTRA tokens and,
+  # with such tokens, another value without FLAG (an alias of FLAG among them can have set it already). Else die
+  local a ad how="with it"
+  abl_row "$1" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "$2"; a=$ABL_ROW; ad=$ABL_ROWD
+  if [[ ${#V8_EXTRA[@]} -gt 0 ]]; then
+    abl_row "$1" "${V8_EXTRA[@]}"
+    if [[ "$ABL_ROWD" == "$ad" ]]; then how="with and without it"; fi
+  fi
+  if [[ "$ad" == "$ABL_ASK" && "$how" == "with it" ]]; then return 0; fi
+  die "--ablate $2 has no effect on this node: --v8-options shows $a $how"
+}
+
 FN_RE='^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$'
 TRACE_FLAGS=(--trace-deopt-verbose --trace-opt --no-concurrent-recompilation)
 # run_side keeps a line that starts with `[` or carries trace text anywhere (DEOPT_AWK turns the latter into X)
@@ -986,6 +1132,11 @@ KEEP_AWK+=' || index($0, "[marking dependent code") > 0'
 # clause
 # shellcheck disable=SC2016
 KEEP_AWK+=' || index($0, ";;; deoptimize at ") > 0 || index($0, "@@LITE-MARK") > 0'
+# ... and the last piece of a Wasm function name that holds a line break, which need not start with `[`. A line kept only by
+# this clause gives no record, ends no event, opens and closes no bailout record: the DEOPT_AWK rule on the tail of a Wasm
+# head alone reads it
+# shellcheck disable=SC2016
+KEEP_AWK+=' || index($0, ", function index ") > 0'
 ST_RE='^@ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)$'
 
 # the one I render of nc_ms and d_ms: "<unit><TAB>dep-invalidate (<reason>)"
@@ -1006,10 +1157,10 @@ counts() {
 
 # judge FN: one side. JRC[k-1] = the driver exit of run k (or "<mktemp|tee|tr|awk|append> <rc>" when that step
 # failed), JREC[k-1] = FN's DEOPT_AWK records of run k. Sets JV (OK NO-VERDICT) and JWHY (the reason). Order: driver output / exit run by
-# run, X record, null control (E+D+I), orphan (run 1 holds an I and no E), guard.
+# run, X record, null control (E+D+I), orphan (run 1 holds an I and no E), guard. JINL = 1 iff the guard is the reason (diff_fn, ablate mode).
 judge() {
   local fn="$1" n i x r first nk dl
-  JV=NO-VERDICT; JWHY=""
+  JV=NO-VERDICT; JWHY=""; JINL=0
   n=${#JRC[@]}
   for ((i = 0; i < n; i++)); do
     case "${JRC[$i]}" in
@@ -1038,37 +1189,47 @@ judge() {
   if [[ "$r" == "I "* || "$r" == *$'\n'"I "* ]] && [[ "$r" != "E "* && "$r" != *$'\n'"E "* ]]; then
     JWHY="invalidation of '$fn' without an optimized compile in run 1"; return 0
   fi
-  if [[ -z "$first" ]]; then JWHY="no optimized compile of '$fn' in run 1 (no E and no D record: never optimized, inlined only, or no such name)"; return 0; fi
+  if [[ -z "$first" ]]; then JWHY="no optimized compile of '$fn' in run 1 (no E and no D record: never optimized, inlined only, or no such name)"; JINL=1; return 0; fi
   JV=OK
 }
 
 # diff_fn FN: one fn, from RCB/RCA (driver exits) and TXB/TXA (the kept lines of run k, KEEP_AWK, at index k-1):
 # records per run, judge() each side, then compare the run-1 D and I multisets. Prints the fn's lines, sets FV and
-# folds it into VERDICT.
+# folds it into VERDICT. Ablate mode: "no optimized compile in run 1" on ONE leg, the other leg OK, is a compared state (NCT), so
+# the fn is DIFF; on both legs, or beside another NO-VERDICT, it stays a NO-VERDICT.
+NCT=$'      1 not compiled: inlined only or never optimized\t'   # that state as a multiset of one line, MSDIFF_AWK input
 diff_fn() {
-  local fn="$1" VB VA WB WA MSB MSA DB DA l i
+  local fn="$1" VB VA WB WA MSB MSA DB DA l i IB IA NCL=""
   local -a RECB RECA
   for ((i = 0; i < ${#TXB[@]}; i++)); do
     RECB[$i]=$(printf '%s\n' "${TXB[$i]}" | awk -v fn="$fn" "$DEOPT_AWK")
     RECA[$i]=$(printf '%s\n' "${TXA[$i]}" | awk -v fn="$fn" "$DEOPT_AWK")
   done
-  JRC=("${RCB[@]}"); JREC=("${RECB[@]}"); judge "$fn"; VB=$JV; WB=$JWHY
-  JRC=("${RCA[@]}"); JREC=("${RECA[@]}"); judge "$fn"; VA=$JV; WA=$JWHY
+  JRC=("${RCB[@]}"); JREC=("${RECB[@]}"); judge "$fn"; VB=$JV; WB=$JWHY; IB=$JINL
+  JRC=("${RCA[@]}"); JREC=("${RECA[@]}"); judge "$fn"; VA=$JV; WA=$JWHY; IA=$JINL
+  if [[ -n "$ABLATE" ]]; then   # NCL = the one leg whose NO-VERDICT becomes the state
+    if [[ $VB == NO-VERDICT && $IB == 1 && $VA == OK ]]; then VB=OK; NCL=B
+    elif [[ $VA == NO-VERDICT && $IA == 1 && $VB == OK ]]; then VA=OK; NCL=A; fi
+  fi
   DB="$(printf '%s\n' "${RECB[0]}" | grep -c '^D ' || true) deopt(s), $(printf '%s\n' "${RECB[0]}" | grep -c '^I ' || true) invalidation(s)"
   DA="$(printf '%s\n' "${RECA[0]}" | grep -c '^D ' || true) deopt(s), $(printf '%s\n' "${RECA[0]}" | grep -c '^I ' || true) invalidation(s)"
-  if [[ "${RCB[0]}" == 0 ]]; then say "  $fn: before $(counts "${RECB[0]}")"; fi
-  if [[ "${RCA[0]}" == 0 ]]; then say "  $fn: after  $(counts "${RECA[0]}")"; fi
+  if [[ "${RCB[0]}" == 0 ]]; then say "  $fn: $LAB_B$(counts "${RECB[0]}")"; fi
+  if [[ "${RCA[0]}" == 0 ]]; then say "  $fn: $LAB_A$(counts "${RECA[0]}")"; fi
   if [[ $VB == NO-VERDICT || $VA == NO-VERDICT ]]; then
     FV=NO-VERDICT
-    if [[ $VB == NO-VERDICT ]]; then say "  $fn: NO-VERDICT -- before: $WB"; fi
-    if [[ $VA == NO-VERDICT ]]; then say "  $fn: NO-VERDICT -- after: $WA"; fi
+    if [[ $VB == NO-VERDICT ]]; then say "  $fn: NO-VERDICT -- $LEG_B: $WB"; fi
+    if [[ $VA == NO-VERDICT ]]; then say "  $fn: NO-VERDICT -- $LEG_A: $WA"; fi
   else
     MSB=$(d_ms "${RECB[0]}"); MSA=$(d_ms "${RECA[0]}")
+    case "$NCL" in B) MSB=$NCT ;; A) MSA=$NCT ;; esac
     if [[ "$MSB" == "$MSA" ]]; then
-      FV=SAME; say "  $fn: SAME -- identical deopt multiset (before $DB | after $DA)"
+      FV=SAME; say "  $fn: SAME -- identical deopt multiset ($LEG_B $DB | $LEG_A $DA)"
     else
-      FV=DIFF; say "  $fn: DIFF -- deopt multiset differs (before $DB | after $DA)"
-      while IFS= read -r l; do say "  $l"; done < <(awk "$MSDIFF_AWK" <(printf '%s\n' "$MSB") <(printf '%s\n' "$MSA") | sort -k3)
+      FV=DIFF; say "  $fn: DIFF -- deopt multiset differs ($LEG_B $DB | $LEG_A $DA)"
+      while IFS= read -r l; do
+        if [[ -n "$ABLATE" ]]; then l=${l/before=/$LEG_B=}; l=${l/after=/$LEG_A=}; l=${l% }; fi   # the counts come first in the line; NCT has no text
+        say "  $l"
+      done < <(awk "$MSDIFF_AWK" <(printf '%s\n' "$MSB") <(printf '%s\n' "$MSA") | sort -k3)
     fi
   fi
   VERDICT=$(worst "$VERDICT" "$FV")
@@ -1295,6 +1456,33 @@ EOF
   check "Y9 names: a line break in the name of a '[disabled optimization for' line, then a forged compile line of add -> X 'compile: torn trace line' for every fn; a whole line -> none" \
     "$(rec add "${DIS/poke/a$'\n'$E9$'\n'b}")#$(rec zz "${DIS/poke/a$'\n'$E9$'\n'b}")#$(rec add "$DIS")" \
     "X compile: torn trace line;E add@TURBOFAN_JS;#X compile: torn trace line;#"
+  x='add (sfi = (sfi = '   # the lines of a function named `add (sfi =`
+  check "Y10 names: a name ending ' (sfi =' shares a blank with V8's own ' (sfi = ', not a second one: its completed compiling and bailout lines -> X 'malformed function' for add, none for zz" \
+    "$(rec add "${E9/"add (sfi = "/$x}")#$(rec add "${D10/"add (sfi = "/$x}")#$(rec zz "${E9/"add (sfi = "/$x}")#$(rec zz "${D10/"add (sfi = "/$x}")" \
+    "X completed compiling: malformed function;#X bailout: malformed function;##"
+
+  # --- DEOPT_AWK: Wasm deopts. WP, WT: what V8 prints before and after a Wasm function name (a line of node v26.8.2 but for its
+  # deopt exit); WB: a record's body and end line; WJ: a first piece that completes a whole bailout head of other ---
+  local WP='[bailout (kind: deopt-eager, reason: wrong call target, type: Wasm): begin. deoptimizing ' WB WJ
+  local WT=', function index 2, bytecode offset 82, deopt exit 1, FP to SP delta 48, pc 0x382761484ccc]' z
+  WB=$(jn '  reading input for liftoff frame => bailout_id=82, height=5, function_id=2 ; inputs:' '  Liftoff stack & register state for function index 2, frame size 64, total frame size 80' "$BEND")
+  WJ="$WP${DO#*deoptimizing }"
+  x=$(jn "$E9" "${WP}wasm-function[2]$WT" "$DUMP" "$BEND" "$D10" "$BEND"); y=${x/"wasm-function[2]"/hot}
+  z='E add@TURBOFAN_JS;D add@TURBOFAN_JS|deopt-eager (not a Smi);'
+  check "WA1 wasm: a whole Wasm head and its record give nothing for any fn, add's E before and D after them are read (an unnamed and a named Wasm function, also through KEEP_AWK)" \
+    "$(rec add "$x")#$(rec zz "$x")#$(rec add "$y")#$(rec zz "$y")#$(krec add "$x")#$(krec add "$y")" \
+    "$z##$z##$z#$z"
+  check "WA2 wasm: a name cut by a line break -> X 'bailout: torn trace line' for its first and its last piece; a head glued after driver text and a '[' in the name -> X; a name that ends its head, then a D of add in the open record -> X; known limit: a name that ends its head, writes a whole record of add and opens a new whole Wasm head -> its D" \
+    "$(krec add "$(jn "${WP}hot" "ZQ$WT" "$WB")")#$(krec add "$(jn "w${WP}hot$WT" "$WB")")#$(krec add "$(jn "${WP}a[b]$WT" "$WB")")#$(krec add "$(jn "${WP}a$WT" "$D10" "b$WT" "$WB")")#$(krec add "$(jn "${WP}a$WT" "$BEND" "$D10" "$BEND" "${WP}b$WT" "$WB")")" \
+    "X bailout: torn trace line;X bailout: torn trace line;#X bailout: torn trace line;#X bailout: torn trace line;#X bailout: trace line inside a bailout record;X bailout: torn trace line;#D add@TURBOFAN_JS|deopt-eager (not a Smi);"
+  got=""; x=$(jn "${WP}a$WT" "$BEND" "$D10")
+  for y in "$x"$'\n'"b$WT" "$x"$'\n'"${WT/offset 82/offset -1}" "$x"$'\n'"$BEND"$'\n'"b$WT" "$x"$'\n'"[bailout end. x$WT" "$(jn "${WP}a$WT" "$BEND" "${D10%%, bytecode offset*}$WT")" \
+    "$(jn "$WP${D10#*deoptimizing }" "$BEND" "${WP}b$WT")" "$(jn "w$WJ" "$BEND" "$D10" "$BEND" "${WP}b$WT")" "$(jn "[$WJ" "$BEND" "$D10" "$BEND" "${WP}b$WT")" "$(jn "[completed compiling $WJ" "$BEND" "$D10" "$BEND" "${WP}b$WT")"; do
+    got="$got$(krec add "$y"$'\n'"$WB")#"
+  done
+  x='D add@TURBOFAN_JS|deopt-eager (not a Smi);'; y='X bailout: torn trace line;'
+  check "WA3 wasm: a name that forges a deopt of add -> X 'bailout: torn trace line' for its last piece (plain; a negative offset; after an end line; after '[bailout end. x'; a bailout head of add) or for its first piece (a whole bailout head of add; one of other, the line glued after 'w', '[' or '[completed compiling ')" "$got" \
+    "$x$y#$x$y#$x${y}X bailout: end line without a begin line;#$x${y}X bailout: end line without a begin line;#$y#$y#$y$x#$y$x#$y$x#"
 
   # --- judge: one side, from JRC (driver exits) and JREC (records per run) ---
   local R_ED R_E R_X R_E2 R_D2
@@ -1476,6 +1664,7 @@ EOF
   # exits with ./rc or 0, and exits 7 if NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE or NODE_REDIRECT_WARNINGS
   # reached it ---
   local fk="$d/fk" D1 D2 out
+  local SN=""   # the node spawn passes when set (the DA rows: $ab/node), else $fk/node
   mkdir -p "$fk" "$d/cwd" "$d/tmp"
   printf '%s\n' "#!$BASH" 'd=$(dirname "$0")' 'printf "%s\n" "$*" >>"$d/log"' \
     'if [ -n "${NODE_OPTIONS+x}" ]; then echo "NODE_OPTIONS leaked"; exit 7; fi' \
@@ -1527,7 +1716,7 @@ EOF
     shift
     rm -f "$fk"/*.n; : >"$fk/log"
     (cd "$d/cwd" && env -u NODE_OPTIONS -u GIT_EDITOR -u EDITOR -u VISUAL ${e[@]+"${e[@]}"} TMPDIR="$d/tmp" \
-      "$BASH" "$SELF" --node "$fk/node" "$@") >"$d/sp.out" 2>&1 && rc=0 || rc=$?
+      "$BASH" "$SELF" --node "${SN:-$fk/node}" "$@") >"$d/sp.out" 2>&1 && rc=0 || rc=$?
     printf '%s|%s|%s' "$rc" "$(awk '/^VERDICT /{ printf "%s%s", (n++ ? "," : ""), $0 }' "$d/sp.out")" "$(wc -l <"$fk/log" | tr -d ' ')"
   }
   has() { grep -c -F -x -e "$1" "$d/sp.out" || true; }
@@ -1875,6 +2064,140 @@ EOF
   check "T15 a bailout of fn inside the record of other (X, no D) -> 'deopts unreadable (1 bailout line(s), 0 D record(s))'" \
     "$(tie add "$(jn "$E9" "$DO" "$D10" "$BEND")" 3)" "deopts unreadable (1 bailout line(s), 0 D record(s));"
 
+  # --- DA1-DA13: --ablate (L3 G2). $ab/node answers a LAST argument --v8-options from $ab/list with the flags before it applied
+  # (--no-inert: taken, no effect), logs that read in the fake's log and exits 9 on the read $AB_FAIL; it execs the fake for all else, but
+  # exits 3 after a run whose argv ends in $AB_RC. A driver dir holds trace.<n>.txt: odd n = the base leg, even n = the ablated leg ---
+  local ab="$d/ab" TI=--no-turbo-inlining MI=--max-inlined-bytecode-size Y="$d/da1/driver.js" OE="${E9//JSFunction add /JSFunction other }"
+  local TR='--trace-deopt-verbose --trace-opt --no-concurrent-recompilation' AE="" AB_RC="" AB_FAIL="" c h l r tb u v w dd nc ns
+  mkdir -p "$ab"
+  { printf '  --%s (x)\n        type: bool  default: --%s\n' turbo-inlining turbo-inlining inert inert; cat "$fk/v8o.txt"; } >"$ab/list"
+  { printf '#!%s\nL=%q\nF=%q\n' "$BASH" "$ab/list" "$fk"; cat <<'AB_NODE'
+case "$*" in
+  *--v8-options) ;;
+  *) if [ -n "${AB_RC:-}" ]; then case "$*" in *"$AB_RC") "$F/node" "$@"; exit 3 ;; esac; fi; exec "$F/node" "$@" ;;
+esac
+printf '%s\n' "$*" >>"$F/log"
+if [ -n "${AB_FAIL:-}" ] && [ "$*" = "$AB_FAIL" ]; then exit 9; fi
+exec awk -v a="$*" '
+function key(x) { gsub(/_/, "-", x); return x }
+BEGIN { n = split(a, A, " ")
+  for (i = 1; i < n; i++) { k = A[i]; v = ""; e = index(k, "="); if (e) { v = substr(k, e); k = substr(k, 1, e - 1) }
+    p = "--"; if (sub(/^--no[-_]/, "", k)) p = "--no-"; sub(/^--/, "", k); k = key(k); P[k] = p; V[k] = v }
+  delete P["inert"] }
+/^  --/ { r = substr($1, 3); k = key(r) }
+/ default: / && (k in P) { sub(/default: .*/, "default: " P[k] r V[k]) }
+{ print }' "$L"
+AB_NODE
+  } >"$ab/node"
+  chmod +x "$ab/node"
+  dat() { if [[ -n "$1" ]]; then printf '%s\n' "$1"; fi; }
+  dad() { # NAME BASE ABLATED: a driver dir whose runs 1 3 5 print BASE and 2 4 6 ABLATED ("" = an empty trace)
+    local k; mkdir -p "$d/$1"; : >"$d/$1/driver.js"
+    for k in 1 3 5; do dat "$2" >"$d/$1/trace.$k.txt"; dat "$3" >"$d/$1/trace.$((k + 1)).txt"; done
+  }
+  left() { ls -A "$d/tmp" | wc -l | tr -d ' '; }
+  daa() { # ENV|- NAME RUNS FNS args..: a run -> "<spawn's line>|<entries left in TMPDIR>|<the report from line 3 on, no tier lines, / per newline>"
+    local en=$1 n=$2 k=$3 f=$4; shift 4
+    printf '%s|%s|%s' "$(spawn "$en" --runs "$k" --ablate "$TI" --fn "$f" "$@" "$d/$n/driver.js")" "$(left)" \
+      "$(sed -e 1,2d -e '/^tier /d' -e "s/$TR/T/" "$d/sp.out" | tr '\n' '/')"
+  }
+  dal() { sed -e "s/$TR/T/" "$fk/log" | tr '\n' '/'; }   # the argv log
+  # the lines a report must hold: counts (FN LEG E " [UNITS]" D I), verdict (FN TEXT base D I, ablated D I)
+  dac() { printf '  %s: %s %s optimized compile(s)%s, %s deopt(s), %s invalidation(s)/' "$@"; }
+  dav() { printf '  %s: %s (base %s deopt(s), %s invalidation(s) | ablated %s deopt(s), %s invalidation(s))/' "$@"; }
+  h="mode    ablate  runs 2  v8 flags T/ablate  $TI  (node default: --turbo-inlining)//"; u=' [add@TURBOFAN_JS x1]'; w='base   '
+  v='DIFF -- deopt multiset differs'; dd='[add@TURBOFAN_JS] deopt-eager (not a Smi)'; ns='[not compiled: inlined only or never optimized]'
+  nc="no optimized compile of 'add' in run 1 (no E and no D record: never optimized, inlined only, or no such name)"
+  x=$(jn "$E9" "$D10" "$BEND")
+  dad da1 "$x" "$E9"; dad da1r "$E9" "$x"; dad da2 "$(jn "$EM" "$E9" "$MT")" "$(jn "$EM" "$E9" "$MM")"; dad da3 "$(jn "$x" "$MT")" "$(jn "$EM" "$x" "$MT")"
+  dad da4 "$x" "$(jn "$E9" "$OE" "$DO" "$BEND")"; dad da5 "$E9" ""; dad da6 "" ""; dad da6b "$E9" "$E9"; dad da7 "" "${D10/deopt-eager/deopt-Eager}"; dad da7b "$E9" "${D10/deopt-eager/deopt-Eager}"
+  printf '%s\n' "#!$BASH" "case \"\$*\" in */raw/ablated/*) cat >/dev/null; exit 1 ;; esac" "exec $(command -v tee) \"\$@\"" >"$ab/tee"; chmod +x "$ab/tee"   # fails on the ablated leg's raw files only
+  dad da8 "$E9" "$(jn "$OE" "$MT")"; dad da8b "$MT" ""; dad da9 "$x" "$E9"; dat "$E9" >"$d/da9/trace.3.txt"; dad da9b "$E9" "$E9"; : >"$d/da9b/trace.2.txt"
+  SN="$ab/node"
+  got="$(daa - da1 2 add)"; got="$got|$(sed 2q "$d/sp.out" | tr '\n' '/')|$(dal)|"; tb=$(cat "$d/sp.out")
+  got="$got$(printf '%s\n' "${tb//"$d"/}" | grep -c -w -e before -e after || true)"
+  tb="--version/--v8-options/$TI --v8-options/"; y="T ./driver.js/T $TI ./driver.js/"
+  check "DA1 --ablate DIFF by a deopt: base E D, ablated E -> exit 1, 7 spawns, base=1 ablated=0, one driver line, FLAG and its default in the head, no word before / after; reversed at --runs 3 -> 9 spawns, base=0 ablated=1; FLAG on the even runs only, right before ./driver.js" \
+    "$got#$(daa - da1r 3 add)|$(dal)" \
+    "1|VERDICT DIFF|7|0|$h$(dac add "$w" 1 "$u" 1 0)$(dac add ablated 1 "$u" 0 0)$(dav add "$v" 1 0 0 0)    base=1 ablated=0  $dd//VERDICT DIFF/|deopt-diff  node v26.8.2  $ab/node  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)/driver  $Y  sha256/8 e3b0c442/|$tb$y$y|0#1|VERDICT DIFF|9|0|${h/runs 2/runs 3}$(dac add "$w" 1 "$u" 0 0)$(dac add ablated 1 "$u" 1 0)$(dav add "$v" 0 0 1 0)    base=0 ablated=1  $dd//VERDICT DIFF/|$tb$y$y$y"
+  o=' [add@MAGLEV x1, add@TURBOFAN_JS x1]'
+  check "DA2 --ablate DIFF by an invalidation only: base invalidates add's TURBOFAN_JS code, ablated its MAGLEV code, no deopt on either leg -> exit 1, 7 spawns, two dep-invalidate lines" \
+    "$(daa - da2 2 add)" \
+    "1|VERDICT DIFF|7|0|$h$(dac add "$w" 2 "$o" 0 1)$(dac add ablated 2 "$o" 0 1)$(dav add "$v" 0 1 0 1)    base=0 ablated=1  [add@MAGLEV] dep-invalidate (dependent prototype chain changed)/    base=1 ablated=0  [add@TURBOFAN_JS] dep-invalidate (dependent prototype chain changed)//VERDICT DIFF/"
+  check "DA3 --ablate SAME: the same deopt and invalidation, one more MAGLEV compile on the ablated leg -> rc 0, 7 spawns (compiles are not compared)" \
+    "$(daa - da3 2 add)" \
+    "0|VERDICT SAME|7|0|$h$(dac add "$w" 1 "$u" 1 1)$(dac add ablated 2 "$o" 1 1)$(dav add 'SAME -- identical deopt multiset' 1 1 1 1)/VERDICT SAME/"
+  check "DA4 --ablate --fn add,other: other is not compiled on the base leg and deopts on the ablated one -> exit 1, add base=1 ablated=0, other the not-compiled state base=1 ablated=0 and its deopt base=0 ablated=1, no NO-VERDICT line" \
+    "$(daa - da4 2 add,other)" \
+    "1|VERDICT DIFF|7|0|$h$(dac add "$w" 1 "$u" 1 0)$(dac add ablated 1 "$u" 0 0)$(dav add "$v" 1 0 0 0)    base=1 ablated=0  $dd/$(dac other "$w" 0 "" 0 0)$(dac other ablated 1 "${u/add/other}" 1 0)$(dav other "$v" 0 0 1 0)    base=1 ablated=0  $ns/    base=0 ablated=1  ${dd/add/other}//VERDICT DIFF/"
+  check "DA5 --ablate: add compiled on the base leg only, no deopt anywhere -> exit 1, one record line, the not-compiled state base=0 ablated=1" \
+    "$(daa - da5 2 add)" \
+    "1|VERDICT DIFF|7|0|$h$(dac add "$w" 1 "$u" 0 0)$(dac add ablated 0 "" 0 0)$(dav add "$v" 0 0 0 0)    base=0 ablated=1  $ns//VERDICT DIFF/"
+  o="$(dac add ablated 0 "" 0 0)"; r="  add: NO-VERDICT -- "
+  check "DA6 --ablate: add not compiled on either leg -> exit 2, 7 spawns, the guard text for base and for ablated; without --ablate, not compiled on one side only -> exit 2, never the state" \
+    "$(daa - da6 2 add)#$(spawn - --runs 2 --fn add "$d/da6/driver.js" "$d/da6b/driver.js")|$(has "${r}before: $nc")#$(spawn - --runs 2 --fn add "$d/da6b/driver.js" "$d/da6/driver.js")|$(has "${r}after: $nc")" \
+    "2|VERDICT NO-VERDICT|7|0|$h$(dac add "$w" 0 "" 0 0)$o${r}base: $nc/${r}ablated: $nc//VERDICT NO-VERDICT/#2|VERDICT NO-VERDICT|6|1#2|VERDICT NO-VERDICT|6|1"
+  check "DA7 --ablate: not compiled on one leg, the other leg unreadable (an X on ablated; driver exit 3 on base) -> exit 2, each reason under its own leg; compiled on base, an X on ablated or its output unreadable (tee exits 1) -> exit 2, never the state" \
+    "$(daa - da7 2 add)#$(daa "AB_RC=recompilation ./driver.js" da6 2 add)#$(daa - da7b 2 add)#$(daa "PATH=$ab:$PATH" da1 2 add --out "$d/dax")" \
+    "2|VERDICT NO-VERDICT|7|0|$h$(dac add "$w" 0 "" 0 0)$o${r}base: $nc/${r}ablated: unparseable trace line naming 'add' in run 1: bailout: kind 'deopt-Eager'//VERDICT NO-VERDICT/#2|VERDICT NO-VERDICT|7|0|$h$o${r}base: driver exited 3 in run 1/${r}ablated: $nc//VERDICT NO-VERDICT/#2|VERDICT NO-VERDICT|7|0|$h$(dac add "$w" 1 "$u" 0 0)$o${r}ablated: unparseable trace line naming 'add' in run 1: bailout: kind 'deopt-Eager'//VERDICT NO-VERDICT/#2|VERDICT NO-VERDICT|7|0|${h%/}out     $d/dax//$(dac add "$w" 1 "$u" 1 0)${r}ablated: cannot read driver output in run 1 (tee exited 1)//VERDICT NO-VERDICT/"
+  check "DA8 --ablate --fn other,add: other DIFF by the not-compiled state, then add with an invalidation and no compile on the ablated leg -> exit 2, never the state; that leg on base beside a not-compiled one -> exit 2, both reasons" \
+    "$(daa - da8 2 other,add)#$(daa - da8b 2 add)" \
+    "2|VERDICT NO-VERDICT|7|0|$h$(dac other "$w" 0 "" 0 0)$(dac other ablated 1 "${u/add/other}" 0 0)$(dav other "$v" 0 0 0 0)    base=1 ablated=0  $ns/$(dac add "$w" 1 "$u" 0 0)$(dac add ablated 0 "" 0 1)${r}ablated: invalidation of 'add' without an optimized compile in run 1//VERDICT NO-VERDICT/#2|VERDICT NO-VERDICT|7|0|$h$(dac add "$w" 0 "" 0 1)$o${r}base: invalidation of 'add' without an optimized compile in run 1/${r}ablated: $nc//VERDICT NO-VERDICT/"
+  check "DA9 --ablate null control: base run 2 lost its deopt; ablated run 1 empty, run 2 compiled -> exit 2, 'null control' under the leg it failed on, never the not-compiled state" \
+    "$(daa - da9 2 add)#$(daa - da9b 2 add)" \
+    "2|VERDICT NO-VERDICT|7|0|$h$(dac add "$w" 1 "$u" 1 0)$(dac add ablated 1 "$u" 0 0)${r}base: null control: run 2 differs from run 1 (1 record(s) differ, first: run 1 x1 | run 2 x0  $dd)//VERDICT NO-VERDICT/#2|VERDICT NO-VERDICT|7|0|$h$(dac add "$w" 1 "$u" 0 0)$o${r}ablated: null control: run 2 differs from run 1 (1 record(s) differ, first: run 1 x0 | run 2 x1  [add@TURBOFAN_JS] compiled)//VERDICT NO-VERDICT/"
+  x="--allow-natives-syntax $MI=30"; got="$(daa - da1 2 add --v8-flags "$x" --out "$d/dao")|$(dal)|$( (cd "$d/dao" && find . | sort) 2>&1 | tr '\n' ' ')|"
+  for l in 1 2; do
+    cmp -s "$d/dao/raw/base/run.$l.txt" "$d/da1/trace.$((2 * l - 1)).txt" || got="$got base/run.$l differs"
+    cmp -s "$d/dao/raw/ablated/run.$l.txt" "$d/da1/trace.$((2 * l)).txt" || got="$got ablated/run.$l differs"
+  done
+  cmp -s "$d/dao/report.txt" "$d/sp.out" || got="$got report.txt differs"
+  y="$x T ./driver.js/$x T $TI ./driver.js/"
+  check "DA10 --ablate with 2 --v8-flags tokens and --out -> exit 1, 8 spawns: the tokens then FLAG in the reads and on the ablated runs; raw/base and raw/ablated hold each leg's own runs, report.txt = stdout" "$got" \
+    "1|VERDICT DIFF|8|0|mode    ablate  runs 2  v8 flags $x T/ablate  $TI  (node default: --turbo-inlining)/out     $d/dao//$(dac add "$w" 1 "$u" 1 0)$(dac add ablated 1 "$u" 0 0)$(dav add "$v" 1 0 0 0)    base=1 ablated=0  $dd//VERDICT DIFF/|--version/--v8-options/$x $TI --v8-options/$x --v8-options/$y$y|. ./raw ./raw/ablated ./raw/ablated/run.1.txt ./raw/ablated/run.2.txt ./raw/base ./raw/base/run.1.txt ./raw/base/run.2.txt ./report.txt |"
+  rm -rf "$d/dao"
+  tb='tier    REPORTED: run 1 of each side, never part of the verdict/'; y='compiles MAGLEV 0, MAGLEV-OSR 0, TURBOFAN_JS 1, TURBOFAN_JS-OSR 0/'
+  tb="${tb}tier    add  base  ${y}tier    add  base  cycles 0: TURBOFAN_JS > deopt/tier    add  base  deopt 1/1: TURBOFAN_JS deopt-eager (not a Smi), bytecode offset 2, no source position/tier    add  base  ops until TURBOFAN_JS: no @@LITE-MARK op lines/"
+  got=""; for l in - "AB_RC=$TI ./driver.js"; do got="$got#$(spawn "$l" --runs 2 --ablate "$TI" --fn add "$Y")|$(left)|$(grep -e '^tier ' "$d/sp.out" | tr '\n' '/')"; done
+  check "DA11 --ablate tier lines 'add  base' and 'add  ablated', each from its own leg's run 1; the ablated driver exits 3 -> 'tier    add  ablated  not reported (run 1: 3)'" "$got" \
+    "#1|VERDICT DIFF|7|0|${tb}tier    add  ablated  ${y}tier    add  ablated  cycles 0: TURBOFAN_JS/tier    add  ablated  ops until TURBOFAN_JS: no @@LITE-MARK op lines/#2|VERDICT NO-VERDICT|7|0|${tb}tier    add  ablated  not reported (run 1: 3)/"
+  dar() { # SPAWNS TEXT args..: refused = exit 2, SPAWNS spawns, TMPDIR empty, no --out tree, the whole output = the die line TEXT + the verdict line
+    local s=$1 t=$2 q z; shift 2; c=$((c + 1))   # a miss is added to o
+    q="$(spawn "${AE:--}" --runs 2 --fn add --out "$d/dao" "$@")|$(left)|$([[ ! -e "$d/dao" ]] || echo tree)"
+    z=$(cat "$d/sp.out"); rm -rf "$d/dao"
+    [[ "$q" == "2|VERDICT NO-VERDICT|$s|0|" && "$z" == "deopt-diff: $t"$'\n'"VERDICT NO-VERDICT" ]] || o="$o [$*: $q $z]"
+  }
+  c=0; o=""; x='--ablate and a ref / file pair (--before-ref / --after-ref / --before / --after) cannot be combined (see --help)'
+  dar 0 "$x" --ablate "$TI" --before-ref a --after-ref b "$Y"; dar 0 "$x" --ablate "$TI" --before a --after b
+  x='--ablate takes exactly one DRIVER, got'; dar 0 "$x 0 (see --help)" --ablate "$TI"; dar 0 "$x 2 (see --help)" --ablate "$TI" "$Y" "$Y"
+  dar 0 "DRIVER not found (or not a readable file): $d/none" --ablate "$TI" "$d/none"
+  dar 0 '--ablate given twice' --ablate "$TI" "--ablate=$TI" "$Y"; dar 0 '--ablate needs a non-empty value' --ablate= "$Y"
+  for x in turbo-inlining -r --1x "$TI --inert"; do dar 0 "--ablate takes one flag (-- and a letter, no blank), got '$x'" --ablate "$x" "$Y"; done
+  for x in "$TI"$'\n''VERDICT SAME' "$TI"$'\r'; do dar 0 '--ablate: a newline or a CR is not allowed (it would forge report lines)' --ablate "$x" "$Y"; done
+  for x in "--stress-concurrent-inlining|--stress-concurrent-inlining implies --concurrent-recompilation in V8, which overrides the script's --no-concurrent-recompilation (a background compile makes the deopt trace a race; every spelling of the flag is refused)" \
+    "--trace_opt|the script sets $TR itself" "--no-trace-file-names|it changes the <JSFunction NAME (sfi = ...)> text the records are read from" \
+    "--import=x|it loads a module of yours into the measured process (a preload or a module loader)" \
+    "--env-file=x|it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" \
+    "--print-code|it runs code of yours in the measured process instead of the driver (--eval / --print: node evaluates it and the driver becomes argv), or prints V8 internals into the measured run (V8's --print-* flags)"; do
+    dar 0 "--ablate must not set ${x%%|*}: ${x#*|}" --ablate "${x%%|*}" "$Y"
+  done
+  for x in "$TI|--turbo-inlining" "--no_turbo_inlining|$TI" "$MI=0|$MI=460" "$TI|--allow-natives-syntax $TI"; do
+    dar 0 "--ablate ${x%%|*}: --v8-flags already sets ${x##*[| ]} (one flag cannot be both pinned and ablated)" --v8-flags "${x#*|}" --ablate "${x%%|*}" "$Y"
+  done
+  check "DA12 --ablate refused before any spawn, each with its whole text: a ref pair, a file pair, 0 / 2 DRIVERs, a missing one, twice, empty, no --, one -, a digit, a blank, a newline, a CR (FLAG never echoed), the six refused kinds, a name --v8-flags sets (other polarity, _, =N, 2nd token)" \
+    "$c$o" 23
+
+  c=0; o=""; x='is a no-op on this node (default:'; l="only V8 tuning flags of this node binary are accepted (node's own options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)"
+  dar 2 "--ablate --no-allow-natives-syntax $x --no-allow-natives-syntax)" --ablate --no-allow-natives-syntax "$Y"; dar 2 "--ablate $MI=460 $x $MI=460)" --ablate "$MI=460" "$Y"
+  dar 2 "--ablate takes --no-<bool> or --<integer flag>=N (got $MI=0460, default $MI=460)" --ablate "$MI=0460" "$Y"
+  dar 2 "--ablate must not set --turbo-filter=x: $l" --ablate --turbo-filter=x "$Y"; dar 2 "--v8-flags must not set --trace-osr: $l" --v8-flags --trace-osr --ablate "$TI" "$Y"
+  x='--ablate --no-inert has no effect on this node: --v8-options shows --inert with'
+  dar 3 "$x it" --ablate --no-inert "$Y"; AE="AB_FAIL=$TI --v8-options"; dar 3 "cannot run $ab/node $TI --v8-options" --ablate "$TI" "$Y"; AE=""
+  dar 4 "$x and without it" --v8-flags --allow-natives-syntax --ablate --no-inert "$Y"
+  check "DA13 --ablate judged on this node's --v8-options, --out never written: 2 spawns for a no-op bool, a no-op integer, =0460, a flag that is not allowed, a refused --v8-flags token (its own text); 3 for a FLAG with no effect and a failing read; 4 with --v8-flags" \
+    "$c$o" 8
+  SN=""
+
   # --- S-9 real-trace fixtures (--fixtures DIR, the node v26.8.2 set in test/fixtures/deopt-diff/node-26.8.2): F1-F17.
   # Expected values are that README's grep census; trace lines are picked by fn name (never by counting or indexing
   # MAGLEV or separator lines). Each file is read by redirection only; a missing or unreadable one is one more
@@ -1942,11 +2265,15 @@ EOF
 
 # ---------------------------------------------------------------------------------------------
 # options (every check below runs before any node is spawned and before any disk write; the --v8-flags allowlist,
-# lib/v8flags.sh, runs after the --version spawn, at the marker line below)
+# lib/v8flags.sh, runs after the --version spawn, at the marker line below; in ablate mode abl_check / abl_held too)
 # ---------------------------------------------------------------------------------------------
 FNLIST=""; RUNS=3; NODE_BIN="${NODE:-node}"; V8FLAGS=""; OUT=""; SELFTEST=0; FIXTURES=""; POS=(); GOTOPT=" "; REPORT=/dev/null
 BEFORE_REF=""; AFTER_REF=""; BEFORE_FILE=""; AFTER_FILE=""; MODULE=""; DRIVER=""; REPO=""; STAGED=0; STAGE_SAME=0; OUT_NAMES=""
 OPTS="--fn --runs --node --v8-flags --out --self-test --help --before-ref --after-ref --before --after --module --driver --repo"
+OPTS+=" --ablate"
+# --ablate FLAG: ablate mode = ABLATE is not empty; ABL_DEF = its default on this node (abl_check). The names of the
+# two legs, base / ablated in ablate mode: LEG_B / LEG_A (messages, raw/ dirs, tier lines), LAB_B / LAB_A (counts lines, padded). JINL: see judge
+ABLATE=""; ABL_DEF=""; JINL=0; LEG_B=before; LEG_A=after; LAB_B="before "; LAB_A="after  "
 hint() { local o; for o in $OPTS; do if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi; done; }
 need() { # value from --opt=value (returns 0) or from the next argument (returns 1: caller shifts)
   if [[ -n "$v" ]]; then return 0; fi
@@ -1959,7 +2286,8 @@ while [[ $# -gt 0 ]]; do
   case "$a" in
     -h|--help) [[ $EQ -eq 0 ]] || die "$a takes no value"; usage; DIED=1; exit 2 ;;
     --self-test) [[ $EQ -eq 0 ]] || die "$a takes no value"; SELFTEST=1 ;;
-    --fn|--runs|--node|--v8-flags|--out|--fixtures|--before-ref|--after-ref|--before|--after|--module|--driver|--repo)
+    --fn|--runs|--node|--v8-flags|--out|--fixtures|--before-ref|--after-ref|--before|--after|--module|--driver|--repo|--ablate)
+      [[ "$a" != --ablate || "$GOTOPT" != *" $a "* ]] || die "$a given twice"
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice (give one comma list)"
       GOTOPT="$GOTOPT $a "
       if [[ $EQ -eq 0 ]] && ! need "$@"; then shift; fi
@@ -1969,6 +2297,7 @@ while [[ $# -gt 0 ]]; do
         --fixtures) FIXTURES="$v" ;;
         --before-ref) BEFORE_REF="$v" ;; --after-ref) AFTER_REF="$v" ;; --before) BEFORE_FILE="$v" ;; --after) AFTER_FILE="$v" ;;
         --module) MODULE="$v" ;; --driver) DRIVER="$v" ;; --repo) REPO="$v" ;;
+        --ablate) ABLATE="$v" ;;
       esac ;;
     -*$'\n'*|-*$'\r'*) nl_refuse "unknown option" "$a" ;;   # G-X6 (ruling Q-B75-NONPATH): never echo the option name
     -*) die "unknown option $a$(hint "$a") (see --help)" ;;
@@ -1995,6 +2324,7 @@ nl_refuse "--fn" "$FNLIST"
 nl_refuse "--runs" "$RUNS"
 nl_refuse "--v8-flags" "$V8FLAGS"
 nl_refuse "--node" "$NODE_BIN"
+nl_refuse "--ablate" "$ABLATE"
 [[ -n "$FNLIST" ]] || die "need --fn LIST (see --help)"
 [[ "$FNLIST" != ,* && "$FNLIST" != *, && "$FNLIST" != *,,* ]] || die "--fn: empty entry (stray comma)"
 IFS=, read -r -a TARGETS <<<"$FNLIST"
@@ -2008,24 +2338,43 @@ done
   || die "--runs must be an integer in [2, 20] (null control), got '$RUNS'"
 read -r -a V8_EXTRA <<<"$V8FLAGS" || true
 [[ -z "$V8FLAGS" || ${#V8_EXTRA[@]} -gt 0 ]] || die "--v8-flags needs at least one flag, got only blanks"
-for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
-  [[ "$f" == --[A-Za-z]* ]] || die "--v8-flags takes flags only (each starts with -- and a letter), got '$f'"
+# own_refuse OPTION TOKEN: die if TOKEN (a --v8-flags token, or --ablate's FLAG) sets something the script sets itself or loads code
+own_refuse() {
+  local f="$2" g
   g="${f//_/-}"
   case "$g" in
     *stress-concurrent-inlining*)
-      die "--v8-flags must not set $f: --stress-concurrent-inlining implies --concurrent-recompilation in V8, which overrides the script's --no-concurrent-recompilation (a background compile makes the deopt trace a race; every spelling of the flag is refused)" ;;
+      die "$1 must not set $f: --stress-concurrent-inlining implies --concurrent-recompilation in V8, which overrides the script's --no-concurrent-recompilation (a background compile makes the deopt trace a race; every spelling of the flag is refused)" ;;
     *trace-deopt*|*trace-opt*|*concurrent-recompilation*)
-      die "--v8-flags must not set $f: the script sets --trace-deopt-verbose --trace-opt --no-concurrent-recompilation itself" ;;
+      die "$1 must not set $f: the script sets --trace-deopt-verbose --trace-opt --no-concurrent-recompilation itself" ;;
     *trace-file-names*)
-      die "--v8-flags must not set $f: it changes the <JSFunction NAME (sfi = ...)> text the records are read from" ;;
+      die "$1 must not set $f: it changes the <JSFunction NAME (sfi = ...)> text the records are read from" ;;
     --require*|--import*|--loader*|--experimental-loader*)
-      die "--v8-flags must not set $f: it loads a module of yours into the measured process (a preload or a module loader)" ;;
+      die "$1 must not set $f: it loads a module of yours into the measured process (a preload or a module loader)" ;;
     --env-file*|--experimental-config-file*|--experimental-default-config-file*)
-      die "--v8-flags must not set $f: it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" ;;
+      die "$1 must not set $f: it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" ;;
     --eval*|--print*)
-      die "--v8-flags must not set $f: it runs code of yours in the measured process instead of the driver (--eval / --print: node evaluates it and the driver becomes argv), or prints V8 internals into the measured run (V8's --print-* flags)" ;;
+      die "$1 must not set $f: it runs code of yours in the measured process instead of the driver (--eval / --print: node evaluates it and the driver becomes argv), or prints V8 internals into the measured run (V8's --print-* flags)" ;;
   esac
+}
+# flag_name TOKEN: FLAG_NAME = its bare name (`_` read as `-`, `=value` dropped, one leading `no-` dropped)
+flag_name() { FLAG_NAME=${1//_/-}; FLAG_NAME=${FLAG_NAME#--}; FLAG_NAME=${FLAG_NAME%%=*}; FLAG_NAME=${FLAG_NAME#no-}; }
+for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
+  [[ "$f" == --[A-Za-z]* ]] || die "--v8-flags takes flags only (each starts with -- and a letter), got '$f'"
+  own_refuse "--v8-flags" "$f"
 done
+if [[ -n "$ABLATE" ]]; then
+  [[ "$ABLATE" == --[A-Za-z]* && "$ABLATE" != *[[:space:]]* ]] || die "--ablate takes one flag (-- and a letter, no blank), got '$ABLATE'"
+  own_refuse "--ablate" "$ABLATE"
+  flag_name "$ABLATE"; ABL_NAME=$FLAG_NAME
+  for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
+    flag_name "$f"
+    [[ "$FLAG_NAME" != "$ABL_NAME" ]] || die "--ablate $ABLATE: --v8-flags already sets $f (one flag cannot be both pinned and ablated)"
+  done
+  [[ $STAGED == 0 ]] || die "--ablate and a ref / file pair (--before-ref / --after-ref / --before / --after) cannot be combined (see --help)"
+  [[ ${#POS[@]} -eq 1 ]] || die "--ablate takes exactly one DRIVER, got ${#POS[@]} (see --help)"
+  LEG_B=base; LEG_A=ablated; LAB_B="base    "; LAB_A="ablated "
+fi
 [[ "$OUT" != -* ]] || OUT="./$OUT"
 [[ -z "$OUT" ]] || nl_refuse "--out" "$OUT"   # the raw --out value, before any refusal prints it (G-X6, ruling Q-B75-FFSCOPE)
 if [[ $STAGED == 1 ]]; then
@@ -2033,8 +2382,12 @@ if [[ $STAGED == 1 ]]; then
   nl_refuse "the cwd" "$PWD"   # early cwd check (Q-B68-STAGECWD): stage_check prints $REPO in its refusals
   stage_check   # lib/stage.sh: every ref / file refusal, before any disk write (--out is required)
 else
-  [[ ${#POS[@]} -eq 2 ]] || die "need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got ${#POS[@]} (see --help)"
+  [[ -n "$ABLATE" || ${#POS[@]} -eq 2 ]] || die "need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got ${#POS[@]} (see --help)"
   nl_refuse "DRIVER" ${POS[@]+"${POS[@]}"}   # the raw DRIVER values, before any refusal prints them (G-X6, ruling Q-B75-FFSCOPE)
+  if [[ -n "$ABLATE" ]]; then   # the one DRIVER is both legs: no side to name
+    [[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER not found (or not a readable file): ${POS[0]}"
+    POS[1]=${POS[0]}
+  fi
   [[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER (before) not found (or not a readable file): ${POS[0]}"
   [[ -f "${POS[1]}" && -r "${POS[1]}" ]] || die "DRIVER (after) not found (or not a readable file): ${POS[1]}"
 fi
@@ -2047,9 +2400,9 @@ if [[ -n "$OUT" ]]; then
   [[ ! -L "$OUT/report.txt" ]] || die "--out: $OUT/report.txt is a symlink (refused: the write would follow it)"
   [[ ( -f "$OUT/report.txt" && -w "$OUT/report.txt" ) || ( ! -e "$OUT/report.txt" && ( ! -e "$OUT" || -w "$OUT" ) ) ]] || die "--out: cannot write $OUT/report.txt"
   [[ ! -e "$OUT/report.txt" ]] || { RL=$(find "$OUT/report.txt" -links +1 2>/dev/null) && [[ -z "$RL" ]]; } || die "--out: $OUT/report.txt has another hard link (refused: the write would change that file too)"
-  # the mkdir -p below must succeed: walk up from raw/before to the first path that exists (or is a symlink, or `.`: an unsearchable cwd fails -e) and need a writable, searchable dir there
-  OUT_UP="$OUT/raw/before"; while [[ ! -e "$OUT_UP" && ! -L "$OUT_UP" && "$OUT_UP" != . ]]; do OUT_UP=$(dirname -- "$OUT_UP"); done
-  [[ -d "$OUT_UP" && -w "$OUT_UP" && -x "$OUT_UP" ]] || die "--out: cannot create $OUT/raw/before and $OUT/raw/after ($OUT_UP is not a writable directory)"
+  # the mkdir -p below must succeed: walk up from raw/$LEG_B to the first path that exists (or is a symlink, or `.`: an unsearchable cwd fails -e) and need a writable, searchable dir there
+  OUT_UP="$OUT/raw/$LEG_B"; while [[ ! -e "$OUT_UP" && ! -L "$OUT_UP" && "$OUT_UP" != . ]]; do OUT_UP=$(dirname -- "$OUT_UP"); done
+  [[ -d "$OUT_UP" && -w "$OUT_UP" && -x "$OUT_UP" ]] || die "--out: cannot create $OUT/raw/$LEG_B and $OUT/raw/$LEG_A ($OUT_UP is not a writable directory)"
 fi
 # resolve the binary ONCE, from the caller's cwd: every spawn (--version, the --v8-options read, each run in its
 # driver dir) runs this absolute path, so a relative PATH entry can never pick a different node per cwd. A name with a
@@ -2067,8 +2420,8 @@ NODE_BIN="${NODE_DIR%/}/$(basename -- "$NODE_RES")"
 if [[ $STAGED == 0 ]]; then
   DRV_B_DIR=$(cd -- "$(dirname -- "${POS[0]}")" && pwd); DRV_B_BASE=$(basename -- "${POS[0]}")
   DRV_A_DIR=$(cd -- "$(dirname -- "${POS[1]}")" && pwd); DRV_A_BASE=$(basename -- "${POS[1]}")
-  [[ "$DRV_B_DIR/$DRV_B_BASE" -ef "${POS[0]}" ]] || die "DRIVER (before): cannot resolve the directory of ${POS[0]} (a symlink before '..'?)"
-  [[ "$DRV_A_DIR/$DRV_A_BASE" -ef "${POS[1]}" ]] || die "DRIVER (after): cannot resolve the directory of ${POS[1]} (a symlink before '..'?)"
+  [[ "$DRV_B_DIR/$DRV_B_BASE" -ef "${POS[0]}" ]] || die "DRIVER ($LEG_B): cannot resolve the directory of ${POS[0]} (a symlink before '..'?)"
+  [[ "$DRV_A_DIR/$DRV_A_BASE" -ef "${POS[1]}" ]] || die "DRIVER ($LEG_A): cannot resolve the directory of ${POS[1]} (a symlink before '..'?)"
   DESC_B="${DRV_B_DIR%/}/$DRV_B_BASE  sha256/8 $(sha8 "$DRV_B_DIR/$DRV_B_BASE")"
   DESC_A="${DRV_A_DIR%/}/$DRV_A_BASE  sha256/8 $(sha8 "$DRV_A_DIR/$DRV_A_BASE")"
 fi
@@ -2081,11 +2434,13 @@ nl_refuse "--node (resolved)" "$NODE_BIN"
 # rep_refuse prints the input value: it runs after the G-X6 newline / CR refusals above, before the first spawn or write (finding fd-rev-1, ruling Q-B74-FCSEAM)
 [[ -z "$OUT" ]] || rep_refuse ${POS[@]+"${POS[@]}"} "$DRIVER" "$BEFORE_FILE" "$AFTER_FILE"
 
-# --- every refusal but the --v8-flags allowlist is above this line; spawns start here: --version, then the --v8-options read (lib/v8flags.sh: an allowlist refusal exits 2 there), then disk writes (--out only), then the runs ---
+if [[ -n "$ABLATE" ]]; then abl_prep; fi
+# --- every refusal but the --v8-flags allowlist is above this line; spawns start here: --version, then the --v8-options read (lib/v8flags.sh: an allowlist refusal exits 2 there; ablate mode: abl_check / abl_held refuse there too), then disk writes (--out only), then the runs ---
 GOT_VER=$(env -u NODE_OPTIONS "$NODE_BIN" --version 2>/dev/null) || die "cannot run $NODE_BIN --version"
 v8fl_check "$NODE_BIN"   # lib/v8flags.sh: ONE --v8-options read, then the --v8-flags allowlist (MD-50..58)
+if [[ -n "$ABLATE" ]]; then abl_check "$ABLATE"; abl_held "$NODE_BIN" "$ABLATE"; fi   # lib/ablate.sh; no `||` list: set -e stays live inside
 if [[ -n "$OUT" ]]; then
-  mkdir -p -- "$OUT/raw/before" "$OUT/raw/after" 2>/dev/null || die "--out: cannot create $OUT/raw/before and $OUT/raw/after"
+  mkdir -p -- "$OUT/raw/$LEG_B" "$OUT/raw/$LEG_A" 2>/dev/null || die "--out: cannot create $OUT/raw/$LEG_B and $OUT/raw/$LEG_A"
   # keep the logical OUT name when it is the same directory as the given OUT, else print the physical one
   OUT_L=$(cd -- "$OUT" && pwd); [[ "$OUT_L" -ef "$OUT" ]] || OUT_L=$(cd -P -- "$OUT" && pwd -P); OUT=$OUT_L
   REPORT="$OUT/report.txt"; { : >"$REPORT"; } 2>/dev/null || die "--out: cannot write $REPORT"   # backstop: a write that races the check
@@ -2099,18 +2454,23 @@ if [[ $STAGED == 1 ]]; then
   MODE="diff ($STAGE_MODE)"
 fi
 say "deopt-diff  node $GOT_VER  $NODE_BIN  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
-say "before  $DESC_B"
-say "after   $DESC_A"
+if [[ -n "$ABLATE" ]]; then
+  MODE=ablate; say "driver  $DESC_B"
+else
+  say "before  $DESC_B"
+  say "after   $DESC_A"
+fi
 if [[ $STAGED == 1 ]]; then
   say "driver  $DESC_D"
   if [[ $STAGE_SAME == 1 ]]; then say "NOTE    before and after modules are byte-identical: this run is a null control (expect SAME)"; fi
 fi
 say "mode    $MODE  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}"
+if [[ -n "$ABLATE" ]]; then say "ablate  $ABLATE  (node default: $ABL_DEF)"; fi
 if [[ -n "$OUT" ]]; then say "out     $OUT"; fi
 say ""
 
 # ---------------------------------------------------------------------------------------------
-# runs: k = 1..R, before then after; each keeps its driver exit and its kept lines (KEEP_AWK) (raw output to --out only)
+# runs: k = 1..R, before then after (ablate mode: base then ablated); each keeps its driver exit and its kept lines (KEEP_AWK) (raw output to --out only)
 # ---------------------------------------------------------------------------------------------
 # run_side's temp file goes on every exit path (die, set -e, a signal): this trap saves $?, turns set -e off FIRST (so
 # neither a failing rm nor restoring a non-zero $? can cut the trap short), removes the file, then runs the script's own
@@ -2121,7 +2481,7 @@ eval "set -- $(trap -p EXIT)"; old=${3:-}
 # shellcheck disable=SC2064
 trap "st_rc=\$?; set +e; [[ -z \$RUN_TMP ]] || rm -f -- \"\$RUN_TMP\"; (exit \$st_rc); $old" EXIT
 RUN_RC=0; RUN_TX=""
-run_side() { # dir base rawfile: one node run of dir/base; sets RUN_RC (the driver exit, or "<mktemp|tee|tr|awk|append> <rc>") RUN_TX
+run_side() { # dir base rawfile [FLAG]: one node run of dir/base (FLAG = one more V8 flag, the last one); sets RUN_RC (the driver exit, or "<mktemp|tee|tr|awk|append> <rc>") RUN_TX
   local tx st n t r a nrc=0 ar=0
   # stdout is a regular file, never a pipe: once JS touches process.stdout, libuv makes a pipe non-blocking and V8's C++
   # writes to a full pipe are dropped (EAGAIN), so a whole record vanishes while the run still ends cleanly. run_side
@@ -2133,7 +2493,7 @@ run_side() { # dir base rawfile: one node run of dir/base; sets RUN_RC (the driv
   RUN_TMP=$(mktemp "${TMPDIR:-/tmp}/deopt-diff.XXXXXX") || { RUN_RC="mktemp $?"; RUN_TX=""; RUN_TMP=""; return 0; }
   # the run is a background job the main shell waits for (drv_wait, lib/prologue.sh), so a SIGINT / SIGTERM / SIGHUP
   # kills it at once (exec: $! is node itself); `<&0` keeps the caller's stdin (a job without job control would get /dev/null)
-  ( cd -- "$1" && exec env -u NODE_OPTIONS "$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "${TRACE_FLAGS[@]}" "./$2" ) >"$RUN_TMP" 2>&1 <&0 &
+  ( cd -- "$1" && exec env -u NODE_OPTIONS "$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "${TRACE_FLAGS[@]}" ${4:+"$4"} "./$2" ) >"$RUN_TMP" 2>&1 <&0 &
   drv_wait; nrc=$DRV_RC
   tx=$(<"$RUN_TMP" tee "${3:-/dev/null}" | tr '\000' '?' | awk "$KEEP_AWK"; printf '@ %s %s\n' "$nrc" "${PIPESTATUS[*]}")
   # the file has been read (tee has already run, so raw/ never sees this): 64 KiB more fails if TMPDIR is still full now.
@@ -2151,8 +2511,8 @@ run_side() { # dir base rawfile: one node run of dir/base; sets RUN_RC (the driv
 }
 RCB=(); RCA=(); TXB=(); TXA=()
 for k in $(seq 1 "$RUNS"); do
-  run_side "$DRV_B_DIR" "$DRV_B_BASE" "${OUT:+$OUT/raw/before/run.$k.txt}"; RCB+=("$RUN_RC"); TXB+=("$RUN_TX")
-  run_side "$DRV_A_DIR" "$DRV_A_BASE" "${OUT:+$OUT/raw/after/run.$k.txt}"; RCA+=("$RUN_RC"); TXA+=("$RUN_TX")
+  run_side "$DRV_B_DIR" "$DRV_B_BASE" "${OUT:+$OUT/raw/$LEG_B/run.$k.txt}"; RCB+=("$RUN_RC"); TXB+=("$RUN_TX")
+  run_side "$DRV_A_DIR" "$DRV_A_BASE" "${OUT:+$OUT/raw/$LEG_A/run.$k.txt}" "$ABLATE"; RCA+=("$RUN_RC"); TXA+=("$RUN_TX")
 done
 
 VERDICT=SAME
@@ -2163,7 +2523,7 @@ if [[ $STAGED == 1 && $STAGE_SAME == 1 && $VERDICT == DIFF ]]; then   # MD-16: b
 fi
 say "tier    REPORTED: run 1 of each side, never part of the verdict"   # A5: in every report that reaches VERDICT
 for fn in "${TARGETS[@]}"; do
-  tier_fn "$fn" before "${RCB[0]}" "${TXB[0]}"; tier_fn "$fn" after "${RCA[0]}" "${TXA[0]}"
+  tier_fn "$fn" "$LEG_B" "${RCB[0]}" "${TXB[0]}"; tier_fn "$fn" "$LEG_A" "${RCA[0]}" "${TXA[0]}"
 done
 say ""
 say "VERDICT $VERDICT"

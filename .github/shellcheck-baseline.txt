@@ -42,12 +42,13 @@ code-size-diff.sh SC2329 8
 deopt-diff.sh SC1003 1
 deopt-diff.sh SC1007 5
 deopt-diff.sh SC2004 2
-deopt-diff.sh SC2012 1
+deopt-diff.sh SC2012 2
 deopt-diff.sh SC2015 1
 deopt-diff.sh SC2016 12
 deopt-diff.sh SC2018 2
 deopt-diff.sh SC2019 2
-deopt-diff.sh SC2034 1
+deopt-diff.sh SC2034 2
+deopt-diff.sh SC2071 1
 deopt-diff.sh SC2154 1
 deopt-diff.sh SC2155 1
 deopt-diff.sh SC2209 2

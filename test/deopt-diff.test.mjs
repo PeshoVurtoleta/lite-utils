@@ -17,7 +17,7 @@ import { probeAwk, buildNulCutAwk, buildNulCleanAwk, nulTmpDir } from './nul-awk
 import { capSync, armCap, noTimeout, timeoutMsg } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'deopt-diff.sh');
-const CHECKS = 140;   // every `check` call in self_test(): 53 driver-mode rows + 21 ref/file rows (S1-S4, R1-R17) + 13 tier rows (T1-T13)
+const CHECKS = 157;   // every `check` call in self_test(): 53 driver-mode rows + 21 ref/file rows (S1-S4, R1-R17) + 13 tier rows (T1-T13)
                      // + 5 B-four dd refusal rows (checks 88-92: MD-36, MD-37, MD-39, MD-42, MD-44) + 3 MD-46 --v8-flags
                      // allowlist rows (checks 93-95: MD-50 accepted, MD-50 refused after the read, MD-56 a failing read;
                      // PLAN-md46 G2 TASK 3) + 2 G-ENV rows (checks 96-97: Q-ENV e2e, T14 D5; PLAN-b42-genv TASK 3) + 2 G-TRACKED
@@ -29,6 +29,8 @@ const CHECKS = 140;   // every `check` call in self_test(): 53 driver-mode rows 
                      // + 11 L9 G2 judge rows (invalidation records in the null control and the verdict, the MAGLEV drop, the orphan rule;
                      // PLAN-G2 T3: 114 -> 125);
                      // + 15 L9 U1 rows (names and events: Y1-Y9, O1-O6, T15, less the retired I1; PLAN l9-u1 T3: 125 -> 140);
+                     // + 14 L3 G2 rows (Y10, a name ending ` (sfi =`; DA1-DA13, --ablate; PLAN-g2 T3, T7: 140 -> 154);
+                     // + 3 L3 G2 rows (WA1-WA3, the Wasm lines; PLAN-g2 T8: 154 -> 157);
                      // a new check moves this literal.
                      // The S-9 fixture rows F1-F17 (FIXTURE_ROWS below) run only under --self-test --fixtures DIR: not counted here
 // P3G4 T4: the node v26.8.2 real-trace fixture set; --self-test --fixtures FIX adds FIXTURE_ROWS "ok fixture F<n> ..." rows
@@ -131,8 +133,10 @@ const GE_X = 'else if (index($0, "[bailout") > 0 || index($0, "[completed compil
 const RUNSIDE = (x) => `RUN_RC="${x}"`;
 // MD-46 (PLAN-md46 G2 TASK 1): the one v8fl_check call line, right after GOT_VER, before the --out mkdir block
 const V8FL_CALL = 'v8fl_check "$NODE_BIN"   # lib/v8flags.sh: ONE --v8-options read, then the --v8-flags allowlist (MD-50..58)\n';
+// L3 G2: the --ablate checks stand between that call and the --out mkdir block
+const ABL_CALL = 'if [[ -n "$ABLATE" ]]; then abl_check "$ABLATE"; abl_held "$NODE_BIN" "$ABLATE"; fi   # lib/ablate.sh; no `||` list: set -e stays live inside\n';
 const OUT_BLOCK = 'if [[ -n "$OUT" ]]; then\n' +
-    '  mkdir -p -- "$OUT/raw/before" "$OUT/raw/after" 2>/dev/null || die "--out: cannot create $OUT/raw/before and $OUT/raw/after"\n' +
+    '  mkdir -p -- "$OUT/raw/$LEG_B" "$OUT/raw/$LEG_A" 2>/dev/null || die "--out: cannot create $OUT/raw/$LEG_B and $OUT/raw/$LEG_A"\n' +
     '  # keep the logical OUT name when it is the same directory as the given OUT, else print the physical one\n' +
     '  OUT_L=$(cd -- "$OUT" && pwd); [[ "$OUT_L" -ef "$OUT" ]] || OUT_L=$(cd -P -- "$OUT" && pwd -P); OUT=$OUT_L\n' +
     '  REPORT="$OUT/report.txt"; { : >"$REPORT"; } 2>/dev/null || die "--out: cannot write $REPORT"   # backstop: a write that races the check\n' +
@@ -140,6 +144,26 @@ const OUT_BLOCK = 'if [[ -n "$OUT" ]]; then\n' +
 
 // [name, edits, designed row prefixes]. Coder mutants M1-M7, S1-S4, Na-Ne; reviewer K1-K4, K7, T1-T6, W1-W2 (round 2);
 // reviewer Ra-Rf, Rn (designed rows reasoned from the precedence line awk > tr > tee > driver exit and the NUL rows).
+// L3 G2 T8: the three Wasm rules of DEOPT_AWK and the line before them
+const WASM_OPEN = String.raw`/\[bailout \(kind: / { OPEN = 1 }`;
+const WASM_W = String.raw`/^\[bailout \(kind: [a-z-]+, reason: [^][]*, type: Wasm\): begin\. deoptimizing (wasm-function\[[0-9]+\]|[^][]*), function index [0-9]+, bytecode offset [0-9]+, deopt exit [0-9]+, FP to SP delta [0-9]+, pc 0x[0-9a-f]+\]$/ { next }`;
+const WASM_H = String.raw`/\[bailout \(kind: [a-z-]+, reason: [^][]*, type: Wasm\): begin\. deoptimizing / { x("bailout: torn trace line"); next }   # the Wasm prefix V8 prints itself, but not a whole Wasm head`;
+const WASM_T = String.raw`/, function index -?[0-9]+, bytecode offset -?[0-9]+, deopt exit -?[0-9]+, FP to SP delta -?[0-9]+, pc 0x[0-9a-f]+\]$/ { x("bailout: torn trace line"); next }   # the last piece of a Wasm function name that holds a line break`;
+// the exact red rows of each mutant and the text its red row prints (measured)
+const WAROWS = {
+    w: ['WA1 ', 'WA2 ', 'WA3 '], o: ['WA1 ', 'WA2 ', 'WA3 '], g: ['WA2 '], n: ['WA2 ', 'WA3 '],
+    h: ['WA3 '], c: ['WA3 '], t: ['WA2 ', 'WA3 '], k: ['WA2 ', 'WA3 '],
+};
+const WAWHY = {
+    w: /^FAIL WA1 .*: E add@TURBOFAN_JS;X bailout: torn trace line;D add@/m,
+    o: /^FAIL WA1 .*: E add@TURBOFAN_JS;X bailout: end line without a begin line;D add@/m,
+    g: /^FAIL WA2 .*: X bailout: torn trace line;X bailout: torn trace line;##X bailout: torn trace line;#/m,   // the glued head gives nothing
+    n: /^FAIL WA2 .*: X bailout: torn trace line;#X bailout: torn trace line;#/m,   // the cut name gives one X, not two
+    h: /^FAIL WA3 .*#D add@TURBOFAN_JS\|deopt-eager \(wrong call target, type: Wasm\);#/m,   // the first piece is read as a deopt of add
+    c: /^FAIL WA3 .*#X bailout: torn trace line;(#D add@TURBOFAN_JS\|deopt-eager \(not a Smi\);){3}#$/m,   // the three glued names give their D and no X
+    t: /^FAIL WA3 .*: D add@TURBOFAN_JS\|deopt-eager \(not a Smi\);#/m,   // the plain last piece: the D and no X
+    k: /^FAIL WA3 .*: D add@TURBOFAN_JS\|deopt-eager \(not a Smi\);#/m,
+};
 const MUTANTS = [
     ['M1-offset-kept-in-D', [['  print "D " fn "@" t "\\t" k " (" r ")"; next',
         '  o = $0; sub(/.*bytecode offset /, "", o); sub(/,.*/, "", o); print "D " fn "@" t "\\t" k " (" r ") @" o; next']],
@@ -171,16 +195,16 @@ const MUTANTS = [
     // MD-46: the v8fl_check call sits between GOT_VER and the --out block; Nb moves only the --version probe below the block
     ['Nb-version-probe-after-mkdir', [[
         'GOT_VER=$(env -u NODE_OPTIONS "$NODE_BIN" --version 2>/dev/null) || die "cannot run $NODE_BIN --version"\n' +
-        V8FL_CALL +
+        V8FL_CALL + ABL_CALL +
         'if [[ -n "$OUT" ]]; then\n' +
-        '  mkdir -p -- "$OUT/raw/before" "$OUT/raw/after" 2>/dev/null || die "--out: cannot create $OUT/raw/before and $OUT/raw/after"\n' +
+        '  mkdir -p -- "$OUT/raw/$LEG_B" "$OUT/raw/$LEG_A" 2>/dev/null || die "--out: cannot create $OUT/raw/$LEG_B and $OUT/raw/$LEG_A"\n' +
         '  # keep the logical OUT name when it is the same directory as the given OUT, else print the physical one\n' +
         '  OUT_L=$(cd -- "$OUT" && pwd); [[ "$OUT_L" -ef "$OUT" ]] || OUT_L=$(cd -P -- "$OUT" && pwd -P); OUT=$OUT_L\n' +
         '  REPORT="$OUT/report.txt"; { : >"$REPORT"; } 2>/dev/null || die "--out: cannot write $REPORT"   # backstop: a write that races the check\n' +
         'fi\n',
-        V8FL_CALL +
+        V8FL_CALL + ABL_CALL +
         'if [[ -n "$OUT" ]]; then\n' +
-        '  mkdir -p -- "$OUT/raw/before" "$OUT/raw/after" 2>/dev/null || die "--out: cannot create $OUT/raw/before and $OUT/raw/after"\n' +
+        '  mkdir -p -- "$OUT/raw/$LEG_B" "$OUT/raw/$LEG_A" 2>/dev/null || die "--out: cannot create $OUT/raw/$LEG_B and $OUT/raw/$LEG_A"\n' +
         '  # keep the logical OUT name when it is the same directory as the given OUT, else print the physical one\n' +
         '  OUT_L=$(cd -- "$OUT" && pwd); [[ "$OUT_L" -ef "$OUT" ]] || OUT_L=$(cd -P -- "$OUT" && pwd -P); OUT=$OUT_L\n' +
         '  REPORT="$OUT/report.txt"; { : >"$REPORT"; } 2>/dev/null || die "--out: cannot write $REPORT"   # backstop: a write that races the check\n' +
@@ -230,7 +254,21 @@ const MUTANTS = [
         ['records: a lazy deopt keeps a reason with parens', 'O3 event: ', 'O4 event: ', 'O5 diff_fn: '], true],
     ['L9U1-m10-name-rule-off', [['/^\\[(marking|manually marking|compiling method|completed compiling|disabled optimization for) 0x/ {', '0 {']],
         ['Y1 names: ', 'Y2 names: ', 'Y3 names: ', 'Y4 names: ', 'Y9 names: '], true],
-    ['L9U1-m12-inside-rule-off', [['OPEN && substr($0, 1, 1) == "[" {', '0 {']], ['Y5 names: ', 'Y7 names: ', 'T15 '], true],
+    ['L9U1-m12-inside-rule-off', [['OPEN && substr($0, 1, 1) == "[" {', '0 {']], ['Y5 names: ', 'Y7 names: ', 'WA2 ', 'T15 '], true],
+    // L3 G2 T7 (5th field: the text its red row must hold): the search for a second ` (sfi = ` starts one byte early, on V8's own last blank
+    ['L3G2-second-sfi-from-p-plus-7', [['index(substr($0, p + 8), " (sfi = ") > 0', 'index(substr($0, p + 7), " (sfi = ") > 0']],
+        ['Y10 names: '], true, /^FAIL Y10 names: .*: X compile: a second \(sfi = in the line;#/m],
+    // L3 G2 T8, the Wasm lines: WASM_W = a whole Wasm head is skipped, WASM_H = any other line with V8's Wasm prefix is X, WASM_T = any
+    // other line that ends as a Wasm head is X. wasm-prefix-at-line-start puts back the `^` the first plan had on WASM_H: a name glued
+    // after driver text then forges a deopt (Q-DDA-WASMGLUE)
+    ['L3G2-wasm-whole-off', [[WASM_W, '0 { next }']], WAROWS.w, true, WAWHY.w],
+    ['L3G2-wasm-whole-above-open', [[WASM_OPEN + '\n', ''], [WASM_W, WASM_W + '\n' + WASM_OPEN]], WAROWS.o, true, WAWHY.o],
+    ['L3G2-wasm-whole-glued', [[WASM_W, WASM_W.replace('/^', '/')]], WAROWS.g, true, WAWHY.g],
+    ['L3G2-wasm-whole-no-tail', [[WASM_W, WASM_W.replace(/, function index .*$/, '/ { next }')]], WAROWS.n, true, WAWHY.n],
+    ['L3G2-wasm-prefix-off', [[WASM_H, '0 { next }']], WAROWS.h, true, WAWHY.h],
+    ['L3G2-wasm-prefix-at-line-start', [[WASM_H, '/^' + WASM_H.slice(1)]], WAROWS.c, true, WAWHY.c],
+    ['L3G2-wasm-tail-off', [[WASM_T, '0 { next }']], WAROWS.t, true, WAWHY.t],
+    ['L3G2-wasm-keep-off', [["KEEP_AWK+=' || index($0, \", function index \") > 0'\n", '']], WAROWS.k, true, WAWHY.k],
 ];
 // The REPORTED tier section's mutant table (P3G3 PLAN TASK 6 + A9 (4)): G1-G6, V1-V3 of ASSERTIONS A1-A3, TW1-TW7 =
 // A9's W1-W7 (renamed: this file's old table already holds W1 / W2). Designed row = the self-test's `T<n> ` row the
@@ -238,7 +276,7 @@ const MUTANTS = [
 // .handoff/evidence/p3g3/b2/muts.log, b2-review/rmuts.log, b3/. The prefix ends in a space, so `T1 ` never names T10-T13.
 const TR = (n) => `T${n} `;
 const OKL = '  if [[ $ok == 1 ]]; then say "$out"; else say "tier    $1  $2  unreadable (awk exited $rc)"; fi';
-const L0 = 'tier_fn "$fn" before "${RCB[0]}" "${TXB[0]}"; tier_fn "$fn" after "${RCA[0]}" "${TXA[0]}"';
+const L0 = 'tier_fn "$fn" "$LEG_B" "${RCB[0]}" "${TXB[0]}"; tier_fn "$fn" "$LEG_A" "${RCA[0]}" "${TXA[0]}"';
 const HDR = 'say "tier    REPORTED: run 1 of each side, never part of the verdict"';
 const FORFN = 'for fn in "${TARGETS[@]}"; do';
 // b100 G-C Branch S (PLAN-GC TASK 1): tier_fn's two TIER_AWK producers with their stderr dropped (NEW) and the 6643647
@@ -257,11 +295,11 @@ const TIER_MUTANTS = [
     // V3 (A3 / A9 N6): a TIER_AWK exit != 0 folds NO-VERDICT into VERDICT, so the exit code moves 1 -> 2 (cut after the
     // MD-20 print, the one place tier_fn holds TIER_AWK's rc; DEOPT_AWK's rec pass and the "not reported" path untouched)
     ['V3-tier-awk-failure-moves-exit', [[OKL, OKL + '; [[ $rc == 0 ]] || VERDICT=NO-VERDICT']], [TR(8), TR(11)]],
-    ['TW1-after-side-reads-before-rc', [['tier_fn "$fn" after "${RCA[0]}"', 'tier_fn "$fn" after "${RCB[0]}"']], [TR(13)]],
-    ['TW2-tier-from-run-2', [[L0, 'tier_fn "$fn" before "${RCB[1]}" "${TXB[1]}"; tier_fn "$fn" after "${RCA[1]}" "${TXA[1]}"']], [TR(10)]],
+    ['TW1-after-side-reads-before-rc', [['tier_fn "$fn" "$LEG_A" "${RCA[0]}"', 'tier_fn "$fn" "$LEG_A" "${RCB[0]}"']], [TR(13)]],
+    ['TW2-tier-from-run-2', [[L0, 'tier_fn "$fn" "$LEG_B" "${RCB[1]}" "${TXB[1]}"; tier_fn "$fn" "$LEG_A" "${RCA[1]}" "${TXA[1]}"']], [TR(10)]],
     ['TW3-first-fn-only', [[FORFN + '\n  ' + L0, 'for fn in "${TARGETS[0]}"; do\n  ' + L0]], [TR(9)]],
     ['TW4-header-in-the-fn-loop', [[HDR + '   # A5: in every report that reaches VERDICT\n' + FORFN + '\n', FORFN + '\n' + HDR + '\n']], [TR(9)]],
-    ['TW5-after-before-swapped', [[L0, 'tier_fn "$fn" after "${RCA[0]}" "${TXA[0]}"; tier_fn "$fn" before "${RCB[0]}" "${TXB[0]}"']], [TR(9)]],
+    ['TW5-after-before-swapped', [[L0, 'tier_fn "$fn" "$LEG_A" "${RCA[0]}" "${TXA[0]}"; tier_fn "$fn" "$LEG_B" "${RCB[0]}" "${TXB[0]}"']], [TR(9)]],
     ['TW6-awk-rc-not-tested', [['if [[ $rc == 0 && -n "$out" ]]; then', 'if [[ -n "$out" ]]; then']], [TR(11)]],
     ['TW7-first-line-test-only', [['[[ "$rest" == *$\'\\n\'* ]] || break;', 'break;']], [TR(12)]],
     // TW8 (b100 PLAN-GC TASK 4): the producers' 2>/dev/null reverted -> T11 leg 2 (SIGPIPE ignored, 16384 pad lines)
@@ -269,29 +307,29 @@ const TIER_MUTANTS = [
     ['TW8-producer-stderr-back', [[NEW_557, OLD_557]], [TR(11)]],
 ];
 // The B-four dd refusal mutant table (.handoff/PLAN-ext-audit-gB-four-dd.md TASK 5, ASSERTION A2): each of M36, M37, M40,
-// M42, M44 turns the self-test red on EXACTLY its one check (85-89), never another; the edit sites are those of the
+// M42, M44 turns the self-test red on EXACTLY its one check (85-89), M40 / M42 / M44 also on DA12 (own_refuse serves --ablate too), never another; the edit sites are those of the
 // approved B1 mutants (.handoff/evidence/ext-audit-b4/dd/a2/). M36 / M37 neutralize the MD-36 / MD-37 test; M40 / M42 /
-// M44 delete the env-file / module / eval-print arm of the --v8-flags case.
-const MD39 = '    --env-file*|--experimental-config-file*|--experimental-default-config-file*)\n      die "--v8-flags must not set $f: it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" ;;\n';
-const MD42 = '    --require*|--import*|--loader*|--experimental-loader*)\n      die "--v8-flags must not set $f: it loads a module of yours into the measured process (a preload or a module loader)" ;;\n';
-const MD44 = '    --eval*|--print*)\n      die "--v8-flags must not set $f: it runs code of yours in the measured process instead of the driver (--eval / --print: node evaluates it and the driver becomes argv), or prints V8 internals into the measured run (V8\'s --print-* flags)" ;;\n';
+// M44 delete the env-file / module / eval-print arm of own_refuse's case.
+const MD39 = '    --env-file*|--experimental-config-file*|--experimental-default-config-file*)\n      die "$1 must not set $f: it loads environment variables or node options from a file (e.g. a NODE_OPTIONS preload) into the measured process" ;;\n';
+const MD42 = '    --require*|--import*|--loader*|--experimental-loader*)\n      die "$1 must not set $f: it loads a module of yours into the measured process (a preload or a module loader)" ;;\n';
+const MD44 = '    --eval*|--print*)\n      die "$1 must not set $f: it runs code of yours in the measured process instead of the driver (--eval / --print: node evaluates it and the driver becomes argv), or prints V8 internals into the measured run (V8\'s --print-* flags)" ;;\n';
 const OUT_MUTANTS = [
     ['M36-raw-symlink-test-off', [['  [[ ! -L "$OUT/raw" ]] || die "--out: $OUT/raw is a symlink', '  true || die "--out: $OUT/raw is a symlink']],
         ['refused before any spawn: MD-36 --out DIR whose raw/ is a symlink']],
     ['M37-report-hard-link-test-off', [['[[ ! -e "$OUT/report.txt" ]] || { RL=$(find "$OUT/report.txt" -links +1 2>/dev/null) && [[ -z "$RL" ]]; } || die', 'true || die']],
         ['refused before any spawn: MD-37 --out DIR whose report.txt has a second hard link']],
-    ['M40-env-file-arm-deleted', [[MD39, '']], ['MD-39 refused before any spawn: --v8-flags --env-file=F']],
-    ['M42-module-arm-deleted', [[MD42, '']], ['MD-42 refused before any spawn: --v8-flags --loader=F']],
-    ['M44-eval-print-arm-deleted', [[MD44, '']], ['MD-44 refused before any spawn: --v8-flags --eval=F']],
+    ['M40-env-file-arm-deleted', [[MD39, '']], ['MD-39 refused before any spawn: --v8-flags --env-file=F', 'DA12 ']],
+    ['M42-module-arm-deleted', [[MD42, '']], ['MD-42 refused before any spawn: --v8-flags --loader=F', 'DA12 ']],
+    ['M44-eval-print-arm-deleted', [[MD44, '']], ['MD-44 refused before any spawn: --v8-flags --eval=F', 'DA12 ']],
 ];
 // The MD-46 G2 mutant table (PLAN-md46 G2 TASK 4, ASSERTIONS A1 / A2): M-v8fl-off deletes the call (no --v8-options read:
 // the refused token runs, FAKE_V8O_RC is never seen, every spawn pin reads 7); M-v8fl-late moves it below the --out mkdir
-// block (the refusals still exit 2 after 2 spawns, but OUT now exists). Designed rows = checks 94 (b) and 95 (c).
+// block, the --ablate checks with it (the refusals still exit 2 after 2 spawns, but OUT now exists). Designed rows = checks 94 (b) and 95 (c).
 const V8B = 'MD-50 refused after the --v8-options read';
 const V8C = 'MD-56 a failing node --v8-options';
 const V8FL_MUTANTS = [
     ['M-v8fl-off', [[V8FL_CALL, '']], [V8B, V8C]],
-    ['M-v8fl-late', [[V8FL_CALL + OUT_BLOCK, OUT_BLOCK + V8FL_CALL]], [V8B, V8C]],
+    ['M-v8fl-late', [[V8FL_CALL + ABL_CALL + OUT_BLOCK, OUT_BLOCK + V8FL_CALL + ABL_CALL]], [V8B, V8C]],
 ];
 // The G-ENV mutant table (PLAN-b42-genv TASK 4, ASSERTIONS A1 / A2), each red on EXACTLY its one row: M-env-off deletes
 // the top unset line (the fake node then exits 7 at --version on the exported NODE_V8_COVERAGE: Q-ENV, check 96);
@@ -324,7 +362,7 @@ function assertKilled(name, r, rows, exact = false) {
     }
 }
 
-assert.equal(MUTANTS.length, 39, 'the mutant table holds the 29 + 7 rows of the plan + 3 of L9 U1');
+assert.equal(MUTANTS.length, 48, 'the mutant table holds the 29 + 7 rows of the plan + 3 of L9 U1 + 1 + 8 of L3 G2');
 assert.equal(OUT_MUTANTS.length, 5, 'the B-four dd mutant table holds M36, M37, M40, M42, M44 (TASK 5)');
 assert.equal(TIER_MUTANTS.length, 17, 'the tier mutant table holds G1-G6, V1-V3, TW1-TW7 (P3G3 TASK 6 + A9 (4)), TW8 (b100 PLAN-GC TASK 4)');
 assert.equal(V8FL_MUTANTS.length, 2, 'the MD-46 G2 mutant table holds M-v8fl-off and M-v8fl-late (PLAN-md46 G2 TASK 4)');
@@ -375,12 +413,13 @@ const OKILLS = skip ? null : OUT_MUTANTS.map(([name, edits]) => { const p = laun
 const VKILLS = skip ? null : V8FL_MUTANTS.map(([name, edits]) => { const p = launch(name, edits); p.catch(() => {}); return p; });
 const GKILLS = skip ? null : GENV_MUTANTS.map(([name, edits]) => { const p = launch(name, edits); p.catch(() => {}); return p; });
 const SURV = skip ? null : CONTROLS.map(([name, edits]) => { const p = launch(name, edits); p.catch(() => {}); return p; });
-// a row's 4th field, when given, overrides the table's exact
-function killRows(table, kills, tableExact = false) { table.forEach(([name, , rows, exact = tableExact], i) => {
+// a row's 4th field, when given, overrides the table's exact; its 5th is a regex the mutant run's output must match
+function killRows(table, kills, tableExact = false) { table.forEach(([name, , rows, exact = tableExact, why], i) => {
     test(`deopt-diff --self-test MUST FAIL on mutant ${name}${exact ? ` (exactly its designed row${rows.length > 1 ? 's' : ''})` : ''}`, { skip }, async (t) => {
         const r = await kills[i];
         t.diagnostic(`${name} mutant run: ${r.ms} ms of its ${r.cap} ms cap`);   // the CI log then measures every mutant run
         assertKilled(name, r, rows, exact);
+        if (why) assert.match(r.stdout, why, `mutant ${name}: red for another reason`);
     });
     // revert check: the unmutated script must NOT satisfy the same assertion (one shared baseline run)
     test(`deopt-diff mutant ${name}: revert check (the unmutated run fails the same assertion)`, { skip }, async () => {
@@ -744,6 +783,13 @@ const V8FL_HELP = 'Accepted: V8 flags this node lists in --v8-options -- bool as
     '--flag=N -- except log / trace / print / prof / perf / dump / snapshot / file flags. Refused, exit 2 at the latest ' +
     'after one --v8-options read and before any measured run: every node option (--run, --test, --watch, --check, ' +
     '--inspect, --cpu-prof, --snapshot-blob, ...), every string-valued V8 flag, and the tool\'s own flags above.';
+// L3 G2 (PLAN-g2 T6): the --ablate parts of -h, the same way: the usage line, the maintainer-approved text of what SAME
+// claims (PROPOSAL-l3-ablation, verbatim) and the spawn counts
+const ABL_HELP = ['deopt-diff.sh [opts] --fn LIST --ablate FLAG DRIVER ablate mode: one driver, without and with FLAG',
+    'SAME means FLAG changed nothing this tool measures in this window on this node. It is not proof the optimization is ' +
+    'unused: the window may run a tier the flag does not govern (e.g. Maglev code under --no-turbo-escape). An ablation can ' +
+    'move the result either way (switching inlining off can remove allocation).',
+    '2 + 2 x runs in all (8 at --runs 3). With --ablate one more', '3 + 2 x runs in all (9 at --runs 3)', '4 + 2 x runs in all (10 at --runs 3)'];
 function assertHelp(r) {
     assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.match(r.stdout, /^deopt-diff\.sh -- the DEOPTIMIZATIONS of NAMED functions/m);
@@ -752,9 +798,18 @@ function assertHelp(r) {
     const flat = r.stdout.replace(/\s+/g, ' ');
     assert.equal(flat.split(V8FL_HELP).length - 1, 1, 'the shared MD-46 -h text exactly once (whitespace collapsed)');
     assert.ok(flat.includes('-r / -e / -p are refused as non-flags. ' + V8FL_HELP), 'the shared text follows the -r / -e / -p sentence');
+    for (const x of ABL_HELP) assert.equal(flat.split(x).length - 1, 1, `the --ablate text exactly once: ${x}`);
 }
 test('deopt-diff -h: exit 2, the usage header (reason list and precedence line) and the shared MD-46 --v8-flags text', { skip }, () => {
-    assertHelp(capSync('bash', [SCRIPT, '-h'], { encoding: 'utf8', env: ENV }, 60000, 'deopt-diff -h'));
+    const r = capSync('bash', [SCRIPT, '-h'], { encoding: 'utf8', env: ENV }, 60000, 'deopt-diff -h');
+    assertHelp(r);
+    // must fail: the same -h less any one of the --ablate texts (startsWith: node 26 puts `0 !== 1` after a given message)
+    const flat = r.stdout.split('\n').map((l) => l.trim()).join('\n');
+    for (const x of ABL_HELP) {
+        const cut = flat.replace(new RegExp(x.split(' ').map((w) => w.replace(/[^A-Za-z0-9]/g, '\\$&')).join('\\s+')), '');
+        assert.notEqual(cut, flat, x);
+        assert.throws(() => assertHelp({ ...r, stdout: cut }), (e) => e.message.startsWith(`the --ablate text exactly once: ${x}`));
+    }
 });
 
 // --- e2e rows from the B2-r2 review: fail-closed shapes no self-test row pins. A fake node (bash) answers --version

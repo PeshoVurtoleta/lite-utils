@@ -141,7 +141,7 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 | Tool | Question | Modes | Verdict words | Tier |
 |------|----------|-------|---------------|------|
 | `bytecode-budget` | How long is the bytecode of these functions? (with `--context`: context slots, NoCell stores, registers) | report, gate (`--max`), `--diff` (driver, ref, file), `--context` on report and diff | REPORTED / WITHIN / OVER; SAME / DIFF; NO-VERDICT | DETERMINISTIC |
-| `deopt-diff` | Which deopts and dependent-code invalidations did these functions have, before vs after? | driver, ref, file, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
+| `deopt-diff` | Which deopts and dependent-code invalidations did these functions have, before vs after? | driver, ref, file, `--ablate`, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `ic-diff` | In which state did their inline-cache sites end? | driver | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
 | `inlining-budget-diff` | Which inlining decisions did TurboFan and Maglev make? | driver (ref / file: lite-signal shaped) | SAME / DIFF / NO-VERDICT | STATISTICAL (budget report: REPORTED) |
 | `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate, `--ablate` | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
@@ -248,11 +248,13 @@ the `changed:` list does not name it.
 
 The deoptimizations of named functions, before vs after, on one node binary: per function, the multiset of its deopt
 and dependent-code invalidation records (code tier, kind, reason).
+With `--ablate`, the two sides are one driver run without and with one V8 flag.
 
 ```bash
 deopt-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER     # driver mode: two drivers, one verdict
 deopt-diff.sh [opts] --fn LIST --out DIR --driver FILE --before-ref REF --after-ref REF --module REL   # ref mode
 deopt-diff.sh [opts] --fn LIST --out DIR --driver FILE --before FILE --after FILE                     # file mode
+deopt-diff.sh [opts] --fn LIST --ablate FLAG DRIVER           # ablate mode: one driver, without and with FLAG
 deopt-diff.sh --self-test [--fixtures DIR]
 ```
 
@@ -266,6 +268,32 @@ deopt-diff.sh --self-test [--fixtures DIR]
     same function, for the same reason, with a higher opt id: that newer code had replaced it, and a full GC can remove
     its line (LEDGER #243, #252).
   - An invalidation with no optimized compile of the function in run 1 reads `NO-VERDICT`.
+- **Ablate mode (`--ablate FLAG DRIVER`).** It answers questions like: does switching inlining off change the deopts of
+  this function? It runs ONE driver in two legs: `base` (the script's own flags and `--v8-flags`) and `ablated` (the
+  same, then `FLAG` as the last V8 flag). Each leg is judged as driver mode judges a side, with the same `NO-VERDICT`
+  reasons. Then, per function, the run-1 deopt and invalidation records of the two legs are compared: equal is `SAME`
+  (exit 0), different is `DIFF` (exit 1). The compiles are printed and not compared.
+  - One reason is also a compared state. A function with no optimized compile in run 1 of ONE leg, when the other leg
+    has no `NO-VERDICT` reason, counts on the uncompiled leg as one record,
+    `[not compiled: inlined only or never optimized]`, and the function is `DIFF` (e.g. a function that is only ever
+    inlined on `base` and gets its own code under `--no-turbo-inlining`). On both legs, or beside another reason, it
+    stays `NO-VERDICT`.
+- **FLAG (`--ablate`).** It is `--no-<bool>` for a flag this node has on by default, or `--<integer flag>=N`, with N a
+  canonical decimal (a minus sign is allowed) in the range of the flag's type and not the default. Everything else exits
+  2: a bool that is off by default switched on, a float or maybe_bool flag, a no-op, a flag `--v8-flags` already sets,
+  or one that `--v8-flags` would refuse. `--ablate` does not go with a ref or file pair, and takes exactly one DRIVER.
+- **The node is asked (`--ablate`).** A node can accept a flag in silence and keep the old value. So before any measured
+  run the tool checks that the node took it, and else exits 2 with
+  `--ablate FLAG has no effect on this node: --v8-options shows <value> with it` (or `with and without it`, e.g. when
+  `--v8-flags` holds an alias of FLAG).
+- **What `SAME` means (`--ablate`).** `SAME` is NOT proof that FLAG does nothing, or that the optimization is unused. It
+  means FLAG changed nothing this tool measures in this window on this node. The window may run a tier the flag does not
+  govern (e.g. Maglev code under `--no-turbo-escape`). A flag that is listed as asked and still changes nothing is not
+  refused: it can read `SAME`, or `NO-VERDICT` where nothing is optimized at all (e.g. `--no-turbofan` under
+  `--v8-flags --jitless`). A flag that moves full GCs (e.g. `--max-semi-space-size=1`) can change the invalidation
+  records although no invalidation changed, because a full GC can remove marking lines.
+- **Cost and files (`--ablate`).** At the default `--runs 3` the tool starts node 9 times, or 10 with `--v8-flags`
+  (driver mode: 8). With `--out` the raw run files are in `raw/base` and `raw/ablated`.
 - **Function names.** V8 prints a function name raw, line breaks included, so a name can hold text that looks like a
   trace line. These read `NO-VERDICT` for every `--fn` (LEDGER #253): a compile line that is cut or holds ` (sfi = `
   twice, a line starting with `[` inside a bailout record, and a `[bailout end.` line with no open record. So a line
@@ -285,6 +313,11 @@ deopt-diff.sh --self-test [--fixtures DIR]
   - A `worker_threads` Worker's records count as the main thread's: the trace has no thread id.
   - A name that forges a complete, balanced begin / end pair inside a bailout record, or that brings the whole end of
     the only kind of line V8 prints it in, is not excluded.
+- **Wasm.** A whole bailout head of Wasm code (`type: Wasm`) is skipped and not counted. Any other line that starts
+  with V8's Wasm bailout text or ends as a Wasm head ends reads `NO-VERDICT`, also Wasm text glued after other output.
+  A Wasm function name is printed raw: one crafted form (the name closes its own head, writes whole forged records and
+  opens a new whole Wasm head) is accepted and its records count; a real name that holds `[` or `]` (C++ `operator[]`,
+  Rust `<[T]>`; V8's own `wasm-function[N]` is read) is refused, so such a program keeps reading `NO-VERDICT`.
 - **Tier.** On a user driver the verdict is STATISTICAL (deopts follow tier-up timing; run it on a quiet host).
   `--self-test` and `--self-test --fixtures DIR` (recorded traces) are DETERMINISTIC. The tier section it prints is
   REPORTED and never moves the exit code.
@@ -1031,7 +1064,7 @@ its own options, in its section above and in `suite-run -h`):
 | `--node BIN` | node binary (default `$NODE`, else `node`), resolved ONCE to an absolute path; refused before any spawn if it is not an executable file |
 | `--v8-flags STR` | extra V8 flags for every run; a runtime allowlist (V8 flags the node lists in `--v8-options`, minus log / trace / print / prof / perf / dump / snapshot / file flags); node options and the tool's own flags are refused |
 | `--out DIR` | keep the report and the raw per-run outputs in DIR |
-| `--runs N` | runs per side (import-audit: runs per audit, 2..20); run 1 vs runs 2..N is the null control (with `--zero` / `--ablate`: young 0 vs young >= 1 per run) |
+| `--runs N` | runs per side (import-audit: runs per audit, 2..20); run 1 vs runs 2..N is the null control (with `allocation-diff --zero` / `--ablate`: young 0 vs young >= 1 per run) |
 | `--self-test` | canned checks (a fake node or canned text); `heap-count-diff` also runs 4 checks on a real node |
 | `-h`, `--help` | print the header text and exit 2 |
 
@@ -1048,7 +1081,7 @@ Defaults and limits:
 |------|------------------|----------------|----------------|
 | `allocation-diff` | 5 | 2..20 | semi-space pinned to 1 MB; `--ablate` not with `--zero` |
 | `bytecode-budget` | 2 | 2..20 | `--max` value N is 1..9 digits; `--context` not with `--max`; `--slots` only with `--context` |
-| `deopt-diff` | 3 | 2..20 | |
+| `deopt-diff` | 3 | 2..20 | `--ablate` not with a ref / file pair |
 | `ic-diff` | 3 | 2..20 | |
 | `code-size-diff` | 3 | 2..20 | `--fn LIST` is required; `--tiers` default `turbo,maglev` where Maglev is on by default, else `turbo`; `--v8-flags` also refuses `--turbolev`, `--turbolev-future`, `--interpreted-frames-native-stack` and any `*concurrent-recompilation*`, `*concurrent-sparkplug*` or `*stress-concurrent-inlining*` flag |
 | `shape-diff` | 3 | 2..20 | `--fn LIST` is required; transitions REPORTED only unless `--include-transitions`; `--v8-flags` also refuses any `*sparkplug*` flag and `--disallow-developer-only-features` |
@@ -1189,9 +1222,9 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
   exceptions: a `--v8-flags` value outside the allowlist is refused after one `--v8-options` read, `import-audit`
   refuses a node major other than 24, 26, 27 after its one `node --version` read (no other spawn, no write), `ir-diff`
   refuses a major it has no graph banner for after its version read (the same), some
-  `inlining-budget-diff` ref / file refusals come after node spawns (LEDGER #76), and an `allocation-diff --ablate` FLAG
-  refused against the node's flag list is refused after the `--version` and `--v8-options` spawns (1 spawn more, 2 with
-  `--v8-flags`, when the node does not hold the value).
+  `inlining-budget-diff` ref / file refusals come after node spawns (LEDGER #76), and an `--ablate` FLAG of
+  `allocation-diff` or `deopt-diff` refused against the node's flag list is refused after the `--version` and
+  `--v8-options` spawns (1 spawn more, 2 with `--v8-flags`, when the node does not hold the value).
 - **Allowlist, not denylist.** A V8 flag is accepted only if the node binary lists it, and never if it writes logs,
   traces, profiles or files, or would load code into the measured process.
 - **One node binary.** The `--node` file is resolved once; the version probe and every run use that one file.
@@ -1208,7 +1241,7 @@ echo "suite-run: exit $rc"   # 0 every run SAME, 1 a DIFF, 2 a NO-VERDICT (ic-di
   never `DIFF`: a comparison that does not reproduce itself says nothing. The law is applied per question: in `--zero`
   the question is young 0 vs young >= 1, so only a run with young 0 against a run with young >= 1 is `NO-VERDICT`
   (`null control: run k differs from run 1 (--zero: run 1 young a | run k young b)`); young in every run with differing
-  counts or kinds is `NONZERO`. Each `--ablate` leg follows the same rule.
+  counts or kinds is `NONZERO`. Each `allocation-diff --ablate` leg follows the same rule.
 - **Counts, not bytes.** `allocation-diff` counts young-GC events; it cannot tell you how many bytes a window
   allocated. `alloc-per-op` is the bytes tool, for on-heap bytes per op of a synchronous lane.
 - **The frozen "before".** Ref and file modes refuse a `--before` that is the live, tracked file: comparing a build with
@@ -1345,6 +1378,11 @@ Other test files new in 1.9.0 (repo-only; counted in the total above):
 - `test/nightly-verdict.test.mjs` (74) and `test/ci-parts.test.mjs` (8): the verdict job of the nightly workflow, and that
   every test file is in exactly one part of the split jobs.
 
+Test files new after 1.9.0 (repo-only; not yet in the total above):
+
+- `test/deopt-diff-ablate.test.mjs` (33): one-line mutants of the `--ablate` code of deopt-diff, each red on exactly its
+  self-test rows.
+
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
 file is that file's own summary in one `node --test` run of the 18 files
@@ -1443,6 +1481,8 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
 - `allocation-diff --ablate`: `SAME` is not proof that FLAG does nothing or that the optimization is unused (the window
   may run a tier the flag does not govern). A flag that another flag makes void without changing its listed value (e.g.
   `--no-turbofan` under `--v8-flags --jitless`) is not seen, and can read `SAME` (see its section).
+- `deopt-diff --ablate`: `SAME` is not proof that FLAG does nothing or that the optimization is unused (see its
+  section).
 - `NODE_NO_WARNINGS` is not stripped by `allocation-diff`; a warning-heavy driver can shift the GC count (LEDGER #84).
 - `inlining-budget-diff` leaves its `--out` directory behind after a refusal, and a rerun on a non-empty one is refused:
   use a fresh `--out` (LEDGER #76, #80).

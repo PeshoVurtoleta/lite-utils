@@ -1531,6 +1531,54 @@ read as that entry moving, as in 1.8.0. Each gives a wrong SAME on a hand-made l
 MV9 and MV10, 10 mutants); the counts are REPORTED (one darwin-arm64 host, 2026-12-27). Evidence (local, untracked):
 `.handoff/w1227/icd-move/evidence/oldplace/`.
 
+**#276 deopt-diff --ablate (L3 G2): one driver, two legs that differ by one V8 flag; "not compiled" on one leg is a
+compared state (FEATURE, verdict-affecting in the new mode only).** What: `--ablate FLAG DRIVER` runs one driver as
+`base` and `ablated`, judges each leg as driver mode judges a side, and compares the run-1 D and I records per fn. The
+FLAG rules and the "does the node hold the value" read are `lib/ablate.sh`, built for `allocation-diff --ablate` (#260),
+now in two roots. Why: an ablation asks whether an optimization changes the result, and its ordinary answer can be that
+a function is compiled on one leg only (inlined only on the other), which every older mode reads as NO-VERDICT. So in
+ablate mode, and only there, "no optimized compile in run 1" on ONE leg with no reason on the other leg is a record,
+`[not compiled: inlined only or never optimized]`, and the fn is DIFF. Self-test 140 -> 157
+(`evidence/b1/selftest-T1.log`, `evidence/b4/selftest-N.log`: Y10 and DA1-DA13). Old modes: 44 golden vectors (stdout,
+stderr, rc, argv), 0 lines differ from the frozen root 6f6e7b4c (`evidence/b4/golden-N.diff`, empty; a one-word mutant
+reddened v03, v16, v18, `evidence/B1.md`). `test/deopt-diff-ablate.test.mjs`: 33 of 33
+(`evidence/b4/tests/ablate-N.tap`), 30 mutants run on a self-test cut to the DA rows, each red on its declared rows
+(`evidence/B4.md`). The frozen root reddens all 13 DA rows (`evidence/b2/teeth/F1-frozen-root.log`). Laws. (1) Fail
+closed: the state exists on one leg only, beside no other reason; on both legs, or beside any other NO-VERDICT, it stays
+NO-VERDICT. (2) A reason that becomes a verdict must be set at exactly one place: every other reason in judge() needs a
+row with that leg unreadable and the other leg fine. (3) A new mode's mutant table must also mutate the gate that keeps
+the new behaviour out of the old modes. Traps found. (a) A mutant table that tests only the new mode misses the state
+leaking into the old modes: with `if [[ -n "$ABLATE" ]]` made `if true`, the whole self-test stayed at 154 ok and only a
+golden vector outside the repository caught it, so driver / ref / file mode could turn NO-VERDICT into DIFF unseen. Row
+DA6 now holds it (`reviews/REVIEW-B3.md` N1; `evidence/b4/mut-N/M-old-state.log`). The same class at the "unparseable
+trace line" and "cannot read driver output" reasons survived too (`reviews/REVIEW-B2.md` N1, `REVIEW-B3.md` N2; row
+DA7). (b) A planned refusal row can be red by text only: the old build refuses `--ablate` with the same rc 2 and 0
+spawns ("unknown option"), so a refusal row proves nothing unless the whole die line is compared and each guard has its
+own mutant (`evidence/B2.md`, rows DA12 and teeth F1). (c) A planned "expected mutant text" was wrong twice. abl_held
+switched off was planned to read `0|`; the row's driver directory holds different traces per leg, so the accepted FLAG
+reads `1|VERDICT DIFF` (`evidence/B3.md`, M-held-off). The "other leg OK" test dropped was planned to read `0|VERDICT
+SAME` on DA6; the two arms are if / elif, so it gives rc 2 with one guard line missing, and SAME needs both legs set OK
+(`reviews/REVIEW-B2.md` N3). Rule: a predicted mutant text is a guess until it is run. Still open. A FLAG that the node
+lists as asked and that still changes nothing is not refused, with or without `--v8-flags` (seen on v26.8.2 with
+`--no-trim-descriptor-arrays-in-gc` and on v24.22.3 with `--no-predictable-and-random-seed-is-0`, `reviews/REVIEW-B1.md`
+N3). By reading only: a leg that loses its E records to a full TMPDIR reaches the guard, so ablate mode can read DIFF
+where the other modes read NO-VERDICT (`reviews/REVIEW-B4-stepN.md` N1). No test compares `--ablate` with a real node
+(single hand runs only, `evidence/b3/s1.log`, `reviews/REVIEW-B4-stepN.md`). Tier: DETERMINISTIC (self-test, fake node);
+a verdict on a user driver is STATISTICAL. Evidence (local, untracked): `.handoff/w1226/dd-ablate/evidence/`,
+`reviews/`. Also in this entry: the Wasm lines. A whole Wasm bailout head is skipped; any other line with V8's Wasm head
+start or Wasm head end is X. These are 3 of the 17 new self-test rows (WA1 to WA3). One crafted name form is accepted
+(Q-L3G2-WASMPAIR (a)). Trap: a rule anchored with `^` does not see text a driver can print in front of it. The planned
+head rule was anchored; with output without a line end glued before the deopt, a name whose first piece completes a JS
+bailout head of ANOTHER function got a forged D of add counted, a second accepted form the ruling did not cover
+(Q-DDA-WASMGLUE; `evidence/B4.md`, `evidence/b4/glued-form.log`, `evidence/b4/forms.log`: 588,210 names from a small
+alphabet; found before any edit). Without the `^`, only the ruled form is accepted on that alphabet
+(`wasm-probe/run.log`); names outside it are not proven. Q-DDA-WASMGLUE was ruled (a) by the maintainer (2026-12-27).
+1.8.0 itself was open here, against the text of Q-L3G2-WASMPAIR ("it refuses every Wasm deopt"): a Wasm name whose first
+piece completes a JS bailout head of another function, then an end line, a whole forged record and a plain last piece,
+gave a false DIFF on node v26.8.2 (`reviews/REVIEW-B4-T8.md` N2, real node, --runs 2). The new rules refuse it.
+Real-node table of eight names: `evidence/b4/real.log`. A second generator (207,856 cases, the T8 review) found no other
+accepted Wasm name.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test

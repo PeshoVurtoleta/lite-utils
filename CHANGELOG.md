@@ -5,6 +5,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- deopt-diff `--ablate FLAG DRIVER` (L3 G2). One driver, run as two legs that differ by one V8 flag: `base` (the
+  script's flags and `--v8-flags`) and `ablated` (the same, then FLAG). Each leg is judged as driver mode judges a
+  side. Per `--fn` function the deopt and invalidation records of the two legs are compared, not the compiles: `SAME`
+  exit 0, `DIFF` exit 1, `NO-VERDICT` exit 2. A function with no optimized compile on ONE leg, the other leg fine, is
+  a compared state (`[not compiled: inlined only or never optimized]`) and reads `DIFF`; on both legs it stays
+  `NO-VERDICT`. FLAG is `--no-<bool>` with a default of on, or `--<integer flag>=N` in range and not the default. The
+  tool then reads the flag list again with FLAG and exits 2 before any measured run when the node did not take the
+  value ("--ablate FLAG has no effect on this node"). It goes with no ref or file pair and takes exactly one DRIVER.
+  Cost at `--runs` 3: 9 node starts (10 with `--v8-flags`); driver mode stays at 8. `SAME` is not proof that the flag
+  does nothing or that the optimization is unused: a flag that another flag makes void while the node still lists the
+  value asked for (e.g. `--no-turbofan` under `--v8-flags --jitless`) is not refused, and reads `SAME`, or
+  `NO-VERDICT` where nothing is optimized. Exit-code meanings of the other modes are unchanged, and `--v8-flags`
+  refuses the same flags as before. Self-test 140 -> 157 checks. LEDGER #276. Root `deopt-diff.sh` sha256-8
+  6f6e7b4c -> a41fadfc.
+
+### Changed
+
+- deopt-diff `-h`: it now says how a function name ending ` (sfi =` reads (X "malformed function" for the function
+  named before that text only). The reading itself did not change.
+
 ### Fixed
 
 - ic-diff: a move from an unknown start inside named code is NO-VERDICT again. V8 logs nothing when code dies. When it
@@ -14,6 +36,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from an unknown start inside code the log has named`. In 14 recorded logs with 17 such moves none has its old address
   in named code, so none loses its verdict. Root `ic-diff.sh` sha256-8 fc8259c5 -> 79e32c43; `--self-test` 103 -> 105
   checks. Tier: deterministic. LEDGER #274.
+- deopt-diff: a program whose Wasm code deoptimizes no longer reads `NO-VERDICT` for that reason, unless the
+  deoptimizing function's name holds `[` or `]`. A whole Wasm bailout head is skipped and not counted. Every other
+  line that starts with V8's Wasm bailout text or ends as a Wasm head ends is still refused, also Wasm text glued
+  after other output, and so is a real Wasm function name that holds `[` or `]` (V8's own `wasm-function[N]` is read).
+  Known limit: one crafted form of a Wasm function name (the name closes its own head, writes whole forged records and
+  opens a new whole Wasm head) is accepted and its forged records count. This also closes a hole of 1.8.0 and 1.9.0:
+  a Wasm function name crafted with line breaks so that its first piece looked like a JavaScript bailout head could forge a
+  deopt of another function, and the verdict was `DIFF` (seen on node v26.8.2); it now reads `NO-VERDICT`.
 
 ### Tests
 
@@ -21,6 +51,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - CI and the nightly run the test files on ubuntu in two halves too, as on macOS: 16 jobs per push instead of 12, 8 per
   night instead of 6. One ubuntu job of 1.9.0 took 171 of its 180 minutes. `test/ci-parts.test.mjs`,
   `test/nightly-verdict.test.mjs` and the verdict job follow; their test counts do not change. LEDGER #275.
+- New `test/deopt-diff-ablate.test.mjs` (33 tests): mutants of the `--ablate` rows of the deopt-diff self-test.
+  `test/deopt-diff.test.mjs` 195 -> 213.
 
 ## [1.9.0] - 2026-12-28
 

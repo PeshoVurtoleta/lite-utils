@@ -318,10 +318,10 @@ test('A3 teeth: the alternation row is red on a mutant that runs AFTER before BE
     const dir = tmp('dd-runsm-');
     try {
         const p = variant(dir, 'swap', [[
-            '  run_side "$DRV_B_DIR" "$DRV_B_BASE" "${OUT:+$OUT/raw/before/run.$k.txt}"; RCB+=("$RUN_RC"); TXB+=("$RUN_TX")\n' +
-            '  run_side "$DRV_A_DIR" "$DRV_A_BASE" "${OUT:+$OUT/raw/after/run.$k.txt}"; RCA+=("$RUN_RC"); TXA+=("$RUN_TX")\n',
-            '  run_side "$DRV_A_DIR" "$DRV_A_BASE" "${OUT:+$OUT/raw/after/run.$k.txt}"; RCA+=("$RUN_RC"); TXA+=("$RUN_TX")\n' +
-            '  run_side "$DRV_B_DIR" "$DRV_B_BASE" "${OUT:+$OUT/raw/before/run.$k.txt}"; RCB+=("$RUN_RC"); TXB+=("$RUN_TX")\n']]);
+            '  run_side "$DRV_B_DIR" "$DRV_B_BASE" "${OUT:+$OUT/raw/$LEG_B/run.$k.txt}"; RCB+=("$RUN_RC"); TXB+=("$RUN_TX")\n' +
+            '  run_side "$DRV_A_DIR" "$DRV_A_BASE" "${OUT:+$OUT/raw/$LEG_A/run.$k.txt}" "$ABLATE"; RCA+=("$RUN_RC"); TXA+=("$RUN_TX")\n',
+            '  run_side "$DRV_A_DIR" "$DRV_A_BASE" "${OUT:+$OUT/raw/$LEG_A/run.$k.txt}" "$ABLATE"; RCA+=("$RUN_RC"); TXA+=("$RUN_TX")\n' +
+            '  run_side "$DRV_B_DIR" "$DRV_B_BASE" "${OUT:+$OUT/raw/$LEG_B/run.$k.txt}"; RCB+=("$RUN_RC"); TXB+=("$RUN_TX")\n']]);
         const r = runsRow(p, '2');
         assert.equal(r.status, 1);   // same verdict and spawn count: only the order row sees it
         assert.equal(r.spawns, 6);
