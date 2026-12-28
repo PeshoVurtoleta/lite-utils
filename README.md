@@ -1457,8 +1457,9 @@ tool's `--self-test` (with `--fixtures` where offered) and `npm test`.
   `-h` names (LEDGER #251, #253, #258, #259). `ic-diff` and `code-size-diff` refuse such names too, and names that
   hold a comma (`code-size-diff`: a TAB too) (LEDGER #261). `ir-diff` reads `NO-VERDICT` for both kinds of name, in
   any function the process compiles (`-h`).
-- `ic-diff` 1.9.0: an IC line logged inside dead code of the asked function counts for it when V8 later moves code out of
-  it that the log had not named: a possible wrong `SAME`, seen only on a hand-made log (LEDGER #271).
+- `ic-diff`: the line V8 logs for a code move says neither what moved nor how big it is. When V8 moves code the log
+  had not named, and dead code of the asked function starts at the old address or just above it, an IC line read there
+  before the move can count for that function: a possible wrong `SAME`, seen only on hand-made logs (LEDGER #274).
 - `inlining-budget-diff` on V8 15.6 (node 27 alpha): V8 pads the name in a Maglev INLINE / SKIP line with blanks, so a
   function named `a ` (a blank at the end) prints there as `a`. With `--fn a` the run reads `NO-VERDICT` when another
   line of it prints `a ` whole, and as `a` when none does. Rename that function. `-h` lists the other names that cannot

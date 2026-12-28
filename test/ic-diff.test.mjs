@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { capSync, armGroup, noTimeout } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'ic-diff.sh');
-const C = 103;   // icd-move: 95 -> 103 (rows 96-103 = MV1-MV8, appended last; row 14 has a new label). icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
+const C = 105;   // icd-move: 95 -> 105 (rows 96-105 = MV1-MV10, appended last; row 14 has a new label). icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
 const PAR = 6;  // mutant self-tests in flight at once
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 // the host environment never reaches the script (NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
@@ -34,7 +34,7 @@ for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE
 // the delete alone is undone at every spawn; an own key holding undefined is never passed on: the child sees none
 ENV.NODE_V8_COVERAGE = undefined;
 
-// The 103 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
+// The 105 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
 const ROW = [null,
     /*  1 */ 'A1 records: mono fn=get',
     /*  2 */ 'A1 records: the LAST',
@@ -141,6 +141,8 @@ const ROW = [null,
     /* 101 */ 'MV6 ',
     /* 102 */ 'MV7 ',
     /* 103 */ 'MV8 ',
+    /* 104 */ 'MV9 ',
+    /* 105 */ 'MV10 ',
 ];
 
 function selfTest(path) {
@@ -558,6 +560,27 @@ const NEW = [
         [['length($4) <= 15 && $4 > 0) { ks[++nk]', 'length($4) <= 15) { ks[++nk]']]],
     ['M-mv-zerofrom', [103], 'a move finds an entry of size 0 at its old address',
         [['if (lv[i] && cs[i] == p && ce[i] > p) { h = i; break }', 'if (lv[i] && cs[i] == p) { h = i; break }']]],
+    // Q-ICM-OLDPLACE (a): the old address inside code the log has named
+    ['M-mv-oldplace', [104], 'the old address is not looked at',
+        [['if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'if (0 && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldagain', [104], 'only for a start no entry has, not for unknown code moved again',
+        [['for (i = n; i >= 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'if (!h) for (i = n; i >= 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldnewer', [104], 'unknown code moved again: only entries newer than it count',
+        [['for (i = n; i >= 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'for (i = n; i > h; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldfirst', [104], 'the first entry of the log is not looked at',
+        [['for (i = n; i >= 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'for (i = n; i > 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldkind', [104], 'only JavaScript code counts as named',
+        [['for (i = n; i >= 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'for (i = n; i >= 1; i--) if (lv[i] && ck[i] == "10" && p >= cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldstart', [104], 'the first byte of the entry is left out',
+        [[' && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', ' && ck[i] != "?" && p > cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldlast', [104], 'the last byte of the entry is left out',
+        [[' && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', ' && ck[i] != "?" && p >= cs[i] && p < ce[i] - 1) { x(']]],
+    ['M-mv-oldend', [105], 'one byte past the entry counts as inside',
+        [[' && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', ' && ck[i] != "?" && p >= cs[i] && p <= ce[i]) { x(']]],
+    ['M-mv-oldunk', [105], 'unknown code counts as named',
+        [[' && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', ' && p >= cs[i] && p < ce[i]) { x(']]],
+    ['M-mv-oldgone', [105], 'an entry that has moved away still counts',
+        [['if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'if (1 && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(']]],
 ];
 const MUTANTS = [...B2, ...NEW];
 assert.equal(B2.length, 61, 'the B2 table holds mutants.py\'s 62 rows minus M-sigwin');
@@ -646,7 +669,7 @@ MUTANTS.forEach(([name, rows, desc], i) => {
     });
 });
 
-test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 102 ok, the FAILED summary', { skip }, async () => {
+test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 104 ok, the FAILED summary', { skip }, async () => {
     assertWired(await wires()[0]);
 });
 test('ic-diff --self-test exit wiring: revert checks (unmutated copy, rc dropped, summary ignoring fails) each fail the assertion', { skip }, async () => {
@@ -687,7 +710,7 @@ const HELP_LINES = [
 // every X reason and every NO-VERDICT reason the plan names (A2, A5 D-c, A9 coder extras), as -h words them
 const HELP_HAS = [
     'unresolved pc (no code-creation holds it: compile cache or user snapshot code?)',
-    'IC pc in optimized code (Maglev / Turbofan, kind <12|13>)', 'IC pc in moved code the log had not announced (code-move from an unknown start)', 'code-move does not parse',
+    'IC pc in optimized code (Maglev / Turbofan, kind <12|13>)', 'IC pc in moved code the log had not announced (code-move from an unknown start)', 'code-move from an unknown start inside code the log has named', 'code-move does not parse',
     'IC line not 11 fields', 'IC line does not parse', 'IC state outside X01P^HNDG', 'code-creation does not parse',
     'code kind outside the allowlist: <type,kind>', 'unknown IC kind <$1>', 'unknown event <$1>',
     'driver exited <rc> in run <k>', 'no IC log (no isolate-0x*-*-run.log written) in run <k>',

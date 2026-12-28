@@ -106,12 +106,14 @@
 #   code when the GC ran) makes its new address unknown code: up to the next start a LATER row gives, else to the end
 #   of the newest new,MemoryChunk row that holds it, else to the end of the address space (an unreadable such row
 #   or one of size 0 drops every chunk known so far). A code-creation at that start names it; an IC pc in it before is X.
+#   Such a code-move is X itself when its old address lies inside code the log has named.
 # X (global: an X line makes every fn of that run NO-VERDICT; the first is named, then `(+<m> more X line(s))`), each
 #   followed by ` at log line <n>`. A hex field (IC pc, code-creation start, code-move from / to) is wider than
 #   `0x` + 13 digits when it has more than 15 bytes (awk sums it in a double, exact to 2^53):
 #   unresolved pc (no code-creation holds it: compile cache or user snapshot code?)
 #   IC pc in optimized code (Maglev / Turbofan, kind <12|13>)
 #   IC pc in moved code the log had not announced (code-move from an unknown start)
+#   code-move from an unknown start inside code the log has named  (that code is gone: whose IC lines were read there?)
 #   code-move does not parse                      (NF not 3, or from / to not 0x-hex or too wide)
 #   IC line not 11 fields                         (a torn or glued line)
 #   IC line does not parse                        (pc not 0x-hex or too wide, line / col not decimal, or a TAB)
@@ -242,6 +244,8 @@ END { for (k in all) if (b[k] + 0 != a[k] + 0) printf "  before=%d after=%d  %s\
 # work). cut(s) runs for every later entry with a size: one that starts exactly at an unknown start names
 # it, one that starts inside its range ends the range there. A KNOWN older entry never shortens the range, and an entry
 # that covers the unknown start from below does not name it: both would only guess, so both stay unknown.
+# When `from` lies inside a live KNOWN entry, that entry is dead (V8 logs nothing when code dies; two objects never share an
+# address), and an IC line read there before the move may have been the moved code's: X.
 # Which entry belongs to fn is decided at its code-source-info row, never from the name alone (V8 writes function names
 # raw, so a name can hold any text). owner() is only the "maybe" test: the name starts with fn + " /" or fn + " file:///".
 # bind() decides: the name must be exactly fn + " " + the url of the script (URL, by script id) + ":<line>:<col>".
@@ -360,6 +364,7 @@ $1 == "code-move" {
   p = hex($2); h = 0
   for (i = n; i >= 1; i--) if (lv[i] && cs[i] == p && ce[i] > p) { h = i; break }
   if (!h || ck[h] == "?") {
+    for (i = n; i >= 1; i--) if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x("code-move from an unknown start inside code the log has named"); next }
     if (h) lv[h] = 0
     p = hex($3); add(p, room(p) - p, "?", "", "", ""); UN[++nu] = n; next
   }
@@ -1154,7 +1159,7 @@ EOF
   # --- MV: a code-move from a start the log has not named (V8 logs such code only after the GC). Raw rows; mw = lines
   # 1-6 (P0, get at A, its code-source-info row), then the row's own. U0 = the unknown `to`, below get's OLDER entry at A;
   # BIG holds U0 and A, SMALL (it ends at ..6400) holds U0 only
-  local U0=0x3bcd762b6000 U4=0x3bcd762b6400 MVX BIG SMALL
+  local U0=0x3bcd762b6000 U4=0x3bcd762b6400 MVX OVX BIG SMALL
   mw() { rw "$P0" "$G" "$I" "$@"; }                                     # ROW... -> records of fn get
   um() { printf 'code-move,0x3bcd762b9990,%s' "$1"; }                   # TO: the start 0x3bcd762b9990 is never named
   pc() { printf 'LoadIC,%s,1,3,12,0,1,0x5,x,,' "$1"; }                  # PC: an IC line there
@@ -1185,6 +1190,13 @@ EOF
   check "MV8 unknown code moved again: its old range is free -> get's record; an IC line at its new address -> X; its new range ends with the new chunk -> get's record above that; moved again after a code-creation of size 0 at its start: still unknown -> X" \
     "$(mw "$BIG" "$o" "$(um $U0)" "$x" "$L")#$(mw "$BIG" "$o" "$(um $U0)" "$x" "$(pc 0x3bcd90001004)")#$(rw "$P0" "$(cc 0x3bcd90003000 "get $U:2:13")" "$(si 0x3bcd90003000 7)" "$BIG" "$o" "$(um $U0)" "$x" "$(pc 0x3bcd90003000)")#$(mw "$SMALL" "$(um $U0)" "code-creation,JS,10,1,$U0,0,other $U:9:1,0x1,~" "$(si $U0 7)" "code-move,$U0,0x3bcd762b6800" "$L")" \
     "$REC#$MVX 11;#$REC#$MVX 12;"
+  OVX='X code-move from an unknown start inside code the log has named at log line'   # get's entry: 0x3bcd762b6930, 8 bytes
+  check "MV9 a code-move from an unknown start inside code the log has named -> X: past get's start, at get's last byte; unknown code moved again, its start inside a LATER entry, or at get's own start (an OLDER entry); inside the log's first entry; inside an entry of another kind" \
+    "$(mw "$SMALL" "$L" "code-move,0x3bcd762b6934,$U0")#$(mw "$SMALL" "$L" "code-move,0x3bcd762b6937,$U0")#$(mw "$SMALL" "$(um $U0)" "$(oc 0x3bcd762b5ffc)" "$(si 0x3bcd762b5ffc 7)" "code-move,$U0,0x3bcd90001000" "$L")#$(mw "$SMALL" "$L" "$(um $A)" "code-move,$A,$U0")#$(mw "$SMALL" "$L" "code-move,0x3bcd762b5004,$U0")#$(mw "$SMALL" "$L" 'code-creation,Builtin,3,1,0x3bcd762b5800,8,Foo' "code-move,0x3bcd762b5804,$U0")" \
+    "$REC$OVX 9;#$REC$OVX 9;#$REC$OVX 11;#$REC$OVX 10;#$REC$OVX 9;#$REC$OVX 10;"
+  check "MV10 no X for a code-move from an unknown start one byte past get's entry, inside unknown code only, or inside the place get has moved away from -> get's record" \
+    "$(mw "$SMALL" "$L" "code-move,0x3bcd762b6938,$U0")#$(mw "$SMALL" "$(um $U0)" 'code-move,0x3bcd762b6010,0x3bcd90001000' "$L")#$(mw "$SMALL" "$L" "code-move,$A,$B" "code-move,0x3bcd762b6934,$U0")" \
+    "$REC#$REC#$REC"
 
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1

@@ -3,6 +3,22 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- ic-diff: a move from an unknown start inside named code is NO-VERDICT again. V8 logs nothing when code dies. When it
+  moves code from an address the log had not named, and that address lies inside code the log has named, that named code
+  is gone, and an IC line read there before the move may have been the moved code's. 1.9.0 counted such a line for the
+  named function (SAME on a hand-made log; 1.8.0 refused every move from an unknown start). The refusal reads `code-move
+  from an unknown start inside code the log has named`. In 14 recorded logs with 17 such moves none has its old address
+  in named code, so none loses its verdict. Root `ic-diff.sh` sha256-8 fc8259c5 -> 79e32c43; `--self-test` 103 -> 105
+  checks. Tier: deterministic. LEDGER #274.
+
+### Tests
+
+- ic-diff: 2 self-test rows (MV9, MV10) and 10 one-line mutants for the old address of a move.
+
 ## [1.9.0] - 2026-12-28
 
 Minor: ir-diff, a new tool (the operations that cost in the TurboFan code of one function, before against after). Three

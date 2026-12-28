@@ -819,8 +819,9 @@ above) and only the ic-diff one has an id.
   inlining-budget-diff (not with `--concurrent`) and shape-diff refuse such names, with the limits `-h` names (#251,
   #253, #258, #259); ic-diff and code-size-diff refuse them too, and names with a comma (code-size-diff: a TAB too)
   (#261); ir-diff reads NO-VERDICT for both kinds of name, in any function the process compiles.
-- `ic-diff` 1.9.0: an IC line logged inside dead code of the asked function counts for it when V8 later moves code out of
-  it that the log had not named: a possible wrong `SAME`, seen only on a hand-made log (#271).
+- `ic-diff`: the line V8 logs for a code move says neither what moved nor how big it is. When V8 moves code the log
+  had not named, and dead code of the asked function starts at the old address or just above it, an IC line read there
+  before the move can count for that function: a possible wrong `SAME`, seen only on hand-made logs (#274).
 - `inlining-budget-diff` names, V8 15.6: the name column of a Maglev INLINE / SKIP line is padded with blanks, so `a `
   (a blank at the end) prints as `a`; with `--fn a` that is NO-VERDICT when another line of the run prints `a ` whole,
   else it reads as `a`. `-h` lists the other names that cannot be told apart.

@@ -1516,6 +1516,21 @@ named; a follow-up after 1.9.0. NOT DONE: shape-diff has the same refusal (src/s
 (self-test rows MV1-MV8, mutants, the cut log); the counts are REPORTED (14 logs and 20 live runs, one darwin-arm64
 host, 2026-12-27). Evidence (local, untracked): `.handoff/w1227/icd-move/`.
 
+**#274 ic-diff: a move from an unknown start inside named code is refused (FIX, verdict-affecting; Q-ICM-OLDPLACE (a),
+maintainer; closes #271 (j)).** (a) Mechanism: #271 looks only at the NEW address of such a move. When the OLD address
+lies inside a live known entry, that entry is dead (V8 logs nothing when code dies, and two objects never share an
+address), and an IC line read there before the move may have been the moved code's. It was counted for the known
+function: SAME on a hand-made log, refused by 1.8.0. (b) Rule: X, `code-move from an unknown start inside code the log
+has named`, for every live known entry that holds the old address, older or newer than unknown code at that start. For
+an OLDER entry this is stricter than needed (the unknown code was moved onto it, so the entry was dead before); taken
+literally from the ruling, it fails closed and costs a run only when unknown code moves twice. (c) Cost: 0 of the 17
+moves in 14 recorded logs; all 21 recorded and cut logs read as before. (d) LIMIT left: a dead entry that starts just
+ABOVE the old address is not seen, because the code-move line has no size (a later code-creation at the new address
+gives it, in 17 of 17 recorded moves; ic-diff does not use it). A dead entry that starts exactly AT the old address is
+read as that entry moving, as in 1.8.0. Each gives a wrong SAME on a hand-made log. Tier: DETERMINISTIC (self-test rows
+MV9 and MV10, 10 mutants); the counts are REPORTED (one darwin-arm64 host, 2026-12-27). Evidence (local, untracked):
+`.handoff/w1227/icd-move/evidence/oldplace/`.
+
 ## C. CI / platform lessons
 
 **#38 History pins reachable only via the local reflog (burst 35).** Review of `ci.yml` found 4 of 5 history-test
