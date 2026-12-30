@@ -60,6 +60,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New `test/ablate-live.test.mjs` (16 tests): live `--ablate` rows of allocation-diff and deopt-diff on the running
   node, 61 node starts. On linux-x64 all ten rows read as expected on seven node versions (22, 24, 26; 20 calls per row
   and version, run 52394008475). LEDGER #277.
+- allocation-diff: `--self-test` 112 -> 121 checks, for a `--d8` option that is not finished: it checks the d8 binary and
+  then always ends in NO-VERDICT. `test/allocation-diff.test.mjs` 399 -> 402 tests: without `--d8`, 34 fake-node cases
+  give the output of 1.8.0, byte for byte, except that `--d` and `--d8x` now get a did-you-mean hint. New
+  `test/allocation-diff-d8.test.mjs` (74): 36 mutants of the new checks. Both files judge a mutant with the same code,
+  `test/allocation-diff-kill.mjs`. Root `allocation-diff.sh` sha256-8 b56ed024 -> 4af7a213.
 
 ## [1.9.0] - 2026-12-28
 

@@ -2887,6 +2887,34 @@ of research-capture-l3.yml at e553958, ubuntu-latest, seven node versions (22.23
 26.13.1, 26.15.0), 20 calls per row and version (AA-3 is read from those of MF-D1): ten of ten rows read as expected, no
 lost GC line. `.handoff/w1227/dda-gates/u3/VERDICT-u3.md`.
 
+**#278 allocation-diff: two GC line counts of a live v22 run are not stable, so a live golden cannot pin them (mechanism
+OPEN; not a tool defect).** On v22.23.5 the same command on the same root printed "GC line(s) before the fence / after
+end" as 20 / 7 in one run and 19 / 6 in the next. CONFIRMED: the old root b56ed024 shows the same variance, and argv,
+env, cwd and open files of the node child are identical on the old and the new root; so a change of the tool does not
+cause it. The verdict was the same in every run. Why one GC less falls outside the window in some runs is not recorded:
+OPEN. On linux-x64 (run 52394008475) the two counts also moved between identical calls on v22.24.0 (MF-A1), v26.8.2 and
+v26.13.1 (AA-1); on v24.22.3 (MF-A3) the count after end of the ablated leg followed the length of the driver path, 8 at
+36 characters and 7 at 120, 10 of 10 each (base leg: 7 at both). Rule: compare a live golden by verdict and exit code;
+before blaming a diff for a changed count, repeat the capture on the OLD root. Tier: REPORTED. Evidence:
+.handoff/w1227/d8-g1/reviews/REVIEW-g1a-b1.md (point 4) and evidence/rev-g1a-b1/.
+
+**#279 test/allocation-diff.test.mjs: one selected mutant row starts the whole mutant pool (OPEN limit; worked
+around).** kills() launches every mutant when any "MUST FAIL", Y6 or Y7 row is selected (the "revert check" row of one
+mutant starts only the unmutated copy). A name filter therefore does not make such a run short: three runs with caps of
+110, 130 and 95 s ended rc 142 with no verdict. Work-around used here: a scratch clone of the test file whose kills()
+launches only a named set, with the diff to the real file kept as evidence and one emptied mutant as the control. Since
+G1a the 36 --d8 mutants are in test/allocation-diff-d8.test.mjs, where a selected row starts its own mutant and the next
+two, never the whole pool; the old file still has the limit. A cap that ends a run is no verdict: the pool stays "not
+run", never "green". Tier: REPORTED (run logs). Evidence: .handoff/w1227/d8-g1/evidence/g1a-b2/clone.diff and
+ctl-empty.tap, evidence/p22/hold4.out and hold5.out.
+
+**#280 a mutant's reason text proven on bash 3.2 only would have been red on every ubuntu job (caught in review, before
+landing).** MD8-IDNUL replaced `tr '\000' '?'` with `cat`, so a NUL byte reached a command substitution. bash 5 then
+prints "warning: command substitution: ignored null byte in input" on stderr; bash 3.2 prints nothing. The row was red
+as declared, but the reason regex did not match. Rule: a mutant table is proven on both bashes, not only the tool. Tier:
+DETERMINISTIC for the table (its file runs in CI on macOS and ubuntu). Evidence:
+.handoff/w1227/d8-g1/evidence/rev-g1a-b2/{real-b5.tap,idnul-bash5.out}.
+
 ---
 
 ## E. Process lessons

@@ -9,41 +9,25 @@
 // root script; it must exit 1 with the FAILED summary and FAIL every designed row (found by label prefix, so a mutant
 // that breaks only some other row is not a kill). Each revert row reruns the kill assertion on the UNMUTATED copy and
 // requires it to throw. Every mutant self-test runs with TMPDIR = its own private dir, removed afterwards.
+// The copy / run / judge code, ROW (the row labels) and C (the row count) are in allocation-diff-kill.mjs, shared with
+// allocation-diff-d8.test.mjs, which holds the --d8 mutants (rows D8_FROM..C) in a pool of its own.
 // MD-33 (PLAN A15 / A16): an unreadable --out DIR/raw (0300 / 0000 / 0600, a symlink to a 0300 dir) is refused before any
 // spawn; the B2h mutant (that guard line removed from the root script) must turn the 0300 row red.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync, spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync, rmSync, readdirSync, existsSync, symlinkSync, openSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, relative, basename } from 'node:path';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { probeAwk, buildNulCutAwk, nulTmpDir } from './nul-awk.mjs';
-import { capSync, armCap, noTimeout } from './spawn-cap.mjs';
+import { capSync, noTimeout } from './spawn-cap.mjs';
+import { SCRIPT, C, D8_FROM, skip, ENV, SRC, ROW, count, okLines, variant, runSelfTest, selfTestsAtOnce, launch, lazy, assertGreen,
+    assertClean, judgeKill, judgeRevert } from './allocation-diff-kill.mjs';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'allocation-diff.sh');
-const C = 112;  // 112 since l3-g1 added checks 107-112 AB1-AB6 (--ablate, PLAN-l3-v3 G1; src 0e42d4bf / root 404f2728). 106
-                // since s1-delta rung 2 added checks 91-106 S1-1..S1-16 (PLAN-s1-delta TASK 4; src 77ce6ca1 / root
-                // 1ed70f8d). 90 since b123 added checks 86-90 IL1-IL5 (Q-B123-GCSET). Self-test ok lines at b100 GA-B1a (src 54d474c1 / root 4831c3ac, sha256; 76 at B2a 00ab0dac / 8e795263,
-                // 78 since G5 B1 added checks 77 / 78, 79 since b43 G-ENV added check 79 Q-ENV, 83 since b63 g3 B1 added
-                // checks 80-83 R6 / PRETEN / R26 / R8, 85 since b100 GA-B1a added checks 84 / 85 Q-ADZ-NC); a new check
-                // moves this literal
-const PAR = 6;  // mutant self-tests in flight at once
-const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
+const PAR = 6;  // mutant self-tests in flight at once (allocation-diff-d8.test.mjs, which may run beside this file, adds its own 3)
+selfTestsAtOnce(PAR);
 const ROOTUSER = typeof process.getuid === 'function' && process.getuid() === 0;
-// the host environment never reaches the script (NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
-// NODE_REDIRECT_WARNINGS would reach a node -- the fake node exits 7, so a mutant that drops a strip would be killed by
-// the host leak, not by its row: `node --test --experimental-test-coverage` sets NODE_V8_COVERAGE; NODE would pick
-// another node; editor vars are git's; BASH_ENV / ENV would be sourced by every bash the script starts; CDPATH makes
-// `cd` print; SHELLOPTS / BASHOPTS / POSIXLY_CORRECT change every bash's options; BASH_FUNC_* are exported functions)
-const ENV = { ...process.env };
-for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS', 'NODE', 'GIT_EDITOR',
-    'EDITOR', 'VISUAL', 'BASH_ENV', 'ENV', 'TMPDIR', 'CDPATH', 'SHELLOPTS', 'BASHOPTS', 'POSIXLY_CORRECT']) delete ENV[k];
-for (const k of Object.keys(ENV)) if (k.startsWith('BASH_FUNC_')) delete ENV[k];
-// node's child_process re-adds NODE_V8_COVERAGE to a spawn env that lacks the KEY (coverage always propagates), so
-// the delete alone is undone at every spawn; an own key holding undefined is never passed on: the child sees none
-ENV.NODE_V8_COVERAGE = undefined;
 // b37 ruling "NUL mutants": gawk / mawk (Linux) keep a NUL inside a record, so the tr '\000' '?' defense is unobservable
 // there and M10 survives. NUL_MUTANTS (and their revert checks) run with the BSD-NUL shim first on PATH when the probe
 // says the host awk is NUL-clean; on a truncating host (macOS) they run as before. The shim is built on every host: the
@@ -54,8 +38,6 @@ const NUL = skip ? null : probeAwk(ENV);
 const NULDIR = skip ? null : nulTmpDir('ad-nul-');
 const NULSHIM = skip ? null : buildNulCutAwk(NULDIR, ENV);
 const nulFor = (name) => (NUL && NUL.nulClean && NUL_MUTANTS.has(name) ? NULSHIM.dir : null);
-const SRC = readFileSync(SCRIPT, 'utf8');
-function count(src, from) { return src.split(from).length - 1; }
 // the MD-33 guard (B2h; root 8e795263 :845 / src 00ab0dac :775), one whole line: the B2h mutant deletes exactly it
 const RAWGUARD = '  [[ ! -e "$OUT/raw" || ( -r "$OUT/raw" && -x "$OUT/raw" ) ]] || die "--out: $OUT/raw is not readable"\n';
 // MD-50 / MD-56 (PLAN-md46 G5): the --version probe line, the v8fl_check call right after it, and the first disk write
@@ -79,229 +61,16 @@ const M_PRETEN_PIN = [[PRETEN_PIN, PRETEN_PIN.replace(' --no-allocation-site-pre
 const M_R8 = [[R8_Y, "ycount() { printf '%s\\n' \"$1\" | grep -c '^Y ' || true; }\n"]];
 const M_WORKER = [[WORKER_LINE, '']];
 
-// The C self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
-const ROW = [null,
-    /*  1 */ "A1' records: 2",
-    /*  2 */ 'A1 records: every',
-    /*  3 */ 'A1 / A3',
-    /*  4 */ 'A3 records: Scavenge',
-    /*  5 */ "A3 / A1'",
-    /*  6 */ 'A1 M2 records:',
-    /*  7 */ "A1'' records: N1",
-    /*  8 */ "A1'' records: N5",
-    /*  9 */ "A1'' records: U1",
-    /* 10 */ 'A3 records: x',
-    /* 11 */ "A3' records: gcn",
-    /* 12 */ "A3' records: no",
-    /* 13 */ 'A13 records: a',
-    /* 14 */ "A5' records: 5,000",
-    /* 15 */ 'A14 gcn_cjs() is',
-    /* 16 */ 'A2 e2e: diff',
-    /* 17 */ "A2 / A2'",
-    /* 18 */ "A2' e2e: --zero",
-    /* 19 */ 'A2 M9 e2e:',
-    /* 20 */ "A3' e2e: markers",
-    /* 21 */ "A3' M14 e2e:",
-    /* 22 */ 'A3 M8 e2e:',
-    /* 23 */ 'A3 e2e: a Mark-Compact',
-    /* 24 */ 'A3 e2e: driver',
-    /* 25 */ 'A3 M10 e2e:',
-    /* 26 */ 'A3 e2e: an',
-    /* 27 */ "A3' e2e: gcn",
-    /* 28 */ "A3' M17 e2e:",
-    /* 29 */ 'A9 M20 e2e:',
-    /* 30 */ 'A12(d) e2e: 667',
-    /* 31 */ 'A3 e2e: a driver',
-    /* 32 */ 'e2e: --zero --out',
-    /* 33 */ 'A14(e) e2e: spawn',
-    /* 34 */ 'A14(e) e2e: a',
-    /* 35 */ 'e2e: NODE_OPTIONS set',
-    /* 36 */ 'e2e: a failing',
-    /* 37 */ 'A10 MD-31 e2e:',
-    /* 38 */ "A1'' e2e: N1-N7",
-    /* 39 */ 'A13 e2e: in',
-    /* 40 */ 'A13 e2e: tee',
-    /* 41 */ 'A13 e2e: a CR',
-    /* 42 */ 'A13 e2e: the record',
-    /* 43 */ 'A6 e2e: G',
-    /* 44 */ 'A6 e2e: count 7',
-    /* 45 */ 'A6 e2e: count 5',
-    /* 46 */ 'A6 e2e: fd',
-    /* 47 */ 'A14(b) e2e: 26',   // s1-delta rung 1: 16 HEAD bodies in the 2-field form + 10 new (was 'A14(b) e2e: 16')
-    /* 48 */ 'e2e: a count',
-    /* 49 */ 'A13 e2e: a torn',
-    /* 50 */ 'A13 e2e: a driver-written',
-    /* 51 */ 'A6 judge order e2e: X',
-    /* 52 */ 'A6 judge order e2e: Mark-Compact',
-    /* 53 */ 'A6 e2e: R=3',
-    /* 54 */ 'e2e: fd 3',
-    /* 55 */ 'A13 e2e: the temp',
-    /* 56 */ 'A14(a) e2e: --out',
-    /* 57 */ 'e2e: --out ../od1',
-    /* 58 */ 'A13 e2e relative',
-    /* 59 */ '-h: exit 2,',
-    /* 60 */ 'refused before any spawn: --zero',
-    /* 61 */ 'refused before any spawn: diff',
-    /* 62 */ 'refused before any spawn: --runs 1',
-    /* 63 */ 'refused before any spawn: --runs 21',
-    /* 64 */ 'refused before any spawn: --v8-flags --trace_gc_verbose',
-    /* 65 */ 'refused before any spawn: --v8-flags --max-semi-space-size=4',
-    /* 66 */ 'refused before any spawn: --v8-flags --predictable-gc-schedule',
-    /* 67 */ 'refused before any spawn: --v8-flags --predictable_gc_schedule',
-    /* 68 */ 'refused before any spawn: a non-flag',
-    /* 69 */ 'refused before any spawn: unknown',
-    /* 70 */ 'refused before any spawn: a newline',
-    /* 71 */ 'A14(d) refused before',
-    /* 72 */ 'A5 retention: 3',
-    /* 73 */ 'MD-33 refused before',
-    /* 74 */ 'MD-39 refused before',
-    /* 75 */ 'MD-42 refused before',
-    /* 76 */ 'MD-44 refused before',
-    /* 77 */ 'MD-50 refused after',
-    /* 78 */ 'MD-50 accepted:',
-    /* 79 */ 'Q-ENV e2e:',
-    /* 80 */ 'R6 refused before',
-    /* 81 */ 'PRETEN refused before',
-    /* 82 */ 'R26 refused before',
-    /* 83 */ 'R8 e2e:',
-    /* 84 */ 'Q-ADZ-NC NONZERO e2e:',
-    /* 85 */ 'Q-ADZ-NC null control e2e:',
-    /* 86 */ 'IL1 records:',
-    /* 87 */ 'IL2 records:',
-    /* 88 */ 'IL3 records:',
-    /* 89 */ 'IL4 records:',
-    /* 90 */ 'IL5 records:',
-    // s1-delta rung 2 (PLAN-s1-delta TASK 4, ASSERTIONS A1-A3): S1-1..S1-16 ('S1-1 ' alone would also prefix S1-10..16)
-    /* 91 */ 'S1-1 records',
-    /* 92 */ 'S1-2 records',
-    /* 93 */ 'S1-3 A1',
-    /* 94 */ 'S1-4 A1',
-    /* 95 */ 'S1-5 A2',
-    /* 96 */ 'S1-6 A2',
-    /* 97 */ 'S1-7 A2',
-    /* 98 */ 'S1-8 A2',
-    /* 99 */ 'S1-9 A2',
-    /* 100 */ 'S1-10 A3',
-    /* 101 */ 'S1-11 A3',
-    /* 102 */ 'S1-12 A3',
-    /* 103 */ 'S1-13 D4',
-    /* 104 */ 'S1-14 e2e',
-    /* 105 */ 'S1-15 e2e',
-    /* 106 */ 'S1-16 e2e',
-    // l3-g1 (PLAN-l3-v3 Part B G1, ADDENDA A8-A11): --ablate
-    /* 107 */ 'AB1 DIFF',
-    /* 108 */ 'AB2 SAME',
-    /* 109 */ 'AB3 NO-VERDICT',
-    /* 110 */ 'AB4 --ablate',
-    /* 111 */ 'AB5 --ablate',
-    /* 112 */ 'AB6 --ablate',
-];
 // b123 Q-B123-GCSET (a): the GC_AWK ` (interleaved)` drop line (the M-il-* / IL_TEETH anchor)
 const IL_LINE = '  if (k == k0) { kb = k; if (sub(/ \\(interleaved\\)$/, "", kb) && (kb == "Scavenge" || kb == "Minor Mark-Sweep")) k = kb }\n';
 
-function okLines(out) { return out.split('\n').filter((l) => l.startsWith('ok ')); }
 function rowLines(out) { return out.split('\n').filter((l) => l.startsWith('ok ') || l.startsWith('FAIL ')); }
-
-// A copy of the script in DIR, with exact-once edits (each anchor must match exactly once, else the row is invalid).
-function variant(dir, name, edits) {
-    let src = SRC;
-    for (const [from, to] of edits) {
-        const n = count(src, from);
-        assert.equal(n, 1, `mutant ${name}: anchor must match exactly once, matched ${n}`);
-        src = src.replace(from, () => to);
-    }
-    const p = join(dir, `${name.replace(/[^A-Za-z0-9]/g, '_')}.sh`);
-    writeFileSync(p, src);
-    chmodSync(p, 0o755);
-    return p;
-}
-
-// --- the self-test runner: async, PAR at a time; TMPDIR = a private empty dir whose entries are returned as `left` ---
-let active = 0;
-const waiting = [];
-function gate() { return new Promise((res) => { const go = () => { active++; res(); }; if (active < PAR) go(); else waiting.push(go); }); }
-function release() { active--; const w = waiting.shift(); if (w) w(); }
-function runSelfTest(path, tmp, extra = {}) {
-    return new Promise((res) => {
-        const c = spawn('bash', [path, '--self-test'], { env: { ...ENV, TMPDIR: tmp, ...extra } });
-        let out = ''; let err = '';
-        // SIGTERM, not SIGKILL: the self-test's EXIT trap then removes its own mktemp dir
-        const h = armCap(c, 630000, 'SIGTERM');
-        c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
-        // a spawn error (ENOENT, EAGAIN, ...) is kept, not thrown: 'close' still fires, h.clear() runs and the caller's
-        // noTimeout reports "<what> spawn error <code>" by name (deopt-diff-boundary.test.mjs's selfTestRun idiom)
-        let se = null;
-        c.on('error', (e) => { se = e; });
-        c.on('close', (status, signal) => {
-            h.clear();
-            res({ status, signal, stdout: out, stderr: err, left: readdirSync(tmp), timedOut: h.timedOut, cap: h.cap, error: se, what: `allocation-diff --self-test (${basename(path)})` });
-        });
-    });
-}
-// the temp dir is made inside the gate, so an interrupted run leaves at most PAR dirs. edits = null: the script itself.
-// shim = true: a PATH-first logging mktemp (every path it creates, one per line, in dir/mk.paths); every logged path that
-// still exists after the run is removed (exactly those: no other /tmp entry is read or touched) and the ones outside dir
-// are returned as `leaked`, all logged paths as `logged`.
-function realMktemp() {
-    const real = spawnSync('bash', ['-c', 'command -v mktemp'], { encoding: 'utf8', env: ENV }).stdout.trim();
-    assert.ok(real.startsWith('/') && !real.includes("'"), `mktemp not found: "${real}"`);
-    return real;
-}
-function launch(name, edits, shim = false, nulDir = null) {
-    return (async () => {
-        await gate();
-        const dir = mkdtempSync(join(tmpdir(), 'ad-m-'));
-        let failed = false;
-        try {
-            const tmp = join(dir, 'tmp'); mkdirSync(tmp);
-            const p = edits ? variant(dir, name, edits) : SCRIPT;
-            let extra = nulDir ? { PATH: nulDir + ':' + ENV.PATH } : {}; let pl = null;
-            if (shim) {
-                assert.ok(!dir.includes("'"), dir);
-                const sd = join(dir, 'shim'); mkdirSync(sd); pl = join(dir, 'mk.paths'); writeFileSync(pl, '');
-                writeFileSync(join(sd, 'mktemp'), ['#!/bin/bash', `o=$('${realMktemp()}' "$@") || exit $?`,
-                    `printf '%s\\n' "$o" >>'${pl}'`, `printf '%s\\n' "$o"`, ''].join('\n'));
-                chmodSync(join(sd, 'mktemp'), 0o755);
-                extra = { PATH: sd + ':' + (extra.PATH || ENV.PATH) };
-            }
-            const r = await runSelfTest(p, tmp, extra);
-            r.dir = dir;
-            // a run its cap killed (or a spawn error) rejects BY NAME here, before any caller reads its status: in a
-            // finally, so a throw from the shim cleanup cannot replace the named error (it surfaces only when noTimeout passes)
-            try {
-                if (pl) {
-                    r.logged = readFileSync(pl, 'utf8').split('\n').filter(Boolean);
-                    r.leaked = r.logged.filter((q) => existsSync(q) && relative(dir, q).startsWith('..'));
-                    for (const q of r.logged) if (q.startsWith('/')) rmSync(q, { recursive: true, force: true });
-                }
-            } finally { noTimeout(r); }
-            return r;
-        } catch (e) { failed = true; throw e; } finally {
-            // the dir removal never masks the body's error (named or not); it throws only after a clean body.
-            // release() runs either way, so a failed removal cannot leak a PAR slot and stall the queued launches
-            try { rmSync(dir, { recursive: true, force: true }); } catch (e) { if (!failed) throw e; } finally { release(); }
-        }
-    })();
-}
-function lazy(f) { let p = null; return () => { if (!p) { p = f(); p.catch(() => {}); } return p; }; }
 
 // --- row 1: the in-repo script; row 2: an unmodified copy outside the repo (os.tmpdir), the mutants' baseline ---
 const root = lazy(() => launch('root', null));
 const base = lazy(() => launch('baseline', [['#!/usr/bin/env bash\n', '#!/usr/bin/env bash\n']]));
 // the unmutated copy under the NUL shim: the control row, and the revert baseline of NUL_MUTANTS on a NUL-clean host
 const nbase = lazy(() => launch('baseline-nul', [['#!/usr/bin/env bash\n', '#!/usr/bin/env bash\n']], false, NULSHIM.dir));
-function assertGreen(r) {
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    const m = /^self-test: (\d+) check\(s\) ok$/m.exec(r.stdout);
-    assert.ok(m, `no "self-test: <n> check(s) ok" line\n${r.stdout}`);
-    assert.equal(Number(m[1]), C, `the self-test counted ${m[1]} checks, want exactly ${C}`);
-    assert.doesNotMatch(r.stdout, /^FAIL /m);
-    assert.equal(okLines(r.stdout).length, C);
-    assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('self-test: ')).length, 1);
-    assert.equal(r.stderr, '');
-}
-// Y7: the self-test's own mktemp dir (TMPDIR/allocation-diff-st.XXXXXX) is gone after it exits
-function assertClean(r) { assert.deepEqual(r.left, [], `left in TMPDIR: ${r.left.join(' ')}`); }
 
 test(`allocation-diff --self-test: exactly ${C} checks (the parsed summary count and the ok lines), 0 FAIL, exit 0`, { skip }, async () => {
     assertGreen(await root());
@@ -787,6 +556,7 @@ const ABM = [
         [['{ print "%" p " "', '{ print p " "']],
         [111, /lists no default for --max-inlined/m]],
 ];
+// the --d8 mutants (rows D8_FROM..C) have their own file and pool: test/allocation-diff-d8.test.mjs
 const MUTANTS = [...B2, ...NEW, ...S1M, ...ABM];
 for (const m of ABM) EXACT.add(m[0]);
 const NONROOT = new Set(['B2h']);
@@ -796,21 +566,6 @@ const NONROOT = new Set(['B2h']);
 // self-test of this file has settled, under the PATH-first logging mktemp shim (launch shim = true): exactly the paths
 // its mktemp calls created are removed, never another run's /tmp entry (B3 review r1 nit: the cross-run race).
 const EXCL = new Set(['R8']);
-
-// what row N printed instead of its expectation: the text between `FAIL <label>: ` and its `  want: ` line ('' = row not red)
-function gotOf(r, n) {
-    const m = r.stdout.split(/^(?=(?:ok|FAIL) )/m).find((b) => b.startsWith('FAIL ' + ROW[n]));
-    return m ? m.split('\n  want: ')[0] : '';
-}
-// red = exit 1, the FAILED summary, every designed row among the FAIL lines (by label prefix)
-function assertKilled(name, r, rows) {
-    assert.equal(r.status, 1, `mutant ${name} survived: ${r.stdout}${r.stderr}`);
-    assert.match(r.stdout, /^self-test: \d+ check\(s\) FAILED$/m);
-    const fl = r.stdout.split('\n').filter((l) => l.startsWith('FAIL '));
-    for (const n of rows) {
-        assert.ok(fl.some((l) => l.startsWith('FAIL ' + ROW[n])), `mutant ${name}: expected row ${n} "${ROW[n]}" to FAIL\n${fl.join('\n')}`);
-    }
-}
 
 // --- exit wiring (Y6, B2 review): a self-test whose row FAILs must exit non-zero. EW1 flips ONE canned expectation (row
 // 59's -h grep count 1 -> 9); EWa (Y6: the self-test's return code dropped) and EWb (the summary ignoring fails) break
@@ -860,7 +615,7 @@ function kills() {
 function wires() { kills(); return WIRES; }
 function y7r() { kills(); return Y7R; }
 
-test('allocation-diff mutant table: B2 holds mutants.py\'s 72 rows, ids unique, M1-M20 present, every self-test row designed by >= 1 mutant', () => {
+test(`allocation-diff mutant table: B2 holds mutants.py's 72 rows, ids unique, M1-M20 present, every self-test row 1-${D8_FROM - 1} designed by >= 1 mutant`, () => {
     assert.equal(B2.length, 72);
     assert.equal(new Set(MUTANTS.map((m) => m[0])).size, MUTANTS.length, 'mutant ids are unique');
     for (let i = 1; i <= 20; i++) assert.ok(MUTANTS.some((m) => m[0] === `M${i}`), `M${i} is in the table`);
@@ -870,7 +625,7 @@ test('allocation-diff mutant table: B2 holds mutants.py\'s 72 rows, ids unique, 
         for (const n of rows) { assert.ok(Number.isInteger(n) && n >= 1 && n <= C, `${name}: row ${n}`); designed.add(n); }
     }
     for (const [name, rows, , , why] of ABM) assert.ok(EXACT.has(name) && rows.includes(why[0]), `${name}: exact rows and a reason`);
-    for (let n = 1; n <= C; n++) assert.ok(designed.has(n), `row ${n} "${ROW[n]}" is no mutant's designed row`);
+    for (let n = 1; n < D8_FROM; n++) assert.ok(designed.has(n), `row ${n} "${ROW[n]}" is no mutant's designed row`);
 });
 
 MUTANTS.forEach(([name, rows, desc, , why], i) => {
@@ -878,17 +633,11 @@ MUTANTS.forEach(([name, rows, desc, , why], i) => {
     test(`allocation-diff --self-test MUST FAIL on mutant ${name} (${desc}) at row(s) ${rows.join(',')}`, { skip: sk }, async (t) => {
         const r = await kills()[i];
         if (r.logged) t.diagnostic(`${name}: removed the ${r.logged.length} logged mktemp path(s), ${r.leaked.length} left outside its dir: ${r.leaked.join(' ')}`);
-        assertKilled(name, r, rows);
-        if (EXACT.has(name)) {
-            const fl = r.stdout.split('\n').filter((l) => l.startsWith('FAIL '));
-            assert.equal(fl.length, rows.length, `mutant ${name}: red on rows other than ${rows.join(',')}\n${fl.join('\n')}`);
-            assertClean(r);   // PLAN-GA ASSERTION 4: the mutant's self-test temp dir is gone too
-        }
-        if (why) assert.match(gotOf(r, why[0]), why[1], `mutant ${name}: row ${why[0]} is red for another reason`);
+        judgeKill(name, r, rows, EXACT.has(name), why);
     });
     test(`allocation-diff mutant ${name}: revert check (the unmutated copy fails the same kill assertion)`, { skip }, async () => {
         const r = await (nulFor(name) ? nbase() : base());   // a NUL mutant under the shim reverts against the shimmed copy
-        assert.throws(() => assertKilled(name, r, rows), assert.AssertionError, `mutant ${name}: the kill assertion passes with no mutation`);
+        judgeRevert(name, r, rows);
     });
 });
 
@@ -2478,6 +2227,126 @@ test('allocation-diff Q-ADZ-NC precedence: revert check (M-orderO, the --zero cl
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+// --- d8-g1 G1a (PLAN-l11-g1a-v2 ASSERTION 2): without --d8 the tool is the 1.8.0 one. The 1.8.0 root (`git show 8ae775b:`, sha256/8
+// 404f2728) and the live root run the same fake-node vectors in one rig: exit, stdout, stderr, the argv of every node start,
+// the --out tree and what is left in TMPDIR are equal. Only the did-you-mean hint of --d / --d8x and the -h pairs that
+// ZN_HELP lists since 1.8.0 differ, each by exactly the listed text. ORACLE: [exit, verdict] of a cell is the documented
+// contract (-h), checked on the 1.8.0 root first. History pin: skipped when unreachable, FAILS under CI_STRICT.
+const P180_SHA = '8ae775b';
+const P180_SHA8 = '404f2728';
+const p180Have = skip ? 'POSIX hosts only' : (capSync('git', ['cat-file', '-e', `${P180_SHA}^{commit}`], { cwd: PKG, env: GITENV }, 30000, 'git cat-file 1.8.0').status === 0 ? true : `commit ${P180_SHA} not available (shallow clone?)`);
+const P180_SKIP = skip || (p180Have === true || CI_STRICT ? false : p180Have);
+function p180OldRoot(dir) {
+    if (p180Have !== true) assert.fail(`${p180Have} (CI=true: a history row fails, never skips)`);
+    const g = capSync('git', ['show', `${P180_SHA}:allocation-diff.sh`], { cwd: PKG, env: GITENV, encoding: 'buffer' }, 30000, 'git show allocation-diff.sh 1.8.0');
+    assert.equal(g.status, 0, `git show ${P180_SHA}:allocation-diff.sh failed (CI_STRICT: an unreachable pin is a failure)`);
+    assert.equal(createHash('sha256').update(g.stdout).digest('hex').slice(0, 8), P180_SHA8);
+    const p = join(dir, 'v180-allocation-diff.sh'); writeFileSync(p, g.stdout); chmodSync(p, 0o755);
+    return p;
+}
+// znRig + --ablate drivers (base = the odd runs) + a node in front of its fake: it logs its argv, answers --v8-options itself
+// (an --max-inlined-bytecode-size=N given with it shows as the default) and hands every other call to the fake
+const P180_MI = '--max-inlined-bytecode-size';
+const P180_W = (n) => znWin(znRep(ZN_LS, n));
+function withP180(fn) {
+    return withZn((g) => {
+        const bash = process.env.BASH && process.env.BASH.startsWith('/') ? process.env.BASH : '/bin/bash';
+        const log = join(g.d, 'argv.log'); const out = join(g.d, 'out');
+        const node = join(g.d, 'lg', 'node'); const eq = join(g.d, 'a=b', 'node');
+        const text = [`#!${bash}`, `printf '%s\\n' "$*" >>'${log}'`,
+            `case "$*" in *--v8-options) ;; *) exec '${join(g.d, 'fk', 'node')}' "$@" ;; esac`,
+            `n=460; for a in "$@"; do case "$a" in ${P180_MI}=*) n=\${a#*=} ;; esac; done`,
+            `printf '%s\\n' ${ZN_V8O.map((l) => `'${l}'`).join(' ')} '  --minor-ms (perform young generation mark sweep GCs)' '        type: bool  default: --no-minor-ms' \\`,
+            `  '  ${P180_MI} (maximum size of bytecode for a single inlining)' "        type: int  default: ${P180_MI}=$n"`, ''].join('\n');
+        for (const p of [node, eq]) { mkdirSync(dirname(p)); writeFileSync(p, text); chmodSync(p, 0o755); }
+        const tree = (p) => (existsSync(p) ? readdirSync(p, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))
+            .flatMap((e) => (e.isDirectory() ? [e.name + '/', ...tree(join(p, e.name))] : [e.name, readFileSync(join(p, e.name), 'latin1')])) : ['<none>']);
+        const word = { OUT: out, NODE: node, EQ: eq };
+        const run = (script, { args, env, own }) => {
+            rmSync(out, { recursive: true, force: true }); writeFileSync(log, '');
+            const a = args.map((x) => g.drv[x] || word[x] || x);
+            const e = env ? { NODE: word[env] || env } : {};
+            const r = g.run(script, env || own ? a : ['--node', node, ...a], e);
+            return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: r.out, tree: tree(out), left: readdirSync(join(g.d, 'tmp')),
+                spawns: readFileSync(log, 'utf8').replace(/allocation-diff\.[A-Za-z0-9]{6}\//g, '<T>/') };
+        };
+        return fn(run);
+    }, [['abzn', ZN_Z0, { 2: P180_W(3), 4: P180_W(3) }], ['abss', P180_W(3), { 2: P180_W(4), 4: P180_W(5) }], ['abfa', P180_W(3), { 2: ZN_Z0 }]]);
+}
+// id, exit, verdict, args; env = the value of NODE and no --node; own = no --node given by the rig
+const p180 = (id, rc, v, args, o = {}) => ({ id, rc, v, args, ...o });
+const P180_Z = ['--runs', '2', '--zero', 'z0'];
+const P180_CELLS = [
+    p180('diff-same', 0, 'SAME', ['--runs', '3', 'y3', 'y3b']), p180('diff-diff', 1, 'DIFF', ['--runs', '3', 'y3', 'y5']),
+    p180('diff-null-control', 2, 'NO-VERDICT', ['--runs', '3', 'y3', 'nc']), p180('diff-out', 1, 'DIFF', ['--runs', '2', '--out', 'OUT', 'y3', 'y5']),
+    p180('zero-zero', 0, 'ZERO', P180_Z), p180('zero-default-runs', 0, 'ZERO', ['--zero', 'z0']),
+    p180('zero-nonzero', 1, 'NONZERO', ['--runs', '3', '--zero', 'z311']), p180('zero-null-control', 2, 'NO-VERDICT', ['--runs', '3', '--zero', 'z001']),
+    p180('zero-old-gc', 2, 'NO-VERDICT', ['--runs', '2', '--zero', 'mc']), p180('zero-lost', 2, 'NO-VERDICT', ['--runs', '2', '--zero', 'glost']),
+    p180('zero-out', 0, 'ZERO', ['--out', 'OUT', ...P180_Z]),
+    p180('v8-accepted', 0, 'ZERO', ['--v8-flags', `--expose-gc ${P180_MI}=0`, ...P180_Z]), p180('v8-minor-ms', 0, 'ZERO', ['--v8-flags', '--minor-ms', ...P180_Z]),
+    p180('v8-unlisted', 2, 'NO-VERDICT', ['--v8-flags', '--dump-counters', ...P180_Z]), p180('v8-own', 2, 'NO-VERDICT', ['--v8-flags', '--trace_gc', ...P180_Z]),
+    p180('v8-cr', 2, 'NO-VERDICT', ['--v8-flags', '--expose-gc\r', ...P180_Z]),
+    p180('ablate-diff', 1, 'DIFF', ['--runs', '2', '--ablate', `${P180_MI}=0`, 'abzn']), p180('ablate-same', 0, 'SAME', ['--runs', '2', '--ablate', `${P180_MI}=0`, 'abss']),
+    p180('ablate-null-control', 2, 'NO-VERDICT', ['--runs', '2', '--ablate', `${P180_MI}=0`, 'abfa']),
+    p180('ablate-v8-out', 1, 'DIFF', ['--runs', '2', '--v8-flags', '--expose-gc', '--out', 'OUT', '--ablate', `${P180_MI}=0`, 'abzn']),
+    p180('ablate-no-op', 2, 'NO-VERDICT', ['--ablate', `${P180_MI}=460`, 'abzn']), p180('ablate-zero', 2, 'NO-VERDICT', ['--ablate', `${P180_MI}=0`, ...P180_Z]),
+    p180('node-env', 0, 'ZERO', P180_Z, { env: 'NODE' }), p180('node-env-missing', 2, 'NO-VERDICT', P180_Z, { env: '/no/such/node' }),
+    p180('node-env-newline', 2, 'NO-VERDICT', P180_Z, { env: 'a\nb' }), p180('node-absent', 2, 'NO-VERDICT', ['--node', 'nosuchnode-ad', ...P180_Z], { own: true }),
+    p180('node-equals', 2, 'NO-VERDICT', ['--node', 'EQ', ...P180_Z], { own: true }), p180('node-twice', 2, 'NO-VERDICT', ['--node', 'NODE', ...P180_Z]),
+    p180('runs-1', 2, 'NO-VERDICT', ['--runs', '1', '--zero', 'z0']), p180('no-driver', 2, 'NO-VERDICT', ['--runs', '2']),
+    p180('hint-ze', 2, 'NO-VERDICT', ['--ze', 'z0']), p180('hint-x', 2, 'NO-VERDICT', ['--x', 'z0']),
+    p180('hint-d', 2, 'NO-VERDICT', ['--d', 'z0'], { edits: [['unknown option --d (see', 'unknown option --d (did you mean --d8?) (see']] }),
+    p180('hint-d8x', 2, 'NO-VERDICT', ['--d8x', 'z0'], { edits: [['unknown option --d8x (see', 'unknown option --d8x (did you mean --d8?) (see']] }),
+];
+// the ZN_HELP pairs since 1.8.0: from the node 22 --minor-ms sentence on (a later -h change is one more pair at the end)
+const P180_HELP = ZN_HELP.slice(ZN_HELP.findIndex(([, to]) => to.includes('On node 22 a run with --minor-ms')));
+function p180Parity(oldP, newP, ids = null) {
+    return withP180((run) => {
+        let n = 0;
+        for (const c of P180_CELLS) {
+            if (ids && !ids.includes(c.id)) continue;
+            const o = run(oldP, c); const l = run(newP, c); n++;
+            assert.deepEqual([o.status, p2Verdict(o), o.left], [c.rc, c.v, []], `P180 ${c.id}: the 1.8.0 root\n${o.out}`);
+            for (const k of ['status', 'stdout', 'stderr', 'spawns', 'tree', 'left']) {
+                assert.deepEqual(l[k], k === 'stderr' && c.edits ? l2Edit(o[k], c.edits) : o[k], `P180 ${c.id}: ${k} differs from 1.8.0\n${l.out}\nspawns:\n${l.spawns}`);
+            }
+        }
+        if (!ids || ids.includes('help')) {
+            const o = run(oldP, { args: ['-h'], own: true }); const l = run(newP, { args: ['-h'], own: true }); n++;
+            assert.deepEqual([o.status, o.stderr, l.status, l.stderr, o.spawns, l.spawns], [2, '', 2, '', '', ''], 'P180 help: exit 2, no node');
+            assert.equal(l.stdout, l2Edit(o.stdout, P180_HELP), 'P180 help: stdout differs from 1.8.0');
+        }
+        return n;
+    });
+}
+// [name, edits of the live root (null = the 1.8.0 root on both sides), the cell that must be red, what differs there]
+const P180_TEETH = [
+    ['P180-old-root', null, 'hint-d', 'stderr'],
+    ['P180-d8-on', [['D8=0; D8_BIN=""; ', 'D8=1; D8_BIN=""; ']], 'zero-zero', 'status'],
+    ['P180-d8-arms', [['if [[ $D8 == 1 ]]; then   # two more families', 'if :; then   # two more families']], 'v8-minor-ms', 'status'],
+    ['P180-node-text', [['not as the program): $NODE_BIN"', 'not as the program) $NODE_BIN"']], 'node-equals', 'stderr'],
+    ['P180-argv', [['--require "$T/gcn.cjs" "./$2"', '--no-warnings --require "$T/gcn.cjs" "./$2"']], 'ablate-diff', 'spawns'],
+    ['P180-raw', [['<"$T/run.out" tee "${3:-/dev/null}" |', '<"$T/run.out" tee /dev/null |']], 'diff-out', 'tree'],
+    ['P180-temp', [['if [[ -n \\"\\$T\\" ]]; then rm -rf \\"\\$T\\"; fi; ', '']], 'diff-same', 'left'],
+    ['P180-help', [['node runs per side, 2..20 (default 5)', 'node runs per side, 2..20 (default 3)']], 'help', 'stdout'],
+];
+test(`allocation-diff without --d8 = 1.8.0 (fake node, history pin ${P180_SHA}): ${P180_CELLS.length} cells and -h, the same exit, output, node argv, --out tree and TMPDIR; only the hints of --d / --d8x and the listed -h pairs differ`, { skip: P180_SKIP }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ad-p180-'));
+    try {
+        assert.equal(p180Parity(p180OldRoot(dir), SCRIPT), P180_CELLS.length + 1);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test(`allocation-diff without --d8 = 1.8.0: revert checks (${P180_TEETH.map((x) => x[0]).join(', ')}) each fail their cell`, { skip: P180_SKIP }, (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ad-p180t-'));
+    try {
+        const old = p180OldRoot(dir);
+        for (const [name, edits, id, what] of P180_TEETH) {
+            const p = edits ? variant(dir, name, edits) : old;   // outside throws: a bad anchor is a row error, never a kill
+            assert.throws(() => p180Parity(old, p, [id]), (e) => { if (capErr(e)) throw e; t.diagnostic(`${name}: ${e.message.split('\n')[0]}`); return e instanceof assert.AssertionError && e.message.startsWith(`P180 ${id}: ${what} differs from 1.8.0`); }, name);
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 // --- P2 rows (outside mutant pass, verified 2026-12-08; AD-01..AD-22): conditions of the root that no self-test row and no row above
 // decides, on znRig's fake node. ORACLE: the text of src/allocation-diff.sh, never what the script printed. Row:
 // exit, the one VERDICT word (stdout + stderr), the exact line once, stderr, an empty TMPDIR. Twin: the root and a
@@ -2625,7 +2494,7 @@ test('allocation-diff P2 control: the twin judge refuses a copy that does not pa
 // --- anchors: every edit this file makes (mutants, wiring, Y7, -h and refusal teeth, the g3 live teeth) matches EXACTLY once in the script
 test('allocation-diff anchors: every mutant / wiring / Y7 / teeth anchor matches exactly once in allocation-diff.sh', () => {
     const all = [...MUTANTS.map((m) => [m[0], m[3]]), ...EW, Y7, ...HELP_TEETH, ...RF.flatMap((r) => r[2]), ...A1_TEETH, ...A1_OPEN_TEETH, A1_LIVE_TEETH,
-        ['M-preten-pin-live', M_PRETEN_PIN], ['M-worker-live', M_WORKER], ['M-r8-live', M_R8], ['M-orderO', M_ORDER_O], ...LIVE_TEETH, ...P2_EDITS, ...P2_BROKEN];
+        ['M-preten-pin-live', M_PRETEN_PIN], ['M-worker-live', M_WORKER], ['M-r8-live', M_R8], ['M-orderO', M_ORDER_O], ...LIVE_TEETH, ...P2_EDITS, ...P2_BROKEN, ...P180_TEETH.filter((x) => x[1])];
     assert.ok(all.length >= MUTANTS.length + 20);
     for (const [name, edits] of all) {
         for (const [from, to] of edits) {
@@ -2734,7 +2603,7 @@ test(`allocation-diff Q-B123-GCSET parity: traces without (interleaved) -> byte-
         });
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels = the live rows 1-85 (rows 1, 14, 15, 47 relabelled by s1-delta); rows 86-90 = IL1-IL5, 91-106 = S1-1..S1-16, 107-112 = AB1-AB6`, { skip: B123_SKIP }, async () => {
+test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels = the live rows 1-85 (rows 1, 14, 15, 47 relabelled by s1-delta); rows 86-90 = IL1-IL5, 91-106 = S1-1..S1-16, 107-112 = AB1-AB6, 113-121 = D8-X..D8-PCID`, { skip: B123_SKIP }, async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ad-b123s-'));
     try {
         const tmp = join(dir, 'tmp'); mkdirSync(tmp);
@@ -2749,5 +2618,27 @@ test(`allocation-diff Q-B123-GCSET parity: the ${B123_OLD} self-test ok labels =
         for (const [row, from, to] of S1_RELABEL) { assert.equal(lo[row - 1], from, `388d7c0 row ${row}`); want[row - 1] = to; }
         assert.deepEqual(ln.slice(0, 85), want);
         for (let i = 86; i <= C; i++) assert.ok(ln[i - 1].startsWith('ok ' + ROW[i]), ln[i - 1]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+// d8-g1 G1a (ASSERTION 1): the 1.8.0 self-test's 112 ok lines are the live rows 1-112, byte for byte; rows 113-C are new
+function p180Rows(old, live) {
+    assert.equal(old.length, 112);
+    assert.deepEqual(live.slice(0, 112), old, 'rows 1-112');
+    assert.deepEqual(live.slice(112).map((l, i) => l.startsWith('ok ' + ROW[113 + i])), Array(C - 112).fill(true), `rows 113-${C}`);
+}
+test(`allocation-diff --self-test: the first 112 ok lines are those of 1.8.0 (${P180_SHA}), byte for byte; the 1.8.0 root stops at 112; a changed or a missing row is refused`, { skip: P180_SKIP }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ad-p180s-'));
+    try {
+        const tmp = join(dir, 'tmp'); mkdirSync(tmp);
+        const [ro, b] = await Promise.all([runSelfTest(p180OldRoot(dir), tmp), base()]);
+        noTimeout(ro);
+        assert.equal(ro.status, 0, ro.stdout + ro.stderr);
+        assert.match(ro.stdout, /^self-test: 112 check\(s\) ok$/m);
+        assert.throws(() => assertGreen(ro), assert.AssertionError, `the 1.8.0 root does not count ${C} rows`);
+        const old = okLines(ro.stdout); const live = okLines(b.stdout);
+        p180Rows(old, live);
+        for (const bad of [live.map((l, i) => (i === 111 ? l + ' ' : l)), live.filter((l, i) => i !== 111), live.slice(0, 112), old]) {
+            assert.throws(() => p180Rows(old, bad), assert.AssertionError);
+        }
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });

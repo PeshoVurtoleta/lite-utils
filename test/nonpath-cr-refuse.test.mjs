@@ -46,7 +46,7 @@
 //       unmutated live root both halves of that kill assertion fail for every named row
 //   A6  retention: the mkdtemp top is removed in after(); the live `git status --porcelain` `??` set is unchanged; 0 --out dirs
 //       across the 127 live rows
-//   A3  self-test counts: live AND 861f3d3 --self-test, rc 0 and `self-test: N check(s) ok`, N = ad 112 (861f3d3: 83), bb 134 (861f3d3: 69),
+//   A3  self-test counts: live AND 861f3d3 --self-test, rc 0 and `self-test: N check(s) ok`, N = ad 121 (861f3d3: 83), bb 134 (861f3d3: 69),
 //       dd 157 (861f3d3: 107), ic 105 (861f3d3: 83), ibd 145 (861f3d3: 92) (F-G itself adds no check; Q-ADZ-NC (a) added ad rows 84 / 85 in 1.1.2); the
 //       861f3d3 half SKIPs / CI=true FAILs as A2. No csd count here (csd joins A1 / A5 only)
 // Own fake node (bash): logs one SPAWN line per call, answers --version / --v8-options (tracked fixture) / -p (csd's probe, whose
@@ -510,7 +510,7 @@ test('A6: 0 --out dirs created across the 127 live rows', { skip }, () => {
 
 
 // ---- A3 self-test counts (PLAN section 2: "Self-test counts do not change") ----
-const COUNT = { [AD]: 112, [BB]: 134, [DD]: 157, [IC]: 105, [IBD]: 145 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106); L3 G1: + ad AB1-AB6 (107-112)
+const COUNT = { [AD]: 121, [BB]: 134, [DD]: 157, [IC]: 105, [IBD]: 145 }; // b123: + ad IL1-IL5 (86-90), + ic HM1 / HM2 (84 / 85); S1-DELTA: + ad S1-1..S1-16 (91-106); L3 G1: + ad AB1-AB6 (107-112); L11 G1a: + ad D8-X..D8-PCID (113-121)
 // icsd-names: ic 85 -> 95 (SN1-SN10, appended last); icd-move: 95 -> 103 (MV1-MV8, appended last), 103 -> 105 (MV9, MV10); OLD_COUNT keeps [IC]: 83
 // L12 G1 (C-ROWS): live bb + 50 offline ctx: rows (69 -> 119), l12-ctxfix + 4 (119 -> 123); bb-u2: + 11 name / listing rows (123 -> 134); 861f3d3 predates them, so OLD_COUNT keeps [BB]: 69
 // L9 G1: live dd + 7 marking parser rows (107 -> 114); L9 G2: + 11 judge rows (114 -> 125); L9 U1: + 15 name / event rows (125 -> 140); L3 G2: + 14 (Y10, DA1-DA13: 140 -> 154), + 3 (WA1-WA3: 154 -> 157); 861f3d3 predates them, so OLD_COUNT keeps [DD]: 107

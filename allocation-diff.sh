@@ -732,6 +732,38 @@ process.on('exit', () => {
 GCN_CJS
 }
 
+# --- d8 mode (--d8) ---
+# pcid_js: the identity source, handed to d8 as `-e SRC` (never a file). It prints one line, "PCID <version> <five %IsSmi
+# bits> CTL <two control bits>": with pointer compression a Smi has 31 bits (1 0 1 0 0), without it 32 (1 1 1 1 1).
+pcid_js() {
+cat <<'PCID_JS'
+// Smi width: one literal per %IsSmi call (values in one array literal would share its elements kind).
+(function () {
+  var d8 = typeof print === 'function' && typeof version === 'function' && typeof process === 'undefined';
+  var out = d8 ? print : console.log;
+  function b(x) { return x ? '1' : '0'; }
+  out('PCID ' + (d8 ? version() : process.versions.v8) + ' ' + b(%IsSmi(1073741823)) + ' ' + b(%IsSmi(1073741824)) +
+    ' ' + b(%IsSmi(-1073741824)) + ' ' + b(%IsSmi(-1073741825)) + ' ' + b(%IsSmi(2147483647)) +
+    ' CTL ' + b(%IsSmi(0.5)) + ' ' + b(%IsSmi(1)));
+})();
+PCID_JS
+}
+# the whole stdout of the identity run: one line, its newline included. BASH_REMATCH[1] = the d8 version
+ID_RE=$'^PCID ([0-9.]+) 1 0 1 0 0 CTL 0 1\n$'
+PC_TOK='"pointer_compression": true'   # the config file beside d8 must hold this text exactly once
+# d8fl_read D8: V8FL_TAB (lib/v8flags.sh) from ONE `D8 --help` capture. Only the text after the one whole line `Options:`
+# is read (d8's own shell options stand above it); fails closed (die) on a spawn error, rc, no or a second `Options:`, 0 rows
+d8fl_read() {
+  local raw n rows rc=0
+  raw=$(env -u NODE_OPTIONS "$1" --help 2>/dev/null) || rc=$?
+  [[ $rc -eq 0 ]] || die "cannot run $1 --help"
+  n=$(printf '%s\n' "$raw" | awk '$0 == "Options:" { n++ } END { print n + 0 }') || n="?"
+  [[ "$n" == 1 ]] || die "$1 --help prints 'Options:' $n times (want 1)"
+  rows=$(printf '%s\n' "$raw" | awk 'f { print } $0 == "Options:" { f = 1 }' | LC_ALL=C awk "$V8FL_AWK") || rows=""
+  [[ -n "$rows" ]] || die "$1 --help lists no V8 flag after Options:"
+  V8FL_TAB=$'\n'"$rows"$'\n'
+}
+
 # records -> the null-control multiset (Y and O, as "*<TAB><kind>"); records -> the verdict multiset (Y only)
 nc_ms() { printf '%s\n' "$1" | awk '/^[YO] /{ print "*\t" substr($0, 3) }' | multiset; }
 y_ms() { printf '%s\n' "$1" | awk '/^Y /{ print "*\t" substr($0, 3) }' | multiset; }
@@ -1491,18 +1523,144 @@ AB_NODE
     "$c$o#$(aba abzn --runs 2 --v8-flags "$x" --out "$d/abk" --ablate "$MI=0")|$(argvs)|$(cd "$d/abk" && find . -name '*.txt' | sort | tr '\n' ' ')|$(cmp "$d/abk/raw/base/run.2.txt" "$dr/abzn/trace.3.txt" && cmp "$d/abk/raw/ablated/run.1.txt" "$dr/abzn/trace.2.txt" && cmp "$d/abk/report.txt" "$d/sp.out" && echo same)" \
     "1#1|VERDICT DIFF|8|0|mode    ablate  runs 2  v8 flags $x T/ablate  $MI=0  (node default: $MI=460)/out     $d/abk//$(cl base 0 1 0,0)$(cl ablated '3 [Scavenge x3]' 4 3,3)  DIFF -- ablation changed the window: base ZERO -> ablated NONZERO//VERDICT DIFF/|--version/--v8-options/$x $MI=0 --v8-options/$x --v8-options/$x $lb$x T $MI=0 --require G ./driver.js/$x $lb$x T $MI=0 --require G ./driver.js/|./raw/ablated/run.1.txt ./raw/ablated/run.2.txt ./raw/base/run.1.txt ./raw/base/run.2.txt ./report.txt |same"
 
+  # --- D8-*: --d8 (PLAN-l11-g1a-v2). $dd/<v>/d8 is a fake d8 (bash) beside a v8_build_config.json. It logs "d8 <argv>" (a
+  # newline as a space) in the fake node's log: spawn()'s last field counts every engine spawn, `grep -c '^d8 '` the d8 ones.
+  # `--allow-natives-syntax -e SRC` prints the identity line of d8 15.7.37 when SRC + a newline is cmp-equal to pcid_js()
+  # (FAKE_REF: to that file), else bad-src; FAKE_ID gives a wrong answer. `--help` prints an --isolate row above `Options:`
+  # and 7 rows of d8 15.7.37 below it, verbatim; FAKE_HELP gives a broken listing. Any other argv exits 98 ---
+  local dd="$d/d8" PC='{"is_debug": false, "pointer_compression": true, "pointer_compression_shared_cage": true}' LF=$'\n' CR=$'\r' D8K C1
+  local -a w=()
+  pcid_js >"$d/pcid.ref"; mkdir -p "$dd/fake" "$dd/ok/sub" "$dd/dir/v8_build_config.json" "$d/cwd/-"
+  { printf '#!%s\nL=%q\nREF=%q\n' "$BASH" "$fk/log" "$d/pcid.ref"; cat <<'FAKE_D8'
+a="$*"; a=${a//$'\n'/ }; printf 'd8 %s\n' "$a" >>"$L"
+echo 'VERDICT SAME' >&2   # stderr is never printed
+I='PCID 15.7.37 1 0 1 0 0 CTL 0 1'
+case "$#,$1,${2:-}" in
+  3,--allow-natives-syntax,-e)
+    if ! printf '%s\n' "$3" | cmp -s - "${FAKE_REF:-$REF}"; then echo bad-src; exit; fi
+    case "${FAKE_ID:-}" in
+      32) echo 'PCID 15.7.37 1 1 1 1 1 CTL 0 1' ;; arr) echo 'PCID 15.7.37 0 0 0 0 0 CTL 0 1' ;;
+      ctl) echo 'PCID 15.7.37 1 0 1 0 0 CTL 1 1' ;; ver) echo 'PCID 15.7.37-rc 1 0 1 0 0 CTL 0 1' ;;
+      two) echo "$I"; echo "$I" ;; empty2) echo "$I"; echo ;; open) printf %s "$I" ;;
+      nul) printf 'PCID 15.7.37\000 1 0 1 0 0 CTL 0 1\n' ;; rc) echo "$I"; exit 1 ;; *) echo "$I" ;;
+    esac ;;
+  1,--help,)
+    printf '%s\n' '  --isolate (x)' '        type: bool'
+    if [ "${FAKE_HELP:-}" != none ]; then echo Options:; fi
+    if [ "${FAKE_HELP:-}" = empty ]; then exit; fi
+    printf '%s\n' '  --turbo-filter (optimization filter for TurboFan compiler)' '        type: string  default: --turbo-filter="*"' \
+      '  --max-inlined-bytecode-size (maximum size of bytecode for a single inlining)' '        type: int  default: --max-inlined-bytecode-size=460' \
+      '  --trace-osr (trace on-stack replacement (developer-only))' '        type: bool  default: --no-trace-osr' \
+      '  --trace-gc (print one trace line following each garbage collection (developer-only))' '        type: bool  default: --no-trace-gc' \
+      '  --expose-gc (expose gc extension)' '        type: bool  default: --no-expose-gc' \
+      '  --allow-natives-syntax (allow natives syntax)' '        type: bool  default: --no-allow-natives-syntax' \
+      '  --minor-ms (perform young generation mark sweep GCs (experimental))' '        type: bool  default: --no-minor-ms'
+    if [ "${FAKE_HELP:-}" = two ]; then echo Options:; fi
+    if [ "${FAKE_HELP:-}" = rc ]; then exit 1; fi ;;
+  *) exit 98 ;;
+esac
+FAKE_D8
+  } >"$dd/fake/d8"
+  chmod +x "$dd/fake/d8"
+  for x in ok nocfg lnk dir unr nul false two noexec a=b "c$CR" "n${LF}l" "t$LF"; do mkdir -p "$dd/$x"; cp "$dd/fake/d8" "$dd/$x/d8"; done
+  chmod 0644 "$dd/noexec/d8"; cp "$dd/fake/d8" "$d/cwd/-/d8"; ln -s "$dd/ok/sub" "$dd/sl"
+  for x in ok noexec a=b; do printf '%s\n' "$PC" >"$dd/$x/v8_build_config.json"; done
+  ln -s "$dd/ok/v8_build_config.json" "$dd/lnk/v8_build_config.json"; printf '{"x": 1}\n' >"$dd/unr/v8_build_config.json"; chmod 0200 "$dd/unr/v8_build_config.json"
+  printf '{"pointer_compression": t\000rue}\n' >"$dd/nul/v8_build_config.json"; printf '{"pointer_compression": false}\n' >"$dd/false/v8_build_config.json"
+  printf '{"pointer_compression": true, "x": {"pointer_compression": true}}\n' >"$dd/two/v8_build_config.json"
+  D8K="--d8=$dd/ok/d8"
+  d8r() { # SPAWNS TEXT [VAR=value ...] -- args...: refused = exit 2, SPAWNS engine spawns, all of them d8's, 0 mktemp, TMPDIR empty, no --out tree,
+    local s=$1 t=$2 g y; shift 2; c=$((c + 1))   # all output = the die line TEXT (D = the self-test dir) + the verdict line; a miss is added to o
+    g="$(spawn "$@")|$(grep -c '^d8 ' "$fk/log" || true)|$(wc -l <"$d/mk.log" | tr -d ' ')|$(left)|$([[ ! -e "$d/d8o" ]] || echo tree)"
+    y=$(cat "$d/sp.out"); y=${y//"$d"/D}; rm -rf "$d/d8o"
+    [[ "$g" == "2|VERDICT NO-VERDICT|$s|$s|0|0|" && "$y" == "allocation-diff: $t"$'\n'"VERDICT NO-VERDICT" ]] || o="$o [$*: $g $y]"
+  }
+
+  c=0; o=""; x='--node and --d8 are exclusive (--d8 runs no node)'
+  d8r 0 "$x" -- "$NO" "$D8K" --zero "$Y"; d8r 0 "$x" -- "$D8K" "$NO" --zero "$Y"
+  x='--ablate and --d8 are exclusive (--ablate is node-only)'
+  d8r 0 "$x" -- --ablate --no-opt "$D8K" "$Y"; d8r 0 "$x" -- "$D8K" --ablate --no-opt "$Y"
+  d8r 0 '--d8 given twice' -- "$D8K" --d8 "$dd/ok/d8" --zero "$Y"; d8r 0 '--d8 needs a non-empty value' -- --d8= --zero "$Y"
+  check "D8-X --d8 refused before any spawn, each with its text: with --node and with --ablate (either order), given twice, empty" "$c$o" 6
+
+  c=0; o=""
+  for x in --d --d8x; do d8r 0 "unknown option $x (did you mean --d8?) (see --help)" -- "$x" --zero "$Y"; done
+  check "D8-OPT --d / --d8x: an unknown option, the hint names --d8" "$c$o" 2
+
+  c=0; o=""; C1='d8 binary: no readable v8_build_config.json beside it (a regular, non-symlink file proves pointer compression): D'
+  d8r 0 'd8 binary not found: d8-absent' -- --d8 d8-absent --zero "$Y"
+  d8r 0 'd8 binary is not a file on PATH (a function, alias or builtin?): cd -> cd' -- --d8 cd --zero "$Y"
+  for x in none ok noexec/d8; do d8r 0 "d8 binary is not an executable file: D/d8/$x" -- "--d8=$dd/$x" --zero "$Y"; done
+  d8r 0 'd8 binary is not an executable file: D/d8/sl/../d8' -- "--d8=$dd/sl/../d8" --zero "$Y"
+  d8r 0 "d8 binary: cannot resolve the directory of D/d8/t$LF/d8" "PATH=$dd/t$LF:$mk:$PATH" -- --d8 d8 --zero "$Y"
+  d8r 0 'd8 binary: a newline is not allowed in the resolved path' "PATH=$dd/n${LF}l:$mk:$PATH" -- --d8 d8 --zero "$Y"
+  x='a newline or a CR is not allowed (it would forge report lines)'
+  d8r 0 "--d8 (resolved): $x" "PATH=$dd/c$CR:$mk:$PATH" -- --d8 d8 --zero "$Y"
+  d8r 0 'd8 binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the program): D/d8/a=b/d8' -- "--d8=$dd/a=b/d8" --zero "$Y"
+  d8r 0 "--d8: $x" -- "--d8=$dd/ok/d8${LF}VERDICT SAME" --zero "$Y"; d8r 0 "--d8: $x" -- "--d8=$dd/ok/d8$CR" --zero "$Y"
+  d8r 0 "$C1/d8/nocfg/v8_build_config.json" "PATH=$dd/nocfg:$mk:$PATH" -- --d8 d8 --zero "$Y"
+  d8r 0 "$C1/cwd/-/v8_build_config.json" -- --d8=-/d8 --zero "$Y"
+  check "D8-RES --d8 resolved as --node is, 0 spawns: absent, a builtin, missing, a directory, mode 0644, a symlink before '..', a dir that ends in a newline, a newline / CR / = in the resolved path, a newline / CR in the value; a bare name through PATH and -/d8 are found" \
+    "$c$o" 14
+
+  c=0; o=""
+  for x in nocfg lnk dir; do d8r 0 "$C1/d8/$x/v8_build_config.json" -- "--d8=$dd/$x/d8" --zero "$Y"; done
+  l="$C1/d8/unr/v8_build_config.json"; [[ $EUID -ne 0 ]] || l='d8 binary: D/d8/unr/v8_build_config.json holds 0 "pointer_compression": true token(s) (want exactly 1)'   # euid 0 reads a 0200 file
+  d8r 0 "$l" -- "--d8=$dd/unr/d8" --zero "$Y"
+  d8r 0 'd8 binary: D/d8/nul/v8_build_config.json holds a NUL byte (the token check reads plain text)' -- "--d8=$dd/nul/d8" --zero "$Y"
+  for x in false,0 two,2; do d8r 0 "d8 binary: D/d8/${x%,*}/v8_build_config.json holds ${x#*,} \"pointer_compression\": true token(s) (want exactly 1)" -- "--d8=$dd/${x%,*}/d8" --zero "$Y"; done
+  check "D8-CFG v8_build_config.json beside d8, 0 spawns: missing, a symlink, a directory, mode 0200, a NUL byte, pointer_compression false, the token twice on one line -> refused" "$c$o" 7
+
+  c=0; o=""; x='d8 binary failed the pointer-compression identity check (want <version> 1 0 1 0 0 CTL 0 1): D/d8/ok/d8'
+  for l in 32 arr ctl ver two empty2 open nul; do d8r 1 "$x" "FAKE_ID=$l" -- "$D8K" --zero "$Y"; done
+  d8r 1 "$x" FAKE_REF=/dev/null -- "$D8K" --zero "$Y"; d8r 1 "$x" FAKE_ID=32 -- "$D8K" --out "$d/d8o" --zero "$Y"
+  d8r 1 'cannot run the d8 identity check: D/d8/ok/d8' FAKE_ID=rc -- "$D8K" --zero "$Y"
+  check "D8-ID the identity run, 1 d8 spawn, 0 mktemp, TMPDIR empty: 32-bit Smis, all 0, a wrong control, a version with -rc, two lines, a second empty line, no newline, a NUL byte, another source, with --out (no DIR made), a failing exit -> refused, the output never printed" \
+    "$c$o" 11
+
+  c=0; o=""; x='D/d8/ok/d8 --help'
+  d8r 2 "cannot run $x" FAKE_HELP=rc -- "$D8K" --zero "$Y"; d8r 2 "$x lists no V8 flag after Options:" FAKE_HELP=empty -- "$D8K" --zero "$Y"
+  for l in none,0 two,2; do d8r 2 "$x prints 'Options:' ${l#*,} times (want 1)" "FAKE_HELP=${l%,*}" -- "$D8K" --zero "$Y"; done
+  for l in --isolate --turbo-filter=x --trace-osr; do
+    d8r 2 "--v8-flags must not set $l: only V8 tuning flags of this d8 binary are accepted (d8's shell options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)" \
+      -- "$D8K" "--v8-flags=--expose-gc $l" --zero "$Y"
+  done
+  check "D8-HELP the --v8-flags allowlist from one d8 --help, 2 d8 spawns, 0 mktemp, TMPDIR empty: a failing exit, no flag, no Options: line, two; a shell option above Options:, a string flag, a trace flag as the second token -> refused" "$c$o" 7
+
+  c=0; o=""
+  for x in --minor-ms --minor_ms --no-minor-ms; do d8r 0 "--v8-flags must not set $x with --d8: the guard's counter (ScavengeMain) counts scavenges only" -- "$D8K" "--v8-flags=--expose-gc $x" --zero "$Y"; done
+  for x in --dump-counters --dump_counters_nvp; do d8r 0 "--v8-flags must not set $x with --d8: the script sets --dump-counters itself" -- "$D8K" "--v8-flags=$x" --zero "$Y"; done
+  check "D8-ARM --v8-flags *minor-ms* / *dump-counters* (_ as -) refused with --d8 before any spawn; without --d8, --minor-ms goes to node's allowlist (2 node spawns)" \
+    "$c$o#$(spawn -- "$NO" --v8-flags --minor-ms --zero "$Y")|$(grep -c '^d8 ' "$fk/log" || true)|$(has "$(v8m --minor-ms)")" "5#2|VERDICT NO-VERDICT|2|0|1"
+
+  o=""
+  for x in - /no/such "a${LF}b" "$fk/node"; do
+    w=(); [[ "$x" == - ]] || w=("NODE=$x")
+    o="$o#$(spawn ${w[@]+"${w[@]}"} -- "$D8K" --v8-flags --expose-gc --zero "$Y")|$(sed 's/ -e .*/ -e SRC/' "$fk/log" | tr '\n' '/')|$(wc -l <"$d/mk.log" | tr -d ' ')|$(left)|$(tr '\n' '/' <"$d/sp.out")"
+  done
+  x='2|VERDICT NO-VERDICT|2|d8 --allow-natives-syntax -e SRC/d8 --help/|0|0|allocation-diff: --d8: no measured run in this build yet/VERDICT NO-VERDICT/'
+  check "D8-NODE --d8 never resolves or runs a node: NODE unset, a missing file, with a newline, a working node -> the same exit, output and spawns (the identity run, --help), 0 node spawns" \
+    "$o" "#$x#$x#$x#$x"
+
+  if command -v sha256sum >/dev/null 2>&1; then x=$(sha256sum <"$d/pcid.ref"); else x=$(shasum -a 256 <"$d/pcid.ref"); fi
+  check "D8-PCID pcid_js() is l11-g0/g0/pcid.js: sha256 dd25dbe4.., 576 bytes" \
+    "${x%% *}|$(wc -c <"$d/pcid.ref" | tr -d ' ')" "dd25dbe456e47f80532983c4597cec41f10d3b816bf857b00e46fc9856c3dd3d|576"
+
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
 }
 
 # ---------------------------------------------------------------------------------------------
-# options (every check below runs before any node is spawned and before any disk write, except a --v8-flags or --ablate
-# flag outside the allowlist and an --ablate FLAG that ablates nothing on this node: v8fl_check / abl_check / abl_held
-# refuse them after the --version and --v8-options spawns, before any disk write)
+# options (every check below runs before any node or d8 is spawned and before any disk write, except: in node mode a
+# --v8-flags or --ablate flag outside the allowlist and an --ablate FLAG that ablates nothing on this node (v8fl_check /
+# abl_check / abl_held refuse them after the --version and --v8-options spawns); in d8 mode the identity check, the --help
+# read and a --v8-flags flag outside this d8's allowlist (refused after the identity spawn, the last two after the --help
+# spawn too); all of them before any disk write)
 # ---------------------------------------------------------------------------------------------
 ZERO=0; RUNS=5; NODE_BIN="${NODE:-node}"; V8FLAGS=""; OUT=""; SELFTEST=0; POS=(); GOTOPT=" "; REPORT=/dev/null; T=""
 ABLATE=""; ABL_DEF=""   # --ablate FLAG (ablate mode = ABLATE is not empty), its default on this node (abl_check)
-OPTS="--zero --runs --node --v8-flags --out --self-test --help --ablate"
+OPTS="--zero --runs --node --v8-flags --out --self-test --help --ablate --d8"
+D8=0; D8_BIN=""; D8_DIR=""; D8_VER=""   # --d8 PATH (d8 mode = D8 is 1), its directory, the version its identity run prints
 hint() { local o; for o in $OPTS; do if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi; done; }
 need() { # value from --opt=value (returns 0) or from the next argument (returns 1: caller shifts)
   if [[ -n "$v" ]]; then return 0; fi
@@ -1516,7 +1674,7 @@ while [[ $# -gt 0 ]]; do
     -h|--help) [[ $EQ -eq 0 ]] || die "$a takes no value"; usage; DIED=1; exit 2 ;;
     --self-test) [[ $EQ -eq 0 ]] || die "$a takes no value"; SELFTEST=1 ;;
     --zero) [[ $EQ -eq 0 ]] || die "$a takes no value"; ZERO=1 ;;
-    --runs|--node|--v8-flags|--out|--ablate)
+    --runs|--node|--v8-flags|--out|--ablate|--d8)
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice"
       GOTOPT="$GOTOPT $a "
       if [[ $EQ -eq 0 ]] && ! need "$@"; then shift; fi
@@ -1524,6 +1682,7 @@ while [[ $# -gt 0 ]]; do
       case "$a" in
         --runs) RUNS="$v" ;; --node) NODE_BIN="$v" ;; --v8-flags) V8FLAGS="$v" ;; --out) OUT="$v" ;;
         --ablate) ABLATE="$v" ;;
+        --d8) D8=1; D8_BIN="$v" ;;
       esac ;;
     -*$'\n'*|-*$'\r'*) nl_refuse "unknown option" "$a" ;;   # G-X6 (ruling Q-B75-NONPATH): never echo the option name
     -*) die "unknown option $a$(hint "$a") (see --help)" ;;
@@ -1536,12 +1695,18 @@ if [[ $SELFTEST == 1 ]]; then
   [[ -z "${GOTOPT// /}" && ${#POS[@]} -eq 0 && $ZERO == 0 ]] || die "--self-test takes no other argument"
   if self_test; then FINAL=1; exit 0; else FINAL=1; exit 1; fi
 fi
+if [[ $D8 == 1 ]]; then
+  [[ "$GOTOPT" != *" --node "* ]] || die "--node and --d8 are exclusive (--d8 runs no node)"
+  [[ "$GOTOPT" != *" --ablate "* ]] || die "--ablate and --d8 are exclusive (--ablate is node-only)"
+  NODE_BIN=""   # no node is resolved or run: $NODE is ignored, whatever it holds (so this stands above the newline check)
+fi
 [[ "$V8FLAGS$OUT$NODE_BIN" != *$'\n'* ]] || die "--v8-flags / --out / --node: a newline is not allowed"
 # G-X6 (ruling Q-B75-NONPATH): the raw non-path values, before any refusal prints them (a CR in each; a newline in --runs)
 nl_refuse "--runs" "$RUNS"
 nl_refuse "--v8-flags" "$V8FLAGS"
 nl_refuse "--node" "$NODE_BIN"
 nl_refuse "--ablate" "$ABLATE"
+nl_refuse "--d8" "$D8_BIN"
 [[ "$RUNS" =~ ^[0-9]{1,2}$ ]] && RUNS=$((10#$RUNS)) && [[ $RUNS -ge 2 && $RUNS -le 20 ]] \
   || die "--runs must be an integer in [2, 20] (null control), got '$RUNS'"
 read -r -a V8_EXTRA <<<"$V8FLAGS" || true
@@ -1575,6 +1740,14 @@ for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
   [[ "$f" == --[A-Za-z]* ]] || die "--v8-flags takes flags only (each starts with -- and a letter), got '$f'"
   own_refuse "--v8-flags" "$f"
 done
+if [[ $D8 == 1 ]]; then   # two more families --d8 refuses (own_refuse serves node mode and --ablate too)
+  for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
+    case "${f//_/-}" in
+      *minor-ms*) die "--v8-flags must not set $f with --d8: the guard's counter (ScavengeMain) counts scavenges only" ;;
+      *dump-counters*) die "--v8-flags must not set $f with --d8: the script sets --dump-counters itself" ;;
+    esac
+  done
+fi
 if [[ -n "$ABLATE" ]]; then
   [[ "$ABLATE" == --[A-Za-z]* && "$ABLATE" != *[[:space:]]* ]] || die "--ablate takes one flag (-- and a letter, no blank), got '$ABLATE'"
   own_refuse "--ablate" "$ABLATE"
@@ -1617,6 +1790,30 @@ if [[ -n "$OUT" ]]; then
   OUT_UP="$OUT/raw/${SIDES[0]}"; while [[ ! -e "$OUT_UP" && ! -L "$OUT_UP" && "$OUT_UP" != . ]]; do OUT_UP=$(dirname -- "$OUT_UP"); done
   [[ -d "$OUT_UP" && -w "$OUT_UP" && -x "$OUT_UP" ]] || die "--out: cannot create $OUT/raw/${SIDES[0]}${SIDES[1]:+ and $OUT/raw/${SIDES[1]}} ($OUT_UP is not a writable directory)"
 fi
+if [[ $D8 == 1 ]]; then   # node's chain below, check by check, on the d8 binary; then the config file beside it
+D8_RES=$D8_BIN
+if [[ "$D8_BIN" != */* ]]; then D8_RES=$(command -v -- "$D8_BIN" 2>/dev/null) || die "d8 binary not found: $D8_BIN"; fi
+[[ "$D8_RES" == */* ]] || die "d8 binary is not a file on PATH (a function, alias or builtin?): $D8_BIN -> $D8_RES"
+[[ -f "$D8_RES" && -x "$D8_RES" ]] || die "d8 binary is not an executable file: $D8_RES"
+D8_DIR=$(dirname -- "$D8_RES"); [[ "$D8_DIR" != - ]] || D8_DIR=./-
+D8_DIR=$(cd -- "$D8_DIR" 2>/dev/null && pwd) || die "d8 binary: cannot resolve the directory of $D8_RES"
+D8_BIN="${D8_DIR%/}/$(basename -- "$D8_RES")"
+[[ "$D8_BIN" -ef "$D8_RES" ]] || die "d8 binary is not an executable file: $D8_RES"
+[[ "$D8_BIN" != *$'\n'* ]] || die "d8 binary: a newline is not allowed in the resolved path"
+nl_refuse "--d8 (resolved)" "$D8_BIN"   # here, not beside --node's below: the refusals from here on print this path
+[[ "$D8_BIN" != *=* ]] || die "d8 binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the program): $D8_BIN"
+# the build config: a file that cannot be read whole is refused like a missing one. Read with a sentinel and compared with
+# the file size: bash drops a NUL byte from $( ) (bash >= 4.4 also warns: the 2>/dev/null around the read)
+D8_CFG="${D8_DIR%/}/v8_build_config.json"
+D8_WHY="d8 binary: no readable v8_build_config.json beside it (a regular, non-symlink file proves pointer compression): $D8_CFG"
+[[ -f "$D8_CFG" && ! -L "$D8_CFG" && -r "$D8_CFG" ]] || die "$D8_WHY"
+{ c=$(cat -- "$D8_CFG" && printf x); } 2>/dev/null || die "$D8_WHY"
+{ sz=$(wc -c <"$D8_CFG" | tr -d ' '); } 2>/dev/null || die "$D8_WHY"
+c=${c%x}
+[[ "${#c}" == "$sz" ]] || die "d8 binary: $D8_CFG holds a NUL byte (the token check reads plain text)"
+n=0; while [[ "$c" == *"$PC_TOK"* ]]; do n=$((n + 1)); c=${c#*"$PC_TOK"}; done
+[[ $n -eq 1 ]] || die "d8 binary: $D8_CFG holds $n $PC_TOK token(s) (want exactly 1)"
+else
 NODE_RES=$NODE_BIN
 if [[ "$NODE_BIN" != */* ]]; then NODE_RES=$(command -v -- "$NODE_BIN" 2>/dev/null) || die "node binary not found: $NODE_BIN"; fi
 [[ "$NODE_RES" == */* ]] || die "node binary is not a file on PATH (a function, alias or builtin?): $NODE_BIN -> $NODE_RES"
@@ -1627,6 +1824,7 @@ NODE_BIN="${NODE_DIR%/}/$(basename -- "$NODE_RES")"
 [[ "$NODE_BIN" -ef "$NODE_RES" ]] || die "node binary is not an executable file: $NODE_RES"
 [[ "$NODE_BIN" != *$'\n'* ]] || die "node binary: a newline is not allowed in the resolved path"
 [[ "$NODE_BIN" != *=* ]] || die "node binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the program): $NODE_BIN"
+fi
 DRV_DIR=(); DRV_BASE=(); DESC=()
 for ((i = 0; i < ${#POS[@]}; i++)); do
   DRV_DIR[$i]=$(cd -- "$(dirname -- "${POS[$i]}")" && pwd); DRV_BASE[$i]=$(basename -- "${POS[$i]}")
@@ -1642,8 +1840,22 @@ nl_refuse "DRIVER (resolved)" "${DESC[@]}"
 [[ -z "$OUT" ]] || nl_dir "--out (resolved)" "$OUT"
 
 if [[ -n "$ABLATE" ]]; then abl_prep; fi
-# --- every refusal that spawns nothing is above this line; spawns start here: --version, the --v8-options read(s)
-# (v8fl_check, abl_check and abl_held refuse here, before any disk write or run), then disk writes, then the runs ---
+# --- every refusal that spawns nothing is above this line; spawns start here: --version and the --v8-options read(s), or
+# with --d8 the identity run and --help (v8fl_check, abl_check, abl_held and the d8 checks refuse here, before any disk
+# write or run), then disk writes, then the runs ---
+if [[ $D8 == 1 ]]; then
+  # the identity run stands in for --version. Its whole stdout is judged and never printed: tr makes a NUL byte a `?` ($( )
+  # would drop it), the x keeps every trailing newline ($( ) would strip a second, empty line)
+  c=$(env -u NODE_OPTIONS "$D8_BIN" --allow-natives-syntax -e "$(pcid_js)" 2>/dev/null | tr '\000' '?' && printf x) || die "cannot run the d8 identity check: $D8_BIN"
+  [[ "${c%x}" =~ $ID_RE ]] || die "d8 binary failed the pointer-compression identity check (want <version> 1 0 1 0 0 CTL 0 1): $D8_BIN"
+  # shellcheck disable=SC2034
+  D8_VER=${BASH_REMATCH[1]}   # read by nothing yet (no measured run in d8 mode)
+  d8fl_read "$D8_BIN"
+  for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
+    v8fl_ok "$f" || die "--v8-flags must not set $f: only V8 tuning flags of this d8 binary are accepted (d8's shell options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)"
+  done
+  die "--d8: no measured run in this build yet"
+fi
 GOT_VER=$(env -u NODE_OPTIONS "$NODE_BIN" --version 2>/dev/null) || die "cannot run $NODE_BIN --version"
 v8fl_check "$NODE_BIN"
 if [[ -n "$ABLATE" ]]; then abl_check "$ABLATE"; abl_held "$NODE_BIN" "$ABLATE"; fi   # no `||` list: set -e stays live inside
