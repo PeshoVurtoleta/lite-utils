@@ -2882,7 +2882,10 @@ stayed green, 16 of 16. Ruling: Q-DDAG-LOST1 (a), 2026-12-27: `old 0 in the wind
 than one LOST1 among the 20 runs of a row on one leg stops and asks. The number one is a choice, not a measurement. (e)
 macOS `tar` adds `._*` entries that a reader of the archive refuses as unplanned. Tier: DETERMINISTIC for the tests; the
 capture is REPORTED. Evidence (local, untracked): `.handoff/w1227/dda-gates/reviews/REVIEW-G3b-B3.md` (B1, B2),
-`REVIEW-G3b-B2.md` (B1, RULING), `REVIEW-G3a-B2b.md` (N1, answer 5).
+`REVIEW-G3b-B2.md` (B1, RULING), `REVIEW-G3a-B2b.md` (N1, answer 5). linux-x64 (2026-12-29, REPORTED): run 52394008475
+of research-capture-l3.yml at e553958, ubuntu-latest, seven node versions (22.23.5, 22.24.0, 24.22.3, 24.24.0, 26.8.2,
+26.13.1, 26.15.0), 20 calls per row and version (AA-3 is read from those of MF-D1): ten of ten rows read as expected, no
+lost GC line. `.handoff/w1227/dda-gates/u3/VERDICT-u3.md`.
 
 ---
 

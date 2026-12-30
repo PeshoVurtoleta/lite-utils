@@ -57,6 +57,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   against a JS reader over the 964 flags of the recorded v26.8.2 listing; both tools' `--ablate` refusals and argv from
   one table; the modes without `--ablate` byte for byte against the roots of 45d6963 (allocation-diff) and cbfc0e8
   (deopt-diff): output, exit code, argv log and `--out` tree.
+- New `test/ablate-live.test.mjs` (16 tests): live `--ablate` rows of allocation-diff and deopt-diff on the running
+  node, 61 node starts. On linux-x64 all ten rows read as expected on seven node versions (22, 24, 26; 20 calls per row
+  and version, run 52394008475). LEDGER #277.
 
 ## [1.9.0] - 2026-12-28
 
