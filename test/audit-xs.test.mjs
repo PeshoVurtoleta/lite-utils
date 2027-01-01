@@ -40,7 +40,8 @@ const OLD_SHA8 = { 'inlining-budget-diff.sh': 'e297d240', 'bytecode-budget.sh': 
 // ibd-names (12 name rows): IBD_SELFTEST_N 113 -> 125.
 // ibd-token (8 whole-name rows): IBD_SELFTEST_N 125 -> 133.
 // ibd-blank (12 blank-name rows): IBD_SELFTEST_N 133 -> 145.
-const IBD_SELFTEST_N = 145;   // PLAN ASSERTION 5: the live ibd self-test last line count (b70 NULLCTL: 89 -> 92)
+// ibd-30go (7 rows, a name over 30 bytes): IBD_SELFTEST_N 145 -> 152.
+const IBD_SELFTEST_N = 152;   // PLAN ASSERTION 5: the live ibd self-test last line count (b70 NULLCTL: 89 -> 92)
 // L12 G1 (C-ROWS): + 50 offline ctx: self-test rows (no git needed): 69 -> 119; l12-ctxfix: + 4 more: 119 -> 123; bb-u2: + 11 more: 123 -> 134
 const BB_SELFTEST_N = 134;   // BB_SELFTEST_N: filled from the frozen bb --self-test `^ok ` row count (PLAN: counts unchanged; b70 NULLCTL: 68 -> 69)
 const CI_STRICT = process.env.CI === 'true';

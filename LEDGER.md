@@ -1480,7 +1480,7 @@ holds that name whole with blanks at its end. Chosen over a stated limit because
 that: it runs only the whole-name check, which did not change.) (d) LIMITS, in `-h`: `a ` when no such line exists; `b`
 and `b ` when --fn asks for neither; a name of blanks only against an anonymous one; a name over 30 bytes whose 31st
 byte is a blank, which reads as its first 30 bytes without the blanks at their end (Q-IBD-30GO (a), maintainer
-2026-12-27: fix it in its own unit). (e) TRAP: the first `-h` text said "a name of 30 bytes" for that last limit. It was
+2026-12-27: fix it in its own unit; done in #282). (e) TRAP: the first `-h` text said "a name of 30 bytes" for that last limit. It was
 measured with one 30-byte name only; `a`, 30 blanks, `x` reads as `a` too. A limit found with one example is a class:
 vary the length before writing it down. (f) TRAP: a condition can be held by live rows alone. "All the rest is blank"
 survived the whole offline self-test as "exactly one blank"; the live rows that caught it skip on a host without node
@@ -2023,6 +2023,31 @@ in a script name (it would shift the record's fields); V8 writes `\x09` (seen on
 hand-written log holds one. Tier: DETERMINISTIC (RP1-RP15, 22 mutants, 9 outer tests). The 3 mock cases run real nodes,
 outside npm test. A verdict on a user driver is STATISTICAL. Evidence (local, untracked):
 `.handoff/w1230/icd-report/evidence/`.
+
+**#282 inlining-budget-diff: a name over 30 bytes whose 31st byte is a blank is read whole (FIX, verdict-affecting;
+Q-IBD-30GO (a), maintainer 2026-12-27: in its own unit).** 2026-12-31, one darwin-arm64 host plus one Linux VM (Ubuntu
+arm64, gawk 5.3.2 and mawk 1.3.4), exit codes and text only. Closes part of limit (d) of #270. (a) Mechanism: V8 15.6
+prints the callee of a Maglev INLINE / SKIP line in a column 30 bytes wide; a longer name runs on. With a blank as its
+31st byte the line looked like a short name and a reason. Measured on 2b41164a (1.9.0) with v27.0.0-alpha.0.1.0 and
+--maglev-non-eager-inlining, for --fn names of 1, 29 and 30 bytes: only the look-alike runs, exit 0 (right: 2); only the
+look-alike changes, exit 1 (right: 0). (b) Measured first: V8 writes `ESC[0m` `ESC[96m` NAME `ESC[0m`, a blank, REASON,
+`ESC[0m`. The padding goes up to 30 bytes, not characters; a longer name gets none. 5,614 stored lines and all live
+lines of names without an ESC or a line break have that form, also in a pipe, a file, a terminal, with NO_COLOR,
+FORCE_COLOR and TERM=dumb. Stored V8 15.6 lines without it: a line break in the name (49), cut by a worker thread (27),
+taken with --no-log-colour (42), Turbolev (61), no [ML:n] in front (14, read the same). (c) Rule: the name is read up to
+its closing code only when the raw line is exactly that form; every other line is read as before. (d) STILL OPEN, a
+wrong verdict: a line without the codes (a driver that calls v8.setFlagsFromString("--no-log-colour"); the tool refuses
+that flag in --v8-flags), with more of them (an ESC in the name) or cut by another thread's output still reads as its
+first 30 bytes. In the review, 33 to 81 of about 3,000 such lines per run (5 workers, --concurrent) were cut that way;
+each of those runs ended in exit 2 because of other cut lines. `-h` names all three, and the line break in a name that
+--concurrent does not check. The ruling says NO-VERDICT there; a unit of its own, ibd-longname, closes it. (e) Not
+changed: a 31st byte that is not a blank is still exit 2 (Q-FV1-LONGNAME); reading those names too is ruled for
+ibd-longname (maintainer 2026-12-31). (f) A name over 30 bytes that is a --fn name and blanks is now told apart; with
+both names in the column the run is still refused (exit 2), on purpose. (g) TRAP: a name can hold `ESC[0m` and a blank
+itself, so the first closing code is not always the end of the name. The rule compares the whole rest of the line. (h)
+TRAP: the self-test's `cl` column rows have no colour codes at all. They passed while the codes were never looked at;
+rows about V8's bytes need V8's bytes. Tier: DETERMINISTIC (`--self-test`, `test/ibd-30go.test.mjs`, 11 mutants in
+`test/inlining-budget-diff.test.mjs`). Evidence (local, untracked): `.handoff/w1230/ibd-30go/`.
 
 ---
 

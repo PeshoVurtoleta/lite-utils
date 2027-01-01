@@ -21,7 +21,8 @@ const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'inlining-bud
 // ibd-names (function names that hold V8 text, 12 self-test rows): CHECKS 113 -> 125.
 // ibd-token (--fn matches a whole function name, 8 self-test rows): CHECKS 125 -> 133.
 // ibd-blank (blanks at an end of a function name, 12 self-test rows): CHECKS 133 -> 145.
-const CHECKS = 145;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
+// ibd-30go (a name over 30 bytes read whole from V8's colour codes, 7 self-test rows): CHECKS 145 -> 152.
+const CHECKS = 152;   // every `check` call in self_test(); a new check moves this literal (b62 G5a: 54 -> 64, G5b: 64 -> 72 -> 77 -> 81 -> 84 -> 85, b65 G5c: 85 -> 89, b70 NULLCTL: 89 -> 92)
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 
 // The child env (deopt-diff-stage.test.mjs form): none of the 6 GIT_* location vars ref / file mode refuses, no editor vars,
@@ -301,8 +302,9 @@ const MUTANTS = [
     ['token-want-anywhere', '("@" want "(-OSR)?(#[0-9]+)?$")', '("@" want)', 'token: a unit tag is cut from the end', 1],
     ['token-unit-tab', '  gsub(/\\t/, " ", nm)\n', '', 'token: a TAB in a name', 1],
     ['token-turbo-tab', 'l = trim(l); gsub(/\\t/, " ", l)', 'l = trim(l)', 'token: a TAB in a name', 1],
-    // also red: the blank rows on ' a', on a TAB at an end and on 'a  b' in the name column
-    ['token-column-first-word', 'print cal > nam }', '{ split(cal, q, " "); print q[1] > nam } }', "token: V8 15.6 name column: 'a b' is not a", 4],
+    // also red: the blank rows on ' a', on a TAB at an end and on 'a  b' in the name column; the colour rows on the
+    // 14 look-alikes, on the fake node and on X + one blank
+    ['token-column-first-word', 'print cal > nam }', '{ split(cal, q, " "); print q[1] > nam } }', "token: V8 15.6 name column: 'a b' is not a", 7],
     ['token-names-unchecked', ' || [[ $nd -ne $nn ]]; then', '; then', 'token (fake node): a names file that cannot be opened', 1],
     // ibd-blank: the Maglev fold and the V8 15.6 name column keep the bytes of a name, and exit 4 (an `a ` printed as a). The
     // last number = red self-test rows in all. No row, equivalent: `i > 0` in fold() (no decision line has a >} or starts
@@ -321,22 +323,51 @@ const MUTANTS = [
     ['blank-col-cr', 'sub(/ +$/, "", cal)', 'sub(/[ \\r]+$/, "", cal)', 'name column: a CR at the end of a name is kept', 1],
     ['blank-col-tab-front', 'sub(/ +$/, "", cal)', 'gsub(/^\\t+| +$/, "", cal)', 'name column: a TAB at an end of a name', 1],
     ['blank-col-tab-end', 'sub(/ +$/, "", cal)', 'sub(/[ \\t]+$/, "", cal)', 'name column: a TAB at an end of a name', 1],
-    ['blank-col-inner', 'gsub(/\\t/, " ", cal);', 'gsub(/[ \\t]+/, " ", cal);', "blank: 'a  b' (two blanks) is not 'a b'", 1],
+    ['blank-col-inner', 'gsub(/\\t/, " ", cal);', 'gsub(/[ \\t]+/, " ", cal);', "blank: 'a  b' (two blanks) is not 'a b'", 2],   // + 'colour: 14 look-alikes'
     ['blank-col-stale', '  cal = ""\n  eager =', '  eager =', 'blank: the name of a column line does not carry over', 1],
     ['blank-vector-ending-any', 'if (cc) sub(/ for inlining with', 'sub(/ for inlining with', 'token: a name ends at the last >} of its line', 1],
-    ['blank-tail-no-compile', 'tailed(l, "<JSFunction ", " (sfi = 0x"); ', '', "blank: 'a ' whole (marking", 2],
+    ['blank-tail-no-compile', 'tailed(l, "<JSFunction ", " (sfi = 0x"); ', '', "blank: 'a ' whole (marking", 3],   // + 'colour: a 30-byte name + a blank'
     ['blank-tail-no-disabled', '; tailed(l, "<SharedFunctionInfo ", ">, reason: ")', '', "blank: 'a ' whole (marking", 1],
     ['blank-tail-no-start', 'if ((p = index(s, b)) == 0) return', 'p = index(s, b)', 'blank: no exit 4 for a whole a', 1],
     ['blank-tail-any-rest', 'if (p > 1 && substr(s, p) !~ /[^ ]/) blk', 'if (p > 1) blk', 'blank: no exit 4 for a whole a', 1],
     ['blank-tail-one-blank', '!~ /[^ ]/) blk', '== " ") blk', "blank: 'a ' whole (marking", 1],
     ['blank-tail-tab', '!~ /[^ ]/) blk', '!~ /[^ \\t]/) blk', 'blank: no exit 4 for a whole a', 1],
-    ['blank-tail-no-column', '(g in col) && ', '', 'blank: no exit 4 for a whole a', 1],
+    ['blank-tail-no-column', '(g in col) && ', '', 'blank: no exit 4 for a whole a', 2],   // + 'colour: a 30-byte name + a blank'
     // also red: --fn m0 on the pair whose trace holds 'a '
     ['blank-tail-no-fn', ' && (g in ask)', '', 'blank: no exit 4 for a whole a', 2],
     ['blank-exit4-swallowed', '[[ $rc != 4 ]] || die "a function name that ends in blanks', '[[ $rc != 4 ]] || rc=0 || die "a function name that ends in blanks',
         "blank (fake node): 'a ' that prints as a", 1],
     ['blank-first-fn-only', '-v tag="$TAG" -v fns="${TARGETS[*]}"', '-v tag="$TAG" -v fns="${TARGETS[0]}"', "blank (fake node): 'a ' that prints as a", 1],
     ['blank-exit3-swallowed', '  [[ $rc == 0 ]] ||\n    die "cannot normalize', '  true ||\n    die "cannot normalize', 'a V8 15.6 callee name over 30 chars', 1],
+    // ibd-30go: framed(), one mutant per condition: a name over 30 bytes with a blank at byte 31 is read whole, and only from
+    // V8's own frame. The last number = red self-test rows in all
+    // also red: the fake-node row and X + one blank
+    ['colour-off', '(c = framed($0, l, k)) != ""', '(c = "") != ""',
+        'colour: 14 look-alikes', 3],
+    // also red: seven real-byte rows of V8 15.6 (their names keep the padding) and the fake-node row
+    ['colour-30', 'if (i < 32) return ""', 'if (i < 31) return ""',
+        'colour: a name column of 30 bytes still loses the padding', 9],
+    // also red: a 31-byte name, X + one blank, whole in both places
+    ['colour-31', 'if (i < 32) return ""', 'if (i < 33) return ""',
+        'colour: 14 look-alikes', 2],
+    ['colour-no-front', 'if ((i = index(r, k z "\\033[96m")) == 0) return ""', 'i = index(r, k z "\\033[96m")',
+        "colour: a line that is not V8's frame", 1],
+    ['colour-other-code', 'index(r, k z "\\033[96m")', 'index(r, k z)',
+        "colour: a line that is not V8's frame", 1],
+    ['colour-no-blank', 'substr(l, 8, i) == c " " && ', '',
+        "colour: a line that is not V8's frame", 1],
+    // also red: the line with a CR at its end, or with no last code
+    ['colour-more-codes', 'r == c z substr(l, i + 7) z', 'index(r, c z " ") == 1',
+        "colour: more codes than V8's own", 2],
+    ['colour-no-end', 'r == c z substr(l, i + 7) z', 'index(r, c z substr(l, i + 7)) == 1',
+        "colour: a line that is not V8's frame", 1],
+    ['colour-rest', 'cal = c; l = substr(l, length(c) - 29)', 'cal = c',
+        'colour: 14 look-alikes', 1],
+    // also red: the 40-char callee (its line is a whole frame) and the refusal of such a name through the tool
+    ['colour-longname', 'substr(l, 38, 1) != " ")) {', 'substr(l, 38, 1) != " " && framed($0, l, k) == "")) {',
+        'colour: a TAB, a CR or an x as byte 31', 3],
+    ['colour-col', '{ cal = c; l =', '{ col[cal] = 1; cal = c; l =',
+        'colour: a 30-byte name + a blank, whole in both places', 1],
 ];
 
 // ---- Q-IBD-ENV (U3 B3): the top-of-file unset, seen from every node spawn ----
@@ -555,14 +586,14 @@ for (const [name, from, to, failing, reds] of MUTANTS) {
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 }
-test('inlining-budget-diff --self-test: a build whose name rule does not parse (a planted `function (`) reads as a crash, not as a token or blank mutant kill', { skip }, () => {
+test('inlining-budget-diff --self-test: a build whose name rule does not parse (a planted `function (`) reads as a crash, not as a token, blank or colour mutant kill', { skip }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'ibd-token-broken-'));
     try {
         const r = mutSelfTest(dir, 'token-broken', "NAME_AWK='\nfunction lastpos(", "NAME_AWK='\nfunction (");
         assert.equal(r.status, 1, r.stdout + r.stderr);
         assert.match(r.stderr, /syntax error/);
         const n = failLines(r.stdout).length, most = Math.max(...MUTANTS.map((m) => m[4] || 0));
-        assert.ok(n > 20 && n > 5 * most, `${n} red rows: the count of a token / blank mutant (at most ${most}) must not fit a broken build`);
+        assert.ok(n > 20 && n > 5 * most, `${n} red rows: the count of a token / blank / colour mutant (at most ${most}) must not fit a broken build`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

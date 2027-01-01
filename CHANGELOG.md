@@ -55,6 +55,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   opens a new whole Wasm head) is accepted and its forged records count. This also closes a hole of 1.8.0 and 1.9.0:
   a Wasm function name crafted with line breaks so that its first piece looked like a JavaScript bailout head could forge a
   deopt of another function, and the verdict was `DIFF` (seen on node v26.8.2); it now reads `NO-VERDICT`.
+- inlining-budget-diff: on V8 15.6 (node 27 alpha, with `--v8-flags=--maglev-non-eager-inlining`) a function name over 30
+  bytes whose 31st byte is a blank is read whole. Before, also in 1.9.0, only its first 30 bytes were read, without the
+  blanks at their end: a function named `a`, 30 blanks, `x` counted for `--fn a`, which gave a wrong `SAME` or a wrong
+  `DIFF`. The tool now reads up to the colour code V8 writes behind the name. Not covered: a driver that switches V8's
+  colours off, a name that holds an ESC byte, a line another thread printed into and, with `--concurrent`, a line break in
+  the name (`-h`). A name over 30 bytes whose 31st byte is not a blank still ends in exit 2. Root
+  `inlining-budget-diff.sh` sha256-8 2b41164a -> 227a1e78; `--self-test` 145 -> 152 checks. Tier: deterministic. LEDGER
+  #282.
 
 ### Tests
 
@@ -76,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   give the output of 1.8.0, byte for byte, except that `--d` and `--d8x` now get a did-you-mean hint. New
   `test/allocation-diff-d8.test.mjs` (74): 36 mutants of the new checks. Both files judge a mutant with the same code,
   `test/allocation-diff-kill.mjs`. Root `allocation-diff.sh` sha256-8 b56ed024 -> 4af7a213.
+- New `test/ibd-30go.test.mjs` (49): function names over 30 bytes on node 26.8.2 and the node 27 alpha (live rows, skipped
+  by name where that node is absent); 26 of the 49 fail on the tool as it was before.
+  `test/inlining-budget-diff.test.mjs` +11 mutants.
 - ic-diff: 15 self-test rows (RP1-RP15), 22 mutants, each held to a text on its FAIL line, and 9 outer tests:
   refusals beside `--self-test`, calls without `--report` byte for byte against the root of e553958, a failing site
   list, and exported variables that must reach the driver unchanged. `test/ic-diff.test.mjs` 280 -> 333.

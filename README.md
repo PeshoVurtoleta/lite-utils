@@ -1398,6 +1398,8 @@ Test files new after 1.9.0 (repo-only; not yet in the total above):
   rows with an expected reading per node major, and five of them again on copies of the tools that drop the flag.
 - `test/allocation-diff-d8.test.mjs` (74), with its helper `test/allocation-diff-kill.mjs`: one-line mutants of the
   self-test rows D8-X to D8-PCID of allocation-diff.
+- `test/ibd-30go.test.mjs` (49): inlining-budget-diff and function names over 30 bytes whose 31st byte is a blank: live
+  rows on node 26.8.2 and the node 27 alpha.
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each
