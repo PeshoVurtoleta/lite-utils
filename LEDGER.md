@@ -1952,12 +1952,18 @@ Why the kernel does it was not looked up (UNKNOWN). In every reading that gave a
 else; used by the five cat shims (namekill, b7stall x3, cli), where a shim without an answer makes the row fail
 `FD0-UNREAD: ...`, and by the fake nodes of audit-g1 / g2 / g5, where the false "not a pipe" could have hidden a pipe.
 Gate: namekill R8 and FD1-FD3 (a bash function named `[` gives the wrong answers, so no race is needed), b7stall `FD0
-gate`, import-audit-cli `[DR fd0]`, audit-g1 `A1 FD1-KIND control`. Open (Q-CI1214-SELFTEST-FD): three one-shot tests
-inside two shipped --self-tests, and one `[ -e /dev/fd/3 ]` each in the fake nodes of test/env-strip.test.mjs and
-test/ext-audit-alloc.test.mjs (a wrong reading there drops the fake's guard count, a false red; ext-audit-alloc's B4B-ok
-flake, `no guard count in run 2`, has that shape: UNVERIFIED). Rule: on macOS never take one false `-p` / `-f` / `-e` of
-a /dev/fd path as an answer; a probe or shim that gives up must say so by name. Tier: DETERMINISTIC rows; every count
-above is REPORTED. Line numbers: none cited. Evidence (local, untracked): `.handoff/ci-1214/probe/`,
+gate`, import-audit-cli `[DR fd0]`, audit-g1 `A1 FD1-KIND control`. Closed for allocation-diff --self-test (3 places) and
+the fake node of test/ext-audit-alloc.test.mjs (d8-fd3, 2027-01-01; Q-CI1214-SELFTEST-FD): they ask with a dup,
+`{ true >&3; } 2>/dev/null`, which looks up no path. Gate: allocation-diff.test.mjs `asks "is fd 3 open"`, and mutant
+M-FD3 for the fake d8. The old check made 3 of 61 self-tests red in one macOS run of the d8 mutants (2027-01-01). Beside 4
+processes that stat the number, 20000 readings each: 1562 (bash 3.2) and 1370 (bash 5.3) wrong before, 0 and 0 now. Use
+`true`, not `:`: a bash 5 in posix mode ends at a failed redirection of `:`, and a self-test started by a bash 5 named
+sh runs its fakes in that mode. Still open: the one-shot test in import-audit --self-test, and `[ -e /dev/fd/3 ]` in
+the fake node of test/env-strip.test.mjs (a wrong reading there drops the fake's guard count, a false red; the old
+B4B-ok flake of ext-audit-alloc, `no guard count in run 2`, has that shape: UNVERIFIED). Rule: on macOS never take one
+false `-p` / `-f` / `-e` of a /dev/fd path as an answer; a probe or shim that gives up must say so by name. Tier:
+DETERMINISTIC rows; every count above is REPORTED. Line numbers: none cited. Evidence (local, untracked):
+`.handoff/ci-1214/probe/`, `.handoff/w1231/d8-fd3/evidence/`,
 `.handoff/ci-1214/evidence/t2/`, `.handoff/ci-1214/review/r2-rlog/`, `.handoff/ci-1214/PROPOSAL-SELFTEST-FD.md`,
 `.handoff/l9-g2/ci-49229389997/`, `.handoff/ia-census/evidence/FINDING-namekill-R4.md`.
 
@@ -2067,6 +2073,20 @@ also for a long --fn name. (e) Not detected: text without a line break that anot
 reason (`-h`). (f) A colour-code filter is a biased sample: the earlier "5,614 of 5,614" lines had been picked by a
 colour code. Tier: DETERMINISTIC (`--self-test`, `test/ibd-longname.test.mjs`, 28 mutants of both units in
 `test/inlining-budget-diff.test.mjs`). Evidence (local, untracked): `.handoff/w1230/ibd-longname/`.
+
+**#284 allocation-diff --d8: d8 runs timers after the last script, so a second window can run after the tool's fence
+(CLOSED by a refusal).** fence.js is the last script on d8's command line, but a setTimeout callback runs after it. A
+driver with a first window at once and a second one in a timer was read only up to the first. d8's own counter and the
+trace both hold the late GCs, so comparing them does not see it: ZERO, exit 0, with 8 young GCs in the second window (d8
+15.7.37). Rule: a count check proves that no line was lost, not that every window was read; a marker after the fence is
+a refusal. Ruled by the maintainer 2026-12-31. Tier: DETERMINISTIC. Evidence (local, untracked):
+.handoff/w1230/d8-g1b/reviews/REVIEW-B1a.md (B1), REVIEW-B1a-fix.md (ten ways round the rule, all refused).
+
+**#285 allocation-diff --d8: the counter covers the main isolate, the trace covers all of them (OPEN limit,
+documented).** c:V8.GCScavenger.ScavengeMain does not count a Worker's scavenges, --trace-gc prints them. A Worker that
+allocates gives C < W and is refused. But when lines of the main isolate are lost and a Worker adds exactly as many, C =
+W and the run passes; seen once with a driver built for it, no false ZERO found. Kept as limit 7 ("Not tested: a
+Worker"). Tier: REPORTED. Evidence (local, untracked): .handoff/w1230/d8-g1b/reviews/REVIEW-B1a.md N1.
 
 ---
 
@@ -2967,8 +2987,9 @@ around).** kills() launches every mutant when any "MUST FAIL", Y6 or Y7 row is s
 mutant starts only the unmutated copy). A name filter therefore does not make such a run short: three runs with caps of
 110, 130 and 95 s ended rc 142 with no verdict. Work-around used here: a scratch clone of the test file whose kills()
 launches only a named set, with the diff to the real file kept as evidence and one emptied mutant as the control. Since
-G1a the 36 --d8 mutants are in test/allocation-diff-d8.test.mjs, where a selected row starts its own mutant and the next
-two, never the whole pool; the old file still has the limit. A cap that ends a run is no verdict: the pool stays "not
+G1a the --d8 mutants (36, since G1b 61) are in test/allocation-diff-d8.test.mjs, where a selected row starts its own mutant and the next
+two, never the whole pool; the old file still has the limit, and since G1b the file split off from it,
+test/allocation-diff-t2.test.mjs, has it too. A cap that ends a run is no verdict: the pool stays "not
 run", never "green". Tier: REPORTED (run logs). Evidence: .handoff/w1227/d8-g1/evidence/g1a-b2/clone.diff and
 ctl-empty.tap, evidence/p22/hold4.out and hold5.out.
 
@@ -2978,6 +2999,24 @@ prints "warning: command substitution: ignored null byte in input" on stderr; ba
 as declared, but the reason regex did not match. Rule: a mutant table is proven on both bashes, not only the tool. Tier:
 DETERMINISTIC for the table (its file runs in CI on macOS and ubuntu). Evidence:
 .handoff/w1227/d8-g1/evidence/rev-g1a-b2/{real-b5.tap,idnul-bash5.out}.
+
+**#286 a self-test whose runs are all alike cannot see that a per-run check reads run 1 only (CLOSED).** A mutant that
+took run 1's record for every run survived 145 rows; with it a run 2 that lost a line read ZERO. A check "in every run"
+needs a row in which only a later run is bad (RE14). Tier: DETERMINISTIC. Evidence (local, untracked):
+.handoff/w1230/d8-g1b/reviews/REVIEW-B1b.md N1.
+
+**#287 a list that says which test file runs which mutant must also be checked against the file (CLOSED).** When the
+mutant table was split over two files, a test proved that every mutant is in exactly one list and that the named file
+exists. A mutant moved to the list of a file that does not run that list still ran nowhere, with every test green (found
+in review, before landing). The test now reads each named file and wants its three lines: the pool with its list, the
+registration, the check of what was registered. Tier: DETERMINISTIC. Evidence (local, untracked):
+.handoff/w1231/d8-g1c/reviews/REVIEW-U1-U2.md B1.
+
+**#288 LEDGER #250 in a shipped self-test, seen for the first time in a whole run (CLOSED for allocation-diff, #250).**
+The d8 mutant file run whole on macOS: 3 of 61 self-tests had one extra red row (43 or 53), `ok no x1` where fd 3 was
+open. Only mutants that demand exact rows show it; a mutant that accepts extra red rows hides a false red. A run of the
+same file in pieces (118 of 118 on both bashes) did not see it. Rule: run a test file whole, as it is committed, before
+it lands. Tier: REPORTED. Evidence (local, untracked): .handoff/w1231/d8-g1c/evidence/timed/after-d8.tap.
 
 ---
 

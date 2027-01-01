@@ -79,8 +79,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - New `test/ablate-live.test.mjs` (16 tests): live `--ablate` rows of allocation-diff and deopt-diff on the running
   node, 61 node starts. On linux-x64 all ten rows read as expected on seven node versions (22, 24, 26; 20 calls per row
   and version, run 52394008475). LEDGER #277.
-- allocation-diff: `--self-test` 112 -> 121 checks, for a `--d8` option that is not finished: it checks the d8 binary and
-  then always ends in NO-VERDICT. `test/allocation-diff.test.mjs` 399 -> 402 tests: without `--d8`, 34 fake-node cases
+- allocation-diff: `--self-test` 112 -> 121 checks, for the first part of `--d8`, which checks the d8 binary and
+  the options (the runs: below). `test/allocation-diff.test.mjs` 399 -> 402 tests: without `--d8`, 34 fake-node cases
   give the output of 1.8.0, byte for byte, except that `--d` and `--d8x` now get a did-you-mean hint. New
   `test/allocation-diff-d8.test.mjs` (74): 36 mutants of the new checks. Both files judge a mutant with the same code,
   `test/allocation-diff-kill.mjs`. Root `allocation-diff.sh` sha256-8 b56ed024 -> 4af7a213.
@@ -92,6 +92,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refusals beside `--self-test`, calls without `--report` byte for byte against the root of e553958, a failing site
   list, and exported variables that must reach the driver unchanged. `test/ic-diff.test.mjs` 280 -> 333.
 - mocks: 3 report-mode cases for ic-diff (20 -> 23; all tools 305 -> 308); mocks are not in npm test.
+- allocation-diff: `--self-test` 121 -> 146 checks: the fence, the records C and W, and `--d8` runs on a fake d8 up to the
+  verdict. `test/allocation-diff-d8.test.mjs` 74 -> 125 tests: 25 more mutants (61), and a test of the mutant judge on canned
+  outputs. `test/allocation-diff.test.mjs` 402 -> 244 tests: 81 of its 140 mutants moved to the new
+  `test/allocation-diff-t2.test.mjs` (164 tests); the tables are in the helper `test/allocation-diff-mutants.mjs`, and a
+  test checks that every mutant is in exactly one file. New: the first 121 checks are those of 7e5df7c, byte for byte; the
+  comparison with 1.8.0 looks at the working directory too. The self-test's fakes now ask "is fd 3 open" with a dup:
+  `[ -e /dev/fd/3 ]` can be wrong on macOS under load and made a check red for no reason (LEDGER #250); the fake node of
+  `test/ext-audit-alloc.test.mjs` too. Root `allocation-diff.sh` sha256-8 4af7a213 -> 90e3c5bc.
 
 ## [1.9.0] - 2026-12-28
 

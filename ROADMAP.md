@@ -616,8 +616,8 @@ Each phase = planner pass -> coder batch(es) + helper tests -> reviewer -> qa, p
   -IDENTITY / -GUARD / -CI); allocation-diff --d8 G0 + G1 plans APPROVED 2026-12-11
   (.handoff/plan-l8-l3-l11/plans/PLAN-l11-v2.md); claims review r3 REJECTED 1 LITERAL, fix applied verbatim, closed by
   text (not re-reviewed); LEDGER #236 / #237.
-  DONE, [Unreleased] after 1.9.0: G1a, the front part of `--d8` (it checks the d8 binary, then always NO-VERDICT; in no
-  help text yet). NEXT: G1b (the measured run), then G2 and G3.
+  DONE, [Unreleased] after 1.9.0: G1a and G1b, `--d8` with its measured run, its verdict and its -h text. NEXT: G2, then
+  G3 (README and llms.txt).
 - L12 bytecode context report (lead, 2026-11-28, from LiteSignal LEDGER #70 / #81 / #34; maintainer "yes, record";
   triage .handoff/research/post-1.0/REVIEW-signal-inputs-2.md): a `bytecode-budget.sh` mode reporting, per function,
   the context size (`CreateFunctionContext`), the count of `*ContextSlotNoCell` stores (a context slot without a cell;

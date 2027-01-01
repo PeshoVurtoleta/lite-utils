@@ -50,7 +50,7 @@ const rootSkip = skip || (asRoot ? 'root ignores file modes' : false);
 const BASH = '/bin/bash';
 const P = 'allocation-diff:';
 
-// the host environment never reaches the script (same strip list as test/allocation-diff.test.mjs)
+// the host environment never reaches the script (same strip list as test/allocation-diff-kill.mjs)
 const ENV = { ...process.env };
 for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS', 'NODE', 'GIT_EDITOR',
     'EDITOR', 'VISUAL', 'BASH_ENV', 'ENV', 'TMPDIR', 'CDPATH', 'SHELLOPTS', 'BASHOPTS', 'POSIXLY_CORRECT']) delete ENV[k];
@@ -79,7 +79,7 @@ function mkFakeNode(path) {
         // "no guard count in run 2"). A rig failure now exits 4 / 5, which no row reads as a guard count.
         '[ -r ./trace.txt ] || exit 5',
         '{ while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done; true; } <./trace.txt || exit 4',
-        String.raw`if [ -e /dev/fd/3 ]; then c=0; re='^\[[0-9]+:0x'; while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "@@LITE-MARK gcn" ] && break; [[ $l =~ $re ]] && c=$((c + 1)); done <./trace.txt || exit 4; printf "%d 0\n" "$c" >&3 || exit 4; fi`,
+        String.raw`if { true >&3; } 2>/dev/null; then c=0; re='^\[[0-9]+:0x'; while IFS= read -r l || [ -n "$l" ]; do [ "$l" = "@@LITE-MARK gcn" ] && break; [[ $l =~ $re ]] && c=$((c + 1)); done <./trace.txt || exit 4; printf "%d 0\n" "$c" >&3 || exit 4; fi`,
         'exit 0', ''].join('\n'));
     chmodSync(path, 0o755);
 }

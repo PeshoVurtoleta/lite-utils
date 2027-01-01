@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # allocation-diff.sh -- young-generation GC EVENT COUNTS inside a marked window of a driver, DRIVER_BEFORE vs
 # DRIVER_AFTER (diff mode), one DRIVER against none (--zero), or one DRIVER without and with one V8 flag (--ablate), on
-# one node binary. Counts, never bytes.
+# one node binary, or (diff mode and --zero) on one pointer-compressed d8 (--d8). Counts, never bytes. A part marked
+# "node mode" below does not hold with --d8; the --d8 entry says what holds instead.
 #
 #   allocation-diff.sh [opts] DRIVER_BEFORE DRIVER_AFTER     diff mode: SAME / DIFF
 #   allocation-diff.sh [opts] --zero DRIVER                  gate mode: ZERO / NONZERO
+#   allocation-diff.sh [opts] --d8 PATH [--zero] DRIVER ..   diff or gate mode on one d8, not on node
 #   allocation-diff.sh [opts] --ablate FLAG DRIVER           ablate mode: SAME / DIFF
-#   allocation-diff.sh --self-test                           canned checks, a fake node (no real node)
+#   allocation-diff.sh --self-test                           canned checks, a fake node and a fake d8 (no real one)
 #   allocation-diff.sh -h | --help                           this text
 #
 # Options
@@ -39,6 +41,7 @@
 #                      shows <value> with it" (or "with and without it": e.g. --v8-flags holds an alias of FLAG, as
 #                      --no-opt is of --no-turbofan). A FLAG that another flag makes void without changing its listed
 #                      value (e.g. --no-turbofan under --v8-flags --jitless) is not seen, and can read SAME.
+#                      Node mode only: with --d8 it is refused before any spawn.
 #   --runs N           node runs per side, 2..20 (default 5). Run 1 vs runs 2..N is the null control (with --zero /
 #                      --ablate: young 0 vs young >= 1 per run).
 #   --node BIN         node binary (default: $NODE, else node). Resolved ONCE, from the caller's directory, to an
@@ -49,7 +52,71 @@
 #                      directory of ...", "node binary: a newline is not allowed in the resolved path", "node
 #                      binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand,
 #                      not as the program): PATH"). The --version probe and every run (each in its driver's
-#                      directory) run that one file, and the head names it.
+#                      directory) run that one file, and the head names it. Node mode only: refused with --d8.
+#   --d8 PATH          d8 mode: diff mode or --zero on one pointer-compressed d8 shell instead of node. No node is
+#                      resolved or run, and $NODE is ignored; --runs counts d8 runs. PATH takes no newline or CR. It is
+#                      resolved, refused and named in the head as --node's BIN is (the six refusal texts quoted there,
+#                      with `d8` for `node`); it has no default.
+#                      Refused before any spawn: --node ("--node and --d8 are exclusive (--d8 runs no node)"); --ablate
+#                      ("--ablate and --d8 are exclusive (--ablate is node-only)"); each flag that --v8-flags refuses
+#                      before any spawn (below, the same texts), any *minor-ms* flag ("--v8-flags must not set <flag>
+#                      with --d8: the guard's counter (ScavengeMain) counts scavenges only") and any *dump-counters*
+#                      flag ("--v8-flags must not set <flag> with --d8: the script sets --dump-counters itself"). So is
+#                      a d8 without a good v8_build_config.json in the directory of the resolved path (a symlinked d8
+#                      is not followed to its own directory): none there, or one that is not a readable regular file or
+#                      is a symlink ("d8 binary: no readable v8_build_config.json beside it (a regular, non-symlink
+#                      file proves pointer compression): <file>"), one with a NUL byte ("d8 binary: <file> holds a NUL
+#                      byte (the token check reads plain text)"), one that does not hold the text
+#                      `"pointer_compression": true` exactly once ("d8 binary: <file> holds <n> "pointer_compression":
+#                      true token(s) (want exactly 1)").
+#                      Then two d8 spawns that can still refuse, before anything is written. The identity check, `d8
+#                      --allow-natives-syntax -e <source>`, must end with rc 0 ("cannot run the d8 identity check:
+#                      <d8>"), and its whole stdout must be the one line `PCID <version> 1 0 1 0 0 CTL 0 1` ("d8 binary
+#                      failed the pointer-compression identity check (want <version> 1 0 1 0 0 CTL 0 1): <d8>"): %IsSmi
+#                      of 2^30 - 1, 2^30, -2^30, -2^30 - 1 and 2^31 - 1 (31-bit Smis; without pointer compression all
+#                      five are 1), then of the controls 0.5 and 1. `d8 --help` must end with rc 0 ("cannot run <d8>
+#                      --help") and print the line `Options:` once ("<d8> --help prints 'Options:' <n> times (want
+#                      1)"). The V8 flags it lists after that line ("<d8> --help lists no V8 flag after Options:" if
+#                      there is none) are the --v8-flags allowlist, in the forms and without the flag families named
+#                      there; any other flag: "--v8-flags must not set <flag>: only V8 tuning flags of this d8 binary
+#                      are accepted (d8's shell options, and V8 flags that log, trace, print, profile, dump or take a
+#                      file or path, are refused)".
+#                      Each run is `d8 [v8 flags] <the script's five flags, see DRIVER> --dump-counters ./<driver file
+#                      name> <tmp>/fence.js` with fd 3 closed; cwd, stripped variables, stdin, stdout and stderr are as
+#                      in node mode. fence.js is the exit fence: it allocates past two semi-spaces (>= 1 young GC after
+#                      your `end`), then prints `@@LITE-MARK gcn`. Spawns, all of d8: 2 + 2 x runs (2 + runs with
+#                      --zero): runs 5 -> 12 (7).
+#                      Driver: a classic script or an .mjs module that writes each marker with print('@@LITE-MARK
+#                      start') (and end); d8 has no require and no fs. Never call quit() (the fence does not run:
+#                      NO-VERDICT) and never print `@@LITE-MARK gcn` yourself: a driver that does both can pass
+#                      uncaught.
+#                      Guard: no preload and no window match. Record C, the guard count, is the value of V8's own
+#                      counter c:V8.GCScavenger.ScavengeMain in the table that --dump-counters prints at exit; record W
+#                      is the number of young GC lines of the whole run, before and after gcn. In a count reason
+#                      (NO-VERDICT reasons, below) "guard count" is C and "trace" is W, not the GC lines before the
+#                      fence that the counts line shows. Only C = W passes; no difference is accepted. C counts the
+#                      main isolate, W every isolate. More X lines: "a @@LITE-MARK start or end line after @@LITE-MARK
+#                      gcn", "c:V8.GCScavenger.ScavengeMain given twice after @@LITE-MARK gcn" (two lines after gcn
+#                      hold the counter's name); a run without a readable W is refused as "unparseable --trace-gc
+#                      output in run <k>: no W record".
+#                      Report: the head line starts "allocation-diff  d8 <d8> (pointer-compressed, V8 <version>)", the
+#                      mode line ends " --dump-counters", the ZERO and the SAME line end " on a pointer-compressed V8
+#                      <version>"; the other lines are as in node mode.
+#                      Limits of --d8:
+#                      - d8 is not a browser: a verdict is about this V8 build, not about Chrome.
+#                      - It counts young GCs, never bytes; less than one semi-space (1 MB) of young allocation in the
+#                        window can read ZERO.
+#                      - Only young GCs are cross-checked (V8's ScavengeMain counter): a lost line of an old GC is not
+#                        noticed.
+#                      - V8 prints no counter when it is 0, so an absent counter reads NO-VERDICT, never 0.
+#                      - --minor-ms is refused: ScavengeMain does not count a Minor Mark-Sweep.
+#                      - A classic (non-module) d8 driver must write its end marker synchronously: with end in a timer
+#                        callback, or in a promise callback that waits for one, the fence runs first -> NO-VERDICT
+#                        "unparseable --trace-gc output in run <k>: @@LITE-MARK gcn before @@LITE-MARK end". A driver
+#                        with an async window must be a module that awaits it (top-level await). A second window that
+#                        starts after the fence is refused too.
+#                      - Not tested: a Worker in a d8 driver.
+#                      - A d8 whose version is not only digits and dots is refused.
 #   --v8-flags STR     extra V8 flags for every run, split on spaces (flags only, each `--` and a letter). Refused,
 #                      with `_` read as `-`: any *trace-gc*, *semi-space* or *concurrent-recompilation* flag (the
 #                      script sets the trace and a fixed 1 MB semi-space), any *predictable-gc-schedule* flag (it
@@ -71,14 +138,17 @@
 #                      --snapshot-blob, ...), every string-valued V8 flag, and the tool's own flags above.
 #                      On node 22 a run with --minor-ms is always NO-VERDICT: its GC profiler does not name a Minor
 #                      Mark-Sweep, so the guard cannot count it.
+#                      Node mode: the --v8-options allowlist and the node 22 sentence (with --d8: `d8 --help`, and no
+#                      *minor-ms* flag at all). The refusals from *trace-gc* to --print* hold in both.
 #   --out DIR          keep DIR/report.txt, DIR/raw/<side>/run.<k>.txt (the raw stdout of run k) and
 #                      DIR/raw/<side>/run.<k>.err (its stderr); <side> = before / after, driver with
 #                      --zero, base / ablated with --ablate.
 #                      DIR/raw must be absent, or an empty, readable (and searchable) directory that is not a symlink;
 #                      DIR/report.txt must not be a DRIVER, a symlink or a file with another hard link, and must be
 #                      writable. With or without
-#                      --out, the guard preload, its counts and each run's stdout (run.out, removed right after it
-#                      is read) live in a private temp dir under $TMPDIR (else /tmp), removed by the EXIT trap (also
+#                      --out, the guard preload and its counts (with --d8 fence.js instead), each run's stdout
+#                      (run.out, removed right after it is read) and, without --out, each run's stderr live in a private
+#                      temp dir under $TMPDIR (else /tmp), removed by the EXIT trap (also
 #                      on a refusal, an error, SIGINT, SIGTERM or SIGHUP); SIGKILL, or a signal inside $(mktemp -d)
 #                      before the script has the dir's name, can leave one allocation-diff.XXXXXX behind; without
 #                      --out nothing else is written.
@@ -87,19 +157,19 @@
 #                      the last two lines of DIR/report.txt once it has its head), exit 2; a signal after FINAL is
 #                      set (the step right after the verdict line) changes nothing; one that lands while the verdict
 #                      line is still being written ends exit 2 with a second VERDICT NO-VERDICT line. A signal during
-#                      the --version / --v8-options probes takes effect when that step ends. A driver run reads the
-#                      caller's stdin.
-#   --self-test        canned checks (--trace-gc text through the record awk, the guard preload's sha256, then
-#                      this script end to end on a fake node that counts spawns and mktemp calls): one
-#                      "ok <label>" or "FAIL <label>: <got>" line per check, then "self-test: <C> check(s) ok"
-#                      (exit 0) or "self-test: <n> check(s) FAILED" (exit 1)
+#                      the --version / --v8-options probes (with --d8: the identity check and --help) takes effect
+#                      when that step ends. A driver run reads the caller's stdin.
+#   --self-test        canned checks (--trace-gc text through the record awk, the sha256 of the guard preload, of
+#                      fence.js and of the identity source, then this script end to end on a fake node and a fake
+#                      d8, spawns and mktemp calls counted): one "ok <label>" or "FAIL <label>: <got>" line per check,
+#                      then "self-test: <C> check(s) ok" (exit 0) or "self-test: <n> check(s) FAILED" (exit 1)
 #   -h, --help         this text (exit 2)
 #   Each value option is given at most once and never empty; --v8-flags / --node take no newline, --out and DRIVER
 #   paths no newline or CR. --self-test takes no other argument. --zero / --self-test / --help take no =value. An
 #   unknown option exits 2 with a did-you-mean hint.
 #   --runs / --v8-flags / --node / --ablate and an option name take no newline or CR either.
 #
-# DRIVER: an existing readable file (two in diff mode, one with --zero or --ablate), each run as
+# DRIVER: an existing readable file (two in diff mode, one with --zero or --ablate), each run (node mode) as
 #   `node [v8 flags] --trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-concurrent-recompilation
 #   --no-allocation-site-pretenuring [FLAG] --require <tmp>/gcn.cjs ./<driver file name> 3><tmp>/gcn.<side>.<k>`
 #   ([FLAG]: the ablated leg of --ablate only) with cwd = its directory (`./` keeps a file name starting with `-` a
@@ -109,18 +179,19 @@
 #   raw file keeps the NUL) and the record awk, then 64 KiB is appended to it (a TMPDIR still full when the run ends
 #   fails that append) and it is removed. Only records are held in memory, never trace text. Runs alternate before /
 #   after (base / ablated with --ablate), k = 1..N.
-# Driver contract: write each marker with fs.writeSync(1, '@@LITE-MARK start\n') (and end); never use
-#   console.log or process.stdout in the driver, and never make stdout non-blocking. A pipe-era measurement (when
-#   stdout was still a pipe; not re-measured on the regular file, where that pipe-only drop does not apply): on node
-#   v26.8.2 (p4-probe, 5 of 5 runs) a console.log driver (pipe stdout touched) with a slow reader lost 268 of 666
-#   in-window trace lines, and no glued or partial line marked the loss. Write `end` before exit, never in an
+# Driver contract: node mode, up to the fd 3 sentence (a d8 driver: see --d8). Write each marker with
+#   fs.writeSync(1, '@@LITE-MARK start\n') (and end); never use console.log or process.stdout in the driver, and never
+#   make stdout non-blocking. A pipe-era measurement (when stdout was still a pipe; not re-measured on the regular file,
+#   where that pipe-only drop does not apply): on node v26.8.2 (p4-probe, 5 of 5 runs) a console.log driver (pipe
+#   stdout touched) with a slow reader lost 268 of 666 in-window trace lines, and no glued or partial line marked the
+#   loss. Write `end` before exit, never in an
 #   'exit' listener (-> NO-VERDICT). fd 3 is the guard's; writing to it or closing it reads no guard count.
 #   An allocation TurboFan scalar-replaces is not an allocation: a loop that builds `{a: i, b: i + 1}` in the window
 #   and reads one field can read young 0, ZERO, once it is optimized (escape analysis removed the object). ZERO is the
 #   correct measurement there: the optimized code does not allocate. To measure the allocation, fix the driver and keep
 #   the objects reachable: `keep[i & 1023] = hot(i)`.
-# Guard: gcn.cjs (the tool's own preload, an absolute path) counts the run's GCs with v8.GCProfiler, on the main
-#   thread only (in a Worker it returns at once: no profiler, no listener, no fence). Its 'exit' listener,
+# Guard: gcn.cjs (node mode; the tool's own preload, an absolute path) counts the run's GCs with v8.GCProfiler, on
+#   the main thread only (in a Worker it returns at once: no profiler, no listener, no fence). Its 'exit' listener,
 #   registered before any driver listener, allocates past two semi-spaces (>= 1 young GC after your `end`: the
 #   exit fence), writes `@@LITE-MARK gcn` to fd 1, then one line `<count> <delta>` to fd 3. delta is the window
 #   match: a 3rd profiler R starts right before the gcn write and stops after the guard's 2nd profiler Q; Q's last
@@ -140,7 +211,7 @@
 # Markers: whole lines on stdout, each exactly once, in this order: `@@LITE-MARK start`, `@@LITE-MARK end`, then
 #   `@@LITE-MARK gcn` (reserved: the guard's exit fence). Any other `@@LITE-MARK` line (e.g. `@@LITE-MARK op 7`) is
 #   ignored. The output after gcn is read to EOF: a line that matches the GC line grammar is counted (a, below), a
-#   second gcn line is X, any other line is ignored (no X).
+#   second gcn line is X, any other line is ignored (no X). With --d8 two more kinds of line are read there (see --d8).
 # GC line: a line starting `[<digits>:0x` must match the whole --trace-gc line grammar (tail-anchored). Its kind =
 #   the text between ` ms: ` and the first numeric token, at most ONE suffix dropped: one trailing ` (during sweeping)`
 #   (V8 14.6 / 15.6), else one trailing ` (interleaved)` only when the rest is exactly Scavenge or Minor Mark-Sweep
@@ -160,6 +231,8 @@
 #                         a line in the window (a NUL byte counts as text); a marker missing, given twice or out of
 #                         order; a line holding `@@LITE-MARK start`, `@@LITE-MARK end` or `@@LITE-MARK gcn` that is
 #                         not exactly that line (a trailing CR included)
+#   C <n> / W <n>         with --d8 only, before G: the guard count (no C: none was read) and the young GC lines of the
+#                         whole run (see --d8)
 #   G <g> <p> <a>         last: g = GC lines before gcn, p = those between end and gcn, a = the lines after gcn that
 #                         match the GC line grammar (counted only, never a record); a G of 2 fields is no G record
 # NO-VERDICT reasons (per side, first that applies; each checked over runs k = 1..N before the next):
@@ -170,18 +243,22 @@
 #   no GC line between @@LITE-MARK end and the tool's exit fence in run <k>   (tracing not shown to be on)
 #   no guard count in run <k>        (the fd-3 file is missing, empty or not one line `<count> <delta>` (count a
 #                                    canonical decimal: no sign, no leading zero, <= 9 digits; delta the same or
-#                                    NV), the old one-field `<count>` line included; never read as 0)
+#                                    NV), the old one-field `<count>` line included; never read as 0. With
+#                                    --d8: no line after gcn holds the counter's name, or the one that does is not
+#                                    that name, blanks and a canonical decimal of <= 9 digits)
 #   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>)               (g < count, delta 0)
 #   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window <delta>, after the fence <a>)
 #                                    (g < count, delta >= 1, and d > delta or d > a: not accepted)
 #   trace lost <d> GC line(s) in run <k> (guard count <c>, trace <g>, window match a tie)   (g < count, delta NV)
 #   <d> GC line(s) in run <k> the guard did not count (guard count <c>, trace <g>)   (g > count)
+#                                    (these four with --d8: <g> is W, delta is 0, so the two `window` forms never
+#                                    occur)
 #   old-generation GC in the window in run <k> (<kind>)     (a full GC empties the young generation)
 #   null control: run <k> differs from run 1 (<n> kind(s) differ, first: run 1 x<a> | run <k> x<b>  <kind>)
 #   null control: run <k> differs from run 1 (--zero: run 1 young <a> | run <k> young <b>)   (--zero and each
 #                                    --ablate leg: the first run with young 0 where run 1 has young >= 1, or the
 #                                    reverse; the line above is diff mode only)
-# Report: a head (node, drivers with sha256/8, mode, flags; with --ablate also "ablate  FLAG  (node
+# Report: a head (node or d8, drivers with sha256/8, mode, flags; with --ablate also "ablate  FLAG  (node
 #   default: <default>)"), per side whose run 1 exited 0 its counts line
 #   "  <side>: run 1 young <y> [<kind> x<n>, ..], old <o> in the window; <g> GC line(s) before the fence, <p> after
 #   end; young per run <y1>,<y2>,.." (REPORTED), right after it one line per run of that side accepted with count
@@ -201,18 +278,19 @@
 #   before anything is written), one `node --v8-options` (also with no --v8-flags; a failing one exits 2 the same way),
 #   with --ablate one more with FLAG (and one without it when --v8-flags is given; a failing one exits 2 the same way),
 #   then 2 x runs driver runs, --ablate included (1 x runs with --zero): runs 5 -> 12 spawns (7 with --zero, 13 with
-#   --ablate, 14 with --ablate and --v8-flags), runs 3 -> 8 (5, 9, 10).
+#   --ablate, 14 with --ablate and --v8-flags), runs 3 -> 8 (5, 9, 10). The spawns, and what is refused after one,
+#   are node mode: for --d8 see there.
 # Not detected: young allocation under one semi-space (1 MB) in the window; large-object and old-space allocation
 #   (no young GC); a Worker that triggers no GC; markers written asynchronously (a marker that lands late moves
 #   the window); a GC line moved across a marker; a lost line cancelled by an extra one (e.g. a worker isolate's);
 #   GCs after the count read (your 'exit' listeners). A cold window over-reports (S-7): start the window after
-#   warm-up, or tier-up and lazy compilation allocate in it. A Worker's GC lines are in the trace but not in the
-#   guard count: NO-VERDICT "<d> GC line(s) in run <k> the guard did not count". A child_process.fork() child runs
-#   the guard preload on its own main thread and writes its own fence to the shared stdout: NO-VERDICT "@@LITE-MARK
-#   gcn given twice". The script pins --no-allocation-site-pretenuring: a pretenured literal site allocates
-#   straight into old space (no young GC), which would read a young-allocating window as ZERO.
-#   The window match (count = g + d) has its own residuals: a GC between R's start and the gcn write (its line
-#   before gcn) plus a lost line plus any line after gcn reads as an accepted window GC, and so does such a GC
+#   warm-up, or tier-up and lazy compilation allocate in it. In node mode a Worker's GC lines are in the trace but
+#   not in the guard count: NO-VERDICT "<d> GC line(s) in run <k> the guard did not count". And in node mode a
+#   child_process.fork() child runs the guard preload on its own main thread and writes its own fence to the shared
+#   stdout: NO-VERDICT "@@LITE-MARK gcn given twice". The script pins --no-allocation-site-pretenuring: a pretenured
+#   literal site allocates straight into old space (no young GC), which would read a young-allocating window as ZERO.
+#   The window match (node mode; count = g + d) has its own residuals: a GC between R's start and the gcn write
+#   (its line before gcn) plus a lost line plus any line after gcn reads as an accepted window GC, and so does such a GC
 #   plus one the guard counts twice (its 1st and 2nd profiler) plus any line after gcn (R1); an R-only record
 #   whose key equals Q's last pre-window records exactly, those keys unique in both lists, reads as a window GC
 #   (an accept also needs a count fault) (R2); a real window GC whose key differs between Q and R reads delta 0
@@ -279,27 +357,36 @@ FILENAME == ARGV[1] { k = key($0); b[k] = $1 + 0; all[k] = 1; next }   # not FNR
 END { for (k in all) if (b[k] + 0 != a[k] + 0) printf "  before=%d after=%d  %s\n", b[k], a[k], show(k) }
 '
 
-# --trace-gc stdout (NUL already `?`) -> Y / O / X records, then one G line. Records only: no trace text is printed.
+# --trace-gc stdout (NUL already `?`) -> Y / O / X records, with -v d8=1 a C and a W record, then one G line. Records only: no
+# trace text is printed.
 # st: 0 before start, 1 in the window, 2 after end, 3 after gcn (read to EOF, never exit early: tee would take a
 # SIGPIPE; after gcn only a second gcn line (X) and the lines that match the GC line grammar (a, PLAN-s1-delta D3)
 # are read, any other line is ignored with no X). The GC line grammar is one whole-line tail-anchored ERE
 # (PLAN-phase4-g1 A9 ERE', K expanded; the one copy, for every st); the kind lists below are the only place young /
 # old are defined.
+# Only with d8=1 (d8 mode, see fence_js): `W <n>` = the young GC lines of the whole run and of every isolate (C has the main isolate only), before and after gcn (after gcn a line
+# whose collector text does not fit its kind is not in W, with no X); `C <n>` = the guard count, d8's own ScavengeMain counter
+# from the table --dump-counters prints at exit: one line after gcn holds its name and ends in a canonical decimal of at most
+# 9 digits. One line of another form -> no C; two or more (the driver printed one) -> X. Before gcn such a line is driver text.
+# After gcn a line that holds a start or an end marker is an X too: a second window that ran after fence.js.
 # shellcheck disable=SC2016
 GC_AWK='
 function x(why) { print "X " why }
 BEGIN { st = 0; ss = 0; se = 0; g = 0; p = 0; a = 0 }
+d8 && st == 3 && index($0, "c:V8.GCScavenger.ScavengeMain") > 0 { cn++; cv = ""; if ($0 ~ /^c:V8\.GCScavenger\.ScavengeMain +(0|[1-9][0-9]*)$/ && length($2) <= 9) cv = $2 }
+d8 && st == 3 && (index($0, "@@LITE-MARK start") > 0 || index($0, "@@LITE-MARK end") > 0) { x("a @@LITE-MARK start or end line after @@LITE-MARK gcn") }
 st == 3 && !/^\[[0-9]+:0x/ { if ($0 == "@@LITE-MARK gcn") x("@@LITE-MARK gcn given twice"); next }
 $0 == "@@LITE-MARK gcn" { if (st != 2) x("@@LITE-MARK gcn before @@LITE-MARK end"); st = 3; next }
 /^\[[0-9]+:0x/ {
   if ($0 !~ /^\[[0-9]+:0x[0-9a-f]+\] +[0-9]+ ms: [A-Z][A-Za-z() -]* [0-9.]+ \([0-9.]+\) -> [0-9.]+ \([0-9.]+\) MB, pooled: [0-9.]+ MB, [0-9.]+ \/ [0-9.]+ ms +(\(\+ [^()]*\) +)?\(average mu = [0-9.]+, current mu = [0-9.]+\) [A-Za-z][A-Za-z ]*; (GC in old space requested)?$/) {
     if (st != 3) x("GC line does not match the --trace-gc grammar"); next
   }
-  if (st == 3) { a++; next }   # a = grammar lines after gcn (D3): counted only, never a record, never in g or p
+  if (st == 3 && d8) a++; else if (st == 3) { a++; next }   # a = grammar lines after gcn (D3): counted only, never a record, never in g or p
   k = $0; sub(/^\[[0-9]+:0x[0-9a-f]+\] +[0-9]+ ms: /, "", k); sub(/ [0-9].*$/, "", k); k0 = k; sub(/ \(during sweeping\)$/, "", k)
   if (k == k0) { kb = k; if (sub(/ \(interleaved\)$/, "", kb) && (kb == "Scavenge" || kb == "Minor Mark-Sweep")) k = kb }
   yg = (k == "Scavenge" || k == "Minor Mark-Sweep"); od = (k == "Mark-Compact" || k == "Incremental Mark-Compact")
-  if ((yg && $0 !~ /; $/) || (od && $0 !~ /; GC in old space requested$/)) { x("gc-tail-kind: a " k " line with a collector text that kind is not seen with"); next }
+  if ((yg && $0 !~ /; $/) || (od && $0 !~ /; GC in old space requested$/)) { if (st != 3) x("gc-tail-kind: a " k " line with a collector text that kind is not seen with"); next }
+  w += yg; if (st == 3) next   # st 3 comes here with d8=1 only
   g++
   if (st == 2) p++
   if (st == 1) {
@@ -320,6 +407,8 @@ END {
     if (!ss) x("no @@LITE-MARK start"); else if (!se) x("no @@LITE-MARK end")
     x("no @@LITE-MARK gcn (the tool\047s exit fence)")
   }
+  if (cn > 1) x("c:V8.GCScavenger.ScavengeMain given twice after @@LITE-MARK gcn"); else if (cv != "") print "C " cv
+  if (d8) print "W " (w + 0)
   print "G " g " " p " " a
 }
 '
@@ -618,8 +707,10 @@ TRACE_FLAGS=(--trace-gc --min-semi-space-size=1 --max-semi-space-size=1 --no-con
 ST_RE='^@ ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+)$'
 G_RE='^G ([0-9]+) ([0-9]+) ([0-9]+)$'   # G g p a (a 2-field G is no G record)
 CNT_RE=$'^(0|[1-9][0-9]{0,8}) (0|[1-9][0-9]{0,8}|NV)\n$'   # the guard's fd-3 file: exactly one line "<count> <delta>"
+C_RE=$'\nC (0|[1-9][0-9]{0,8})\nW '   # d8 mode: the C record, always right before W (in a newline + the records)
+W_RE=$'\nW (0|[1-9][0-9]{0,8})\nG '   # d8 mode: the W record, always right before G (in a newline + the records)
 
-# gcn.cjs, the guard preload: written once per invocation into the private temp dir (text = PLAN-phase4-g1 TASK 0d's
+# gcn.cjs, the guard preload: written once per invocation (node mode only) into the private temp dir (text = PLAN-phase4-g1 TASK 0d's
 # evidence/p4-guard/0d/gcn.cjs + the R20 main-thread line + PLAN-s1-delta D2: the 3rd profiler R, gcnMatch and the
 # "<count> <delta>" fd-3 line). A heredoc, never $( ): no trailing-newline loss.
 gcn_cjs() {
@@ -748,6 +839,19 @@ cat <<'PCID_JS'
 })();
 PCID_JS
 }
+# fence_js: the exit fence of d8 mode, written to $T/fence.js, the last script on d8's command line (gcn.cjs has no counterpart: d8
+# has no preload, no fd 3 and no profiler; the guard count is the C record). Text = l11-g0/g0/fence.js, a heredoc like gcn_cjs.
+fence_js() {
+cat <<'FENCE_JS'
+// allocation-diff.sh --d8 exit fence (the last script on the d8 command line): 2^17 {a, b} into a 1024-slot
+// ring (more than two 1 MB semi-spaces, so >= 1 young GC after `end`), then the gcn marker. Smi ints < 2^17 only.
+(function () {
+  var ring = new Array(1024).fill(null);
+  for (var i = 0; i < 131072; i++) ring[i & 1023] = { a: i, b: i };
+  print('@@LITE-MARK gcn');
+})();
+FENCE_JS
+}
 # the whole stdout of the identity run: one line, its newline included. BASH_REMATCH[1] = the d8 version
 ID_RE=$'^PCID ([0-9.]+) 1 0 1 0 0 CTL 0 1\n$'
 PC_TOK='"pointer_compression": true'   # the config file beside d8 must hold this text exactly once
@@ -787,6 +891,9 @@ counts() {
 # each over k = 1..N: driver output / exit, X record (and a readable G line), p = 0, the guard count vs g, an O record,
 # the null control (Y+O multiset of run k vs run 1; with --zero: young 0 vs young >= 1 of run k vs run 1, checked
 # first, and a multiset difference is no NO-VERDICT, it only sets JEQ = 0; JEQ = 1: every multiset equals run 1's).
+# In d8 mode (D8 = 1) the g of the count check is the W record, not the G record: d8's counter and W are both read over the whole run,
+# so the young GC lines after gcn (a zero run may have some) belong to it, and delta is 0: only c = W passes. No readable W
+# record -> NO-VERDICT in the X step.
 judge() {
   local n i x o last first nk dl g c d w t f
   local -a jp=() jg=() ja=()
@@ -805,6 +912,7 @@ judge() {
     last=${JREC[$i]##*$'\n'}
     if [[ ! "$last" =~ $G_RE ]]; then JWHY="unparseable --trace-gc output in run $((i + 1)): no G record"; return 0; fi
     jg[$i]=${BASH_REMATCH[1]}; jp[$i]=${BASH_REMATCH[2]}; ja[$i]=${BASH_REMATCH[3]}
+    if [[ $D8 == 1 ]]; then if [[ $'\n'"${JREC[$i]}" =~ $W_RE ]]; then jg[i]=${BASH_REMATCH[1]}; else JWHY="unparseable --trace-gc output in run $((i + 1)): no W record"; return 0; fi; fi
   done
   for ((i = 0; i < n; i++)); do
     if [[ ${jp[$i]} == 0 ]]; then JWHY="no GC line between @@LITE-MARK end and the tool's exit fence in run $((i + 1))"; return 0; fi
@@ -982,7 +1090,7 @@ req=""; pv=""; drv=""
 for a in "$@"; do if [ "$pv" = --require ]; then req=$a; fi; pv=$a; drv=$a; done
 case "$drv" in -*) echo "bad option: $drv" >&2; exit 9 ;; esac
 if [ -z "$req" ]; then rq=none; elif [ "${req#/}" = "$req" ]; then rq=rel; elif cmp -s "$req" "$REF"; then rq=ok; else rq=bad; fi
-if [ -e /dev/fd/3 ]; then f3=yes; else f3=no; fi
+if { true >&3; } 2>/dev/null; then f3=yes; else f3=no; fi   # a dup, not [ -e ] on its /dev/fd path: macOS can answer that wrongly (LEDGER #250); `true`, not `:`: a bash 5 named sh ends at a failed `: >&3`
 printf '%s %s %s\n' "$rq" "$f3" "$req" >>"$d/req"
 if [ -f "./trace.$n.txt" ]; then tf="./trace.$n.txt"; elif [ -f ./trace.txt ]; then tf=./trace.txt; else tf=/dev/null; fi
 cat "$tf"
@@ -1009,7 +1117,7 @@ FAKE_MKTEMP
   mkdir -p "$d/sh/a5" "$d/sh/a0" "$d/sh/a3" "$d/sh/tt" "$d/sh/tee"
   { printf '#!%s\n' "$BASH"; printf 'case "$1" in *"@@LITE-MARK gcn"*) cat >/dev/null; exit 5 ;; esac\n'; printf 'exec %q "$@"\n' "$AWKB"; } >"$d/sh/a5/awk"
   { printf '#!%s\n' "$BASH"; printf 'case "$1" in *"@@LITE-MARK gcn"*) cat >/dev/null; exit 0 ;; esac\n'; printf 'exec %q "$@"\n' "$AWKB"; } >"$d/sh/a0/awk"
-  { printf '#!%s\n' "$BASH"; printf 'if [ -e /dev/fd/3 ]; then echo yes >>%q; else echo no >>%q; fi\n' "$d/awkfd3" "$d/awkfd3"; printf 'exec %q "$@"\n' "$AWKB"; } >"$d/sh/a3/awk"
+  { printf '#!%s\n' "$BASH"; printf 'if { true >&3; } 2>/dev/null; then echo yes >>%q; else echo no >>%q; fi\n' "$d/awkfd3" "$d/awkfd3"; printf 'exec %q "$@"\n' "$AWKB"; } >"$d/sh/a3/awk"
   { printf '#!%s\n' "$BASH"; printf 'if [ "$1" != -a ]; then cat >/dev/null; exit 4; fi\n'; printf 'exec %q "$@"\n' "$(command -v tee)"; } >"$d/sh/tee/tee"
   cp "$d/sh/tee/tee" "$d/sh/tt/tee"
   { printf '#!%s\n' "$BASH"; printf 'if [ "$1" = %q ]; then cat >/dev/null; exit 6; fi\n' '\000'; printf 'exec %q "$@"\n' "$(command -v tr)"; } >"$d/sh/tt/tr"
@@ -1527,11 +1635,16 @@ AB_NODE
   # newline as a space) in the fake node's log: spawn()'s last field counts every engine spawn, `grep -c '^d8 '` the d8 ones.
   # `--allow-natives-syntax -e SRC` prints the identity line of d8 15.7.37 when SRC + a newline is cmp-equal to pcid_js()
   # (FAKE_REF: to that file), else bad-src; FAKE_ID gives a wrong answer. `--help` prints an --isolate row above `Options:`
-  # and 7 rows of d8 15.7.37 below it, verbatim; FAKE_HELP gives a broken listing. Any other argv exits 98 ---
+  # and 7 rows of d8 15.7.37 below it, verbatim; FAKE_HELP gives a broken listing. `.. ./<driver> <T>/fence.js` is a run: it
+  # appends "<fq> <fd3> <fence>" to the fake node's req (fq: ok = the fence is cmp-equal to fence_js() and no gcn.cjs is beside
+  # it, else bad / gcn.cjs and exit 97), exits 7 before that if a NODE_* variable reached it, prints d8's 88-byte developer-only line on
+  # stderr and cats ./trace.<n>.txt or ./trace.txt (n = its run count in that driver dir); then, as --dump-counters does, the
+  # ScavengeMain c: and t: lines and the ScavengeRoots c: line, with ./count or the number of Scavenge lines of that trace (0 or ./nocount: no line);
+  # then ./tail.txt; exits ./rc or 0. Any other argv exits 98 ---
   local dd="$d/d8" PC='{"is_debug": false, "pointer_compression": true, "pointer_compression_shared_cage": true}' LF=$'\n' CR=$'\r' D8K C1
   local -a w=()
-  pcid_js >"$d/pcid.ref"; mkdir -p "$dd/fake" "$dd/ok/sub" "$dd/dir/v8_build_config.json" "$d/cwd/-"
-  { printf '#!%s\nL=%q\nREF=%q\n' "$BASH" "$fk/log" "$d/pcid.ref"; cat <<'FAKE_D8'
+  pcid_js >"$d/pcid.ref"; fence_js >"$d/fence.ref"; mkdir -p "$dd/fake" "$dd/ok/sub" "$dd/dir/v8_build_config.json" "$d/cwd/-"
+  { printf '#!%s\nL=%q\nREF=%q\nFREF=%q\n' "$BASH" "$fk/log" "$d/pcid.ref" "$d/fence.ref"; cat <<'FAKE_D8'
 a="$*"; a=${a//$'\n'/ }; printf 'd8 %s\n' "$a" >>"$L"
 echo 'VERDICT SAME' >&2   # stderr is never printed
 I='PCID 15.7.37 1 0 1 0 0 CTL 0 1'
@@ -1557,7 +1670,22 @@ case "$#,$1,${2:-}" in
       '  --minor-ms (perform young generation mark sweep GCs (experimental))' '        type: bool  default: --no-minor-ms'
     if [ "${FAKE_HELP:-}" = two ]; then echo Options:; fi
     if [ "${FAKE_HELP:-}" = rc ]; then exit 1; fi ;;
-  *) exit 98 ;;
+  *)
+    f=""; for x in "$@"; do p=$f; f=$x; done
+    case "$p $f" in ./*' /'*/fence.js) ;; *) exit 98 ;; esac
+    if [ -n "${NODE_OPTIONS+x}${NODE_V8_COVERAGE+x}${NODE_COMPILE_CACHE+x}${NODE_REDIRECT_WARNINGS+x}" ]; then exit 7; fi
+    k="${L%/*}/$(basename "$PWD").n"; n=$(( $(cat "$k" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$k"
+    if [ -e "${f%/*}/gcn.cjs" ]; then fq=gcn.cjs; elif cmp -s "$f" "$FREF"; then fq=ok; else fq=bad; fi
+    if { true >&3; } 2>/dev/null; then f3=yes; else f3=no; fi
+    printf '%s %s %s\n' "$fq" "$f3" "$f" >>"${L%/*}/req"
+    if [ "$fq" != ok ]; then exit 97; fi
+    echo 'V8 is running with developer-only features enabled. Stability and security will suffer.' >&2
+    if [ -f "./trace.$n.txt" ]; then tf="./trace.$n.txt"; else tf=./trace.txt; fi
+    cat "$tf"
+    if [ -f ./nocount ]; then c=0; elif [ -f ./count ]; then c=$(cat ./count); else c=$(grep -c ' ms: Scavenge ' "$tf"); fi
+    if [ "$c" != 0 ]; then printf 'c:V8.GCScavenger.ScavengeMain%48s\n' "$c"; printf 't:V8.GCScavenger.ScavengeMain%48s\n' 0; printf 'c:V8.GCScavenger.ScavengeRoots%47s\n' "$c"; fi
+    if [ -f ./tail.txt ]; then cat ./tail.txt; fi
+    if [ -f ./rc ]; then exit "$(cat ./rc)"; fi ;;
 esac
 FAKE_D8
   } >"$dd/fake/d8"
@@ -1633,18 +1761,121 @@ FAKE_D8
   check "D8-ARM --v8-flags *minor-ms* / *dump-counters* (_ as -) refused with --d8 before any spawn; without --d8, --minor-ms goes to node's allowlist (2 node spawns)" \
     "$c$o#$(spawn -- "$NO" --v8-flags --minor-ms --zero "$Y")|$(grep -c '^d8 ' "$fk/log" || true)|$(has "$(v8m --minor-ms)")" "5#2|VERDICT NO-VERDICT|2|0|1"
 
-  o=""
+  # 2 + 2 x runs d8 spawns (2 + runs with --zero, the last case), every run with the fence and fd 3 closed; 1 mktemp, removed
+  o=""; : >"$d/n1.out"
+  l="allocation-diff  d8 $dd/ok/d8 (pointer-compressed, V8 15.7.37)  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
   for x in - /no/such "a${LF}b" "$fk/node"; do
     w=(); [[ "$x" == - ]] || w=("NODE=$x")
-    o="$o#$(spawn ${w[@]+"${w[@]}"} -- "$D8K" --v8-flags --expose-gc --zero "$Y")|$(sed 's/ -e .*/ -e SRC/' "$fk/log" | tr '\n' '/')|$(wc -l <"$d/mk.log" | tr -d ' ')|$(left)|$(tr '\n' '/' <"$d/sp.out")"
+    o="$o#$(spawn ${w[@]+"${w[@]}"} -- "$D8K" --runs 2 --v8-flags --expose-gc "$Y" "$dr/y3b/driver.js")|$(sed -E "s/ -e .*/ -e SRC/; s# $d/tmp/allocation-diff\\.[A-Za-z0-9]{6}/# <T>/#" "$fk/log" | tr '\n' '/')"
+    [[ "$x" != - ]] || cp "$d/sp.out" "$d/n1.out"
+    o="$o|$(reqs)|$(wc -l <"$d/mk.log" | tr -d ' ')|$(left)|$(has "$l")|$(cmp -s "$d/n1.out" "$d/sp.out" && echo same)"
   done
-  x='2|VERDICT NO-VERDICT|2|d8 --allow-natives-syntax -e SRC/d8 --help/|0|0|allocation-diff: --d8: no measured run in this build yet/VERDICT NO-VERDICT/'
+  o="$o#$(spawn -- "$D8K" --runs 2 --zero "$Y")"
+  x="d8 --expose-gc ${TRACE_FLAGS[*]} --dump-counters ./driver.js <T>/fence.js/"
+  x="0|VERDICT SAME|6|d8 --allow-natives-syntax -e SRC/d8 --help/$x$x$x$x|ok no x4|1|0|1|same"
   check "D8-NODE --d8 never resolves or runs a node: NODE unset, a missing file, with a newline, a working node -> the same exit, output and spawns (the identity run, --help), 0 node spawns" \
-    "$o" "#$x#$x#$x#$x"
+    "$o" "#$x#$x#$x#$x#1|VERDICT NONZERO|4"
 
   if command -v sha256sum >/dev/null 2>&1; then x=$(sha256sum <"$d/pcid.ref"); else x=$(shasum -a 256 <"$d/pcid.ref"); fi
   check "D8-PCID pcid_js() is l11-g0/g0/pcid.js: sha256 dd25dbe4.., 576 bytes" \
     "${x%% *}|$(wc -c <"$d/pcid.ref" | tr -d ' ')" "dd25dbe456e47f80532983c4597cec41f10d3b816bf857b00e46fc9856c3dd3d|576"
+
+  if command -v sha256sum >/dev/null 2>&1; then x=$(sha256sum <"$d/fence.ref"); else x=$(shasum -a 256 <"$d/fence.ref"); fi
+  check "F14 fence_js() is l11-g0/g0/fence.js: sha256 c6ac7aff.., 382 bytes" \
+    "${x%% *}|$(wc -c <"$d/fence.ref" | tr -d ' ')" "c6ac7aff99d8198cc7fc5713e71d57d5b4aabc365de1c356b0e416565f3de7a5|382"
+
+  # --- RD*: the records GC_AWK adds with d8=1 (C, W). ctr N = the counter line of d8 15.7.37's table with the value N ---
+  recd() { printf '%s\n' "$1" | { awk -v d8=1 "$GC_AWK" || echo "!awk exited $?"; } | tr '\n' ';'; }   # rec() with d8=1
+  ctr() { printf 'c:V8.GCScavenger.ScavengeMain%48s' "$1"; }
+  local Y3='Y Scavenge;Y Scavenge;Y Scavenge;' LSO="${LS}GC in old space requested"
+  check "RD1 records (d8=1): the A1' trace + the counter 8 and its t: line -> its records, C 8, W 8 (young lines before and after gcn), G last" \
+    "$(recd "$A1T$LF$(ctr 8)${LF}t:V8.GCScavenger.ScavengeMain 0")" "${Y3}C 8;W 8;G 6 1 2;"
+  check "RD2 records (node mode, no d8): two counter lines and a Scavenge line with the old-space collector text after gcn -> only a moves (3): no C, no W, no X" \
+    "$(rec "$A1T$LF$(ctr 8)$LF$(ctr 8)$LF$LSO")" "${Y3}G 6 1 3;"
+  check "RD3 records (d8=1): W counts young GC lines only: a Mark-Compact before start or after gcn, and a Scavenge line with the old-space collector text after gcn, are not in it (no X)" \
+    "$(recd "$LMC$LF$S start$LF$S end$LF$LS$LF$S gcn$LF$LS$LF$LS$LF$(ctr 3)")#$(recd "$A1T$LF$LSO$LF$LMC$LF$(ctr 9)")" "C 3;W 3;G 2 1 2;#${Y3}C 9;W 8;G 6 1 4;"
+  x="${Y3}X c:V8.GCScavenger.ScavengeMain given twice after @@LITE-MARK gcn;W 8;G 6 1 2;"
+  check "RD4 records (d8=1): two lines after gcn that hold the counter's name (equal; a forged one first; text glued before the second) -> X given twice, no C" \
+    "$(recd "$A1T$LF$(ctr 8)$LF$(ctr 8)")#$(recd "$A1T$LF$(ctr 6)$LF$(ctr 8)")#$(recd "$A1T$LF$(ctr 8)${LF}x$(ctr 8)")" "$x#$x#$x"
+  o=""; for l in 016 -1 8x '8 ' '' 1234567890; do o="$o#$(recd "$A1T$LF$(ctr "$l")")"; done
+  x="#${Y3}W 8;G 6 1 2;"
+  check "RD5 records (d8=1): a counter value that is no canonical decimal of at most 9 digits (016, -1, 8x, a blank after it, none, 10 digits), or text glued before the name -> no C, no X; 0 and 999999999 -> C" \
+    "$o#$(recd "$A1T${LF}x$(ctr 8)")#$(recd "$A1T$LF$(ctr 0)")#$(recd "$A1T$LF$(ctr 999999999)")" "$x$x$x$x$x$x$x#${Y3}C 0;W 8;G 6 1 2;#${Y3}C 999999999;W 8;G 6 1 2;"
+  check "RD6 records (d8=1): no counter line, or one cut inside its name -> no C, W 8" \
+    "$(recd "$A1T")#$(recd "$A1T${LF}c:V8.GCScavenger.Scaveng")" "${Y3}W 8;G 6 1 2;#${Y3}W 8;G 6 1 2;"
+  x="$(ctr 6)$LF$S end$LF$(ctr 7)"; l="$(ctr 5)$LF${A1T/"$S end"/$x}"
+  check "RD7 records (d8=1): counter lines before start, in the window and before gcn are driver text -> no C, no X; with the real one after gcn -> its value" \
+    "$(recd "$l")#$(recd "$l$LF$(ctr 8)")" "${Y3}W 8;G 6 1 2;#${Y3}C 8;W 8;G 6 1 2;"
+  x="X a @@LITE-MARK start or end line after @@LITE-MARK gcn;"; l="$A1T$LF$S start$LF$LS$LF$S end"
+  check "RD8 records (d8=1): a start or an end marker after gcn (a second window in a timer: fence.js has run already) -> an X per line; without d8 no X" \
+    "$(recd "$l$LF$(ctr 9)")#$(rec "$l")" "${Y3}$x${x}C 9;W 9;G 6 1 3;#${Y3}G 6 1 3;"
+  check "RD9 records (d8=1): no GC line at all -> W 0, G 0 0 0; one Minor Mark-Sweep line, after gcn -> W 1, a 1" \
+    "$(recd "$S start$LF$S end$LF$S gcn")#$(recd "$S start$LF$S end$LF$S gcn$LF$LMM")" "W 0;G 0 0 0;#W 1;G 0 0 1;"
+  check "RD10 records (d8=1): text glued before or after a start or an end marker after gcn -> an X per line" \
+    "$(recd "$A1T${LF}x$S start$LF$S end 2$LF$(ctr 8)")" "${Y3}$x${x}C 8;W 8;G 6 1 2;"
+
+  # --- RE*: --d8 end to end on the fake d8: C against W, the d8 texts. e0 has the shape of one real zero run (zc.js) on d8 15.7.37:
+  # one of its three young lines comes after gcn, so C 3, W 3, G 2 2 1 ---
+  local E0="$S start$LF$S end$LF$LS$LF$LS$LF$S gcn$LF$LS" ON8=' on a pointer-compressed V8 15.7.37' NV='2|VERDICT NO-VERDICT|4|  NO-VERDICT -- driver: '
+  local H8="allocation-diff  d8 $dd/ok/d8 (pointer-compressed, V8 15.7.37)  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)/"
+  mkd e0 "$E0"; mkd e0b "$E0"; mkd enc "$E0"; : >"$dr/enc/nocount"; mkd elt "$E0"; echo 2 >"$dr/elt/count"; mkd efg "$E0$LF$(ctr 3)"
+  mkd egt "$S start$LF$S end$LF$LS$LF$S gcn$LF$LS"; echo 3 >"$dr/egt/count"; mkd emc "$LMC$LF$S start$LF$S end$LF$LS$LF$S gcn$LF$LS$LF$LS"
+  mkd ety "$S start$LF$S end$LF$LS$LF$LS$LF$S gcn"; printf '%s\n' "$LS" >"$dr/ety/tail.txt"   # its counter line says 2, the third young line follows the table
+  re() { # NAME [VAR=value ...]: --runs 2 --zero on NAME -> "exit|VERDICT line(s)|engine spawns|the '  <VERDICT> -- ..' line(s)"
+    local n=$1; shift
+    printf '%s|%s' "$(spawn "$@" -- "$D8K" --runs 2 --zero "$dr/$n/driver.js")" "$(grep -e ' -- ' "$d/sp.out" || true)"
+  }
+  dlog() { sed -E "s/ -e .*/ -e SRC/; s# $d/tmp/allocation-diff\\.[A-Za-z0-9]{6}/# <T>/#" "$fk/log" | tr '\n' '/'; }   # the d8 argvs, T = the temp dir
+
+  o="$(spawn -- "$D8K" --runs 3 "$dr/e0/driver.js" "$Y")|$(dlog)|$(reqs)|$(has '  DIFF -- young-GC multiset in the window differs (before 0 | after 3)')"
+  o="$o#$(spawn -- "$D8K" --runs 2 --zero "$Y")|$(dlog)|$(reqs)|$(has '  NONZERO -- 3 young GC(s) in the window (every run equal to run 1)')"
+  x="d8 ${TRACE_FLAGS[*]} --dump-counters ./driver.js <T>/fence.js/"; l="d8 --allow-natives-syntax -e SRC/d8 --help/"
+  check "RE1 --d8 e2e: 2 + 2 x runs d8 spawns (2 + runs with --zero), the exact argvs: no --require, no gcn.cjs beside fence.js, fd 3 closed; the DIFF and NONZERO lines are node's" \
+    "$o" "1|VERDICT DIFF|8|$l$x$x$x$x$x$x|ok no x6|1#1|VERDICT NONZERO|4|$l$x$x|ok no x2|1"
+  check "RE2 --d8 e2e: --zero on the real zero shape (C 3, W 3, 2 GC lines before the fence) -> ZERO; the head, the mode line with --dump-counters and the ZERO line name the d8" \
+    "$(spawn -- "$D8K" --runs 2 --zero "$dr/e0/driver.js")|$(sed 2d "$d/sp.out" | tr '\n' '/')" \
+    "0|VERDICT ZERO|4|${H8}mode    zero  runs 2  v8 flags ${TRACE_FLAGS[*]} --dump-counters//  driver: run 1 young 0, old 0 in the window; 2 GC line(s) before the fence, 2 after end; young per run 0,0/  ZERO -- no young GC in the window (every run equal to run 1)$ON8//VERDICT ZERO/"
+  x='run 1 young 0, old 0 in the window; 2 GC line(s) before the fence, 2 after end; young per run 0,0/'
+  check "RE3 --d8 e2e: diff mode, the zero shape on both sides -> SAME; the mode line with --v8-flags and --dump-counters, the SAME line names the d8" \
+    "$(spawn -- "$D8K" --runs 2 --v8-flags --expose-gc "$dr/e0/driver.js" "$dr/e0b/driver.js")|$(sed 2,3d "$d/sp.out" | tr '\n' '/')" \
+    "0|VERDICT SAME|6|${H8}mode    diff  runs 2  v8 flags --expose-gc ${TRACE_FLAGS[*]} --dump-counters//  before: $x  after: $x  SAME -- identical young-GC multiset in the window (before 0 | after 0)$ON8//VERDICT SAME/"
+  check "RE4 --d8 e2e: no counter line -> 'no guard count in run 1'" "$(re enc)" "${NV}no guard count in run 1"
+  check "RE5 --d8 e2e: C 2, W 3 (C equals the GC lines before the fence) -> 'the guard did not count'" \
+    "$(re elt)" "${NV}1 GC line in run 1 the guard did not count (guard count 2, trace 3)"
+  check "RE6 --d8 e2e: C 3, W 2 with a GC line after gcn -> 'trace lost' (d8 mode has no window match)" "$(re egt)" "${NV}trace lost 1 GC line in run 1 (guard count 3, trace 2)"
+  check "RE7 --d8 e2e: the driver prints a counter line after gcn, d8's own follows -> 'given twice'" \
+    "$(re efg)" "${NV}unparseable --trace-gc output in run 1: c:V8.GCScavenger.ScavengeMain given twice after @@LITE-MARK gcn"
+  check "RE8 --d8 e2e: a young GC line after the counter table (C 2, W 3) -> 'the guard did not count'" \
+    "$(re ety)" "${NV}1 GC line in run 1 the guard did not count (guard count 2, trace 3)"
+  check "RE9 --d8 e2e: a Mark-Compact before start, two young GC lines after gcn (C 3, W 3, 2 GC lines before the fence) -> ZERO" \
+    "$(re emc)" "0|VERDICT ZERO|4|  ZERO -- no young GC in the window (every run equal to run 1)$ON8"
+  c=0; o=""
+  rt() { o="$o $(spawn "$@" | cut -d'|' -f1)"; c=$((c + $(wc -l <"$d/mk.log"))); }
+  for x in e0 emc y3 enc efg; do rt -- "$D8K" --runs 2 --zero "$dr/$x/driver.js"; done
+  for x in FAKE_ID=32 FAKE_ID=arr FAKE_HELP=rc; do rt "$x" -- "$D8K" --zero "$Y"; done
+  rt -- "$D8K" --v8-flags=--trace-osr --zero "$Y"; rt -- "--d8=$dd/false/d8" --zero "$Y"
+  check "RE10 --d8 retention: 5 measured d8 runs (ZERO twice, NONZERO, NO-VERDICT twice; 5 mktemp) and 5 refusals (32-bit Smis, all 0, a failing --help, a flag outside the allowlist, pointer_compression false; 0 mktemp) leave nothing in TMPDIR" \
+    "$o|$c|$(left)" " 0 0 1 2 2 2 2 2 2 2|5|0"
+  check "RE11 --d8 --out: refused after the last d8 check (TMPDIR is no directory, so mktemp fails) -> exit 2, no --out DIR made" \
+    "$(spawn TMPDIR="$d/absent" -- "$D8K" --runs 2 --out "$d/d8e" --zero "$dr/e0/driver.js")|$(has "allocation-diff: cannot create a temp dir in $d/absent")|$([[ -e "$d/d8e" ]] && echo made || echo absent)" \
+    "2|VERDICT NO-VERDICT|2|1|absent"
+  x="$d/d8r/raw/driver"; l='V8 is running with developer-only features enabled. Stability and security will suffer.'
+  check "RE12 --d8 --out: raw/driver/run.<k>.err holds d8's stderr line, run.<k>.txt (stdout, the trace first) does not" \
+    "$(spawn -- "$D8K" --runs 2 --out "$d/d8r" --zero "$dr/e0/driver.js")|$(cd "$x" && printf '%s ' *)|$(grep -c -x -F -e "$l" "$x/run.1.err" 2>/dev/null || true)|$(grep -c -F -e "$l" "$x/run.1.txt" || true)|$(head -6 "$x/run.1.txt" | cmp -s - "$dr/e0/trace.txt" && echo same)" \
+    "0|VERDICT ZERO|4|run.1.err run.1.txt run.2.err run.2.txt |1|0|same"
+  # an awk that changes the W record of a d8 run (FAKE_W; empty: drops it)
+  mkdir -p "$d/sh/w"
+  { printf '#!%s\nAWKB=%q\n' "$BASH" "$AWKB"; cat <<'FAKE_AWK'
+if [ "$1 ${2:-}" != "-v d8=1" ]; then exec "$AWKB" "$@"; fi
+"$AWKB" "$@" | sed -e "s/^W .*/$FAKE_W/" -e '/^$/d'
+FAKE_AWK
+  } >"$d/sh/w/awk"
+  chmod +x "$d/sh/w/awk"; o=""
+  for x in '' 'W 03' 'W 3x' 'W 1234567890'; do o="$o#$(re e0 "FAKE_W=$x" "PATH=$d/sh/w:$mk:$PATH")"; done
+  x="#${NV}unparseable --trace-gc output in run 1: no W record"
+  check "RE13 --d8 e2e: no W record, or one that is no canonical decimal of at most 9 digits (03, 3x, 10 digits) -> 'no W record', never the G record in its place" "$o" "$x$x$x$x"
+  mkd er2 "$E0"; echo 3 >"$dr/er2/count"; printf '%s\n' "$S start$LF$S end$LF$LS$LF$LS$LF$S gcn" >"$dr/er2/trace.2.txt"
+  check "RE14 --d8 e2e: run 1 good (C 3, W 3), run 2 one GC line short (C 3, W 2) -> 'trace lost', it names run 2" "$(re er2)" "${NV}trace lost 1 GC line in run 2 (guard count 3, trace 2)"
 
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
@@ -1661,6 +1892,7 @@ ZERO=0; RUNS=5; NODE_BIN="${NODE:-node}"; V8FLAGS=""; OUT=""; SELFTEST=0; POS=()
 ABLATE=""; ABL_DEF=""   # --ablate FLAG (ablate mode = ABLATE is not empty), its default on this node (abl_check)
 OPTS="--zero --runs --node --v8-flags --out --self-test --help --ablate --d8"
 D8=0; D8_BIN=""; D8_DIR=""; D8_VER=""   # --d8 PATH (d8 mode = D8 is 1), its directory, the version its identity run prints
+D8_FL=""; D8_ON=""   # what d8 mode adds to the mode line and to the end of the ZERO and SAME lines (set beside the head line)
 hint() { local o; for o in $OPTS; do if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi; done; }
 need() { # value from --opt=value (returns 0) or from the next argument (returns 1: caller shifts)
   if [[ -n "$v" ]]; then return 0; fi
@@ -1848,18 +2080,18 @@ if [[ $D8 == 1 ]]; then
   # would drop it), the x keeps every trailing newline ($( ) would strip a second, empty line)
   c=$(env -u NODE_OPTIONS "$D8_BIN" --allow-natives-syntax -e "$(pcid_js)" 2>/dev/null | tr '\000' '?' && printf x) || die "cannot run the d8 identity check: $D8_BIN"
   [[ "${c%x}" =~ $ID_RE ]] || die "d8 binary failed the pointer-compression identity check (want <version> 1 0 1 0 0 CTL 0 1): $D8_BIN"
-  # shellcheck disable=SC2034
-  D8_VER=${BASH_REMATCH[1]}   # read by nothing yet (no measured run in d8 mode)
+  D8_VER=${BASH_REMATCH[1]}   # the head prints it
   d8fl_read "$D8_BIN"
   for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
     v8fl_ok "$f" || die "--v8-flags must not set $f: only V8 tuning flags of this d8 binary are accepted (d8's shell options, and V8 flags that log, trace, print, profile, dump or take a file or path, are refused)"
   done
-  die "--d8: no measured run in this build yet"
-fi
+else
 GOT_VER=$(env -u NODE_OPTIONS "$NODE_BIN" --version 2>/dev/null) || die "cannot run $NODE_BIN --version"
 v8fl_check "$NODE_BIN"
 if [[ -n "$ABLATE" ]]; then abl_check "$ABLATE"; abl_held "$NODE_BIN" "$ABLATE"; fi   # no `||` list: set -e stays live inside
-# the temp dir (gcn.cjs, the guard counts, driver stderr without --out) goes on every exit path: this trap saves $?, turns
+fi
+# the temp dir (gcn.cjs and the guard counts, or fence.js in d8 mode; each run's stdout; driver stderr without --out) goes on
+# every exit path: this trap saves $?, turns
 # set -e off FIRST (so neither a failing rm nor restoring a non-zero $? can cut the trap short), removes the dir, then runs
 # the prologue's EXIT trap with $? restored. It is set before mktemp, and T is absolute from the start (a relative TMPDIR
 # is taken from the caller's cwd).
@@ -1868,25 +2100,34 @@ eval "set -- $(trap -p EXIT)"; OLD_TRAP=${3:-}
 trap "t_rc=\$?; set +e; if [[ -n \"\$T\" ]]; then rm -rf \"\$T\"; fi; (exit \$t_rc); $OLD_TRAP" EXIT
 TB=${TMPDIR:-/tmp}; [[ "$TB" == /* ]] || TB="$PWD/$TB"
 T=$(mktemp -d "$TB/allocation-diff.XXXXXX") || die "cannot create a temp dir in $TB"
+if [[ $D8 == 1 ]]; then
+  fence_js >"$T/fence.js" || die "cannot write $T/fence.js"
+else
 gcn_cjs >"$T/gcn.cjs" || die "cannot write $T/gcn.cjs"
+fi
 if [[ -n "$OUT" ]]; then
   for s in "${SIDES[@]}"; do mkdir -p -- "$OUT/raw/$s" 2>/dev/null || die "--out: cannot create $OUT/raw/$s"; done
   OUT_L=$(cd -- "$OUT" && pwd); [[ "$OUT_L" -ef "$OUT" ]] || OUT_L=$(cd -P -- "$OUT" && pwd -P); OUT=$OUT_L
   nl_refuse "--out (resolved)" "$OUT"   # backstop (G-X6): a name the pre-spawn replay could not foresee
   REPORT="$OUT/report.txt"; { : >"$REPORT"; } 2>/dev/null || die "--out: cannot write $REPORT"   # backstop: a write that races the check
 fi
+if [[ $D8 == 1 ]]; then
+  D8_FL=" --dump-counters"; D8_ON=" on a pointer-compressed V8 $D8_VER"
+  say "allocation-diff  d8 $D8_BIN (pointer-compressed, V8 $D8_VER)  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
+else
 say "allocation-diff  node $GOT_VER  $NODE_BIN  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
+fi
 if [[ -n "$ABLATE" ]]; then
   say "driver  ${DESC[0]}"
   say "mode    ablate  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}"
   say "ablate  $ABLATE  (node default: $ABL_DEF)"
 elif [[ $ZERO == 1 ]]; then
   say "driver  ${DESC[0]}"
-  say "mode    zero  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}"
+  say "mode    zero  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}$D8_FL"
 else
   say "before  ${DESC[0]}"
   say "after   ${DESC[1]}"
-  say "mode    diff  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}"
+  say "mode    diff  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]}$D8_FL"
 fi
 if [[ -n "$OUT" ]]; then say "out     $OUT"; fi
 say ""
@@ -1896,23 +2137,31 @@ say ""
 # ---------------------------------------------------------------------------------------------
 RUN_RC=0; RUN_TX=""; RUN_CNT=""; RUN_DLT=""
 LEGX=()   # the extra node argument of this run: FLAG on the ablated leg, else none
-run_side() { # dir base rawfile errfile cntfile: one node run of ./base in dir; sets RUN_RC (the driver exit, or
+D8V=(); if [[ $D8 == 1 ]]; then D8V=(-v d8=1); fi   # GC_AWK's d8 mode; no argument at all in node mode
+run_side() { # dir base rawfile errfile cntfile: one node (or d8) run of ./base in dir; sets RUN_RC (the driver exit, or
   # "<tee|tr|awk|append> <rc>"), RUN_TX, RUN_CNT (the guard count, "" when the count file is missing, empty or malformed),
-  # RUN_DLT (its window match delta: a canonical decimal or NV; "" exactly when RUN_CNT is "")
+  # RUN_DLT (its window match delta: a canonical decimal or NV; "" exactly when RUN_CNT is ""). In d8 mode there is no count
+  # file: RUN_CNT = the C record ("" when there is none) and RUN_DLT = 0 (d8 mode has no window match)
   local tx st n t r a sz c nrc=0 ar=0
   # stdout is a regular file, never a pipe (Q-B70-ADPIPE): $T/run.out (T is under its EXIT trap; no mktemp per run). The
   # run is a background job the main shell waits for (drv_wait, lib/prologue.sh), so a SIGINT / SIGTERM / SIGHUP kills
-  # it at once (exec: $! is node itself); `<&0` keeps the caller's stdin (a job without job control would get /dev/null).
+  # it at once (exec: $! is node, or d8, itself); `<&0` keeps the caller's stdin (a job without job control would get /dev/null).
   # stderr goes to its own file; fd 3 (the guard count file, truncated per run) is opened for node only, never for tee /
-  # tr / awk. run_side runs in the main shell (set -e live): every step that can fail carries its own guard
+  # tr / awk. run_side runs in the main shell (set -e live): every step that can fail carries its own guard.
+  # d8 mode: fence.js is the last script, --dump-counters prints the counter table at exit, fd 3 is closed
+  if [[ $D8 == 1 ]]; then
+    ( cd "$1" && exec env -u NODE_OPTIONS "$D8_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "${TRACE_FLAGS[@]}" --dump-counters \
+      "./$2" "$T/fence.js" 2>"$4" 3>&- ) <&0 >"$T/run.out" &
+  else
   ( cd "$1" && exec env -u NODE_OPTIONS "$NODE_BIN" ${V8_EXTRA[@]+"${V8_EXTRA[@]}"} "${TRACE_FLAGS[@]}" \
     ${LEGX[@]+"${LEGX[@]}"} --require "$T/gcn.cjs" "./$2" 2>"$4" 3>"$5" ) >"$T/run.out" <&0 &
+  fi
   drv_wait; nrc=$DRV_RC
-  # the file is read through tee, tr and awk; the exits (node, tee, tr, awk) ride on a last "@ n t r a" line, so a tee /
+  # the file is read through tee, tr and awk; the exits (node or d8, tee, tr, awk) ride on a last "@ n t r a" line, so a tee /
   # tr / awk failure is never reported as the driver's exit. tr turns each NUL into `?` before awk (BSD awk cuts a line
   # at a NUL, which would hide a GC line glued after it); GC_AWK then reads the glue as X. $( ) holds GC_AWK's records
   # only, never trace text. || true: set -e never cuts the parse short (its exits ride on the "@" line)
-  tx=$(<"$T/run.out" tee "${3:-/dev/null}" | tr '\000' '?' | awk "$GC_AWK"; printf '@ %s %s\n' "$nrc" "${PIPESTATUS[*]}") || true
+  tx=$(<"$T/run.out" tee "${3:-/dev/null}" | tr '\000' '?' | awk ${D8V[@]+"${D8V[@]}"} "$GC_AWK"; printf '@ %s %s\n' "$nrc" "${PIPESTATUS[*]}") || true
   # the file has been read (tee has already run, so raw/ never sees this): 64 KiB more fails if TMPDIR is still full now.
   # The brace silences a redirect-open failure too; an inline 2>/dev/null comes after the >> and would not. rm, not a
   # truncate: the next run's redirect makes a new file, so a run whose redirect fails reads no earlier run's output
@@ -1930,7 +2179,9 @@ run_side() { # dir base rawfile errfile cntfile: one node run of ./base in dir; 
   # malformed: no guard count, fails closed). Read with a sentinel (no trailing-newline loss) and length-checked against
   # the file size (bash drops a NUL byte from $( ), which would otherwise pass "1<NUL>2").
   RUN_CNT=""; RUN_DLT=""
-  if [[ -f "$5" ]]; then
+  if [[ $D8 == 1 ]]; then
+    if [[ $'\n'"$tx" =~ $C_RE ]]; then RUN_CNT=${BASH_REMATCH[1]}; RUN_DLT=0; fi
+  elif [[ -f "$5" ]]; then
     sz=$(wc -c <"$5" | tr -d ' '); c=$(cat "$5"; printf x); c=${c%x}
     if [[ "${#c}" == "$sz" && "$c" =~ $CNT_RE ]]; then RUN_CNT=${BASH_REMATCH[1]}; RUN_DLT=${BASH_REMATCH[2]}; fi
   fi
@@ -1976,7 +2227,7 @@ elif [[ $ZERO == 1 ]]; then
   else
     Y=$(ycount "${REC0[0]}")
     if [[ $Y -eq 0 ]]; then
-      VERDICT=ZERO; say "  ZERO -- no young GC in the window (every run equal to run 1)"
+      VERDICT=ZERO; say "  ZERO -- no young GC in the window (every run equal to run 1)$D8_ON"
     else
       if [[ $JEQ == 1 ]]; then
         VERDICT=NONZERO; say "  NONZERO -- $Y young GC(s) in the window (every run equal to run 1)"
@@ -1997,7 +2248,7 @@ else
   else
     MSB=$(y_ms "${REC0[0]}"); MSA=$(y_ms "${REC1[0]}"); YB=$(ycount "${REC0[0]}"); YA=$(ycount "${REC1[0]}")
     if [[ "$MSB" == "$MSA" ]]; then
-      VERDICT=SAME; say "  SAME -- identical young-GC multiset in the window (before $YB | after $YA)"
+      VERDICT=SAME; say "  SAME -- identical young-GC multiset in the window (before $YB | after $YA)$D8_ON"
     else
       VERDICT=DIFF; say "  DIFF -- young-GC multiset in the window differs (before $YB | after $YA)"
       while IFS= read -r l; do say "  $l"; done < <(awk "$MSDIFF_AWK" <(printf '%s\n' "$MSB") <(printf '%s\n' "$MSA") | sort -k3)

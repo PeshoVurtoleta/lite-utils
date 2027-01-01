@@ -480,7 +480,7 @@ allocation-diff.sh --self-test
 
   `DIFF` here means: as written, the window has no young GC (`ZERO`). With escape analysis off, the short-lived object
   is allocated and there are young GCs (`NONZERO`).
-- **Tier.** The script logic is DETERMINISTIC (`--self-test`, 121 checks); a verdict on a user driver is STATISTICAL,
+- **Tier.** The script logic is DETERMINISTIC (`--self-test`, 146 checks); a verdict on a user driver is STATISTICAL,
   and REPORTED only (this repository has no statistical host).
 - **Not detected.** Young allocation under one semi-space in the window, large-object and old-space allocation, and an
   allocation TurboFan scalar-replaces (that is correctly not an allocation).
@@ -1396,8 +1396,11 @@ Test files new after 1.9.0 (repo-only; not yet in the total above):
   DETERMINISTIC.
 - `test/ablate-live.test.mjs` (16; 61 node starts): `--ablate` of allocation-diff and deopt-diff on the running node: ten
   rows with an expected reading per node major, and five of them again on copies of the tools that drop the flag.
-- `test/allocation-diff-d8.test.mjs` (74), with its helper `test/allocation-diff-kill.mjs`: one-line mutants of the
-  self-test rows D8-X to D8-PCID of allocation-diff.
+- `test/allocation-diff-d8.test.mjs` (125), with its helper `test/allocation-diff-kill.mjs`: small mutants of the
+  self-test rows D8-X to RE14 of allocation-diff.
+- `test/allocation-diff-t2.test.mjs` (164): the second part of the mutants of the other self-test rows; the first part
+  is in `test/allocation-diff.test.mjs`. Both files take them from the helper `test/allocation-diff-mutants.mjs`.
+  162 of the 164 were in that file before, so the total above has them.
 - `test/ibd-30go.test.mjs` (49): inlining-budget-diff and function names over 30 bytes whose 31st byte is a blank: live
   rows on node 26.8.2 and the node 27 alpha.
 - `test/ibd-longname.test.mjs` (24): the other function names over 30 bytes, and trace lines that are not exactly V8's

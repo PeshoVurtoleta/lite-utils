@@ -1,8 +1,8 @@
-// test/allocation-diff-kill.mjs -- what allocation-diff.test.mjs and allocation-diff-d8.test.mjs share, so that a mutant is
-// judged by ONE code: the row labels ROW and the row count C of `allocation-diff.sh --self-test`, a mutated copy (variant), the self-test
-// runner (launch) and the kill judge (judgeKill / judgeRevert). Holds no tests; starts nothing and writes nothing at import.
-// Two files, because node 22 applies --test-timeout to a whole file: all the mutants in one were projected to need about
-// that long on the macOS runners.
+// test/allocation-diff-kill.mjs -- what the three mutant files allocation-diff.test.mjs, allocation-diff-t2.test.mjs and
+// allocation-diff-d8.test.mjs share, so that a mutant is judged by ONE code: the row labels ROW and the row count C of
+// `allocation-diff.sh --self-test`, a mutated copy (variant), the self-test runner (launch) and the kill judge (judgeKill /
+// judgeRevert). Holds no tests; starts nothing and writes nothing at import.
+// Three files, because node 22 applies --test-timeout to a whole file and all the mutants in one need too long for it.
 import assert from 'node:assert/strict';
 import { spawnSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync, rmSync, readdirSync, existsSync } from 'node:fs';
@@ -12,14 +12,15 @@ import { fileURLToPath } from 'node:url';
 import { armCap, noTimeout } from './spawn-cap.mjs';
 
 export const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'allocation-diff.sh');
-export const C = 121;  // 121 since d8-g1 G1a added checks 113-121 D8-X..D8-PCID (--d8, PLAN-l11-g1a-v2; src f31ef5b8 / root 4af7a213). 112 since l3-g1 added checks 107-112 AB1-AB6 (--ablate, PLAN-l3-v3 G1; src 0e42d4bf / root 404f2728). 106
+export const C = 146;  // 146 since d8-g1 G1b added checks 122-146 F14, RD1-RD10, RE1-RE14 (--d8: the run and the verdict). 121 since d8-g1 G1a added checks 113-121 D8-X..D8-PCID (--d8, PLAN-l11-g1a-v2; src f31ef5b8 / root 4af7a213). 112 since l3-g1 added checks 107-112 AB1-AB6 (--ablate, PLAN-l3-v3 G1; src 0e42d4bf / root 404f2728). 106
                 // since s1-delta rung 2 added checks 91-106 S1-1..S1-16 (PLAN-s1-delta TASK 4; src 77ce6ca1 / root
                 // 1ed70f8d). 90 since b123 added checks 86-90 IL1-IL5 (Q-B123-GCSET). Self-test ok lines at b100 GA-B1a (src 54d474c1 / root 4831c3ac, sha256; 76 at B2a 00ab0dac / 8e795263,
                 // 78 since G5 B1 added checks 77 / 78, 79 since b43 G-ENV added check 79 Q-ENV, 83 since b63 g3 B1 added
                 // checks 80-83 R6 / PRETEN / R26 / R8, 85 since b100 GA-B1a added checks 84 / 85 Q-ADZ-NC); a new check
                 // moves this literal
 // rows D8_FROM..C are the --d8 rows: their mutants are in allocation-diff-d8.test.mjs, those of the rows before in
-// allocation-diff.test.mjs. Each file checks that its part of 1..C has a mutant for every row.
+// allocation-diff-mutants.mjs. allocation-diff-d8.test.mjs and allocation-diff.test.mjs check that every row of their part of
+// 1..C has a mutant.
 export const D8_FROM = 113;
 export const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 // the host environment never reaches the script (NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
@@ -163,6 +164,32 @@ export const ROW = [null,
     /* 119 */ 'D8-ARM --v8-flags',
     /* 120 */ 'D8-NODE --d8',
     /* 121 */ 'D8-PCID pcid_js()',
+    // d8-g1 G1b: the fence, the records C and W, the measured d8 run and its verdict
+    /* 122 */ 'F14 fence_js()',
+    /* 123 */ 'RD1 records',
+    /* 124 */ 'RD2 records',
+    /* 125 */ 'RD3 records',
+    /* 126 */ 'RD4 records',
+    /* 127 */ 'RD5 records',
+    /* 128 */ 'RD6 records',
+    /* 129 */ 'RD7 records',
+    /* 130 */ 'RD8 records',
+    /* 131 */ 'RD9 records',
+    /* 132 */ 'RD10 records',
+    /* 133 */ 'RE1 --d8',
+    /* 134 */ 'RE2 --d8',
+    /* 135 */ 'RE3 --d8',
+    /* 136 */ 'RE4 --d8',
+    /* 137 */ 'RE5 --d8',
+    /* 138 */ 'RE6 --d8',
+    /* 139 */ 'RE7 --d8',
+    /* 140 */ 'RE8 --d8',
+    /* 141 */ 'RE9 --d8',
+    /* 142 */ 'RE10 --d8',
+    /* 143 */ 'RE11 --d8',
+    /* 144 */ 'RE12 --d8',
+    /* 145 */ 'RE13 --d8',
+    /* 146 */ 'RE14 --d8',
 ];
 
 export function okLines(out) { return out.split('\n').filter((l) => l.startsWith('ok ')); }
@@ -279,7 +306,9 @@ function assertKilled(name, r, rows) {
         assert.ok(fl.some((l) => l.startsWith('FAIL ' + ROW[n])), `mutant ${name}: expected row ${n} "${ROW[n]}" to FAIL\n${fl.join('\n')}`);
     }
 }
-// the kill of a mutant: assertKilled; with `exact` no other row is red and TMPDIR is empty; with `why` = [row, regex] that
+// the reasons of a mutant: none, one pair [row, regex], or a list of such pairs
+export function reasonsOf(why) { return !why ? [] : Array.isArray(why[0]) ? why : [why]; }
+// the kill of a mutant: assertKilled; with `exact` no other row is red and TMPDIR is empty; every pair of `why` = that
 // row FAILs with that text (a build that is red for another cause, e.g. a shell error, is no kill)
 export function judgeKill(name, r, rows, exact, why) {
     assertKilled(name, r, rows);
@@ -288,7 +317,7 @@ export function judgeKill(name, r, rows, exact, why) {
         assert.equal(fl.length, rows.length, `mutant ${name}: red on rows other than ${rows.join(',')}\n${fl.join('\n')}`);
         assertClean(r);   // PLAN-GA ASSERTION 4: the mutant's self-test temp dir is gone too
     }
-    if (why) assert.match(gotOf(r, why[0]), why[1], `mutant ${name}: row ${why[0]} is red for another reason`);
+    for (const [n, re] of reasonsOf(why)) assert.match(gotOf(r, n), re, `mutant ${name}: row ${n} is red for another reason`);
 }
 // the revert check: the unmutated run r fails the same kill assertion
 export function judgeRevert(name, r, rows) {
