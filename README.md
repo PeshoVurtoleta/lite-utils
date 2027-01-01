@@ -1354,7 +1354,7 @@ Test files of the function-name fixes (new in 1.8.0; repo-only; counted in the t
   function names that hold the asked name or V8's own row text. `test/icsd-names-live.test.mjs` (180): the same on real
   nodes.
 - `test/shape-diff-names.test.mjs` (154) and `test/shape-diff-names-live.test.mjs` (124): names in V8's own trace form, as
-  canned rows and on real nodes. `test/ibd-names.test.mjs` (197): canned lines, mutants of the check and live rows.
+  canned rows and on real nodes. `test/ibd-names.test.mjs` (197; 199 after 1.9.0): canned lines, mutants of the check and live rows.
 
 Test files of heap-count-diff (new in 1.8.0 with the tool; repo-only; counted in the total above):
 
@@ -1400,6 +1400,8 @@ Test files new after 1.9.0 (repo-only; not yet in the total above):
   self-test rows D8-X to D8-PCID of allocation-diff.
 - `test/ibd-30go.test.mjs` (49): inlining-budget-diff and function names over 30 bytes whose 31st byte is a blank: live
   rows on node 26.8.2 and the node 27 alpha.
+- `test/ibd-longname.test.mjs` (24): the other function names over 30 bytes, and trace lines that are not exactly V8's
+  own: live rows on the node 27 alpha.
 
 Test files of import-audit (new in 1.4.0, `test/import-audit-b7stall.test.mjs` new in 1.4.1 and 5 -> 11 tests in 1.4.3,
 `test/import-audit-namekill.test.mjs` new in 1.4.2; repo-only; counted in the total above). The count after each

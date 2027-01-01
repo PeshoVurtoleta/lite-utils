@@ -77,10 +77,12 @@
 #     reads as a --fn name"), when such a line prints a --fn name and a `<JSFunction NAME (sfi = 0x` or
 #     `<SharedFunctionInfo NAME>, reason: ` text of that run holds it with blanks at its end. Not told apart there:
 #     `a ` when the run has no such text; `b` and `b ` when --fn names neither; a callee named with 1 to 30 blanks
-#     and an anonymous one. A name over 30 bytes whose 31st byte is a blank is read whole, up to V8's colour code
-#     behind it. Where that code is missing (a driver that sets --no-log-colour), the name holds an ESC byte or
-#     another thread printed into that line (worker threads, --concurrent), it reads as its first 30 bytes without
-#     the blanks at their end (`a`, 30 blanks, `x` reads as `a`).
+#     and an anonymous one. A longer name is read whole, up to V8's colour code behind it.
+#     In a Maglev trace a line that starts `INLINE ` or `SKIP ` (anything but A-Z, a-z, `=` in front is ignored) and
+#     is not exactly V8's own line, colour codes included, is NO-VERDICT, exit 2 ("cannot normalize"), also under
+#     --concurrent: driver output that starts so, a driver that sets --no-log-colour, an ESC byte in a function name,
+#     a line break in one that cuts the line, or two threads that print into one line. Not detected: text with no line
+#     break that another thread writes into the name or the reason.
 #
 # Budget report (REPORTED from run 1, NEVER part of the verdict):
 #   * bytecode length of each <fn> (from --print-bytecode; a torn stream prints ?) and every limit it crosses;
@@ -261,11 +263,11 @@ function names(l, c, g) { if (c != "") return c == g; return sfi(l, 1) == g || s
 
 # raw trace -> dec (unit TAB normalized decision line) + bud (budget events, raw numbers) + nam (one line per dec
 # line: the name in the name column of a V8 15.6 INLINE / SKIP line, else empty; in dec only a space ends that name);
-# exit 3 when a Maglev INLINE / SKIP line does not fit the name column. A TAB in a name is written as a space: a TAB
-# ends a field; every other byte of a name is kept, blanks and CRs too, but a name column of 30 bytes loses the blanks
-# at its end (V8 pads it with them). So exit 4 when such a column reads as a --fn name (-v fns, space separated) that
-# another line of the trace holds whole with blanks at its end. A longer name with a blank at byte 31 is read whole
-# when the raw line is V8's own frame (framed()), else as its first 30 bytes without the blanks at their end
+# exit 3 when a Maglev line that starts INLINE / SKIP is not V8's own line, byte for byte (framed()). A TAB in a name
+# is written as a space: a TAB ends a field; every other byte of a name is kept, blanks and CRs too, but a name column
+# of 30 bytes loses the blanks at its end (V8 pads it with them). So exit 4 when such a column reads as a --fn name
+# (-v fns, space separated) that another line of the trace holds whole with blanks at its end. A name over 30 bytes is
+# read whole: V8 pads none of it
 # shellcheck disable=SC2016
 NORMALIZE_AWK=$NAME_AWK'
 function trim(s) { sub(/^[ \t\r]+/, "", s); sub(/[ \t\r]+$/, "", s); return s }
@@ -291,12 +293,12 @@ function tailed(s, b, e,   p) {
   if (p > 1 && substr(s, p) !~ /[^ ]/) blk[substr(s, 1, p - 1)] = 1
 }
 # r = the raw line, l = the same line without its colours and [ML:n], k = its kind (7 bytes). V8 15.6 prints k ESC[0m
-# ESC[96m NAME ESC[0m blank REASON ESC[0m. Returns NAME when it is over 30 bytes (V8 pads only up to 30, so every
-# blank in it is its own) and the line is exactly that, with no other code behind NAME; else ""
+# ESC[96m FIELD ESC[0m blank REASON ESC[0m; FIELD = the name, padded with blanks up to 30 bytes. Returns FIELD when
+# the line is exactly that, with no other code behind FIELD; else "". V8 prints no FIELD under 30 bytes
 function framed(r, l, k,   z, i, c) {
   z = "\033[0m"; if ((i = index(r, k z "\033[96m")) == 0) return ""
   r = substr(r, i + 16); i = index(r, "\033")
-  if (i < 32) return ""
+  if (i < 31) return ""
   c = substr(r, 1, i - 1)
   return (substr(l, 8, i) == c " " && r == c z substr(l, i + 7) z) ? c : ""
 }
@@ -398,20 +400,17 @@ tier == "maglev" {
   cal = ""
   eager = (index(l, "\342\232\241") > 0)          # U+26A1: eager INLINE on newer V8
   sub(/^[^A-Za-z=]+/, "", l)
-  # newer V8 INLINE / SKIP, read by column BEFORE the space collapse (Q-FV1-ANON, Q-FV1-LONGNAME): cols 1-7 the
-  # kind, 8-37 the callee name left-aligned in a 30-col field (all blank = an anonymous callee, as sfi() reads it), col
-  # 38 a space or the end. Any other framing (a longer name, driver text starting INLINE / SKIP) sets bad; END exits 3
-  # (no early exit: see GLUE_AWK). Only the blanks at the end of the field are padding: the rest is the name. A col 38
-  # that is a blank can also be byte 31 of a longer name: framed() reads that one whole, from the colour codes
+  # newer V8 INLINE / SKIP (Q-FV1-ANON, Q-FV1-LONGNAME): cols 1-7 the kind, then the callee name left-aligned in a
+  # field of 30 bytes (all blank = an anonymous callee, as sfi() reads it), a longer name whole. framed() reads the
+  # field BEFORE the space collapse and ends it at the colour code behind it. Any other line that starts so (driver
+  # text, no colour codes, a cut line) sets bad; END exits 3 (no early exit: see GLUE_AWK). Only the blanks at the end
+  # of a field of 30 bytes are padding: the rest is the name
   if (l ~ /^(INLINE|SKIP)[ \t]/) {
     k = substr(l, 1, 7)
-    if ((k != "INLINE " && k != "SKIP   ") || length(l) < 37 || (length(l) > 37 && substr(l, 38, 1) != " ")) {
-      bad = 1; next
-    }
-    cal = substr(l, 8, 30); sub(/ +$/, "", cal); if (cal == "") cal = "(anon)"
-    if ((c = framed($0, l, k)) != "") { cal = c; l = substr(l, length(c) - 29) }   # the reason starts at col 39 again
+    if ((k != "INLINE " && k != "SKIP   ") || (cal = framed($0, l, k)) == "") { bad = 1; next }
+    l = substr(l, length(cal) + 9); gsub(/[ \t]+/, " ", l); l = trim(l)
+    if (length(cal) == 30) { sub(/ +$/, "", cal); if (cal == "") cal = "(anon)" }
     gsub(/\t/, " ", cal); col[cal] = 1
-    l = substr(l, 39); gsub(/[ \t]+/, " ", l); l = trim(l)
     l = ((k == "INLINE ") ? k : "SKIP ") cal ((l == "") ? "" : " " l)
   } else l = fold(l)
   split(l, f, " ")
@@ -555,9 +554,9 @@ function tail() { no("ends as a V8 line that holds a function name, but does not
   else if (!whole(k, s)) cut()
   else if (count(s, "(sfi = 0x") > (s ~ /^\[/) || count(s, "<SharedFunctionInfo") > ((k == "Inlining" || k == "Not inlining") ? 2 : 1))
     no("holds more function names than V8 prints there")
-  # col = an INLINE / SKIP line that fits the name column; at length 37 the line broke right after a full column
+  # col = an INLINE / SKIP line with a name column of 30 bytes or more; at length 37 it broke right after the 30th
   d = n; sub(/^[^A-Za-z=]+/, "", d)
-  col = (tier == "maglev" && d ~ /^(INLINE |SKIP   )/ && length(d) > 36 && substr(d, 38, 1) ~ /^ ?$/)
+  col = (tier == "maglev" && d ~ /^(INLINE |SKIP   )/ && length(d) > 36)
   if (col && length(d) == 37) cut()
   if (n ~ /^\[compiling method /) { u = 1; pf = 0 }
   else if (n ~ /^\[(completed compiling|aborted|bailout)/) u = 0
@@ -1054,10 +1053,12 @@ EOF
     "$(sed -n 13p "$d/v27")" >"$d/v27l"
   printf '%s\n' "$(sed -n 8p "$d/v27")" 'INLINE ok' "$(sed -n 13p "$d/v27")" >"$d/v27u"
   awk -v tier=maglev -v tag=1 -v dec="$d/v27l.dec" -v bud="$d/v27l.bud" "$NORMALIZE_AWK" "$d/v27l" && rc2=0 || rc2=$?
-  check "maglev V8 15.6: a 40-char callee overruns the 30-col field (col 38 not a space) -> exit 3 (Q-FV1-LONGNAME)" \
-    "$rc2" 3
+  check "maglev V8 15.6: a 40-char callee overruns the 30-col field and is read whole (Q-FV1-LONGNAME)" \
+    "$rc2|$(cut -f2 "$d/v27l.dec")" "0|INLINE ibdLongCalleeNameFortyCharsColumnCheck01"
   awk -v tier=maglev -v tag=1 -v dec="$d/v27u.dec" -v bud="$d/v27u.bud" "$NORMALIZE_AWK" "$d/v27u" && rc2=0 || rc2=$?
-  printf '%s\n' "$(sed -n 8p "$d/v27")" "$(printf 'SKIP  %-31s big function' m0)" "$(sed -n 13p "$d/v27")" >"$d/v27k"
+  printf '%s\n' "$(sed -n 8p "$d/v27")" \
+    "$A4${ESC}[91m${XM} SKIP  ${ESC}[0m${ESC}[96m$(printf '%-31s' m0)${ESC}[0m big function${ESC}[0m" \
+    "$(sed -n 13p "$d/v27")" >"$d/v27k"
   awk -v tier=maglev -v tag=1 -v dec="$d/v27k.dec" -v bud="$d/v27k.bud" "$NORMALIZE_AWK" "$d/v27k" && rc3=0 || rc3=$?
   check "maglev: unframed INLINE (driver text) or a 6-col kind field (SKIP + 2 spaces) -> exit 3, never a decision" \
     "$rc2|$rc3" "3|3"
@@ -1265,7 +1266,7 @@ EOF
     "$(cut -f2 "$d/an.dec")|$(cut -f2 "$d/am.dec")" \
     'Inlining 0x {0x <SharedFunctionInfo a_0x1$0x2.0x3h0x4k90x5>} into 0x {0x <SharedFunctionInfo M0xa>}|== Inlining 0x <SharedFunctionInfo a_0x1$0x2.0x3h0x4k90x5>'
   fkr() { # out tiers fn before after -> "rc|VERDICT line|guard ok / NO-VERDICT line of fn"
-    "$BASH" "$SELF" --node "$fk/node" --tiers "$2" --no-bytecode --runs 2 --fn "$3" --out "$d/o-$1" "$fk/$4" "$fk/$5" >"$d/fkr-$1.out" 2>&1 && rc2=0 || rc2=$?
+    "$BASH" "$SELF" --node "$fk/node" --tiers "$2" --no-bytecode --runs 2 --fn "$3" --out "$d/o-$1" ${6:+"$6"} "$fk/$4" "$fk/$5" >"$d/fkr-$1.out" 2>&1 && rc2=0 || rc2=$?
     printf '%s|%s|%s' "$rc2" "$(grep '^VERDICT ' "$d/fkr-$1.out" || true)" "$(grep -e '^  guard ok:' -e "^  $3: NO-VERDICT" "$d/fkr-$1.out" || true)"
   }
   local TC='[compiling method 0x1 <JSFunction m0 (sfi = 0x2)> (target TURBOFAN_JS), mode: ConcurrencyMode::kSynchronous]'
@@ -1331,10 +1332,11 @@ EOF
   printf '%s\n' "$MLC" "$MLI" "$MLI" "$MLE" "${HTC/), mode:/) OSR, mode:}" "$HQI" "${HTE/) - took/) OSR - took}" >"$fk/tf2.trace"
   check "Turbolev (fake node): maglev decision lines in TurboFan-tier units (@TF before, @TF-OSR after) are NO-VERDICT and counted, never a DIFF" \
     "$(fkr tfa maglev m0 tf1.trace tf2.trace)|$(grep -cxF '=== maglev: NO-VERDICT -- 6 decision line(s) in TurboFan-tier (@TF) units (Turbolev?)' "$d/fkr-tfa.out" || true)" "2|VERDICT NO-VERDICT||1"
-  cp "$d/v27l" "$fk/ln.trace"
-  check "maglev (fake node): a V8 15.6 callee name over 30 chars (col 38 not a space) is a named die, exit 2" \
-    "$(fkr ln maglev ibdProbeHost ln.trace ln.trace)|$(grep -c '^inlining-budget-diff: cannot normalize ' \
-    "$d/fkr-ln.out")" "2|VERDICT NO-VERDICT||1"
+  cp "$d/v27u" "$fk/ln.trace"
+  check "maglev (fake node): a line that starts INLINE / SKIP and is not V8's own is a named die, exit 2" \
+    "$(fkr ln maglev ibdProbeHost ln.trace ln.trace)|$(fkr lnc maglev ibdProbeHost ln.trace ln.trace --concurrent)|$(
+      cat "$d/fkr-ln.out" "$d/fkr-lnc.out" | grep -c '^inlining-budget-diff: cannot normalize ')" \
+    "2|VERDICT NO-VERDICT||2|VERDICT NO-VERDICT||2"
   printf '%s\n' "$MLC" '> generated 13 nodes. regular_budget += 54 ~~> 54' "$MLE" >"$d/lg"
   awk -v tier=maglev -v tag=1 -v dec="$d/lg.dec" -v bud="$d/lg.bud" "$NORMALIZE_AWK" "$d/lg"
   check "maglev: V8 14.6's lowercase '> generated N nodes. regular_budget' line is a budget event of its unit" "$(grep '^B' "$d/lg.bud" | cut -f2-)" "$(printf 'm0@ML\tregular\t54\t54')"
@@ -1582,6 +1584,9 @@ EOF
       "$NORMALIZE_AWK" "$d/nz" || nr=$?
     touch "$d/nz.dec" "$d/nz.bud" "$d/nz.nam"
   }
+  # a V8 15.6 column line in V8's own bytes: cf head name reason; the heads: HE eager INLINE, HN INLINE, CL SKIP
+  local HE="$A5$IE" HN="$A5$IN" CZ="${ESC}[0m" BF=' big function'
+  cf() { printf '%s%-30s%s%s%s' "$1" "$2" "$CZ" "$3" "$CZ"; }
   gd() { awk -v fn="$1" "$GUARD_AWK" pass=col "$d/nz.nam" pass=1 "$d/nz.dec" && echo hit || echo miss; }
   dn() { awk -F '\t' -v fn="$1" -v t="@$2" "$DONE_AWK" "$d/nz.bud" && echo hit || echo miss; }
   sc() { # fn -> the number of lines in the default scope
@@ -1618,8 +1623,8 @@ EOF
   nz 1 turbo "$TC" "Inlining ${NS/nm/$NT} into $HS" "$TE"
   check "token: a TAB in a name (unit, TurboFan callee) is written as a space, so it ends no field: not a" \
     "$x|$(gd a)|$(nf)|$(grep '^I' "$d/nz.bud" | tr '\t' ';')" "miss|2;|a b@TF|miss|2;|I;m0@TF;a b;0"
-  nz 1 maglev "$MLC" "$(printf 'SKIP   %-30s big function' 'a b')" "$MLE" \
-    "${MLC/m0/m1}" "$(printf 'SKIP   %-30s big function' a)" "${MLE/m0/m1}"
+  nz 1 maglev "$MLC" "$(cf "$CL" 'a b' "$BF")" "$MLE" \
+    "${MLC/m0/m1}" "$(cf "$CL" a "$BF")" "${MLE/m0/m1}"
   check "token: V8 15.6 name column: 'a b' is not a; its decision line keeps its bytes" \
     "$(sc a)|$(sc 'a b')|$(tr '\n' ';' <"$d/nz.nam")|$(head -1 "$d/nz.dec" | tr '\t' ';')" \
     "1|1|a b;a;|m0@ML;SKIP a b big function"
@@ -1633,8 +1638,8 @@ EOF
   done
   x="$g"; g=0
   for t in '== Inlining 0x4 <SharedFunctionInfo nm>' "  greedy inlining $NS: small function, skipping max-depth" \
-    "  cannot inline $NS: big function, size (331) >= max-size (100)" "$(printf 'INLINE %-30s' nm)" \
-    "$(printf 'SKIP   %-30s big function, size (331) >= max-size (100)' nm)"; do
+    "  cannot inline $NS: big function, size (331) >= max-size (100)" "$(cf "$HN" nm ' ')" \
+    "$(cf "$CL" nm ' big function, size (331) >= max-size (100)')"; do
     nz 0 maglev "$t"; [[ $(gd nm) != hit ]] || g=$((g + 1))
   done
   x="$x|$g"; g=0
@@ -1661,7 +1666,6 @@ EOF
   dc() { cut -f2 "$d/nz.dec" | tr '\r\n' '!;'; }   # the decision lines, a CR as !
   ix() { grep '^[IX]' "$d/nz.bud" | tr '\t\r\n' ',!;'; }
   na() { tr '\r\n' '!;' <"$d/nz.nam"; }
-  cl() { printf '%s %-30s%b' "$1" "$2" "$3"; }   # INLINE | 'SKIP  ' name rest: a V8 15.6 column line
   local GS='greedy inlining 0x {0x <SharedFunctionInfo' SF=': small function, skipping max-depth' TA=$'\ta'
   local BR='big function, size (331) >= max-size (100)' BN='big function, size (S) >= max-size (100)'
   nz 1 maglev "$MLC" '==  Inlining 0x3 <SharedFunctionInfo  a>' "$MLE"
@@ -1678,25 +1682,25 @@ EOF
   nz 1 maglev "$MLC" "  greedy inlining ${NS/nm/$TA}$SF" "$MLE"
   check "blank: a TAB in front of a name in a Maglev line is written as a space and ends no field" \
     "$(gd a)|$(gd ' a')|$(nf)|$(dc)" "miss|hit|2;|$GS  a>}$SF;"
-  nz 1 maglev "$MLC" "$(cl 'SKIP  ' ' a' ' big  function')" "$MLE"
+  nz 1 maglev "$MLC" "$(cf "$CL" ' a' ' big  function')" "$MLE"
   check "blank: V8 15.6 name column: a blank in front is kept: ' a' is not a; the reason is folded" \
     "$(sc a)|$(gd ' a')|$(na)|$(dc)|$(ix)" "0|hit| a;|SKIP  a big function;|X,m0@ML, a,big function;"
-  nz 1 maglev "$MLC" "$(cl INLINE $'a\r' '')" "$(cl 'SKIP  ' b ' big function\r')" "$MLE"
-  check "blank: V8 15.6 name column: a CR at the end of a name is kept; one at the end of the line is no part of it" \
+  nz 1 maglev "$MLC" "$(cf "$HN" $'a\r' ' ')" "$(cf "$CL" b "$BF")" "$MLE"
+  check "blank: V8 15.6 name column: a CR at the end of a name is kept" \
     "$(gd a)|$(gd $'a\r')|$(dc)|$(ix)" \
     "miss|hit|INLINE a!;SKIP b big function;|I,m0@ML,a!,0;X,m0@ML,b,big function;"
-  nz 1 maglev "$MLC" "$(cl INLINE "$TA" ' x')" "$(cl INLINE $'a\t' ' x')" "$MLE"
+  nz 1 maglev "$MLC" "$(cf "$HN" "$TA" ' x')" "$(cf "$HN" $'a\t' ' x')" "$MLE"
   check "blank: V8 15.6 name column: a TAB at an end of a name is kept as a space: neither name is a" \
     "$(sc a)|$(na)|$(nf)|$(dc)" "0| a;a ;|2;2;|INLINE  a x;INLINE a  x;"
   nz 1 maglev "$MLC" "  greedy inlining ${NS/nm/a  b}$SF" "$MLE"; x="$(gd 'a  b')|$(gd 'a b')"
-  nz 1 maglev "$MLC" "$(cl INLINE 'a  b' ' x')" "$MLE"
+  nz 1 maglev "$MLC" "$(cf "$HN" 'a  b' ' x')" "$MLE"
   check "blank: 'a  b' (two blanks) is not 'a b', in a line and in the name column" \
     "$x|$(gd 'a  b')|$(gd 'a b')" "hit|miss|hit|miss"
-  nz 1 maglev "$MLC" "$(cl 'SKIP  ' b ' big function')" 'Main budget exhausted (940 > 920)' "$MLE"
+  nz 1 maglev "$MLC" "$(cf "$CL" b "$BF")" 'Main budget exhausted (940 > 920)' "$MLE"
   x=$(awk -v fn=b -v only=1 "$SCOPE_AWK" pass=col "$d/nz.nam" pass=1 "$d/nz.dec" | wc -l | tr -d ' ')
   check "blank: the name of a column line does not carry over to the next line" "$(na)|$x" "b;;|1"
   local CA CB; local -a WB=("${WL[0]/nm/a }" "${MLC/m0/a  }" "${MLE/m0/a }" "${WL[16]/nm/a }")
-  CA=$(cl 'SKIP  ' a ' big function'); CB=$(cl 'SKIP  ' b ' big function'); AS=a; g=0
+  CA=$(cf "$CL" a "$BF"); CB=$(cf "$CL" b "$BF"); AS=a; g=0
   for x in "${WB[@]}"; do
     for t in 0 1; do
       nz "$t" maglev "$x" "$MLC" "$CA" "$MLE"; [[ $nr != 4 ]] || g=$((g + 1))
@@ -1721,11 +1725,12 @@ EOF
     "$(bl bl1 m0,a)/$(bl bl2 a --concurrent)/$(fkr bl3 maglev m0 ta.trace tb.trace)" \
     "2|1/2|1/0|VERDICT SAME|  guard ok: m0"
 
-  # ibd-30go: a name over 30 bytes whose 31st byte is a blank is read whole, up to the colour code V8 prints behind it
-  local HE="$A5$IE" HN="$A5$IN" CZ="${ESC}[0m" BF=' big function' SR=' Small function, skipping max-depth' TB=$'\t'
-  local X29="${QN#q}" PA S29 Y; local -a NM=() LN=()
+  # ibd-30go, ibd-longname: V8 pads a name only up to 30 bytes, so every byte of a longer one is its own: it is read
+  # whole, up to the colour code behind it. A line that is not V8's own, codes included, is exit 3
+  local SR=' Small function, skipping max-depth' TB=$'\t' X29="${QN#q}" L31="${QN}r" EA=$'\xc3\xa9' KS E30 PA S29 Y
+  local -a NM=() LN=()
   printf -v S29 '%29s' ''; PA="a$S29"; Y="$PA "   # PA = a padded to 30 bytes, Y = the 31-byte name a + 30 blanks
-  cf() { printf '%s%-30s%s%s%s' "$1" "$2" "$CZ" "$3" "$CZ"; }   # head name reason: a column line in V8's own bytes
+  KS="${ESC}[90m[ML:7] $CZ${ESC}[91m$XM "; printf -v E30 '%15s' ''; E30=${E30// /$EA}   # E30 = 15 x U+00E9: 30 bytes
   for g in a "$X29" "$QN"; do
     printf -v t '%-30s' "$g"; NM+=("$t " "$t  x" "$t${S29}x" "$t ${X29//q/x}")
   done
@@ -1739,24 +1744,56 @@ EOF
   check "colour: 14 look-alikes (31, 32, 33 and 60 bytes) of names of 1, 29 and 30 bytes read whole, never as those" \
     "$nr|$(diff "$d/cw.nam" "$d/nz.nam" | sed -n 1,4p)|$(diff "$d/cw.dec" "$d/nz.dec" | sed -n 1,4p)|$(gd a)|$(
       gd "$X29")|$(gd "$QN")" "0|||miss|miss|miss"
+  nz 0 maglev "$MLC" "${LN[@]}" "$MLE"; sed 's/^m0@ML/*/' "$d/cw.dec" >"$d/cw0.dec"
+  check "colour: the same 14 with the unit * (--concurrent) read whole" \
+    "$nr|$(diff "$d/cw.nam" "$d/nz.nam" | sed -n 1,4p)|$(diff "$d/cw0.dec" "$d/nz.dec" | sed -n 1,4p)" "0||"
   nz 1 maglev "$MLC" "$(cf "$HE" a "$SR")" "$(cf "$HN" "$X29" ' ')" "$(cf "$CL" "$QN" "$BF")" \
     "$(cf "$HE" "$S29 " "$SR")" "$MLE"
   check "colour: a name column of 30 bytes still loses the padding: 1, 29 and 30 bytes; 30 blanks are (anon)" \
     "$nr|$(na)|$(dc)" \
     "0|a;$X29;$QN;(anon);|INLINE(eager) a$SR;INLINE $X29;SKIP $QN$BF;INLINE(eager) (anon)$SR;"
-  LN=(); for x in "$Y$CZ x" "$Y${CZ}x" "$Y${ESC}[96mx" "$Y${ESC}x" "$PA$CZ x" "$PA$CZ$SR"; do
-    LN+=("$(cf "$CL" "$x" "$BF")")
+  x=""; g=0
+  for t in "$Y$CZ x" "$Y${CZ}x" "$Y${ESC}[96mx" "$Y${ESC}x" "$PA$CZ x" "$PA$CZ$SR"; do
+    nz 1 maglev "$MLC" "$(cf "$CL" "$t" "$BF")" "$MLE"; g=$((g + 1)); [[ $nr == 3 ]] || x="$x / name $g: $nr"
   done
-  nz 1 maglev "$MLC" "${LN[@]}" "$MLE"; x="SKIP a x$BF;"
-  check "colour: more codes than V8's own (an ESC in the name): the first 30 bytes are read, as before" \
-    "$nr|$(na)|$(dc)" "0|a;a;a;a;a;a;|$x$x${x}SKIP a ${ESC}x$BF;${x}SKIP a$SR$BF;"
-  # no code; none in front of the kind; ESC[95m; no blank behind the name; no last code; a CR at the end; a line break
-  nz 1 maglev "$MLC" "SKIP   ${Y}x$BF" "[ML:77] INLINE ${Y}x$CZ$SR$CZ" "$(cf "${CL%96m}95m" "${Y}x" "$BF")" \
-    "$(cf "$CL" "${Y}x" "${BF# }")" "$CL${Y}x$CZ$BF" "$(cf "$CL" "${Y}x" "$BF")"$'\r' "$HE$Y" "x$CZ$SR$CZ" "$MLE"
-  check "colour: a line that is not V8's frame: the first 30 bytes are read, as before" \
-    "$nr|$(na)|$(dc)" "0|a;a;a;a;a;a;a;|${x}INLINE a x$SR;${x}SKIP a x${BF# };$x${x}INLINE(eager) a;"
-  x=""; for t in "$TB" $'\r' x; do nz 1 maglev "$MLC" "$(cf "$CL" "$PA$t" "$BF")" "$MLE"; x="$x$nr"; done
-  check "colour: a TAB, a CR or an x as byte 31 of a name is still exit 3" "$x" 333
+  check "colour: an ESC byte in a name: 6 names, each alone in its trace, are exit 3" "$g$x" 6
+  LN=("no code at all|SKIP   ${Y}x$BF" "no code in front|[ML:77] INLINE ${Y}x$CZ$SR$CZ"
+    "ESC[1m behind the kind|$(cf "${KS}SKIP   ${ESC}[1m${ESC}[96m" "${Y}x" "$BF")"
+    "ESC[95m in front of the name|$(cf "${KS}SKIP   $CZ${ESC}[95m" "${Y}x" "$BF")"
+    "ESC[1m behind the name|$CL${Y}x${ESC}[1m$BF$CZ" "no blank behind the name|$(cf "$CL" "${Y}x" "${BF# }")"
+    "no last code|$CL${Y}x$CZ$BF" "a CR at the end|$(cf "$CL" "${Y}x" "$BF")"$'\r'
+    "a line break in the name|$HE$Y"$'\n'"x$CZ$SR$CZ" "a stop after 30 bytes|$CL$QN"
+    "a field of 29 bytes|$CL$X29$CZ$BF$CZ" "INLINE and a TAB|$(cf "${HN/INLINE /INLINE$TB}" a ' ')"
+    "a kind of 6 columns|$(cf "${KS}SKIP  a$CZ${ESC}[96m" b "$BF")")
+  x=""; for g in 1 0; do for t in "${LN[@]}"; do
+    nz "$g" maglev "$MLC" "${t#*|}" "$(cf "$CL" b "$BF")" "$MLE"; [[ $nr == 3 ]] || x="$x / ${t%%|*}: $nr"
+  done; done
+  nz 1 maglev "$MLC" "$(cf "$CL" "${Y}x" "$BF")" "$MLE"
+  check "colour: a line that is not V8's frame: 13 lines, each the only bad one in its trace: exit 3; the frame: read" \
+    "${#LN[@]}$x|$nr" "13|0"
+  x=""; for t in "$TB" $'\r' x; do nz 1 maglev "$MLC" "$(cf "$CL" "$PA$t" "$BF")" "$MLE"; x="$x$nr$(na)"; done
+  check "colour: a TAB, a CR or an x as byte 31 of a name is read, the TAB as a space" "$x" "0$PA ;0$PA!;0${PA}x;"
+  nz 1 maglev "$MLC" "$(cf "$CL" "$E30" "$BF")" "$(cf "$CL" "${E30}a" "$BF")" "$MLE"
+  check "colour: the field is counted in bytes: 15 x U+00E9 (30 bytes) and the same + a are read whole" \
+    "$nr|$(na)" "0|$E30;${E30}a;"
+  nz 1 maglev "$MLC" "$(cf "$HE" "$L31" "$SR")" "$(cf "$CL" "$L31" "$BF")" "$MLE"; x="$nr|$(ix)"
+  for g in "$L31" "$QN"; do
+    x="$x|$(awk -v fn="$g" -v want=ML -v tfcum=920 -v mgcum=920 -v scale=1.2 -F '\t' "$BUDGET_AWK" side=before \
+      "$d/nz.bud" side=after "$d/nz.bud" | sed -n 1p | cut -f1-5,10 | tr '\t' ,)"
+  done
+  check "colour: a 31-byte name is whole in the budget events; its unit involves that name, not its first 30 bytes" \
+    "$x" "0|I,m0@ML,$L31,1;X,m0@ML,$L31,big function;|before,m0@ML,1,1,1,1|before,m0@ML,0,1,1,1"
+  printf '%s\n' "$MLC" "$(cf "$HE" "$L31" "$SR")" "$MLE" >"$fk/lga.trace"
+  printf '%s\n' "$MLC" "$(cf "$CL" "$L31" "$BF")" "$MLE" >"$fk/lgb.trace"
+  printf '%s\n' "$MLC" "$(cf "$HE" "${QN}s" "$SR")" "$MLE" >"$fk/lgc.trace"
+  t="  $L31: NO-VERDICT -- no trace of $L31 in before run 1 (no decision line names it, no completed maglev compile"
+  check "colour (fake node): --fn of 31 bytes: SAME; its line changes: DIFF; only its first 30 bytes match: exit 2" \
+    "$(fkr lg1 maglev "$L31" lga.trace lga.trace)/$(fkr lg2 maglev "$L31" lga.trace lgb.trace)/$(
+      fkr lg3 maglev "$L31" lgc.trace lgc.trace)" \
+    "0|VERDICT SAME|  guard ok: $L31/1|VERDICT DIFF|  guard ok: $L31/2|VERDICT NO-VERDICT|$t of it: no evidence)"
+  check "names: V8 15.6: a 31-byte name in a line outside a record is refused; in one, or SKIP + 2 spaces: clean" \
+    "$(wh maglev "$(cf "$CL" "$L31" "$BF")")|$(wh maglev "$MLC" "$(cf "$CL" "$L31" "$BF")" "$MLE")|$(
+      wh maglev "$(cf "${KS}SKIP  a$CZ${ESC}[96m" b "$BF")")" "line 1 $WO|clean|clean"
   # ca = only the look-alike; cb / cc differ in the look-alike's own unit m1, cb / cd in the unit m0 that has a
   local M1C="${MLC/m0/m1}" M1E="${MLE/m0/m1}" LA LB; LA=$(cf "$CL" a "$BF"); LB=$(cf "$CL" "${Y}x" "$BF")
   printf '%s\n' "$MLC" "$LB" "$MLE" >"$fk/ca.trace"
@@ -2088,8 +2125,9 @@ run_trace() { # tier side k driver
   [[ $rc != 4 ]] || die "a function name that ends in blanks reads as a --fn name ($raw): V8 pads its name column" \
     "with blanks; rename that function"
   [[ $rc == 0 ]] ||
-    die "cannot normalize $raw: a Maglev INLINE / SKIP line outside V8's name column (kind in cols 1-7, the callee in" \
-      "8-37, a space at 38: a callee name over 30 chars, or driver output that starts INLINE / SKIP), or a failed read"
+    die "cannot normalize $raw: a Maglev line that starts INLINE / SKIP is not V8's own line (driver output that" \
+      "starts so, a driver that sets --no-log-colour, an ESC byte or a line break in a function name, two threads" \
+      "that print at once), or a failed read"
   touch "$dec" "$OUT/bud/$1.$2.$3.tsv" "$nam"
   # the guard and the scope read a V8 15.6 callee by LINE NUMBER from the names file: one line per dec line, or die
   if ! nd=$(wc -l <"$dec") || ! nn=$(wc -l <"$nam") || [[ $nd -ne $nn ]]; then

@@ -7,16 +7,20 @@
 // first, then by the reason text. Each row title names the exit on the old root 2b41164a ("old N"): where it differs
 // from the new exit the row is a must-fail proof; "old = new" rows are regression pins. A `same.*` row with a blank as
 // byte 31 and nothing behind it keeps exit 2 and changes its reason only.
+// ibd-longname (PLAN T6) reads every name over 30 bytes whole and refuses a column line without V8's codes. Four rows
+// moved from the root before it, 227a1e78: the P+TAB / P+CR `same.*` rows keep exit 2, their reason is now the guard
+// (227a1e78: "cannot normalize"); the two --no-log-colour rows are now exit 2 "cannot normalize" (227a1e78 and
+// 2b41164a: 0 for same, 1 for diff), so they are must-fail rows, no longer pins.
 // Each traced row first proves that the look-alike stands whole in a name place of the raw run-1 trace of each side the
 // run got to (the before side at least).
 // IBD_ROOT=<path> runs every row against another build. NODES under CSDL_NODES_DIR (default <repo>/.handoff/nodes),
 // v26.8.2 at /opt/homebrew/bin/node (IBD_NODE_2682). A node that is not there is a NAMED skip.
 // Spawns: capSync only (test/spawn-cap.mjs). capSync blocks its thread, so each tool run has a worker thread of its
 // own and the rows run side by side. IBD_ROWS=1 prints one `row <cell> --fn <name> rc=<exit>` line per run.
-import { describe, test } from 'node:test';
+import { describe, test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { capSync } from './spawn-cap.mjs';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync, renameSync } from 'node:fs';
 import { tmpdir, availableParallelism } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +88,26 @@ function driver(shape, x, look, side) {
         `const o = { ${q}(x) { ${body} } };\n${host}for (let j = 0; j < 400; j++) { ${x}(2000); host(2000); }\n`;
 }
 
+// ---- SIGTERM / SIGINT / SIGHUP ------------------------------------------------------------------------------------
+// group: true gives every tool its own process group, which outlives this file: GROUP notes the group id, stop()
+// kills it
+const PRIV = skip ? null : mkdtempSync(join(tmpdir(), 'ibdg-'));
+const GROUP = 'echo $$ >"$1" || exit 1; shift; exec /bin/bash "$@"';
+function stop() {
+    const dead = `${PRIV}.dead`;
+    renameSync(PRIV, dead);   // first: a tool that starts from now on has no cwd and cannot write its pid file
+    for (const f of readdirSync(dead).filter((e) => e.endsWith('.pid'))) {
+        const n = Number(readFileSync(join(dead, f), 'utf8'));
+        if (n > 1) try { process.kill(-n, 'SIGKILL'); } catch { /* the group has ended */ }
+    }
+    rmSync(dead, { recursive: true, force: true, maxRetries: 5 });
+    process.exit(143);
+}
+if (PRIV) {
+    for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+    after(() => rmSync(PRIV, { recursive: true, force: true }));
+}
+
 // ---- one tool run, in a worker thread -----------------------------------------------------------------------------
 const WORKER = `const { workerData: w, parentPort } = require('node:worker_threads');
 import(w.helper).then(({ capSync }) => {
@@ -103,13 +127,13 @@ function cappedBash(args, opts, what) {
 
 // -> { rc, out, verdicts, raw: [{ side, text }] of run 1 }
 async function live(row) {
-    const d = mkdtempSync(join(tmpdir(), 'ibdg-'));
+    const d = mkdtempSync(join(PRIV, 'c-'));
     try {
         for (const s of ['a', 'b', 'tmp']) mkdirSync(join(d, s));
         const pre = row.noColour ? NO_COLOUR : '';
         writeFileSync(join(d, 'b', 'd.js'), pre + driver(row.shape, X[row.n], row.look, 'before'));
         writeFileSync(join(d, 'a', 'd.js'), pre + driver(row.shape, X[row.n], row.look, 'after'));
-        const args = [ROOT, '--node', row.node.bin, ...row.extra, '--no-bytecode', '--runs', '2', '--fn', row.fn,
+        const args = ['-c', GROUP, 'sh', `${d}.pid`, ROOT, '--node', row.node.bin, ...row.extra, '--no-bytecode', '--runs', '2', '--fn', row.fn,
             '--out', join(d, 'o'), 'b/d.js', 'a/d.js'];
         const r = await cappedBash(args, { encoding: 'utf8', cwd: d, env: { ...ENV, TMPDIR: join(d, 'tmp') },
             maxBuffer: 64 * 1024 * 1024, group: true }, row.cell);
@@ -125,7 +149,7 @@ async function live(row) {
         assert.deepEqual(readdirSync(join(d, 'tmp')), [], `${row.cell}: TMPDIR not empty`);
         return { rc: r.status, out: r.stdout + r.stderr, raw,
             verdicts: r.stdout.split('\n').filter((l) => /^VERDICT /.test(l)) };
-    } finally { rmSync(d, { recursive: true, force: true }); }
+    } finally { rmSync(`${d}.pid`, { force: true }); rmSync(d, { recursive: true, force: true }); }
 }
 
 // the look-alike stands whole in a name place of the raw traces of both sides. V8 15.6: cyan, the name, colour off, a
@@ -182,7 +206,7 @@ for (const n of [1, 29, 30]) {
     add('ne', 'same', n, 'P+blank', 'X', 2, 2, guard(X[n]));
     add('ne', 'diff', n, 'P+blank', 'X', 0, 2);
 }
-for (const tail of ['P+TAB', 'P+CR']) add('ne', 'same', 30, tail, 'X', 2, 2, CANNOT);
+for (const tail of ['P+TAB', 'P+CR']) add('ne', 'same', 30, tail, 'X', 2, 2, guard(X[30]));
 for (const n of [1, 30]) {
     add('def', 'same', n, 'P+blank+x', 'X', 2, 2, guard(X[n]));
     add('def', 'diff', n, 'P+blank+x', 'X', 0, 1);
@@ -191,8 +215,8 @@ for (const n of [1, 30]) {
         add(cfg, 'diff', n, 'P+blank+x', 'X', 0, 0);
     }
 }
-add('nocol', 'same', 1, 'P+blank+x', 'X', 0, 0);
-add('nocol', 'diff', 1, 'P+blank+x', 'X', 1, 1);
+add('nocol', 'same', 1, 'P+blank+x', 'X', 2, 0, CANNOT);
+add('nocol', 'diff', 1, 'P+blank+x', 'X', 2, 1, CANNOT);
 // controls on v27: the verdicts the tool must still reach beside a look-alike
 for (const n of [1, 30]) {
     add('ne', 'callee', n, 'P+blank+x', 'X', 1, 1);

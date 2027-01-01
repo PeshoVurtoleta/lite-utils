@@ -8,6 +8,9 @@
 // S14 (ibd-token): text after a `- target:` end, and a reason holding `x> y` in the off, recompilation, Cannot consider
 // and FeedbackCell forms. V8 never prints `>` there, so each is refused. Regression pins: WHOLE_AWK is unchanged by
 // ibd-token; the teeth are the W23 mutants, one per row.
+// ibd-longname changes WHOLE_AWK: every line over 36 bytes that starts INLINE / SKIP is a column line, whatever byte
+// 38
+// is. S9.outside-long (a 40 byte name outside every unit) read clean before; mutant W24 puts the old test back.
 // IBD_ROOT=<path> runs the live TOOL rows against another build (must-fail proof: the frozen 9d411a3 root).
 // NODES under CSDL_NODES_DIR (default <repo>/.handoff/nodes), v26.8.2 at /opt/homebrew/bin/node (IBD_NODE_2682).
 // A node that is not there is a NAMED skip; with none of them the PATH node is the one column. IBD_AWK picks the awk.
@@ -294,6 +297,8 @@ Cannot consider 0x1 {0x2 <SharedFunctionInfo host>} for inlining (no feedback ve
 <ESC>[90m[ML:1] <ESC>[0m<ESC>[92m<G> INLINE <ESC>[0m<ESC>[96m<P30>ghost</P30><ESC>[0m <ESC>[0m
 @@ S9.outside-skip|maglev|1:C4
 SKIP   <P30>host</P30> big function
+@@ S9.outside-long|maglev|1:C4
+<ESC>[90m[ML:1] <ESC>[0m<ESC>[92m<G> INLINE <ESC>[0m<ESC>[96maaaaaaaaaabbbbbbbbbbccccccccccdddddddddd<ESC>[0m <ESC>[0m
 @@ S9.outside-turbo|turbo|clean
 SKIP   <P30>host</P30> big function
 @@ S12.a-skip|maglev|2:C2
@@ -483,6 +488,7 @@ W6 :: k == "" && match(s, :: 0 && match(s, :: S4.glued-ctl :: 1:C1
 W7 :: && d ~ /^(Inlining 0x| :: && 0 && d ~ /^(Inlining 0x| :: S7.between :: clean
 W7b :: index(d, "SharedFunctionInfo") :: 1 :: S7.driver :: 1:C4
 W8 :: if (col || ( :: if (( :: S9.outside-skip :: clean
+W24 :: length(d) > 36) :: length(d) > 36 && substr(d, 38, 1) ~ /^ ?$/) :: S9.outside-long :: clean
 W9a :: (completed compiling|aborted|bailout) :: (completed compiling|bailout) :: S8.aborted :: clean
 W9b :: (completed compiling|aborted|bailout) :: (aborted|bailout) :: S8.completed :: clean
 W9c :: u = 1 :: u = 0 :: S8.reopened :: 4:C4

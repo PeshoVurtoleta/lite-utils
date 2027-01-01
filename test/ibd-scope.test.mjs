@@ -106,7 +106,14 @@ const NOISE = ['== Inlining 0x5 <SharedFunctionInfo isPosixPathSeparator>',
 const M0 = (extra = []) => unitOf('m0', '0x1', [HELPER, ...extra]);
 const CALLER = (extra = []) => unitOf('caller', '0x7', [NAMES_M0, ...extra]);
 const NS = unitOf('normalizeString', '0x9', NOISE);
-const SK = (n) => 'SKIP   ' + n.padEnd(30) + ' big function';   // V8 15.6: the callee is read from the names file, by line number
+// a column line with V8's own colour codes: kind, colour off, cyan, the padded name, colour off, reason, colour off.
+// No [ML:n] prefix: these traces have none, and WHOLE_AWK refuses an unprefixed line behind a prefixed one.
+const CSI = `${String.fromCharCode(27)}[`;
+const cf = (colour, kind, n, reason) =>
+    `${CSI}${colour}m${kind}${CSI}0m${CSI}96m${n.padEnd(30)}${CSI}0m${reason}${CSI}0m`;
+const IL = (n, reason) => cf(92, `${String.fromCharCode(0x26a1)} INLINE `, n, reason);
+const SL = (n, reason) => cf(91, `${String.fromCharCode(0x274c)} SKIP   `, n, reason);
+const SK = (n) => SL(n, ' big function');   // V8 15.6: the callee is read from the names file, by line number
 const H = (...names) => unitOf('h', '0x8', names.map(SK));
 const FIX = {
     G1: { before: M0(), after: [...M0(), ...NS] },
@@ -116,8 +123,8 @@ const FIX = {
     G4b: { before: unitOf('m0', '0x1', [NAMES_M0, HELPER]), after: unitOf('m0', '0x1', [NAMES_M0, HELPER, NAMES_M0]), conc: true },
     G6: { fn: 'm0,m1', before: [...M0(), ...unitOf('m1', '0x2', [HELPER])], after: [...M0(), ...unitOf('m1', '0x2', [HELPER, ...NOISE])] },
     G6c: { fn: 'm0,m1', conc: true, before: unitOf('m0', '0x1', [NAMES_M0, NAMES_M1]), after: unitOf('m0', '0x1', [NAMES_M0, NAMES_M1, NAMES_M1]) },
-    G7: { before: [...M0(), ...unitOf('caller', '0x7', ['INLINE ' + 'm0'.padEnd(30) + ' size (12)'])], after: [...M0(), ...unitOf('caller', '0x7', ['INLINE ' + 'm0'.padEnd(30) + ' size (12)', ...NOISE])] },
-    G7s: { before: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)'])], after: [...M0(), ...unitOf('caller', '0x7', ['SKIP   ' + 'm0'.padEnd(30) + ' (too big)', ...NOISE])] },
+    G7: { before: [...M0(), ...unitOf('caller', '0x7', [IL('m0', ' size (12)')])], after: [...M0(), ...unitOf('caller', '0x7', [IL('m0', ' size (12)'), ...NOISE])] },
+    G7s: { before: [...M0(), ...unitOf('caller', '0x7', [SL('m0', ' (too big)')])], after: [...M0(), ...unitOf('caller', '0x7', [SL('m0', ' (too big)'), ...NOISE])] },
     G8: { only: true, before: H('x', 'm0'), after: H('m0') },
     G9: { before: H('m0'), after: H('x') },
     G10: { conc: true, before: H('x', 'm0'), after: H('m0') },

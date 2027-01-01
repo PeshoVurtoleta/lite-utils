@@ -203,8 +203,12 @@ const unit = (name, body) => [
     `[completed compiling ${fnRef(name)} (target MAGLEV) - took 0.000, 0.100, 0.000 ms]`,
 ];
 const SMALLR = 'Small function, skipping max-depth';
-const inl = (name) => `[ML:1] ${String.fromCharCode(0x26a1)} INLINE ${name.padEnd(30)} ${SMALLR}`;
-const skp = (name) => `[ML:1] ${String.fromCharCode(0x274c)} SKIP   ${name.padEnd(30)} big function, size (331) >= max-size (100)`;
+// a column line with V8's own colour codes: kind, colour off, cyan, the padded name, colour off, reason, colour off
+const CSI = `${String.fromCharCode(27)}[`;
+const cf = (colour, kind, name, reason) =>
+    `${CSI}90m[ML:1] ${CSI}0m${CSI}${colour}m${kind}${CSI}0m${CSI}96m${name.padEnd(30)}${CSI}0m ${reason}${CSI}0m`;
+const inl = (name) => cf(92, `${String.fromCharCode(0x26a1)} INLINE `, name, SMALLR);
+const skp = (name) => cf(91, `${String.fromCharCode(0x274c)} SKIP   `, name, 'big function, size (331) >= max-size (100)');
 const greedy = (name) => [
     `  greedy inlining 0x3 {0x4 <SharedFunctionInfo ${name}>}: small function, skipping max-depth`,
     `== Inlining 0x4 <SharedFunctionInfo ${name}>`,

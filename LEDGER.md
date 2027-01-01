@@ -2035,19 +2035,38 @@ look-alike changes, exit 1 (right: 0). (b) Measured first: V8 writes `ESC[0m` `E
 lines of names without an ESC or a line break have that form, also in a pipe, a file, a terminal, with NO_COLOR,
 FORCE_COLOR and TERM=dumb. Stored V8 15.6 lines without it: a line break in the name (49), cut by a worker thread (27),
 taken with --no-log-colour (42), Turbolev (61), no [ML:n] in front (14, read the same). (c) Rule: the name is read up to
-its closing code only when the raw line is exactly that form; every other line is read as before. (d) STILL OPEN, a
+its closing code only when the raw line is exactly that form; every other line is read as before. (d) Left open here, a
 wrong verdict: a line without the codes (a driver that calls v8.setFlagsFromString("--no-log-colour"); the tool refuses
 that flag in --v8-flags), with more of them (an ESC in the name) or cut by another thread's output still reads as its
 first 30 bytes. In the review, 33 to 81 of about 3,000 such lines per run (5 workers, --concurrent) were cut that way;
 each of those runs ended in exit 2 because of other cut lines. `-h` names all three, and the line break in a name that
---concurrent does not check. The ruling says NO-VERDICT there; a unit of its own, ibd-longname, closes it. (e) Not
-changed: a 31st byte that is not a blank is still exit 2 (Q-FV1-LONGNAME); reading those names too is ruled for
-ibd-longname (maintainer 2026-12-31). (f) A name over 30 bytes that is a --fn name and blanks is now told apart; with
-both names in the column the run is still refused (exit 2), on purpose. (g) TRAP: a name can hold `ESC[0m` and a blank
-itself, so the first closing code is not always the end of the name. The rule compares the whole rest of the line. (h)
-TRAP: the self-test's `cl` column rows have no colour codes at all. They passed while the codes were never looked at;
-rows about V8's bytes need V8's bytes. Tier: DETERMINISTIC (`--self-test`, `test/ibd-30go.test.mjs`, 11 mutants in
-`test/inlining-budget-diff.test.mjs`). Evidence (local, untracked): `.handoff/w1230/ibd-30go/`.
+--concurrent does not check. The ruling says NO-VERDICT there; done in #283. (e) Not changed: a 31st byte that is not a
+blank is still exit 2 (Q-FV1-LONGNAME); they are read since #283. (f) A name over 30 bytes that is a --fn name and
+blanks is now told apart; with both names in the column the run is still refused (exit 2), on purpose. (g) TRAP: a name
+can hold `ESC[0m` and a blank itself, so the first closing code is not always the end of the name. The rule compares the
+whole rest of the line. (h) TRAP: the self-test's `cl` column rows have no colour codes at all. They passed while the
+codes were never looked at; rows about V8's bytes need V8's bytes. Tier: DETERMINISTIC (`--self-test`,
+`test/ibd-30go.test.mjs`, 11 mutants in `test/inlining-budget-diff.test.mjs`). Evidence (local, untracked):
+`.handoff/w1230/ibd-30go/`.
+
+**#283 inlining-budget-diff: every callee name over 30 bytes is read whole, and an INLINE / SKIP line that is not
+exactly V8's own is NO-VERDICT (FIX, verdict-affecting; Q-IBD-LONGNAME-READ (a), maintainer 2026-12-31; replaces
+Q-FV1-LONGNAME).** 2026-12-31, one darwin-arm64 host plus one Linux VM (Ubuntu arm64, gawk 5.3.2 and mawk 1.3.4), exit
+codes and text only. Closes (d) and (e) of #282. (a) Rule: the raw line must be V8's whole frame (kind, `ESC[0m`,
+`ESC[96m`, a field of 30 bytes or more, `ESC[0m`, a blank, the reason, `ESC[0m`); any other line that starts INLINE /
+SKIP is exit 3 of the normalizer = exit 2. (b) Measured before it was built, because a refusal can hit ordinary runs:
+156,169 stored text files were searched with the tool's own column test (not by a colour code), and the old and the new
+normalizer ran on all 1,731 files with such a line or from a live node 27 run. 48 of 48 ordinary live runs: same. v22,
+v24 and v26 print no such line. 36 files go from 0 to 3: colours off (9), an ESC in the name (7), a line break in the
+name (18), a terminal recording with CR line ends (2). 84 go from 3 to 0. Runs with worker threads that tear lines were
+exit 3 before (24 of 24). (c) TRAP, found by the planner: WHOLE_AWK, the check for names that stand in for V8's own
+lines, had its own column test (byte 38 a blank). With long names readable, a forged frame with a long name outside
+every compile record would have passed as clean; the exit 3 behind it had hidden that. A prototype that swaps only one
+of two readers of a line does not show it. (d) Kept on purpose: `X ` (31 bytes) whole and X in the column is exit 4,
+also for a long --fn name. (e) Not detected: text without a line break that another thread writes into the name or the
+reason (`-h`). (f) A colour-code filter is a biased sample: the earlier "5,614 of 5,614" lines had been picked by a
+colour code. Tier: DETERMINISTIC (`--self-test`, `test/ibd-longname.test.mjs`, 28 mutants of both units in
+`test/inlining-budget-diff.test.mjs`). Evidence (local, untracked): `.handoff/w1230/ibd-longname/`.
 
 ---
 
