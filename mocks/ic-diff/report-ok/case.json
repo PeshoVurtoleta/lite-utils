@@ -1,0 +1,79 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "report",
+  "class": "report mode: one driver with a megamorphic and a monomorphic LoadIC",
+  "kind": "same",
+  "claim": "ic-diff -h: --report lists the logged IC sites of ONE driver, one line per site with its line, column, kind, key and state; a megamorphic site is a result, not a failure -> OK",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--report",
+    "--fn",
+    "get,read",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "OK",
+    "text": [
+      [
+        "driver  ",
+        "/driver.mjs  sha256/8 "
+      ],
+      [
+        "mode    report  runs 3  "
+      ],
+      [
+        "  get: OK -- 1 site(s)"
+      ],
+      [
+        "  read: OK -- 1 site(s)"
+      ],
+      [
+        "    driver.mjs:3:28  LoadIC  x  N megamorphic"
+      ],
+      [
+        "    driver.mjs:4:29  LoadIC  x  1 monomorphic"
+      ]
+    ],
+    "forbid": [
+      "NO-VERDICT",
+      "SAME --",
+      "DIFF --",
+      "before  ",
+      "after   ",
+      "null control",
+      "H homomorphic"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "OK --"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "OK --"
+      ]
+    }
+  }
+}

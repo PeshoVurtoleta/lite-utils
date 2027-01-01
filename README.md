@@ -142,7 +142,7 @@ awk (alloc-per-op: plain node), with no runtime dependency, so a script can be c
 |------|----------|-------|---------------|------|
 | `bytecode-budget` | How long is the bytecode of these functions? (with `--context`: context slots, NoCell stores, registers) | report, gate (`--max`), `--diff` (driver, ref, file), `--context` on report and diff | REPORTED / WITHIN / OVER; SAME / DIFF; NO-VERDICT | DETERMINISTIC |
 | `deopt-diff` | Which deopts and dependent-code invalidations did these functions have, before vs after? | driver, ref, file, `--ablate`, `--self-test` | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
-| `ic-diff` | In which state did their inline-cache sites end? | driver | SAME / DIFF / NO-VERDICT | STATISTICAL on a user driver |
+| `ic-diff` | In which state did their inline-cache sites end? | driver, `--report` (one driver) | SAME / DIFF / NO-VERDICT; OK / NO-VERDICT (report) | STATISTICAL on a user driver |
 | `inlining-budget-diff` | Which inlining decisions did TurboFan and Maglev make? | driver (ref / file: lite-signal shaped) | SAME / DIFF / NO-VERDICT | STATISTICAL (budget report: REPORTED) |
 | `allocation-diff` | How many young-generation GCs in a marked window? | diff, `--zero` gate, `--ablate` | SAME / DIFF; ZERO / NONZERO; NO-VERDICT | script logic DETERMINISTIC; user verdict STATISTICAL |
 | `shape-diff` | Did the shapes, elements kinds or field representations of these functions' objects change, before vs after? | driver, `--self-test` | SAME / DIFF / NO-VERDICT | `--self-test` DETERMINISTIC; a verdict on a user driver STATISTICAL, REPORTED only |
@@ -158,7 +158,7 @@ The tiers are the suite's verification tiers. DETERMINISTIC: the result does not
 and should be run on a quiet host. REPORTED: a table the tool prints, a measurement and not a law.
 
 Every run of the ten bash tools that reaches a verdict ends in a `VERDICT <v>` line on stdout. Exit codes: 0 = SAME /
-WITHIN / REPORTED / ZERO / OK (code-size-diff and ir-diff report) / CLEAN (import-audit), 1 = DIFF / OVER / NONZERO /
+WITHIN / REPORTED / ZERO / OK (code-size-diff, ic-diff and ir-diff report) / CLEAN (import-audit), 1 = DIFF / OVER / NONZERO /
 DIRTY (import-audit), 2 = NO-VERDICT or a refused argument. `alloc-per-op` has its own
 verdict words and exit codes (its section below). The runner `suite-run` ends its stdout with `VERDICT SAME`,
 `VERDICT DIFF` or `VERDICT NO-VERDICT`, and exits 0 / 1 / 2 with the highest status of its runs; a refusal writes
@@ -331,15 +331,22 @@ deopt-diff.sh --self-test [--fixtures DIR]
 ## ic-diff
 
 The inline-cache states of named functions, before vs after, on one node binary: per function, the multiset of its IC
-sites (kind, key, final state).
+sites (kind, key, final state). With `--report`: one driver, one line per logged IC site.
 
 ```bash
 ic-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER     # driver mode: two drivers, one verdict
+ic-diff.sh [opts] --report --fn LIST DRIVER                # report mode: the state of every logged site of one driver
 ic-diff.sh --self-test
 ```
 
-- **Driver mode only.** There is no ref or file mode.
-- **Verdict.** Exit 0 `SAME`, 1 `DIFF`, 2 `NO-VERDICT`.
+- **Drivers only.** Two drivers, or one with `--report`. There is no ref or file mode.
+- **Verdict.** Exit 0 `SAME`, 1 `DIFF`, 2 `NO-VERDICT`. Report: 0 `OK` (every function has a site with feedback, and all
+  runs agree), 2 `NO-VERDICT`; report mode never exits 1. A megamorphic site is a result, not a failure.
+- **What a report lists.** `<file>:<line>:<col>  <IC kind>  <key>  <state>`, the last state V8 logged for each site. A site
+  without a log line is not in the list: code that never ran, a load that ran only before V8 gave the function its
+  feedback, or a read that shares its V8 feedback slot with another read of the same name on the same variable (only the
+  read that missed is logged, so the state on a line can be older than the slot's). So `OK -- 5 site(s)` means 5 logged
+  sites, not that the function has only 5. All functions of one name share one list (LEDGER #281).
 - **Tier.** On a user driver the verdict is STATISTICAL (IC states follow warm-up, GC and tier-up timing);
   `--self-test` is DETERMINISTIC.
 - **Node 22 and 24.** The tool always ends `NO-VERDICT` there (a code-kind numbering table that is V8 14.x only), by

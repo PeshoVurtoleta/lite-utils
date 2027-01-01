@@ -135,7 +135,7 @@ function runRoot(dir, args, what, extraEnv, root = ROOT) {
 }
 const verdicts = (out) => out.split('\n').filter((l) => /^VERDICT /.test(l));
 const has = (out, line) => out.split('\n').includes(line);
-// src/ic-diff.sh:405 / :407 (the SAME / DIFF lines), header :154 (`  before=<a> after=<b>  <V>`), :160-161 (NO-VERDICT form)
+// src/ic-diff.sh:440 / :442 (the SAME / DIFF lines), header :166 (`  before=<a> after=<b>  <V>`), :172-173 (NO-VERDICT form)
 const SAME_LINE = '  get: SAME -- identical IC multiset (before 1 | after 1 site(s))';
 const DIFF_LINE = '  get: DIFF -- IC multiset differs (before 1 | after 1 site(s))';
 const V_MONO = `get${TB}LoadIC${TB}x${TB}1`;
@@ -241,7 +241,7 @@ test('DIFF: mono vs poly -> exit 1, the DIFF line and the two before= / after= l
   assert.ok(has(r.out, `  before=1 after=0  ${V_MONO}`), r.out);
   assert.ok(has(r.out, `  before=0 after=1  ${V_POLY}`), r.out);
   assert.deepEqual(verdicts(r.out), ['VERDICT DIFF']);
-  // header :155 `ic-diff  node <ver>  <abs node>  (...)`
+  // header :167 `ic-diff  node <ver>  <abs node>  (...)`
   assert.ok(r.out.split('\n')[0].startsWith(`ic-diff  node ${PROV.node}  ${REPLAY}  (`), r.out.split('\n')[0]);
 }));
 
@@ -253,17 +253,17 @@ test('DIFF twin: the 3 poly logs with the get site final state P -> 1 -> mono vs
   assert.deepEqual(verdicts(r.out), ['VERDICT SAME']);
 }));
 
-test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:383)', () => withTmp((d) => {
+test('NO-VERDICT: --fn nosuch on the real logs -> exit 2, each side names no IC site of nosuch (src/ic-diff.sh:418)', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'nosuch', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'poly', runs('poly', [1, 2, 3]))], 'icdf-nosuch');
   assert.equal(r.status, 2, r.out + r.err);
   const why = "no IC site of 'nosuch' in run 1 (no such name, never called, or no feedback vector yet: try --v8-flags=--no-lazy-feedback-allocation)";
-  // header :140 "per side, the first that applies": both sides name it
+  // header :152 "per side, the first that applies": both sides name it
   assert.ok(has(r.out, `  nosuch: NO-VERDICT -- before: ${why}`), r.out);
   assert.ok(has(r.out, `  nosuch: NO-VERDICT -- after: ${why}`), r.out);
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 
-test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:378); before passes', () => withTmp((d) => {
+test('NO-VERDICT: AFTER staged [mono1, poly1, mono2] -> exit 2, after: null control: run 2 differs from run 1 (src/ic-diff.sh:413); before passes', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', ['mono.run1.log', 'poly.run1.log', 'mono.run2.log'])], 'icdf-nc');
   assert.equal(r.status, 2, r.out + r.err);
   assert.ok(r.out.split('\n').some((l) => l.startsWith('  get: NO-VERDICT -- after: null control: run 2 differs from run 1 (')), r.out);
@@ -473,7 +473,7 @@ test('replay node: exit 9 with a named stderr line on every argv it must not ans
 test('replay fail-closed through the root: AFTER staged with only run.1.log -> the replay exits 9 on run 2, the root reads NO-VERDICT (driver exited 9 in run 2), never a verdict', () => withTmp((d) => {
   const r = runRoot(d, ['--fn', 'get', stage(d, 'a', 'mono', runs('mono', [1, 2, 3])), stage(d, 'b', 'mono', runs('mono', [1]))], 'icdf-missing');
   assert.equal(r.status, 2, r.out + r.err);
-  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:363
+  assert.ok(has(r.out, '  get: NO-VERDICT -- after: driver exited 9 in run 2'), r.out); // src/ic-diff.sh:398
   assert.deepEqual(verdicts(r.out), ['VERDICT NO-VERDICT']);
 }));
 

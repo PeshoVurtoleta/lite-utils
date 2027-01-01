@@ -1,0 +1,71 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "report",
+  "class": "report mode: a function never called beside a warm one",
+  "kind": "guard",
+  "claim": "ic-diff -h: a fn with no IC site has no result, so the verdict is NO-VERDICT (its reason carries no before: / after:), and the other fns still list their sites",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--report",
+    "--fn",
+    "clear,read",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "NO-VERDICT",
+    "text": [
+      [
+        "  clear: NO-VERDICT -- no IC site of 'clear' in run 1 ("
+      ],
+      [
+        "  read: OK -- 1 site(s)"
+      ],
+      [
+        "    driver.mjs:4:29  LoadIC  x  1 monomorphic"
+      ]
+    ],
+    "forbid": [
+      "clear: OK",
+      "read: NO-VERDICT",
+      "StoreIC",
+      "SAME --",
+      "DIFF --",
+      "null control",
+      "driver exited",
+      "unreadable IC log",
+      "every IC site"
+    ]
+  },
+  "expect_by_major": {
+    "22": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "OK --"
+      ]
+    },
+    "24": {
+      "verdict": "NO-VERDICT",
+      "text": [
+        [
+          "NO-VERDICT",
+          "code kind outside the allowlist"
+        ]
+      ],
+      "forbid": [
+        "OK --"
+      ]
+    }
+  }
+}

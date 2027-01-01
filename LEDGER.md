@@ -2004,6 +2004,26 @@ tests, not after the first cancelled job. The halves are uneven (macOS at a3caee
 part 2/2 127 to 179 of 240) and are not measured on ubuntu yet. What would re-open: a half past its watch line. Tier:
 the gate (`test/ci-parts.test.mjs`) DETERMINISTIC, the times REPORTED.
 
+**#281 ic-diff --report: one driver, one line per logged IC site (FEATURE; Q-ICM-REPORT (a), maintainer).** (a) Rule:
+`OK` only when every fn has at least one site with a state other than X and all runs agree; else `NO-VERDICT`; never
+exit 1. No threshold and no "bad state" verdict: a megamorphic site is a result. (b) Fail closed: a state letter without
+a word, a place that does not split into file, line and column, or a failing awk / sort / cut ends the run with exit 2
+before the fn's OK line is printed; the list is made by a plain assignment, because `local rows=$(...)` hides the exit
+code (control: that form printed OK with an empty list). (c) TRAP: a new global name in a bash tool can change what the
+measured program sees. bash keeps the export flag of a name it assigns, so with `MODE=production` exported the first
+build passed `MODE=diff` to every driver run, also without `--report`, while all output stayed byte-identical: the
+parity rows could not see it. The new names are IC_*, and an outer test exports the four plain names. Other tools assign
+plain names too: MODE in deopt-diff, code-size-diff, ir-diff and bytecode-budget, OUT, RUNS and REPORT in nearly every
+tool; read in their source, not measured (OPEN; ruled 2026-12-31: every such name in every tool, in a unit of its own).
+(d) LIMITS, all in -h: only logged sites are listed; two reads of one name on one variable in one function can share one
+feedback slot (one FBV index in --print-bytecode, v26.8.2) and only the read that missed logs, so 400 reads of 40 names
+gave 40 lines and a line can show an older state than its slot has (seen on v26.8.2 by qa); all functions of one name
+share one list, so a cold twin is not named; two files of one base name look alike. (e) Declined: a guard for a raw TAB
+in a script name (it would shift the record's fields); V8 writes `\x09` (seen on v26.8.2 and v27 alpha), so only a
+hand-written log holds one. Tier: DETERMINISTIC (RP1-RP15, 22 mutants, 9 outer tests). The 3 mock cases run real nodes,
+outside npm test. A verdict on a user driver is STATISTICAL. Evidence (local, untracked):
+`.handoff/w1230/icd-report/evidence/`.
+
 ---
 
 ## D. Test-gate lessons

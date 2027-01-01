@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { capSync, armGroup, noTimeout } from './spawn-cap.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'ic-diff.sh');
-const C = 105;   // icd-move: 95 -> 105 (rows 96-105 = MV1-MV10, appended last; row 14 has a new label). icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
+const C = 120;   // icd-report: 105 -> 120 (rows 106-120 = RP1-RP15, appended last). icd-move: 95 -> 105 (rows 96-105 = MV1-MV10, appended last; row 14 has a new label). icsd-names: 85 -> 95 (rows 86-95, appended last). b123 Q-B123-H: 83 -> 85 (rows 84 HM1, 85 HM2, appended last). b70 NULLCTL: 81 -> 83 (rows 82 NC3, 83 NC4, appended last). Was 81: self-test ok lines at b64 G4 r1 fix ic (src f1568ac8 / root 50a6fc34, PLAN-b64-g4 TASK 7: rows 77-81 R13a, R13b, R14, R26, R6); a new check moves this literal
 const PAR = 6;  // mutant self-tests in flight at once
 const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
 // the host environment never reaches the script (NODE_OPTIONS / NODE_V8_COVERAGE / NODE_COMPILE_CACHE /
@@ -34,7 +34,7 @@ for (const k of ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE
 // the delete alone is undone at every spawn; an own key holding undefined is never passed on: the child sees none
 ENV.NODE_V8_COVERAGE = undefined;
 
-// The 105 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
+// The 120 self-test rows in print order: a prefix of each "ok <label>" that names exactly that one row.
 const ROW = [null,
     /*  1 */ 'A1 records: mono fn=get',
     /*  2 */ 'A1 records: the LAST',
@@ -143,6 +143,22 @@ const ROW = [null,
     /* 103 */ 'MV8 ',
     /* 104 */ 'MV9 ',
     /* 105 */ 'MV10 ',
+    // icd-report: --report, appended last
+    /* 106 */ 'RP1 ',
+    /* 107 */ 'RP2 ',
+    /* 108 */ 'RP3 ',
+    /* 109 */ 'RP4 ',
+    /* 110 */ 'RP5 ',
+    /* 111 */ 'RP6 ',
+    /* 112 */ 'RP7 ',
+    /* 113 */ 'RP8 ',
+    /* 114 */ 'RP9 ',
+    /* 115 */ 'RP10 ',
+    /* 116 */ 'RP11 ',
+    /* 117 */ 'RP12 ',
+    /* 118 */ 'RP13 ',
+    /* 119 */ 'RP14 ',
+    /* 120 */ 'RP15 ',
 ];
 
 function selfTest(path) {
@@ -216,6 +232,12 @@ test('ic-diff --self-test: the ROW table names each printed row in order, each p
     for (let i = 1; i <= C; i++) {
         assert.ok(rows[i - 1].startsWith('ok ' + ROW[i]), `row ${i} is "${rows[i - 1]}", want prefix "${ROW[i]}"`);
         assert.equal(rows.filter((l) => l.startsWith('ok ' + ROW[i])).length, 1, `prefix "${ROW[i]}" must match exactly one row`);
+    }
+    // a mutant's reason (5th entry): one per designed row, and never a text the label alone prints
+    for (const [name, rs, , , why] of MUTANTS) {
+        if (!why) continue;
+        assert.deepEqual(Object.keys(why).map(Number), rs, `mutant ${name}: one reason per designed row`);
+        for (const n of rs) assert.doesNotMatch(rows[n - 1], why[n], `mutant ${name}: row ${n}'s label alone matches the reason`);
     }
 });
 
@@ -581,6 +603,81 @@ const NEW = [
         [[' && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', ' && p >= cs[i] && p < ce[i]) { x(']]],
     ['M-mv-oldgone', [105], 'an entry that has moved away still counts',
         [['if (lv[i] && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(', 'if (1 && ck[i] != "?" && p >= cs[i] && p < ce[i]) { x(']]],
+    // icd-report (PLAN-report-v1 MUTANTS + DELTA-1 D-8): --report. The 5th entry is the reason: row -> what the FAIL line must
+    // print, so a row that is red for another cause is not a kill. M-rp-st is not here: a self-test row for it would start
+    // the self-test again without end (its teeth are the outer test `--report beside --self-test` at the end of this file)
+    ['M-rp-word', [106], 'the words of P and N swapped',
+        [['^ recompute-handler P polymorphic N megamorphic H', '^ recompute-handler N polymorphic P megamorphic H']],
+        { 106: /    drv\.js:5:1  LoadIC  x  P megamorphic;    drv\.js:6:1  LoadIC  x  N polymorphic;/ }],
+    ['M-rp-xhide', [106], 'X sites left out of the list (still counted)',
+        [['      if (!match($3, ', '      if ($5 == "X") next\n      if (!match($3, ']],
+        { 106: /: OK\|  get: OK -- 9 site\(s\);    drv\.js:2:1  LoadIC  x  0 uninitialized;/ }],
+    ['M-rp-mod', [107], 'the modifier not printed',
+        [['W[$5], ($6 != "" ? " " $6 : "")', 'W[$5], ""']],
+        { 107: /    drv\.js:4:5  KeyedStoreIC  \[\]  1 monomorphic;$/ }],
+    ['M-rp-line', [108], 'the line sorted as text',
+        [[' -k2,2n ', ' -k2,2 ']],
+        { 108: /    a\.js:20:1  LoadIC  x  1 monomorphic;    drv\.js:10:2  LoadIC  x  1 monomorphic;    drv\.js:9:9  LoadIC  a / }],
+    ['M-rp-col', [108], 'the column sorted as text',
+        [[' -k3,3n ', ' -k3,3 ']],
+        { 108: /    a\.js:20:1  LoadIC  x  1 monomorphic;    drv\.js:9:10  LoadIC  x  1 monomorphic;    drv\.js:9:9  LoadIC  a / }],
+    ['M-rp-uniq', [109], 'sort -u: equal site lines become one',
+        [["| sort -t $'\\t' -k1,1 ", "| sort -u -t $'\\t' -k1,1 "]],
+        { 109: /#OK\|  get: OK -- 2 site\(s\);    x\.js:3:12  LoadIC  x  1 monomorphic;$/ }],
+    // the two survivors of the engine review (ADDENDUM item 5)
+    ['M-rp-prefix', [109], 'the list of get also takes the sites of `get value`',
+        [['p = "S " fn "\\t"\n      n = split(', 'p = "S " fn\n      n = split(']],
+        { 109: /#OK\|  get: OK -- 1 site\(s\);    drv\.js:3:12  LoadIC  x  1 monomorphic;    drv\.js:3:12  LoadIC  y  1 monomorphic;  get value: OK -- 1 site/ }],
+    ['M-rp-anchor', [108], 'line:col taken from the first :n:n of the place, not from its end',
+        [['match($3, /:[0-9]+:[0-9]+$/)', 'match($3, /:[0-9]+:[0-9]+/)']],
+        { 108: /    x y:3:4\.js:20:1  LoadIC  x  1 monomorphic;    x y:3:4\.js:9:1  LoadIC  x  1 monomorphic;$/ }],
+    ['M-rp-side', [110, 115], '`before: ` in front of the reason',
+        [['NO-VERDICT -- $JWHY"; VERDICT="NO-VERDICT"', 'NO-VERDICT -- before: $JWHY"; VERDICT="NO-VERDICT"']],
+        { 110: /: NO-VERDICT\|  get: NO-VERDICT -- before: unreadable IC log in run 2: /,
+            115: /: 2\|VERDICT NO-VERDICT\|6\|1\|0\|0\|0#2\|VERDICT NO-VERDICT\|6\|1\|0\|0$/ }],
+    ['M-rp-fold', [111, 115], 'a NO-VERDICT fn does not set VERDICT',
+        [['-- $JWHY"; VERDICT="NO-VERDICT"; return 0; fi', '-- $JWHY"; return 0; fi']],
+        { 111: /: OK\|  cold: NO-VERDICT -- no IC site of 'cold' in run 1 /,
+            115: /: 0\|VERDICT OK\|6\|1\|1\|1\|0#0\|VERDICT OK\|6\|1\|1\|0$/ }],
+    ['M-rp-first', [115], 'only the first fn is reported',
+        [['for fn in "${TARGETS[@]}"; do report_fn "$fn"; done', 'report_fn "${TARGETS[0]}"']],
+        { 115: /: 2\|VERDICT NO-VERDICT\|6\|1\|1\|0\|0#2\|VERDICT NO-VERDICT\|6\|1\|1\|0$/ }],
+    ['M-rp-cold', [111], '0 sites read as OK in report_fn',
+        [['if [[ $JV != OK ]]; then say ', 'if [[ $JV != OK && $JWHY != "no IC site of "* ]]; then say ']],
+        { 111: /: OK\|  cold: OK -- 0 site\(s\);;  get: OK -- 1 site\(s\);/ }],
+    ['M-rp-run1', [113, 115], 'report_fn judges run 1 only (no null control)',
+        [['  JRC=("${RCB[@]}")\n  JLOG=("${LGB[@]}")\n  JREC=("${REB[@]}")\n', '  JRC=("${RCB[0]}")\n  JLOG=("${LGB[0]}")\n  JREC=("${REB[0]}")\n']],
+        { 113: /: OK\|  get: OK -- 1 site\(s\);    drv\.js:3:12  LoadIC  x  1 monomorphic;#OK\|  get: OK -- 1 site\(s\);/,
+            115: /: 2\|VERDICT NO-VERDICT\|6\|1\|1\|1\|0#0\|VERDICT OK\|6\|1\|0\|1$/ }],
+    // s_ms is shared with diff mode: rows 26 and 82 (the null control's text) go red as well
+    ['M-nc-noloc', [113], 'the null control does not see line:col',
+        [['print "*\\t" substr($0, length(p) + 1)', 'r = substr($0, length(p) + 1); sub(/:[0-9]+:[0-9]+\\t/, "\\t", r); print "*\\t" r']],
+        { 113: /: OK\|  get: OK -- 1 site\(s\);    drv\.js:3:12  LoadIC  x  1 monomorphic;#OK\|  get: OK -- 1 site\(s\);/ }],
+    ['M-rp-exit', [114], 'VERDICT OK exits 2',
+        [['in SAME|OK) exit 0 ;;', 'in SAME) exit 0 ;;']],
+        { 114: /: 2\|VERDICT OK\|6\|1\|1\|1\|1\|0#2\|VERDICT OK\|5\|1$/ }],
+    ['M-rp-both', [114], 'the one driver also runs as `after`',
+        [['REB+=("$RUN_REC"); continue; fi', 'REB+=("$RUN_REC"); run_side after "$DRV_B_DIR" "$DRV_B_BASE" "$k"; continue; fi']],
+        { 114: /: 0\|VERDICT OK\|9\|1\|1\|1\|1\|0#0\|VERDICT OK\|7\|1$/ }],
+    ['M-rp-tee', [116], 'the site lines go to stdout only, not to report.txt',
+        [['  say "$rows"\n', "  printf '%s\\n' \"$rows\"\n"]],
+        { 116: /\.\/raw\/one\/run\.3\.out \.\/report\.txt \|differs$/ }],
+    ['M-rp-dir', [116], 'report mode writes raw/before (all three places, so that every run still works)',
+        [['mkdir -p -- "$OUT/raw/one"; else', 'mkdir -p -- "$OUT/raw/before"; else'], ['mkdir "$IC_TMP/one"; else', 'mkdir "$IC_TMP/before"; else'],
+         ['run_side one "$DRV_B_DIR"', 'run_side before "$DRV_B_DIR"']],
+        { 116: /: 0\|VERDICT OK\|6\|0\|\.\/raw \.\/raw\/before \.\/raw\/before\/run\.1\.log / }],
+    ['M-rp-two', [117], 'report mode takes more than one driver',
+        [['[[ ${#POS[@]} -eq 1 ]] || die "report mode', '[[ ${#POS[@]} -ge 1 ]] || die "report mode']],
+        { 117: /: 2\|VERDICT NO-VERDICT\|0\|0\|1#0\|VERDICT OK\|6\|1\|0#0\|VERDICT OK\|6\|1\|0$/ }],
+    ['M-rp-dup', [118], 'a second --report accepted',
+        [['[[ $IC_MODE == diff ]] || die "$a given more than once"; ', '']],
+        { 118: /: #0\|VERDICT OK\|6\|1\|0(#2\|VERDICT NO-VERDICT\|0\|0\|1){4}$/ }],
+    ['M-rp-eq', [118], '--report=x and --report= accepted',
+        [['--report) [[ $EQ -eq 0 ]] || die "$a takes no value"; ', '--report) ']],
+        { 118: /: #2\|VERDICT NO-VERDICT\|0\|0\|1(#0\|VERDICT OK\|6\|1\|0){2}(#2\|VERDICT NO-VERDICT\|0\|0\|1){2}$/ }],
+    ['M-rp-hint', [119], 'the hint at every count, not only at 1',
+        [['if [[ ${#POS[@]} -eq 1 ]]; then IC_HINT=', 'if true; then IC_HINT=']],
+        { 119: /: (#2\|VERDICT NO-VERDICT\|0\|0\|1){5}(#2\|VERDICT NO-VERDICT\|0\|0\|0){2}$/ }],
 ];
 const MUTANTS = [...B2, ...NEW];
 assert.equal(B2.length, 61, 'the B2 table holds mutants.py\'s 62 rows minus M-sigwin');
@@ -589,15 +686,19 @@ assert.equal(new Set(MUTANTS.map((m) => m[0])).size, MUTANTS.length, 'mutant ids
 for (let i = 1; i <= 26; i++) assert.ok(MUTANTS.some((m) => m[0] === `M${i}`), `M${i} is in the table`);
 
 // red = exit 1, the FAILED summary, every designed row among the FAIL lines (by label prefix). A run its cap killed
-// fails BY NAME first (noTimeout), never as "survived" (status null).
-function assertKilled(name, r, rows) {
+// fails BY NAME first (noTimeout), never as "survived" (status null). WHY (row -> RegExp): the FAIL line must also print that
+// reason. Returns the FAIL lines of the designed rows.
+function assertKilled(name, r, rows, why = {}) {
     noTimeout(r, `mutant ${name}: ${r.what}`);
     assert.equal(r.status, 1, `mutant ${name} survived: ${r.stdout}${r.stderr}`);
     assert.match(r.stdout, /^self-test: \d+ check\(s\) FAILED$/m);
     const fl = r.stdout.split('\n').filter((l) => l.startsWith('FAIL '));
-    for (const n of rows) {
-        assert.ok(fl.some((l) => l.startsWith('FAIL ' + ROW[n])), `mutant ${name}: expected row ${n} "${ROW[n]}" to FAIL\n${fl.join('\n')}`);
-    }
+    return rows.map((n) => {
+        const l = fl.find((x) => x.startsWith('FAIL ' + ROW[n]));
+        assert.ok(l !== undefined, `mutant ${name}: expected row ${n} "${ROW[n]}" to FAIL\n${fl.join('\n')}`);
+        if (why[n]) assert.match(l, why[n], `mutant ${name}: row ${n} is red for another reason\n${l}`);
+        return l;
+    });
 }
 
 // The mutant self-tests are independent: they run PAR at a time from module load; each test awaits its own.
@@ -659,9 +760,10 @@ function kills() {
 }
 function wires() { kills(); return WIRES; }
 
-MUTANTS.forEach(([name, rows, desc], i) => {
-    test(`ic-diff --self-test MUST FAIL on mutant ${name} (${desc}) at row(s) ${rows.join(',')}`, { skip }, async () => {
-        assertKilled(name, await kills()[i], rows);
+MUTANTS.forEach(([name, rows, desc, , why], i) => {
+    test(`ic-diff --self-test MUST FAIL on mutant ${name} (${desc}) at row(s) ${rows.join(',')}`, { skip }, async (t) => {
+        const fl = assertKilled(name, await kills()[i], rows, why);
+        if (why) for (const l of fl) t.diagnostic(`reason ${name}: ${l}`);
     });
     test(`ic-diff mutant ${name}: revert check (the unmutated copy fails the same kill assertion)`, { skip }, () => {
         const b = base();
@@ -669,7 +771,7 @@ MUTANTS.forEach(([name, rows, desc], i) => {
     });
 });
 
-test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 104 ok, the FAILED summary', { skip }, async () => {
+test('ic-diff --self-test exit wiring: one flipped canned expectation -> exit 1, exactly 1 FAIL (row 32), 119 ok, the FAILED summary', { skip }, async () => {
     assertWired(await wires()[0]);
 });
 test('ic-diff --self-test exit wiring: revert checks (unmutated copy, rc dropped, summary ignoring fails) each fail the assertion', { skip }, async () => {
@@ -1095,7 +1197,7 @@ const A4 = [
          ['no-source-code', [['TRACE_FLAGS=(--log-ic --log-source-code ', 'TRACE_FLAGS=(--log-ic ']]],
          ['mktemp-per-run', [['  local -a LF\n', '  local -a LF\n  if [[ -z "$OUT" ]]; then rmdir "$(mktemp -d "${TMPDIR:-/tmp}/ic-diff.XXXXXX")"; fi\n']]]]],
     ['A4 --out: 0 mktemp, exactly 13 files (report.txt + raw/<side>/run.<k>.{log,out}), report holds the verdict', a4Out,
-        [['out-mktemp', [['if [[ -n "$OUT" ]]; then\n  mkdir -p -- "$OUT/raw/before"', 'if [[ -n "$OUT" ]]; then\n  rmdir "$(mktemp -d "${TMPDIR:-/tmp}/ic-diff.XXXXXX")"\n  mkdir -p -- "$OUT/raw/before"']]],
+        [['out-mktemp', [['if [[ -n "$OUT" ]]; then\n  if [[ $IC_MODE == report ]]; then mkdir -p -- "$OUT/raw/one"', 'if [[ -n "$OUT" ]]; then\n  rmdir "$(mktemp -d "${TMPDIR:-/tmp}/ic-diff.XXXXXX")"\n  if [[ $IC_MODE == report ]]; then mkdir -p -- "$OUT/raw/one"']]],
          ['M-nomv', [['mv -f "${LF[0]}" "$lf" ||', 'cp "${LF[0]}" "$lf" ||']]]]],
     ['A4 retention: 3 x (SAME / DIFF / NO-VERDICT) + 1 SIGTERM mid-run -> 1 mktemp each, 0 new entries in TMPDIR, cwd, driver dirs', a4Retention,
         // teeth (plan A4): red when the trap's rm is removed
@@ -1301,4 +1403,210 @@ test(`ic-diff Q-B123-H parity: the ${B123_OLD} self-test ok labels = the live ro
         assert.deepEqual(ln.slice(0, 83), lo.map((l, i) => (i === 13 ? B123_NEW14 : b123Map(l))));
         assert.ok(ln[83].startsWith('ok ' + ROW[84]) && ln[84].startsWith('ok ' + ROW[85]), ln.slice(83).join('\n'));
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---- icd-report (PLAN-report-v1 TASK 7, DELTA-1 D-4 / D-8, ADDENDUM item 3): --report from outside. History pin e553958 (its ic-diff.sh,
+// sha256/8 79e32c43, is the root as it was before --report): skipped when unreachable, FAILS under CI=true.
+
+// (i) --self-test beside --report. NODE holds the fake and --node is never given: with --node the refusal comes from GOTOPT even
+// without the IC_MODE test, and M-rp-st would survive. On the pin the same call is refused too, by another text (unknown option).
+const RP_ST_ORDERS = [['--self-test', '--report'], ['--report', '--self-test']];
+function rpBare(g, script, args, extra = {}) {
+    writeFileSync(join(g.fk, 'log'), ''); writeFileSync(join(g.d, 'mk.log'), '');
+    const r = capSync('bash', [script, ...args], {
+        encoding: 'utf8', cwd: join(g.d, 'cwd'), group: true,
+        env: { ...ENV, PATH: join(g.d, 'mk') + ':' + process.env.PATH, TMPDIR: g.tmp, NODE: join(g.fk, 'node'), ...extra },
+    }, 300000, A4_RUN);
+    const lines = (f) => readFileSync(f, 'utf8').split('\n').filter(Boolean);
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: r.stdout + r.stderr, argv: lines(join(g.fk, 'log')), mk: lines(join(g.d, 'mk.log')) };
+}
+function assertStRefused(r) {
+    assert.equal(r.status, 2, r.out);
+    assert.equal(r.stdout, '', r.out);
+    assert.equal(r.stderr, 'ic-diff: --self-test takes no other argument\nVERDICT NO-VERDICT\n');
+    assert.deepEqual(r.argv, [], r.out);
+    assert.deepEqual(r.mk, [], r.out);
+}
+test('ic-diff --report beside --self-test, both orders, NODE=<fake> and no --node: exit 2, the one die line, 0 spawns, 0 mktemp', { skip }, () => {
+    const g = rig();
+    try { for (const args of RP_ST_ORDERS) assertStRefused(rpBare(g, SCRIPT, args)); } finally { g.done(); }
+});
+test('ic-diff --report beside --self-test: revert check M-rp-st (the IC_MODE test dropped) reaches the self-test in both orders', { skip }, () => {
+    const g = rig();
+    try {
+        // the self-test body is a one-line stub in both copies (a real one would run whole, twice); the stub alone stays refused
+        const stub = ['  if self_test; then FINAL=1; exit 0;', '  if echo "self-test reached"; then FINAL=1; exit 0;'];
+        const drop = [' && $IC_MODE == diff ]] || die "--self-test takes no other argument"', ' ]] || die "--self-test takes no other argument"'];
+        const ctl = variant(g.d, 'st-stub', [stub]), mut = variant(g.d, 'M-rp-st', [drop, stub]);
+        for (const args of RP_ST_ORDERS) {
+            assertStRefused(rpBare(g, ctl, args));
+            const r = rpBare(g, mut, args);
+            assert.equal(r.status, 0, r.out);
+            assert.equal(r.stdout, 'self-test reached\n', r.out);
+            assert.throws(() => assertStRefused(r), assert.AssertionError);
+        }
+    } finally { g.done(); }
+});
+
+// (ii) without --report nothing changed: 8 two-driver cells (9 spawns each) + 14 refusals (0 spawns), the live root vs the pin, in
+// one rig: exit, stdout, stderr, spawn argv, mktemp argv. Only the mktemp name inside argv is normalised. The one ruled
+// difference is the hint in the one-driver refusal.
+const RP_OLD = 'e553958';
+const RP_OLD8 = '79e32c43';
+const RP_HINT = ' (one driver: --report)';
+const rpHave = skip ? 'skip' : (capSync('git', ['cat-file', '-e', `${RP_OLD}^{commit}`], { cwd: NC_PKG, env: ENV, encoding: 'utf8' }, 30000, 'git cat-file ic report').status === 0
+    ? true : `commit ${RP_OLD} not available (shallow clone?)`);
+const RP_SKIP = skip || (rpHave === true || NC_STRICT ? false : rpHave);
+function rpOldRoot(dir) {
+    if (rpHave !== true) assert.fail(`${rpHave} (CI=true: a history row fails, never skips)`);
+    const r = capSync('git', ['show', `${RP_OLD}:ic-diff.sh`], { cwd: NC_PKG, env: ENV, encoding: 'buffer', maxBuffer: 1 << 26 }, 30000, 'git show ic report old');
+    assert.equal(r.status, 0, `git show ${RP_OLD}:ic-diff.sh failed (CI_STRICT: an unreachable pin is a failure)`);
+    assert.equal(createHash('sha256').update(r.stdout).digest('hex').slice(0, 8), RP_OLD8);
+    const p = join(dir, 'ic-diff.rp-old.sh'); writeFileSync(p, r.stdout); chmodSync(p, 0o755);
+    return p;
+}
+const RP_RUN_CELLS = ['mono mono', 'mono poly', 'poly mono', 'ks0 ksg', 'n22b n22j', 'mono q', 'rc3 mono', 'dashb dasha'];
+// SCRIPT vs the pin -> the cells that differ, as { cell, fields, n (new run), o (old run) }
+function rpDiffs(script) {
+    const g = rig();
+    try {
+        const old = rpOldRoot(g.d);
+        const D = { ...g.D, q: hDrv(g, 'h-q', src([V8V, CC_GET, L01.replace(',0,1,', ',0,Q,'), ''].join('\n'))) };
+        const two = [D.mono, D.poly], none = join(g.d, 'dr', 'none.js');
+        const cells = [
+            ...RP_RUN_CELLS.map((c) => [c, ['--fn', 'get', ...c.split(' ').map((x) => D[x])], 9]),
+            ['0 drivers', ['--fn', 'get'], 0],
+            ['1 driver', ['--fn', 'get', D.mono], 0],
+            ['3 drivers', ['--fn', 'get', ...two, D.mono], 0],
+            ['before missing', ['--fn', 'get', none, D.mono], 0],
+            ['after missing', ['--fn', 'get', D.mono, none], 0],
+            ['no --fn', two, 0],
+            ['--runs 1', ['--runs', '1', '--fn', 'get', ...two], 0],
+            ['--nod x', ['--fn', 'get', '--nod', 'x', ...two], 0],
+            ['--r', ['--fn', 'get', '--r', ...two], 0],
+            ['--re', ['--fn', 'get', '--re', ...two], 0],
+            ['--help=x', ['--help=x'], 0],
+            ['--self-test --runs 3', ['--self-test', '--runs', '3'], 0],
+            ['--v8-flags=--log_ic', ['--v8-flags=--log_ic', '--fn', 'get', ...two], 0],
+            ['--out below a regular file', ['--out', join(g.fk, 'node', 'o'), '--fn', 'get', ...two], 0],
+        ];
+        const res = [];
+        for (const [cell, args, spawns] of cells) {
+            const o = g.run(old, args), n = g.run(script, args);
+            assert.equal(o.argv.length, spawns, `${cell}: the pin itself must make ${spawns} spawns\n${o.out}`);   // else equal says little
+            if (spawns === 0) assert.equal(o.status, 2, `${cell}: ${o.out}`);
+            const v = (r) => ({ status: r.status, stdout: r.stdout, stderr: r.stderr, mk: r.mk.join('\n'),
+                argv: r.argv.map((x) => x.replace(/\/ic-diff\.[A-Za-z0-9]{6}\//, '/ic-diff.XXXXXX/')).join('\n') });
+            const vn = v(n), vo = v(o);
+            const fields = Object.keys(vo).filter((k) => vn[k] !== vo[k]);
+            if (fields.length) res.push({ cell, fields, n: vn, o: vo });
+        }
+        return res;
+    } finally { g.done(); }
+}
+const rpNames = (d) => d.map((x) => `${x.cell}: ${x.fields.join(' ')}`);
+function assertRpParity(d) {
+    assert.deepEqual(rpNames(d), ['1 driver: stderr'], d.map((x) => `${x.cell}\n--- new\n${x.n.stdout}${x.n.stderr}--- old\n${x.o.stdout}${x.o.stderr}`).join('\n'));
+    assert.equal(d[0].n.stderr.split(RP_HINT).length - 1, 1, d[0].n.stderr);
+    assert.equal(d[0].n.stderr.split(RP_HINT).join(''), d[0].o.stderr);
+}
+test(`ic-diff --report parity: 22 calls without --report -> byte-identical to ${RP_OLD} (exit, stdout, stderr, argv, mktemp); only the one-driver refusal has the hint more`, { skip: RP_SKIP }, () => {
+    assertRpParity(rpDiffs(SCRIPT));
+});
+// (iii)
+test('ic-diff --report parity must-fail control: a copy whose mode line always says report differs in the 8 two-driver cells', { skip: RP_SKIP }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'icd-rpc-'));
+    try {
+        const d = rpDiffs(variant(dir, 'mode-line', [['say "mode    $IC_MODE  runs ', 'say "mode    report  runs ']]));
+        assert.deepEqual(rpNames(d), [...RP_RUN_CELLS.map((c) => `${c}: stdout`), '1 driver: stderr']);
+        assert.throws(() => assertRpParity(d), assert.AssertionError);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// (iv) D-4: a failing site_lines (a state letter without a word) ends in the EXIT trap, never in an OK line with a short list.
+// self_test runs inside an `if`, where set -e is off, so no self-test row can see this.
+const RP_CUT = ['^ recompute-handler P polymorphic N megamorphic H', '^ recompute-handler N megamorphic H'];
+const rpPoly = (g, script) => g.run(script, ['--report', '--fn', 'get', g.D.poly]);
+function assertListFailed(r) {
+    assert.equal(r.status, 2, r.out);
+    assert.equal(r.stderr, 'ic-diff: unexpected error (exit 1)\nVERDICT NO-VERDICT\n', r.out);
+    assert.deepEqual(r.stdout.split('\n').filter((l) => l.startsWith('  get: ') || l.startsWith('VERDICT ')), [], r.out);
+    assert.equal(r.argv.length, 6, r.argv.join('\n'));
+}
+test('ic-diff --report: a site list that fails (P has no word) -> exit 2, `unexpected error (exit 1)`, no fn line; the unedited script lists the site', { skip }, () => {
+    const g = rig();
+    try {
+        const ok = rpPoly(g, SCRIPT);
+        assert.equal(ok.status, 0, ok.out);
+        assert.ok(ok.stdout.includes('\n  get: OK -- 1 site(s)\n    drv.js:3:12  LoadIC  x  P polymorphic\n\nVERDICT OK\n'), ok.out);
+        assertListFailed(rpPoly(g, variant(g.d, 'no-word-P', [RP_CUT])));
+        assert.deepEqual(readdirSync(g.tmp), []);
+    } finally { g.done(); }
+});
+test('ic-diff --report: must-fail control, the same copy with `local rows=$(...)` hides the failure and reads OK, exit 0', { skip }, () => {
+    const g = rig();
+    try {
+        const r = rpPoly(g, variant(g.d, 'local-rows', [RP_CUT, ['  rows=$(site_lines "${REB[0]}" "$fn")\n', '  local rows=$(site_lines "${REB[0]}" "$fn")\n']]));
+        assert.equal(r.status, 0, r.out);
+        assert.ok(r.stdout.includes('\n  get: OK -- 1 site(s)\n\n\nVERDICT OK\n'), r.out);
+        assert.throws(() => assertListFailed(r), assert.AssertionError);
+    } finally { g.done(); }
+});
+
+// (v) ADDENDUM items 1 and 3: bash keeps the export flag of a name it assigns, so a global of the script that has the name of an
+// exported variable of the caller would change what every driver sees. MODE, HINT1, OUT_MK and B_NAME were the first names of
+// IC_MODE, IC_HINT, IC_MKDIRS and IC_BNAME. The fake node also logs these four per spawn; --out is there because IC_MKDIRS is
+// set only with it.
+const RP_ENV = { MODE: 'production', HINT1: 'x', OUT_MK: 'x', B_NAME: 'x' };
+const RP_SEEN = Object.values(RP_ENV).join('|');
+function envRig() {
+    const g = rig();
+    const f = join(g.fk, 'node'), a = 'printf "%s\\n" "$*" >>"$d/log"\n', s = readFileSync(f, 'utf8');
+    assert.equal(s.split(a).length - 1, 1, 'the fake node logs its argv on one line');
+    writeFileSync(f, s.replace(a, () => a + 'printf "%s|%s|%s|%s\\n" "${MODE-unset}" "${HINT1-unset}" "${OUT_MK-unset}" "${B_NAME-unset}" >>"$d/env"\n'));
+    return g;
+}
+// one call in MODE (diff: mono vs poly, 9 spawns, exit 1; report: mono, 6 spawns, exit 0), OUT = "" or a new --out dir -> the
+// four values as each spawn saw them
+function envSeen(g, script, mode, out) {
+    writeFileSync(join(g.fk, 'env'), '');
+    const r = rpBare(g, script, [...(mode === 'report' ? ['--report'] : []), ...(out ? ['--out', out] : []), '--fn', 'get', g.D.mono, ...(mode === 'report' ? [] : [g.D.poly])], RP_ENV);
+    assert.equal(r.status, mode === 'report' ? 0 : 1, r.out);
+    const seen = readFileSync(join(g.fk, 'env'), 'utf8').split('\n').filter(Boolean);
+    assert.equal(r.argv.length, mode === 'report' ? 6 : 9, r.argv.join('\n'));
+    assert.equal(seen.length, r.argv.length, 'one env line per spawn');
+    return seen;
+}
+const allSee = (seen, want) => assert.deepEqual(seen, seen.map(() => want));
+test('ic-diff --report environment: exported MODE, HINT1, OUT_MK and B_NAME reach every spawn unchanged, in diff mode and in report mode, with and without --out', { skip }, () => {
+    const g = envRig();
+    try {
+        for (const mode of ['diff', 'report']) for (const out of ['', join(g.d, `eo-${mode}`)]) allSee(envSeen(g, SCRIPT, mode, out), RP_SEEN);
+    } finally { g.done(); }
+});
+test(`ic-diff --report environment: ${RP_OLD} hands the same four values to every spawn in diff mode, with and without --out`, { skip: RP_SKIP }, () => {
+    const g = envRig();
+    try {
+        const old = rpOldRoot(g.d);
+        for (const out of ['', join(g.d, 'eo-old')]) allSee(envSeen(g, old, 'diff', out), RP_SEEN);
+    } finally { g.done(); }
+});
+test('ic-diff --report environment: revert checks, each IC_ name renamed back (IC_MODE -> MODE, IC_HINT, IC_MKDIRS, IC_BNAME) changes what every spawn sees', { skip }, () => {
+    const g = envRig();
+    try {
+        const text = readFileSync(SCRIPT, 'utf8');
+        const od = join(g.d, 'eo-');   // + "<old name>-<mode>"
+        // [name now, name before, its value in diff mode, its value in report mode (null: not assigned there)]
+        for (const [now, was, vd, vr] of [['IC_MODE', 'MODE', 'diff', 'report'], ['IC_HINT', 'HINT1', '', null],
+            ['IC_MKDIRS', 'OUT_MK', `${od}OUT_MK-diff/raw/before and ${od}OUT_MK-diff/raw/after`, `${od}OUT_MK-report/raw/one`],
+            ['IC_BNAME', 'B_NAME', 'DRIVER (before)', 'DRIVER']]) {
+            assert.ok(text.includes(now), `${now} is not in the script`);
+            const p = join(g.d, `was-${was}.sh`); writeFileSync(p, text.split(now).join(was)); chmodSync(p, 0o755);
+            for (const [mode, v] of [['diff', vd], ['report', vr]]) {
+                const seen = envSeen(g, p, mode, `${od}${was}-${mode}`);
+                allSee(seen, Object.entries(RP_ENV).map(([k, x]) => (k === was && v !== null ? v : x)).join('|'));
+                if (v !== null) assert.throws(() => allSee(seen, RP_SEEN), assert.AssertionError);
+            }
+        }
+    } finally { g.done(); }
 });

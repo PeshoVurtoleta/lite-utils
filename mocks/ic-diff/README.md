@@ -1,6 +1,6 @@
-# `mocks/ic-diff/` -- ic-diff.sh (20 cases)
+# `mocks/ic-diff/` -- ic-diff.sh (23 cases)
 
-Inline-cache final state multiset diff (Node >= 26).
+Inline-cache final state multiset diff (Node >= 26). Report mode (`--report`, one driver, OK / NO-VERDICT) is covered by `report-ok`, `report-cold` and `teeth-report`.
 
 ```bash
 node mocks/run.mjs --node /opt/homebrew/bin/node --tool ic-diff
@@ -26,5 +26,8 @@ node mocks/run.mjs --node /opt/homebrew/bin/node --tool ic-diff
 | `poly-to-mega-diff-offset` | `change` | LoadIC polymorphic -> megamorphic, receivers differ in field offset (B 2.2.1) | ic-diff -h: polymorphic (P) -> megamorphic (N) is DIFF; maps that hold x at different offsets share no Smi field handler, so V8 15.6 keeps N (no homomorphic H, Q-B123-H) | `DIFF (v22:NO-VERDICT, v24:NO-VERDICT, v27:DIFF)` |
 | `proto-getter-ic` | `change` | LoadIC own data property vs mix with prototype getter | ic-diff -h: mixing own data receiver and prototype accessor receiver shifts LoadIC from 1 to P -> DIFF | `DIFF (v22:NO-VERDICT, v24:NO-VERDICT)` |
 | `proxy-receiver-ic` | `change` | LoadIC monomorphic vs megamorphic with Proxy receiver | ic-diff -h: adding a Proxy receiver with non-field trap beyond polymorphic capacity turns LoadIC megamorphic N -> DIFF | `DIFF (v22:NO-VERDICT, v24:NO-VERDICT)` |
+| `report-cold` | `guard` | report mode: a function never called beside a warm one | ic-diff -h: a fn with no IC site has no result, so the verdict is NO-VERDICT (its reason carries no before: / after:), and the other fns still list their sites | `NO-VERDICT (v22:NO-VERDICT, v24:NO-VERDICT)` |
+| `report-ok` | `same` | report mode: one driver with a megamorphic and a monomorphic LoadIC | ic-diff -h: --report lists the logged IC sites of ONE driver, one line per site with its line, column, kind, key and state; a megamorphic site is a result, not a failure -> OK | `OK (v22:NO-VERDICT, v24:NO-VERDICT)` |
 | `symbol-key-ic` | `change` | KeyedLoadIC with Symbol key across monomorphic vs polymorphic shapes | ic-diff -h: keyed Symbol lookup normalizes per-run hash to [] and detects 1 -> P shape change -> DIFF | `DIFF (v22:NO-VERDICT, v24:NO-VERDICT)` |
+| `teeth-report` | `teeth` | runner teeth, report mode: deliberately wrong OK expectation must trip NO-VERDICT (function never called) | PROPOSAL section 5: runner teeth control verifies a real NO-VERDICT is caught when OK is expected (get is never called; v22/v24 refuse the code kind first). Only the verdict is compared: a tool that refuses --report also reads TEETH-OK here and fails report-ok | `OK (teeth_got=NO-VERDICT)` |
 | `teeth-wrong-expect` | `teeth` | runner refusal-path trip: deliberately wrong SAME expectation must trip NO-VERDICT (missing import; not SAME/DIFF verdict teeth) | PROPOSAL section 5 (Q-NM1-ICTEETH relabel): a deterministic NO-VERDICT refusal (after.mjs imports a missing file, as guard-missing-import; v22/v24 also refuse the code kind) is caught when SAME is expected; it is not a SAME/DIFF verdict-teeth control | `SAME (teeth_got=NO-VERDICT)` |

@@ -21,6 +21,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `NO-VERDICT` where nothing is optimized. Exit-code meanings of the other modes are unchanged, and `--v8-flags`
   refuses the same flags as before. Self-test 140 -> 157 checks. LEDGER #276. Root `deopt-diff.sh` sha256-8
   6f6e7b4c -> a41fadfc.
+- ic-diff `--report --fn LIST DRIVER`. One driver, and one line per IC site that V8 logged for each function:
+  `<file>:<line>:<col>  <IC kind>  <key>  <state>`, sorted by place. `OK` exit 0 when every function has at least one site
+  with feedback and all runs agree, `NO-VERDICT` exit 2 otherwise, never exit 1. A function without a result names its reason and the
+  other functions still list their sites. A megamorphic site is a result, not a failure. Only logged sites are listed:
+  code that never ran, a load that ran only before V8 gave the function its feedback, or a read that never missed because it
+  shares its V8 feedback slot with another read of the same name on the same variable, has no line, so `OK -- 5
+  site(s)` does not mean that the function has only 5. All functions of one name share one list. Cost at `--runs` 3: 6
+  node starts (two drivers: 9). Without `--report` only `-h` and one refusal change: with exactly one driver it adds
+  `(one driver: --report)`. Self-test 105 -> 120 checks. On node 22 and 24 it ends `NO-VERDICT`, as the tool does there.
+  Tier: STATISTICAL on a user driver, `--self-test` DETERMINISTIC. LEDGER #281. Root `ic-diff.sh` sha256-8
+  79e32c43 -> b57d3f43.
 
 ### Changed
 
@@ -65,6 +76,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   give the output of 1.8.0, byte for byte, except that `--d` and `--d8x` now get a did-you-mean hint. New
   `test/allocation-diff-d8.test.mjs` (74): 36 mutants of the new checks. Both files judge a mutant with the same code,
   `test/allocation-diff-kill.mjs`. Root `allocation-diff.sh` sha256-8 b56ed024 -> 4af7a213.
+- ic-diff: 15 self-test rows (RP1-RP15), 22 mutants, each held to a text on its FAIL line, and 9 outer tests:
+  refusals beside `--self-test`, calls without `--report` byte for byte against the root of e553958, a failing site
+  list, and exported variables that must reach the driver unchanged. `test/ic-diff.test.mjs` 280 -> 333.
+- mocks: 3 report-mode cases for ic-diff (20 -> 23; all tools 305 -> 308); mocks are not in npm test.
 
 ## [1.9.0] - 2026-12-28
 

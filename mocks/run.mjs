@@ -20,7 +20,7 @@ const WANT_TOOLS = new Map([
   ['inlining-budget-diff.sh', { dir: 'inlining-budget-diff', modes: ['diff'], isMjs: false }],
   ['deopt-diff.sh', { dir: 'deopt-diff', modes: ['diff'], isMjs: false }],
   ['allocation-diff.sh', { dir: 'allocation-diff', modes: ['diff', 'zero'], isMjs: false }],
-  ['ic-diff.sh', { dir: 'ic-diff', modes: ['diff'], isMjs: false }],
+  ['ic-diff.sh', { dir: 'ic-diff', modes: ['diff', 'report'], isMjs: false }],
   ['code-size-diff.sh', { dir: 'code-size-diff', modes: ['diff', 'report'], isMjs: false }],
   ['import-audit.sh', { dir: 'import-audit', modes: ['audit'], isMjs: false }],
   ['heap-count-diff.sh', { dir: 'heap-count-diff', modes: ['diff'], isMjs: false }],

@@ -1,0 +1,24 @@
+{
+  "tool": "ic-diff.sh",
+  "mode": "report",
+  "class": "runner teeth, report mode: deliberately wrong OK expectation must trip NO-VERDICT (function never called)",
+  "kind": "teeth",
+  "claim": "PROPOSAL section 5: runner teeth control verifies a real NO-VERDICT is caught when OK is expected (get is never called; v22/v24 refuse the code kind first). Only the verdict is compared: a tool that refuses --report also reads TEETH-OK here and fails report-ok",
+  "teeth_got": "NO-VERDICT",
+  "files": {
+    "drv": "program.mjs"
+  },
+  "argv": [
+    "--node",
+    "{node}",
+    "--report",
+    "--fn",
+    "get",
+    "--v8-flags",
+    "--no-lazy-feedback-allocation",
+    "{drv}"
+  ],
+  "expect": {
+    "verdict": "OK"
+  }
+}

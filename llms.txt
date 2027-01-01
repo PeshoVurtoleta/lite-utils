@@ -179,13 +179,18 @@ functions change (code tier, kind, reason, as a multiset)?
 ### ic-diff (ic-diff.sh)
 
 Question: did the inline-cache states (kind, key, final state) of NAMED
-functions change?
+functions change? With --report: in which state are the logged sites of ONE driver?
 
     ic-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER
+    ic-diff.sh [opts] --report --fn LIST DRIVER
     ic-diff.sh --self-test
 
-- Driver mode ONLY. There is no ref mode and no file mode.
-- Exit 0 SAME, 1 DIFF, 2 NO-VERDICT.
+- Two drivers, or ONE with --report. There is no ref mode and no file mode.
+- Exit 0 SAME, 1 DIFF, 2 NO-VERDICT. Report: 0 OK (every fn has a site with feedback, all runs agree), 2 NO-VERDICT,
+  never 1; a megamorphic site is a result, not a failure.
+- Report line: `<file>:<line>:<col>  <IC kind>  <key>  <state>`, the last state V8 logged. Only logged sites are listed:
+  `OK -- 5 site(s)` does not mean that the fn has only 5. Reads of one name on one variable can share a feedback slot;
+  only the read that missed is logged, so the state on a line can be older than the slot's. All functions of one name share one list (#281).
 - On node 22 and 24 this tool always ends NO-VERDICT (by design; see Known
   limits). V8 15.6 (node 27 alpha) shares the V8 14.x numbering: verdicts
   there (#128).
@@ -681,7 +686,7 @@ answers: what did each tool's report body do since the last run, over every pair
 |-----------------------|--------------------|-------------------|------------|
 | bytecode-budget       | WITHIN / REPORTED / SAME | OVER / DIFF | NO-VERDICT |
 | deopt-diff            | SAME               | DIFF              | NO-VERDICT |
-| ic-diff               | SAME               | DIFF              | NO-VERDICT |
+| ic-diff               | SAME / OK (report) | DIFF              | NO-VERDICT |
 | inlining-budget-diff  | SAME               | DIFF              | NO-VERDICT |
 | allocation-diff       | SAME / ZERO        | DIFF / NONZERO    | NO-VERDICT |
 | shape-diff            | SAME               | DIFF              | NO-VERDICT |

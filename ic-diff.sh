@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # ic-diff.sh -- the INLINE-CACHE states of NAMED functions, DRIVER_BEFORE vs DRIVER_AFTER, on one node binary:
 # per fn, the multiset of its IC sites (kind, key, final state) compared across the two drivers.
+# With --report: ONE driver, and one line per IC site with its place and state (Report mode, below).
 #
 #   ic-diff.sh [opts] --fn LIST DRIVER_BEFORE DRIVER_AFTER     driver mode: two drivers, one verdict
+#   ic-diff.sh [opts] --report --fn LIST DRIVER                 report mode: one driver, the state of every logged IC site
 #   ic-diff.sh --self-test                                       canned checks, a fake node (no real node)
 #   ic-diff.sh -h | --help                                       this text
 #
@@ -11,6 +13,9 @@
 # Options
 #   --fn LIST          function names, comma separated (required)
 #   --runs N           node runs per side, 2..20 (default 3). Run 1 vs runs 2..N is the null control.
+#                      With --report: N runs of the one driver, the null control is the same.
+#   --report           list the IC sites of ONE driver; see Report mode below. Given at most once, takes no =value, and is
+#                      refused beside --self-test like every other option
 #   --node BIN         node binary (default: $NODE, else node). Resolved ONCE, from the caller's directory, to an
 #                      absolute path: a bare name through PATH (`command -v`; a function, alias or builtin is
 #                      refused); a name with a slash is a path, never looked up on PATH. It must be an executable
@@ -47,7 +52,9 @@
 #                      any spawn "--out: cannot create DIR/raw/before and DIR/raw/after (<first existing ancestor> is
 #                      not a writable directory)". Without --out the logs go to one private temp dir, removed on
 #                      every exit.
-#   --self-test        canned checks (--log-ic text through the record awk, judge and diff_fn, then this script end
+#                      With --report DIR/raw holds one folder, DIR/raw/one, never before / after; it must be
+#                      creatable in the same way ("--out: cannot create DIR/raw/one (...)")
+#   --self-test        canned checks (--log-ic text through the record awk, judge, diff_fn and report_fn, then this script end
 #                      to end on a fake node that counts spawns and mktemp calls): one "ok <label>" or
 #                      "FAIL <label>: <got>" line per check, then "self-test: <C> check(s) ok" (exit 0) or
 #                      "self-test: <n> check(s) FAILED" (exit 1)
@@ -65,11 +72,15 @@
 #   keeps a file name starting with `-` a path), stdout + stderr to DIR/raw/<side>/run.<k>.out with --out, else
 #   /dev/null. Runs alternate before / after for k = 1..N. Only a run's records are held in memory, never its log.
 #   Each % in <abs run dir> is passed doubled (%%), which V8's --logfile expands back to one %.
+#   With --report: exactly ONE such file, else "report mode requires exactly 1 driver, got <n>"; every run is a run of it,
+#   and <side> is `one` everywhere in this text. Without --report, one file is refused with the hint "(one driver:
+#   --report)".
 # Spawns, every one under `env -u NODE_OPTIONS -u NODE_COMPILE_CACHE`: one --version, two --v8-options (the
 #   --v8-flags allowlist read, then the hashed probe), then 2 x runs trace runs (runs 3: 9 spawns); a failing probe
 #   exits 2 before anything is written. Probe die lines: `ic-diff: cannot run <node> --version`, `ic-diff: cannot run
 #   <node> --v8-options`, `ic-diff: <node> --v8-options printed nothing`, `ic-diff: <node> --v8-options lists no V8
 #   flag`, `ic-diff: cannot hash the <node> --v8-options output`.
+#   With --report: runs trace runs, not 2 x runs (runs 3: 6 spawns in all).
 #   Before the first spawn the script unsets NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE and
 #   NODE_REDIRECT_WARNINGS, so no spawn inherits a preload, a coverage dir, a compile cache or a warning file.
 # Log files: V8 writes isolate-0x<addr>-<pid>-run.log in the run dir (DIR/raw/<side>, else <private dir>/<side>);
@@ -83,6 +94,7 @@
 #   second VERDICT NO-VERDICT line.
 #   A trace run reads the caller's stdin.
 #   With --out: no mktemp; DIR holds report.txt and raw/<side>/run.<k>.{log,out} (4 x runs + 1 files; 13 for runs 3).
+#   With --out and --report: 2 x runs + 1 files (7 for runs 3).
 #   Known gap: when a run leaves != 1 isolate file, those files stay in its run dir and later runs of that side count
 #   them too (still NO-VERDICT; the first such run is named).
 # fn: a short V8 name, ^[A-Za-z_$][A-Za-z0-9_$]*( [A-Za-z_$][A-Za-z0-9_$]*)?$ (e.g. get, get value). Never qualified
@@ -160,7 +172,30 @@
 #   site(s))`, `  <fn>: DIFF -- IC multiset differs (...)` + its before= / after= lines, or `  <fn>: NO-VERDICT --
 #   <before|after>: <reason>`; then `VERDICT <SAME|DIFF|NO-VERDICT>`. Refusals and die lines go to stderr as
 #   `ic-diff: <why>` + `VERDICT NO-VERDICT` and, once report.txt has its head, to report.txt.
+# Report mode (--report): the runs, records and NO-VERDICT checks above for ONE driver. Nothing is compared but run 1 with
+#   runs 2..N. The head holds `driver  <abs driver>  sha256/8 <x>` in place of the before / after lines, and `mode    report
+#   runs <N>  ...`. Then per fn `  <fn>: OK -- <n> site(s)` + one line per site, or `  <fn>: NO-VERDICT -- <reason>` (no
+#   before: / after: in front of the reason); then `VERDICT <OK|NO-VERDICT>`.
+#   Site line: `    <file>:<line>:<col>  <IC kind>  <key>  <V8 letter> <word>[ <mod>]`, sorted by file, line, column, kind
+#   and key. <file> is the base name (two files of one base name look alike; a blank in an .mjs name is %20); <key> is as
+#   V8 escapes it (a comma is \x2C), `[]` at the keyed kinds; <mod> is V8's modifier field, if any. Words: X no-feedback,
+#   0 uninitialized, 1 monomorphic, ^ recompute-handler, P polymorphic, N megamorphic, H homomorphic, D megadom, G generic.
+#   The state is the LAST one V8 logged for that site. A site without a log line is not listed and not counted: code that
+#   never ran; a load that ran only before V8 gave the function its feedback (a store or a global name logs X there); a read
+#   that shares its V8 slot with another read of the same name on the same variable (only the read that missed logs, so the
+#   state on a line can be older than the slot's). `OK -- 5 site(s)` means 5 logged sites, not that the function has only 5.
+#   --fn takes a name, not one function: all functions of that name, in one file or in several, are listed together and share
+#   one count. If one is warm and another was never called, the fn is OK and nothing says that the second one is missing:
+#   only line:col shows which one was measured.
+#   OK: every fn has at least one site with a state other than X, and all runs agree. An X site beside such a site is listed
+#   and counted, and does not change the verdict. A megamorphic site is a result, not a failure.
+#   NO-VERDICT: one fn or more has no result. If the reason is its own (no site, only X sites, runs that differ), the other
+#   fns still list their sites; if it is the run (driver exit, no log, an unreadable log), every fn gets it and no site is
+#   listed. "no IC site" is also the reason for a hot function that reads or writes no property and no global name.
+#   A site that runs inside an optimized caller logs nothing for fn: its line shows the last state that fn's own unoptimized
+#   code logged. One IC line that does come from optimized code makes every fn of that run NO-VERDICT.
 # Verdict, over every fn (NO-VERDICT > DIFF > SAME): exit 0 SAME, 1 DIFF, 2 NO-VERDICT.
+#   With --report: 0 OK, 2 NO-VERDICT, never 1.
 # Note: a LoadIC site in a fn with no feedback vector (< ~8-10 calls) logs NO line (absent, not X); StoreIC and
 #   LoadGlobalIC sites there log X->X (node 26.8.2). --v8-flags=--no-lazy-feedback-allocation gives every fn one.
 # Not detected: two sites of fn that swap states (the verdict key has no line:col); fn inlined into optimized code
@@ -671,8 +706,40 @@ diff_fn() {
   VERDICT=$(worst "$VERDICT" "$FV")
 }
 
+# site_lines RECORDS FN: one report line per S record of FN, "    base:line:col  kind  key  <letter> <word>[ <mod>]", by
+# file, line and column (as numbers), kind, key; equal lines all stay (never sort -u). line and col are cut from the END of
+# base:line:col (a file name may hold a colon). A letter without a word, or a place that does not split: exit 1
+# shellcheck disable=SC2016
+site_lines() {
+  printf '%s\n' "$1" | awk -v fn="$2" 'BEGIN { FS = "\t"; p = "S " fn "\t"
+      n = split("X no-feedback 0 uninitialized 1 monomorphic ^ recompute-handler P polymorphic N megamorphic H homomorphic D megadom G generic", w, " ")
+      for (i = 1; i < n; i += 2) W[w[i]] = w[i + 1] }
+    substr($0, 1, length(p)) == p {
+      if (!match($3, /:[0-9]+:[0-9]+$/) || !($5 in W)) { bad = 1; next }
+      split(substr($3, RSTART + 1), q, ":")
+      printf "%s\t%s\t%s\t%s\t%s\t    %s  %s  %s  %s %s%s\n", substr($3, 1, RSTART - 1), q[1], q[2], $2, $4, $3, $2, $4, $5, W[$5], ($6 != "" ? " " $6 : "")
+    }
+    END { exit bad + 0 }' | sort -t $'\t' -k1,1 -k2,2n -k3,3n -k4,4 -k5,5 | cut -f6-
+}
+
+# report_fn FN (--report): judge() the one driver from RCB / LGB / REB, then list the run-1 sites. Prints the fn's lines; a
+# NO-VERDICT sets VERDICT (worst() has no OK). The list is made before the OK line is said, by a plain assignment: a failing
+# awk or sort ends in the EXIT trap (exit 2), never in a short list
+report_fn() {
+  local fn="$1" n rows
+  JRC=("${RCB[@]}")
+  JLOG=("${LGB[@]}")
+  JREC=("${REB[@]}")
+  judge "$fn"
+  if [[ $JV != OK ]]; then say "  $fn: NO-VERDICT -- $JWHY"; VERDICT="NO-VERDICT"; return 0; fi
+  n=$(sites "${REB[0]}" "$fn")
+  rows=$(site_lines "${REB[0]}" "$fn")
+  say "  $fn: OK -- ${n% *} site(s)"
+  say "$rows"
+}
+
 # ---------------------------------------------------------------------------------------------
-# --self-test: canned --log-ic text through IC_AWK, judge and diff_fn, then this script end to end on a fake node
+# --self-test: canned --log-ic text through IC_AWK, judge, diff_fn and report_fn, then this script end to end on a fake node
 # ---------------------------------------------------------------------------------------------
 self_test() {
   local d old got rc fails=0 oks=0 REPORT=/dev/null VERDICT=SAME FV="" JV="" JWHY="" x
@@ -1198,6 +1265,100 @@ EOF
     "$(mw "$SMALL" "$L" "code-move,0x3bcd762b6938,$U0")#$(mw "$SMALL" "$(um $U0)" 'code-move,0x3bcd762b6010,0x3bcd90001000' "$L")#$(mw "$SMALL" "$L" "code-move,$A,$B" "code-move,0x3bcd762b6934,$U0")" \
     "$REC#$REC#$REC"
 
+  # --- RP: --report. Raw rows, no src: lg = lines 1-6 (P0, get at A, its code-source-info row), then the row's own. rpt runs in
+  # THIS shell, never in a $( ): report_fn sets VERDICT; the row reads RP afterwards
+  local RP RPW RPN RPU='unresolved pc (no code-creation holds it: compile cache or user snapshot code?)' RPH='  LoadIC  x  1 monomorphic' j
+  lg() { printf '%s\n' "$P0" "$G" "$I" "$@"; }                          # ROW... -> a log
+  il() { printf '%s,%s,1,%s,%s,0,%s,0x5,%s,%s,' "$1" "$2" "$3" "$4" "$5" "$6" "${7:-}"; }   # KIND PC LINE COL STATE KEY [MOD] -> an IC line
+  rpt() { # FNS TEXT...: one run per TEXT through IC_AWK, then report_fn per fn -> RP = "VERDICT|" + the lines, ";" after each
+    local fns="$1" t
+    local -a FA
+    shift; RCB=(); LGB=(); REB=(); VERDICT=OK; : >"$d/rp.out"
+    for t; do RCB+=(0); LGB+=(""); REB+=("$(printf '%s\n' "$t" | awk -v fns="$fns" "$IC_AWK")"); done
+    IFS=, read -r -a FA <<<"$fns"
+    for t in "${FA[@]}"; do report_fn "$t" >>"$d/rp.out"; done
+    RP="$VERDICT|$(tr '\n' ';' <"$d/rp.out")"
+  }
+  o=""; RPW=""; j=0
+  for x in 'X no-feedback' '0 uninitialized' '1 monomorphic' '^ recompute-handler' 'P polymorphic' 'N megamorphic' 'H homomorphic' 'D megadom' 'G generic'; do
+    j=$((j + 1)); o="$o$(il LoadIC $A $j 1 "${x%% *}" x)"$'\n'; RPW="$RPW    drv.js:$j:1  LoadIC  x  $x;"
+  done
+  o=$(lg "${o%$'\n'}"); rpt get "$o" "$o"
+  check "RP1 --report: one site per state letter (X 0 1 ^ P N H D G), 2 equal runs -> OK, 9 site(s), 9 lines, each letter with its word" \
+    "$RP" "OK|  get: OK -- 9 site(s);$RPW"
+  rpt get "$(lg "$(il KeyedStoreIC $A 4 5 1 0 .GROW)" "$(il LoadIC $A 3 12 1 x)" "$(il LoadIC $A 3 12 P x)")"
+  check "RP2 --report: a keyed store site with modifier .GROW -> key [], the modifier last; a site logged 1, then P -> one line, P" \
+    "$RP" "OK|  get: OK -- 2 site(s);    drv.js:3:12  LoadIC  x  P polymorphic;    drv.js:4:5  KeyedStoreIC  []  1 monomorphic .GROW;"
+  rpt get "$(lg "$(il LoadIC $A 10 2 1 x)" "$(il LoadIC $A 9 10 1 x)" "$(il StoreIC $A 9 9 1 a)" "$(il LoadIC $A 9 9 1 b)" "$(il LoadIC $A 9 9 1 a)" \
+    "$(cc $B 'get file:///w/a.js:2:13')" 'script-source,8,file:///w/a.js,x' "$(si $B 8)" "$(il LoadIC $B 20 1 1 x)" \
+    "$(cc 0x3bcd762b8000 'get /w/x y:3:4.js:2:13')" 'script-source,9,/w/x y:3:4.js,x' "$(si 0x3bcd762b8000 9)" "$(il LoadIC 0x3bcd762b8000 20 1 1 x)" "$(il LoadIC 0x3bcd762b8000 9 1 1 x)")"
+  check "RP3 --report: 8 sites in three files (one is named 'x y:3:4.js'), logged out of order -> by file, line and column as numbers (9 before 10), kind, key" \
+    "$RP" "OK|  get: OK -- 8 site(s);    a.js:20:1$RPH;    drv.js:9:9  LoadIC  a  1 monomorphic;    drv.js:9:9  LoadIC  b  1 monomorphic;    drv.js:9:9  StoreIC  a  1 monomorphic;    drv.js:9:10$RPH;    drv.js:10:2$RPH;    x y:3:4.js:9:1$RPH;    x y:3:4.js:20:1$RPH;"
+  rpt get "$(lg "$(cc $B "get $U:8:13")" "$(si $B 7)" "$L")"; o=$RP; x=0x3bcd762b8000
+  rpt 'get,get value' "$(lg "$(cc $B "get value $U:8:13")" "$(si $B 7)" "$L" "$Y")"; o="$o#$RP"
+  rpt get "$(lg "$(cc $B 'get file:///a/x.js:2:13')" 'script-source,8,file:///a/x.js,x' "$(si $B 8)" "$(cc $x 'get file:///b/x.js:2:13')" 'script-source,9,file:///b/x.js,x' "$(si $x 9)" \
+    "$(il LoadIC $B 3 12 1 x)" "$(il LoadIC $x 3 12 1 x)")"
+  check "RP4 --report: two functions named get in one file, one without an IC line -> OK, 1 site(s); --fn get,get value -> each fn lists its own site only; get in /a/x.js and in /b/x.js, same place, key and state -> 2 site(s), two equal lines (never sort -u)" \
+    "$o#$RP" "OK|  get: OK -- 1 site(s);    drv.js:3:12$RPH;#OK|  get: OK -- 1 site(s);    drv.js:3:12$RPH;  get value: OK -- 1 site(s);    drv.js:3:12  LoadIC  y  1 monomorphic;#OK|  get: OK -- 2 site(s);    x.js:3:12$RPH;    x.js:3:12$RPH;"
+  rpt get,other "$(lg "$L")" "$(lg "$L" "$(il LoadIC 0x3bcd762b9000 3 12 1 x)")"
+  check "RP5 --report: an unreadable line in run 2 -> both fns NO-VERDICT with that reason, no before: / after: in front, no site line" \
+    "$RP" "NO-VERDICT|  get: NO-VERDICT -- unreadable IC log in run 2: $RPU at log line 8;  other: NO-VERDICT -- unreadable IC log in run 2: $RPU at log line 8;"
+  RPN="  cold: NO-VERDICT -- no IC site of 'cold' in run 1 (no such name, never called, or no feedback vector yet: try --v8-flags=--no-lazy-feedback-allocation);"
+  RPW="  get: OK -- 1 site(s);    drv.js:3:12$RPH;"
+  x=$(lg "$(cc $B "cold $U:8:13")" "$(si $B 7)" "$L")
+  rpt cold,get "$x"; o=$RP; rpt get,cold "$x"
+  check "RP6 --report: a fn without an IC site beside a warm one, both orders -> NO-VERDICT, the cold fn names its reason, the warm fn still lists its site" \
+    "$o#$RP" "NO-VERDICT|$RPN$RPW#NO-VERDICT|$RPW$RPN"
+  rpt get "$(lg "$(il StoreIC $A 3 5 X y)")"
+  check "RP7 --report: every site of the fn is X -> NO-VERDICT with that reason, no site line; e2e: a run without an IC log -> rc 2, the fn names it" \
+    "$RP#$(spawn -- "$NO" --report --fn get "$dr/nolog/driver.js")|$(has '  get: NO-VERDICT -- no IC log (no isolate-0x*-*-run.log written) in run 1')" \
+    "NO-VERDICT|  get: NO-VERDICT -- every IC site of 'get' is X (no feedback) in run 1: try --v8-flags=--no-lazy-feedback-allocation;#2|VERDICT NO-VERDICT|6|1|1"
+  x=$(lg "$(il LoadIC $A 4 12 1 x)"); RPW="${TB}drv.js:3:12${TB}x${TB}1${TB}${TB});"
+  rpt get "$(lg "$L")" "$x"; o=$RP; rpt get "$(lg "$L")" "$(lg "$L")" "$x"
+  check "RP8 --report null control: the site at another line in run 2, same state -> NO-VERDICT naming run 2; in run 3 of 3 only -> naming run 3; no site line" \
+    "$o#$RP" "NO-VERDICT|  get: NO-VERDICT -- null control: run 2 differs from run 1 (2 record(s) differ, first: run 1 x1 | run 2 x0  LoadIC$RPW#NO-VERDICT|  get: NO-VERDICT -- null control: run 3 differs from run 1 (2 record(s) differ, first: run 1 x1 | run 3 x0  LoadIC$RPW"
+  o="$(spawn -- "$NO" --report --fn get "$dr/mono/driver.js")|$(has "    drv-mono.js:3:12$RPH")|$(has "driver  $dr/mono/driver.js  sha256/8 e3b0c442")|$(has 'mode    report  runs 3  v8 flags --log-ic --log-source-code --no-concurrent-recompilation --no-node-snapshot --logfile=<run dir>/run.log')|$(grep -c -E -e '^(before|after)  ' "$d/sp.out" || true)"
+  check "RP9 --report e2e: mono -> rc 0, VERDICT OK, 6 spawns, 1 mktemp, the site / driver / mode lines once each, no before / after line; --runs 2 -> 5 spawns" \
+    "$o#$(spawn -- "$NO" --report --runs 2 --fn get "$dr/mono/driver.js")" "0|VERDICT OK|6|1|1|1|1|0#0|VERDICT OK|5|1"
+  o="$(spawn -- "$NO" --report --fn get,caller "$dr/rc3/driver.js")|$(has '  get: NO-VERDICT -- driver exited 3 in run 1')|$(has '  caller: NO-VERDICT -- driver exited 3 in run 1')|$(grep -c -e '^    ' "$d/sp.out" || true)"
+  o="$o#$(spawn -- "$NO" --report --fn get "$dr/nc/driver.js")|$(grep -c -e '^  get: NO-VERDICT -- null control: run 2 differs from run 1 (' "$d/sp.out" || true)|$(grep -c -e '^    ' "$d/sp.out" || true)"
+  check "RP10 --report e2e: driver exit 3 with --fn get,caller -> rc 2, 6 spawns, both fns name it; run 2 differs (mono, then poly) -> rc 2, the null control names run 2; no site line in either" \
+    "$o" "2|VERDICT NO-VERDICT|6|1|1|1|0#2|VERDICT NO-VERDICT|6|1|1|0"
+  o="$(spawn -- "$NO" --report --out "$d/orp" --fn get "$dr/poly/driver.js")|$(cd "$d/orp" && find . -mindepth 1 | sort | tr '\n' ' ')|$(cmp -s "$d/orp/report.txt" "$d/sp.out" && echo same || echo differs)"
+  check "RP11 --report e2e --out: poly -> rc 0, VERDICT OK, 6 spawns, 0 mktemp; DIR holds report.txt and raw/one/run.<k>.{log,out} only; report.txt = stdout" \
+    "$o" "0|VERDICT OK|6|0|./raw ./raw/one $(printf './raw/one/run.%s.log ./raw/one/run.%s.out ' 1 1 2 2 3 3)./report.txt |same"
+  o="$(spawn -- "$NO" --report --fn get)|$(rq 'report mode requires exactly 1 driver, got 0')"
+  o="$o#$(spawn -- "$NO" --report --fn get "$dr/mono/driver.js" "$dr/poly/driver.js")|$(rq 'report mode requires exactly 1 driver, got 2')"
+  o="$o#$(spawn -- "$NO" --report --fn get "$dr/mono/driver.js" "$dr/poly/driver.js" "$dr/mono2/driver.js")|$(rq 'report mode requires exactly 1 driver, got 3')"
+  check "RP12 --report with 0 / 2 / 3 drivers -> rc 2, 0 spawns, 0 mktemp, the count named once" "$o" \
+    "2|VERDICT NO-VERDICT|0|0|1#2|VERDICT NO-VERDICT|0|0|1#2|VERDICT NO-VERDICT|0|0|1"
+  o="$(spawn -- "$NO" --report --report --fn get "$dr/mono/driver.js")|$(rq '--report given more than once')"
+  o="$o#$(spawn -- "$NO" --report=x --fn get "$dr/mono/driver.js")|$(rq '--report takes no value')"
+  o="$o#$(spawn -- "$NO" --report= --fn get "$dr/mono/driver.js")|$(rq '--report takes no value')"
+  o="$o#$(spawn -- "$NO" --report "$dr/mono/driver.js")|$(rq 'need --fn LIST (see --help)')"
+  o="$o#$(spawn -- "$NO" --report --stage HEAD --fn get "$dr/mono/driver.js")|$(rq 'unknown option --stage (see --help)')"
+  check "RP13 --report twice / --report=x / --report= / --report without --fn / --report --stage HEAD -> rc 2, 0 spawns, 0 mktemp, the die line once each" \
+    "#$o" "$(printf '#2|VERDICT NO-VERDICT|0|0|1%.0s' 1 2 3 4 5)"
+  mkdir -p "$d/orq"; : >"$d/orq/report.txt"
+  o="$(spawn -- "$NO" --report --fn get "$dr/none.js")|$(rq "DRIVER not found (or not a readable file): $dr/none.js")"
+  o="$o#$(spawn -- "$NO" --report --fn get --out "$d/fx/r" "$dr/mono/driver.js")|$(rq "--out: cannot create $d/fx/r/raw/one ($d/fx is not a writable directory)")"
+  o="$o#$(spawn -- "$NO" --report --fn get --out "$d/orq" "$d/orq/report.txt")|$(rq "--out: $d/orq/report.txt is an input file of this run")"
+  mkdir -p "$d/rl/sub"; : >"$d/rl/driver.js"; ln -s "$d/rl/sub" "$d/rl2"
+  o="$o#$(spawn -- "$NO" --report --fn get "$d/rl2/../driver.js")|$(rq "ic-diff: DRIVER: cannot resolve the directory of $d/rl2/../driver.js (a symlink before '..'?)")"
+  o="$o#$(spawn -- "$NO" --fn get "$dr/mono/driver.js")|$(has 'ic-diff: need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got 1 (one driver: --report) (see --help)')"
+  o="$o#$(spawn -- "$NO" --fn get)|$(has 'ic-diff: need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got 0 (see --help)')"
+  o="$o#$(spawn -- "$NO" --fn get "$dr/mono/driver.js" "$dr/poly/driver.js" "$dr/mono2/driver.js")|$(has 'ic-diff: need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got 3 (see --help)')"
+  check "RP14 --report: driver missing / --out below a regular file / the driver is DIR/report.txt / a symlink before '..' in the driver path; no --report: 1 driver (the one line with the hint) / 0 / 3 drivers -> rc 2, 0 spawns, 0 mktemp, the die line once each" \
+    "#$o" "$(printf '#2|VERDICT NO-VERDICT|0|0|1%.0s' 1 2 3 4 5 6 7)"
+  b0=$(ents); got=""
+  for x in 1 2 3; do
+    got="$got#$(spawn -- "$NO" --report --fn get "$dr/mono/driver.js")/$(spawn -- "$NO" --report --fn get "$dr/rc3/driver.js")"
+  done
+  got="$got#$(spawn -- "$NO" --report --fn get "$dr/term/driver.js")|$(has 'ic-diff: interrupted (SIGTERM)')"
+  b1=$(ents)
+  check "RP15 --report retention: 3 x (OK / NO-VERDICT) + 1 SIGTERM in run 1 -> 1 mktemp each, 0 new entries in TMPDIR, cwd and the driver dirs" \
+    "$got|$b0->$b1" "$(printf '#0|VERDICT OK|6|1/2|VERDICT NO-VERDICT|6|1%.0s' 1 2 3)#2|VERDICT NO-VERDICT|4|1|1|$b0->$b0"
+
   if [[ $fails -eq 0 && $oks -gt 0 ]]; then echo "self-test: $oks check(s) ok"; return 0; fi
   echo "self-test: $((fails > 0 ? fails : 1)) check(s) FAILED"; return 1
 }
@@ -1208,6 +1369,7 @@ EOF
 # ---------------------------------------------------------------------------------------------
 FNLIST=""; RUNS=3; NODE_BIN="${NODE:-node}"; V8FLAGS=""; OUT=""; SELFTEST=0; POS=(); GOTOPT=" "; REPORT=/dev/null; OUT_NAMES=""
 IC_TMP=""
+IC_MODE="diff"   # --report sets report
 OPTS="--fn --runs --node --v8-flags --out --self-test --help"
 hint() { local o; for o in $OPTS; do if [[ "$o" == "$1"* || "$1" == "$o"* ]]; then printf ' (did you mean %s?)' "$o"; return 0; fi; done; }
 need() { # value from --opt=value (returns 0) or from the next argument (returns 1: caller shifts)
@@ -1221,6 +1383,7 @@ while [[ $# -gt 0 ]]; do
   case "$a" in
     -h|--help) [[ $EQ -eq 0 ]] || die "$a takes no value"; usage; DIED=1; exit 2 ;;
     --self-test) [[ $EQ -eq 0 ]] || die "$a takes no value"; SELFTEST=1 ;;
+    --report) [[ $EQ -eq 0 ]] || die "$a takes no value"; [[ $IC_MODE == diff ]] || die "$a given more than once"; IC_MODE=report ;;
     --fn|--runs|--node|--v8-flags|--out)
       [[ "$GOTOPT" != *" $a "* ]] || die "$a given twice (give one comma list)"
       GOTOPT="$GOTOPT $a "
@@ -1237,7 +1400,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $SELFTEST == 1 ]]; then
-  [[ -z "${GOTOPT// /}" && ${#POS[@]} -eq 0 ]] || die "--self-test takes no other argument"
+  [[ -z "${GOTOPT// /}" && ${#POS[@]} -eq 0 && $IC_MODE == diff ]] || die "--self-test takes no other argument"
   if self_test; then FINAL=1; exit 0; else FINAL=1; exit 1; fi
 fi
 [[ "$FNLIST$V8FLAGS$OUT$NODE_BIN" != *$'\n'* ]] || die "--fn / --v8-flags / --out / --node: a newline is not allowed"
@@ -1275,10 +1438,20 @@ for f in ${V8_EXTRA[@]+"${V8_EXTRA[@]}"}; do
       die "--v8-flags must not set $f: it runs code of yours in the measured process instead of the driver (--eval / --print: node evaluates it and the driver becomes argv), or prints V8 internals into the measured run (V8's --print-* flags)" ;;
   esac
 done
-[[ ${#POS[@]} -eq 2 ]] || die "need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got ${#POS[@]} (see --help)"
+if [[ $IC_MODE == report ]]; then
+  [[ ${#POS[@]} -eq 1 ]] || die "report mode requires exactly 1 driver, got ${#POS[@]}"
+else
+  IC_HINT=""; if [[ ${#POS[@]} -eq 1 ]]; then IC_HINT=" (one driver: --report)"; fi
+  [[ ${#POS[@]} -eq 2 ]] || die "need exactly two DRIVER files (DRIVER_BEFORE DRIVER_AFTER), got ${#POS[@]}$IC_HINT (see --help)"
+fi
 nl_refuse "DRIVER" ${POS[@]+"${POS[@]}"}   # the raw DRIVER values, before any refusal prints them (G-X6, ruling Q-B75-FFSCOPE)
-[[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER (before) not found (or not a readable file): ${POS[0]}"
-[[ -f "${POS[1]}" && -r "${POS[1]}" ]] || die "DRIVER (after) not found (or not a readable file): ${POS[1]}"
+# report mode has ONE side: its driver, directory and records are held where diff mode holds the before side
+if [[ $IC_MODE == report ]]; then
+  [[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER not found (or not a readable file): ${POS[0]}"
+else
+  [[ -f "${POS[0]}" && -r "${POS[0]}" ]] || die "DRIVER (before) not found (or not a readable file): ${POS[0]}"
+  [[ -f "${POS[1]}" && -r "${POS[1]}" ]] || die "DRIVER (after) not found (or not a readable file): ${POS[1]}"
+fi
 [[ "$OUT" != -* ]] || OUT="./$OUT"
 [[ -z "$OUT" ]] || nl_refuse "--out" "$OUT"   # the raw --out value, before any refusal prints it (G-X6, ruling Q-B75-FFSCOPE)
 if [[ -n "$OUT" ]]; then
@@ -1292,7 +1465,8 @@ if [[ -n "$OUT" ]]; then
   [[ ! -e "$OUT/report.txt" ]] || { RL=$(find "$OUT/report.txt" -links +1 2>/dev/null) && [[ -z "$RL" ]]; } || die "--out: $OUT/report.txt has another hard link (refused: the write would change that file too)"
   # the mkdir -p below must succeed: walk up from raw/before to the first path that exists (or is a symlink, or `.`: an unsearchable cwd fails -e) and need a writable, searchable dir there
   OUT_UP="$OUT/raw/before"; while [[ ! -e "$OUT_UP" && ! -L "$OUT_UP" && "$OUT_UP" != . ]]; do OUT_UP=$(dirname -- "$OUT_UP"); done
-  [[ -d "$OUT_UP" && -w "$OUT_UP" && -x "$OUT_UP" ]] || die "--out: cannot create $OUT/raw/before and $OUT/raw/after ($OUT_UP is not a writable directory)"
+  IC_MKDIRS="$OUT/raw/before and $OUT/raw/after"; if [[ $IC_MODE == report ]]; then IC_MKDIRS="$OUT/raw/one"; fi   # the names both mkdir refusals print
+  [[ -d "$OUT_UP" && -w "$OUT_UP" && -x "$OUT_UP" ]] || die "--out: cannot create $IC_MKDIRS ($OUT_UP is not a writable directory)"
 fi
 # resolve the binary ONCE, from the caller's cwd: every spawn (probes and trace runs, each trace run in its driver dir)
 # runs this absolute path, so a relative PATH entry can never pick a different node per cwd. A name with a slash is a path
@@ -1309,11 +1483,15 @@ NODE_RES=$NODE_C
 [[ "$NODE_RES" != *$'\n'* ]] || die "node binary: a newline is not allowed in the resolved path"
 [[ "$NODE_RES" != *=* ]] || die "node binary: an = is not allowed in the resolved path (env would read it as a NAME=value operand, not as the program): $NODE_RES"
 DRV_B_DIR=$(cd -- "$(dirname -- "${POS[0]}")" && pwd); DRV_B_BASE=$(basename -- "${POS[0]}")
-DRV_A_DIR=$(cd -- "$(dirname -- "${POS[1]}")" && pwd); DRV_A_BASE=$(basename -- "${POS[1]}")
-[[ "$DRV_B_DIR/$DRV_B_BASE" -ef "${POS[0]}" ]] || die "DRIVER (before): cannot resolve the directory of ${POS[0]} (a symlink before '..'?)"
-[[ "$DRV_A_DIR/$DRV_A_BASE" -ef "${POS[1]}" ]] || die "DRIVER (after): cannot resolve the directory of ${POS[1]} (a symlink before '..'?)"
+IC_BNAME=DRIVER; DESC_A=""
+if [[ $IC_MODE == diff ]]; then
+  IC_BNAME="DRIVER (before)"
+  DRV_A_DIR=$(cd -- "$(dirname -- "${POS[1]}")" && pwd); DRV_A_BASE=$(basename -- "${POS[1]}")
+fi
+[[ "$DRV_B_DIR/$DRV_B_BASE" -ef "${POS[0]}" ]] || die "$IC_BNAME: cannot resolve the directory of ${POS[0]} (a symlink before '..'?)"
+[[ $IC_MODE == report || "$DRV_A_DIR/$DRV_A_BASE" -ef "${POS[1]}" ]] || die "DRIVER (after): cannot resolve the directory of ${POS[1]} (a symlink before '..'?)"
 DESC_B="${DRV_B_DIR%/}/$DRV_B_BASE  sha256/8 $(sha8 "$DRV_B_DIR/$DRV_B_BASE")"
-DESC_A="${DRV_A_DIR%/}/$DRV_A_BASE  sha256/8 $(sha8 "$DRV_A_DIR/$DRV_A_BASE")"
+if [[ $IC_MODE == diff ]]; then DESC_A="${DRV_A_DIR%/}/$DRV_A_BASE  sha256/8 $(sha8 "$DRV_A_DIR/$DRV_A_BASE")"; fi
 # G-X6 (ruling Q-B66-X6): every path the report prints, refused before the first spawn or write if it holds a newline or a
 # CR (it would forge report lines): the cwd, --node, the drivers and the name --out resolves to (nl_refuse, nl_dir)
 nl_refuse "the cwd" "$PWD"
@@ -1340,7 +1518,7 @@ V8O_SHA=$(printf '%s\n' "$V8O" | grep -E '^[0-9a-f]{8}$' || true)
 [[ "$V8O_SHA" =~ ^[0-9a-f]{8}$ ]] || die "cannot hash the $NODE_RES --v8-options output"
 
 if [[ -n "$OUT" ]]; then
-  mkdir -p -- "$OUT/raw/before" "$OUT/raw/after" 2>/dev/null || die "--out: cannot create $OUT/raw/before and $OUT/raw/after"
+  if [[ $IC_MODE == report ]]; then mkdir -p -- "$OUT/raw/one"; else mkdir -p -- "$OUT/raw/before" "$OUT/raw/after"; fi 2>/dev/null || die "--out: cannot create $IC_MKDIRS"
   # keep the logical OUT name when it is the same directory as the given OUT, else print the physical one
   OUT_L=$(cd -- "$OUT" && pwd); [[ "$OUT_L" -ef "$OUT" ]] || OUT_L=$(cd -P -- "$OUT" && pwd -P); OUT=$OUT_L
   nl_refuse "--out (resolved)" "$OUT"   # backstop (G-X6): a name the pre-spawn replay could not foresee
@@ -1360,19 +1538,23 @@ else
   sig_arm; [[ -z $IC_SIG ]] || _sig "$IC_SIG"
   [[ -n "$IC_TMP" && -d "$IC_TMP" ]] || die "cannot create a private log dir (mktemp -d)"
   IC_ABS=$(cd -- "$IC_TMP" && pwd) || die "cannot resolve the private log dir $IC_TMP"; IC_TMP=$IC_ABS
-  mkdir "$IC_TMP/before" "$IC_TMP/after" || die "cannot create the private log dirs in $IC_TMP"
+  if [[ $IC_MODE == report ]]; then mkdir "$IC_TMP/one"; else mkdir "$IC_TMP/before" "$IC_TMP/after"; fi || die "cannot create the private log dirs in $IC_TMP"
   RUNROOT="$IC_TMP"
 fi
 say "ic-diff  node $GOT_VER  $NODE_RES  (NODE_OPTIONS, NODE_V8_COVERAGE, NODE_COMPILE_CACHE, NODE_REDIRECT_WARNINGS stripped)"
 say "v8-opts sha256/8 $V8O_SHA"
-say "before  $DESC_B"
-say "after   $DESC_A"
-say "mode    diff  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]} --logfile=<run dir>/run.log"
+if [[ $IC_MODE == report ]]; then
+  say "driver  $DESC_B"
+else
+  say "before  $DESC_B"
+  say "after   $DESC_A"
+fi
+say "mode    $IC_MODE  runs $RUNS  v8 flags ${V8FLAGS:+$V8FLAGS }${TRACE_FLAGS[*]} --logfile=<run dir>/run.log"
 if [[ -n "$OUT" ]]; then say "out     $OUT"; fi
 say ""
 
 # ---------------------------------------------------------------------------------------------
-# runs: k = 1..R, before then after; each keeps its driver exit, its log reason and its IC_AWK records (never the log)
+# runs: k = 1..R, before then after (report mode: the one driver only, side `one`); each keeps its driver exit, its log reason and its IC_AWK records (never the log)
 # ---------------------------------------------------------------------------------------------
 RUN_RC=0; RUN_LOG=""; RUN_REC=""
 run_side() { # side dir base k: one node run; sets RUN_RC (driver exit) RUN_LOG ("" or why) RUN_REC (records)
@@ -1399,12 +1581,18 @@ run_side() { # side dir base k: one node run; sets RUN_RC (driver exit) RUN_LOG 
 }
 RCB=(); RCA=(); LGB=(); LGA=(); REB=(); REA=()
 for k in $(seq 1 "$RUNS"); do
+  if [[ $IC_MODE == report ]]; then run_side one "$DRV_B_DIR" "$DRV_B_BASE" "$k"; RCB+=("$RUN_RC"); LGB+=("$RUN_LOG"); REB+=("$RUN_REC"); continue; fi
   run_side before "$DRV_B_DIR" "$DRV_B_BASE" "$k"; RCB+=("$RUN_RC"); LGB+=("$RUN_LOG"); REB+=("$RUN_REC")
   run_side after "$DRV_A_DIR" "$DRV_A_BASE" "$k"; RCA+=("$RUN_RC"); LGA+=("$RUN_LOG"); REA+=("$RUN_REC")
 done
 
 VERDICT=SAME
-for fn in "${TARGETS[@]}"; do diff_fn "$fn"; done
+if [[ $IC_MODE == report ]]; then
+  VERDICT=OK
+  for fn in "${TARGETS[@]}"; do report_fn "$fn"; done
+else
+  for fn in "${TARGETS[@]}"; do diff_fn "$fn"; done
+fi
 say ""
 say "VERDICT $VERDICT"
-FINAL=1; case "$VERDICT" in SAME) exit 0 ;; DIFF) exit 1 ;; *) exit 2 ;; esac
+FINAL=1; case "$VERDICT" in SAME|OK) exit 0 ;; DIFF) exit 1 ;; *) exit 2 ;; esac
