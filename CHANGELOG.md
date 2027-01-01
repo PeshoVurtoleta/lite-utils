@@ -100,6 +100,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   comparison with 1.8.0 looks at the working directory too. The self-test's fakes now ask "is fd 3 open" with a dup:
   `[ -e /dev/fd/3 ]` can be wrong on macOS under load and made a check red for no reason (LEDGER #250); the fake node of
   `test/ext-audit-alloc.test.mjs` too. Root `allocation-diff.sh` sha256-8 4af7a213 -> 90e3c5bc.
+- alloc-per-op: four test files give a measured child 120 s instead of 31 s before they end it as hung. In a full run
+  beside the allocation-diff mutant files one row passed 31 s. No check changed. LEDGER #289.
 
 ## [1.9.0] - 2026-12-28
 

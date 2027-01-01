@@ -30,8 +30,8 @@ const fx = (name) => join(FIX, name + '.mjs');
 const SPY_URL = pathToFileURL(join(FIX, 'spawn-spy.mjs')).href;
 // cap model as the cli / fixa files (local max x 10, PRELIMINARY): the CELL6 rows run 3 windows of 1e6 ops (~3 s locally).
 // The --jitless self-test was timed 2 x via quiet-lock on 2026-11-22 (1.69 s, 1.68 s, PRELIMINARY: load1 about 4.6);
-// 10 x 1.7 s = 17 s < 31 s, so the cap is max(31000, 17000) = 31000.
-const CAP_MS = 31000;
+// 10 x 1.7 s = 17 s, below the cap of the cli file: 120 s, set from the row times in a full run (LEDGER #289).
+const CAP_MS = 120000;
 
 let M = null, LOAD_ERR = null;
 try { M = await import(pathToFileURL(TOOL).href); } catch (e) { LOAD_ERR = e; }

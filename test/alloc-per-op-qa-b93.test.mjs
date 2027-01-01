@@ -16,7 +16,8 @@ const HERE = fileURLToPath(import.meta.url);
 const ROOT = join(dirname(HERE), '..');
 const TOOL = process.env.APO_TOOL ? process.env.APO_TOOL : join(ROOT, 'src', 'alloc-per-op.mjs');
 // cap model as the cli / fixa / fixb files (local max x 10, PRELIMINARY); every spawn here is a T-cell run (< 1 s locally).
-const CAP_MS = 31000;
+// 120 s, not 31: see the cli file (LEDGER #289).
+const CAP_MS = 120000;
 
 let M = null, LOAD_ERR = null;
 try { M = await import(pathToFileURL(TOOL).href); } catch (e) { LOAD_ERR = e; }

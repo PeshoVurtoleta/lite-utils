@@ -3018,6 +3018,16 @@ open. Only mutants that demand exact rows show it; a mutant that accepts extra r
 same file in pieces (118 of 118 on both bashes) did not see it. Rule: run a test file whole, as it is committed, before
 it lands. Tier: REPORTED. Evidence (local, untracked): .handoff/w1231/d8-g1c/evidence/timed/after-d8.tap.
 
+**#289 a hang limit taken from a run of one file alone is too short in a full run (test-gate TRAP; fixed for
+alloc-per-op).** 2027-01-01, darwin arm64, node v26.8.2. Row C-23 of test/alloc-per-op-cli.test.mjs had a limit of 31 s,
+ten times its 3.1 s in a run of its own. In the 14 local full runs before push B it took 6.0 to 7.4 s (one on
+2026-12-03: 13.0 s; CI legs: up to 15.6 s). The first full run with test/allocation-diff-d8.test.mjs (3 self-tests at
+once) beside it took 11.9 s; the next one, with test/allocation-diff-t2.test.mjs (6 more) too, ended it at 31 s: 1 red
+of 9775, no wrong result. LIKELY cause: the load of the new neighbours; other early rows were about 3 times slower too;
+not reproduced. Rule: take a hang limit from the slowest full run, and after adding a file that starts many processes
+compare the row times of its neighbours in the sorted list with the run before. Tier: REPORTED. Evidence (local,
+untracked): `.handoff/w1231/pushC/evidence/run1/`.
+
 ---
 
 ## E. Process lessons

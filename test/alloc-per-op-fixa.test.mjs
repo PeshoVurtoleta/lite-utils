@@ -17,7 +17,8 @@ const ROOT = join(dirname(HERE), '..');
 const TOOL = process.env.APO_TOOL ? process.env.APO_TOOL : join(ROOT, 'src', 'alloc-per-op.mjs');
 const TOOL_URL = pathToFileURL(TOOL).href;
 // cap model as the cli file (local max x 10, PRELIMINARY): the C6 rows run 3 windows of 1e6 ops (~3 s locally).
-const CAP_MS = 31000;
+// 120 s, not 31: set from the row times in a full run, see the cli file (LEDGER #289).
+const CAP_MS = 120000;
 const KEY_NAME = '@zakkster/lite-utils/alloc-per-op.direct';
 
 function cleanEnv(extra = {}) {

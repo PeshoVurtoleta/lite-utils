@@ -27,7 +27,9 @@ const fx = (name) => join(FIX, name + '.mjs');
 // REFUSAL_CAP_MS was not censused (refusal / parse rows spawn one cheap node, ~0.1 s locally); MEASURED_CAP_MS is the b87 census below.
 const REFUSAL_CAP_MS = 30000;
 // MEASURED_CAP_MS: census .handoff/b87/b3/census-cli.txt (local max 3061.1 ms, row C-23, x10 = 30611, rounded up); C-10 model (local max x 10), PRELIMINARY; per-leg CI re-census is G3's (law 8)
-const MEASURED_CAP_MS = 31000;
+// 31000 -> 120000 on 2027-01-01: that max came from a run of this file alone. Beside the allocation-diff mutant files C-23 took 11.9 s in one
+// full run and passed 31 s in the next (LEDGER #289). 10 x 11.9 s = 119 s. The limit only ends a hung child; no row reads it.
+const MEASURED_CAP_MS = 120000;
 
 // ---- the module under test (in-process rows): a load failure FAILS the row, never skips ----
 let M = null, LOAD_ERR = null;
