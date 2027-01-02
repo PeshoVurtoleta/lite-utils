@@ -220,7 +220,8 @@ export function runSelfTest(path, tmp, extra = {}) {
         const c = spawn('bash', [path, '--self-test'], { env: { ...ENV, TMPDIR: tmp, ...extra } });
         let out = ''; let err = '';
         // SIGTERM, not SIGKILL: the self-test's EXIT trap then removes its own mktemp dir
-        const h = armCap(c, 630000, 'SIGTERM');
+        // 3600000 (was 630000): under the NUL shim the 146 rows need more than 630 s on the macOS CI legs (LEDGER #290)
+        const h = armCap(c, 3600000, 'SIGTERM');
         c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
         // a spawn error (ENOENT, EAGAIN, ...) is kept, not thrown: 'close' still fires, h.clear() runs and the caller's
         // noTimeout reports "<what> spawn error <code>" by name (deopt-diff-boundary.test.mjs's selfTestRun idiom)

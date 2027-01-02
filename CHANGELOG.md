@@ -102,6 +102,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test/ext-audit-alloc.test.mjs` too. Root `allocation-diff.sh` sha256-8 4af7a213 -> 90e3c5bc.
 - alloc-per-op: four test files give a measured child 120 s instead of 31 s before they end it as hung. In a full run
   beside the allocation-diff mutant files one row passed 31 s. No check changed. LEDGER #289.
+- allocation-diff: its three test files give one self-test run 60 minutes instead of 10.5 before they end it as hung. On
+  the four macOS CI legs of bdb67aa the run under the slow NUL shim was still going at 630 s. No check changed.
+  LEDGER #290.
 
 ## [1.9.0] - 2026-12-28
 

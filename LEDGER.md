@@ -3028,6 +3028,17 @@ not reproduced. Rule: take a hang limit from the slowest full run, and after add
 compare the row times of its neighbours in the sorted list with the run before. Tier: REPORTED. Evidence (local,
 untracked): `.handoff/w1231/pushC/evidence/run1/`.
 
+**#290 a self-test that gains rows also needs more time in its slowest variant, and that variant runs in CI
+(test-gate TRAP; limit raised).** CI run 53093554980 (bdb67aa), 2027-01-01: 12 jobs green, the four macOS "part 2/2"
+jobs red, one test each: the allocation-diff self-test under the NUL shim (every awk call goes through a perl pump, the
+slowest variant), ended at its 630 s limit. The rows printed last were all ok; the last one was row 71 of 146 on node
+26, 108 on node 22, 110 on 26.8.2, 119 on node 24. Local, both variants side by side (darwin arm64, one run, host
+PRELIMINARY): plain 55.2 s, shim 96.9 s, 146 of 146 ok in both. Scaled by the time those four rows had there, a whole
+run on the four legs needs 1372, 848, 811 and 703 s (estimates). The limit, set from a 200.4 s run, is now 3600 s,
+2.6 times the slowest estimate. TRAP: the first estimate (850 s) came from one leg; read all of them. Rule: when a
+self-test gains rows, compare its slowest variant on the slowest CI leg with its limit before the push. Tier:
+REPORTED. Evidence (local, untracked): `.handoff/w0102/ci-nul/`.
+
 ---
 
 ## E. Process lessons
